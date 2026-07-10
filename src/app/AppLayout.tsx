@@ -1,7 +1,13 @@
 import type { RouteSectionProps } from "@solidjs/router";
-import { A } from "@solidjs/router";
+import { A, useLocation } from "@solidjs/router";
 
 export function AppLayout(props: RouteSectionProps) {
+  const location = useLocation();
+
+  if (location.pathname === "/") {
+    return props.children;
+  }
+
   return (
     <div class="min-h-screen bg-slate-950 text-slate-50">
       <header class="border-b border-slate-800 bg-slate-950/80 backdrop-blur">

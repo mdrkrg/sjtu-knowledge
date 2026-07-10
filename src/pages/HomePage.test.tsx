@@ -4,15 +4,15 @@ import { describe, expect, it } from "vitest";
 import { HomePage } from "./HomePage";
 
 describe("HomePage", () => {
-  it("renders the starter UI and API demo link", () => {
+  it("renders the workspace product screen", () => {
     render(() => (
       <Router>
         <Route path="/" component={HomePage} />
       </Router>
     ));
 
-    expect(screen.getByText("SJTU Knowledge Base")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "开始使用" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "开始使用" }).getAttribute("href")).toBe("/api-demo");
+    expect(screen.getByRole("button", { name: "资料与会话" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "本周检索编排总结" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "发送" })).toBeTruthy();
   });
 });
