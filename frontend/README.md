@@ -7,17 +7,19 @@
 - Node.js `26.5.0`（允许范围：`>=26.5.0 <27`）
 - pnpm `11.10.0`（允许范围：`>=11.10.0 <12`）
 
-版本同时声明在 `package.json` 和 `.tool-versions`。请使用 pnpm；不要混用 npm 或 Yarn，以免改变锁文件与依赖树。
+版本和唯一锁文件由仓库根目录维护。请使用 pnpm；不要混用 npm 或 Yarn，以免改变 monorepo 依赖树。
 
 ## 初始化
 
+从仓库根目录执行：
+
 ```bash
 pnpm install --frozen-lockfile
-pnpm run codegen
 pnpm run hooks:install
+pnpm --filter sjtu-knowledge-base-frontend run codegen
 ```
 
-`codegen` 会从 `panda.config.ts` 生成 `styled-system/`；该目录是构建产物，不提交到版本库。`hooks:install` 会启用 Git 钩子：提交前只检查暂存文件，推送前执行完整校验。
+`codegen` 会从 `panda.config.ts` 生成 `styled-system/`；该目录是构建产物，不提交到版本库。
 
 ## 常用命令
 
@@ -34,7 +36,6 @@ pnpm run hooks:install
 | `pnpm run test` | 单次执行 Vitest 测试。 |
 | `pnpm run test:watch` | 以监听模式运行 Vitest。 |
 | `pnpm run verify` | 依次执行代码生成、Biome 检查、类型检查、测试与生产构建。 |
-| `pnpm run hooks:check` | 验证 Prek 配置并对所有文件运行 Prek。 |
 
 ## 工具链约定
 
@@ -60,11 +61,10 @@ pnpm run hooks:install
 
 - 查询逻辑放在 feature 目录，使用 Solid Query 管理缓存、加载与错误状态。当前健康检查演示位于 `src/features/health/`。
 
-### Biome、Prek 与 Lefthook
+### Biome 与根目录 Prek
 
-- Biome 是唯一的格式化与静态检查工具；不要再引入 ESLint 或 Prettier。配置在 `biome.json`。
-- Prek 处理暂存文件：Biome 检查 TypeScript、JavaScript、JSON、CSS 与 Markdown，并执行 JSON/YAML/TOML、尾随空白、文件结尾、大文件和私钥检查。配置在 `prek.toml`。
-- Lefthook 负责安装与触发 Git 钩子：`pre-commit` 运行 `pnpm exec prek run`，`pre-push` 运行 `pnpm run verify`。首次克隆后必须执行 `pnpm run hooks:install`。
+- Biome 是根工作区的共享格式化与静态检查工具；不要引入 ESLint 或 Prettier。共享规则配置在根目录 `biome.json`，此目录的 `biome.json` 仅定义文件范围。
+- 根目录 `prek.toml` 统一管理 Git 钩子，直接使用根依赖的 Biome。通用 JSON/YAML/TOML、尾随空白、文件结尾、大文件和私钥检查覆盖整个仓库。
 
 ## 提交前检查
 

@@ -1,4 +1,5 @@
 minimum_prek_version = "0.4.8"
+default_install_hook_types = ["pre-commit"]
 
 [[repos]]
 repo = "local"
@@ -7,7 +8,7 @@ repo = "local"
 id = "biome-check"
 name = "biome check"
 language = "system"
-entry = "pnpm exec biome check --no-errors-on-unmatched"
+entry = "./node_modules/.bin/biome check --no-errors-on-unmatched"
 files = "\\.(ts|tsx|js|jsx|json|jsonc|css|md)$"
 pass_filenames = true
 
@@ -21,5 +22,5 @@ hooks = [
   { id = "end-of-file-fixer" },
   { id = "check-added-large-files" },
   { id = "check-json5" },
-  { id = "detect-private-key" }
+  { id = "detect-private-key" },
 ]

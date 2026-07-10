@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+styled-system
+.env
+.env.*
+!.env.example
+*.local

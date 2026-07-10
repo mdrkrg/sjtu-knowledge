@@ -1,0 +1,17 @@
+{
+  "name": "sjtu-knowledge-base",
+  "private": true,
+  "packageManager": "pnpm@11.10.0",
+  "engines": {
+    "node": ">=26.5.0 <27",
+    "pnpm": ">=11.10.0 <12"
+  },
+  "scripts": {
+    "hooks:install": "prek install",
+    "hooks:check": "prek validate-config prek.toml && prek run --all-files"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.3",
+    "@j178/prek": "0.4.8"
+  }
+}
