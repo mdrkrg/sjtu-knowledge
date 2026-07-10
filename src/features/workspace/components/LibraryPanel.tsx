@@ -1,6 +1,6 @@
 import { FileUpload, Tabs } from "@ark-ui/solid";
-import { For, Show, createSignal } from "solid-js";
 import { FileUp, Pencil, RotateCw, Trash2, Upload } from "lucide-solid";
+import { createSignal, For, Show } from "solid-js";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
 import type { UploadMetadataPatch } from "../model";

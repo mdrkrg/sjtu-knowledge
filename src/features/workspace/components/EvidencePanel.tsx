@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { WorkspaceController } from "../createWorkspaceController";
 
 interface EvidencePanelProps {

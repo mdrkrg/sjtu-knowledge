@@ -2,12 +2,12 @@ import { Dialog } from "@ark-ui/solid";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
-import { createWorkspaceController } from "./createWorkspaceController";
 import { ConversationPanel } from "./components/ConversationPanel";
 import { EvidencePanel } from "./components/EvidencePanel";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { ManagementDialogs } from "./components/ManagementDialogs";
 import { WorkspaceShell } from "./components/WorkspaceShell";
+import { createWorkspaceController } from "./createWorkspaceController";
 import "./workspace.css";
 
 export function WorkspacePage() {

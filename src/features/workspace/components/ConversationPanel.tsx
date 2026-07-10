@@ -1,6 +1,6 @@
 import { Menu, Tabs } from "@ark-ui/solid";
-import { For, Show } from "solid-js";
 import { BookOpen, FileText, ListChecks, Plus, Send, Zap } from "lucide-solid";
+import { For, Show } from "solid-js";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
 
