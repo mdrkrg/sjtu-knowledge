@@ -1,0 +1,93 @@
+export type WorkspaceId = string;
+export type SessionId = string;
+export type MessageId = string;
+export type ReferenceId = string;
+export type FileId = string;
+export type UploadId = string;
+
+export type SidebarView = "files" | "sessions" | "ingest";
+export type WorkspaceView = "conversation" | "board" | "map";
+export type WorkflowId = "blank" | "quiz" | "cheatsheet" | "crash-course";
+export type FileStatus = "ready" | "processing" | "failed" | "soft-deleted";
+export type UploadStatus = "processing" | "review" | "indexed";
+
+export interface ChatReference {
+  id: ReferenceId;
+  ordinal: number;
+  fileId: FileId;
+  snippetId: string;
+}
+
+export type MessagePart =
+  | { type: "text"; text: string }
+  | { type: "reference"; referenceId: ReferenceId };
+
+export interface ChatMessage {
+  id: MessageId;
+  role: "user" | "assistant";
+  content: MessagePart[];
+  references?: ChatReference[];
+}
+
+export interface Session {
+  id: SessionId;
+  workspaceId: WorkspaceId;
+  title: string;
+  workflowId: WorkflowId;
+  messages: ChatMessage[];
+  draft: string;
+  responseStatus: "idle" | "responding";
+}
+
+export interface FileAsset {
+  id: FileId;
+  name: string;
+  kind: string;
+  sizeBytes: number;
+  category: string;
+  path: string;
+  tags: string[];
+  status: FileStatus;
+  statusDetail: string;
+  snippets: { id: string; locator: string; text: string }[];
+}
+
+export interface UploadItem {
+  id: UploadId;
+  workspaceId: WorkspaceId;
+  name: string;
+  sizeBytes: number;
+  mimeType: string;
+  status: UploadStatus;
+  progress: number;
+  metadata: { title: string; summary: string; tags: string[]; category: string; path: string };
+}
+
+export type UploadMetadataPatch = Partial<UploadItem["metadata"]>;
+
+export interface Workspace {
+  id: WorkspaceId;
+  name: string;
+  files: FileAsset[];
+  referencedFileIds: FileId[];
+  sessions: Session[];
+  activeSessionId: SessionId | null;
+  boardColumns: { title: string; cards: string[] }[];
+  mapNodes: { title: string; detail?: string }[];
+  uploads: UploadItem[];
+  syncStatus: "idle" | "syncing";
+  lastSyncedLabel: string;
+}
+
+export interface WorkspaceState {
+  workspaces: Workspace[];
+  activeWorkspaceId: WorkspaceId;
+  sidebarView: SidebarView;
+  workspaceView: WorkspaceView;
+  activeReference: {
+    workspaceId: WorkspaceId;
+    sessionId: SessionId;
+    messageId: MessageId;
+    referenceId: ReferenceId;
+  } | null;
+}

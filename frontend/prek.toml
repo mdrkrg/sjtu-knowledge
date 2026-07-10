@@ -1,0 +1,25 @@
+minimum_prek_version = "0.4.8"
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "biome-check"
+name = "biome check"
+language = "system"
+entry = "pnpm exec biome check --no-errors-on-unmatched"
+files = "\\.(ts|tsx|js|jsx|json|jsonc|css|md)$"
+pass_filenames = true
+
+[[repos]]
+repo = "builtin"
+hooks = [
+  { id = "check-json" },
+  { id = "check-toml" },
+  { id = "trailing-whitespace" },
+  { id = "check-yaml" },
+  { id = "end-of-file-fixer" },
+  { id = "check-added-large-files" },
+  { id = "check-json5" },
+  { id = "detect-private-key" }
+]
