@@ -85,9 +85,9 @@ describe("WorkspacePage", () => {
         <Route path="/" component={WorkspacePage} />
       </Router>
     ));
-    expect(screen.getByRole("button", { name: "发送" }).classList).toContain(
-      "workspace-send-button",
-    );
+    const send = screen.getByRole("button", { name: "发送" }) as HTMLButtonElement;
+    expect(send.classList).toContain("workspace-send-button");
+    expect(send.disabled).toBe(true);
     const sessionsTab = screen.getByRole("tab", { name: "会话" });
     fireEvent.pointerDown(sessionsTab);
     fireEvent.click(sessionsTab);
