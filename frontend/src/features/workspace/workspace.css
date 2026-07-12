@@ -178,8 +178,8 @@
 .workspace-input:focus-visible,
 .workspace-tab:focus-visible,
 .workspace-row button:focus-visible,
-.workspace-citation:focus-visible,
-.workspace-snippet:focus-visible,
+.workspace-claim:focus-visible,
+.workspace-source-button:focus-visible,
 .workspace-trigger:focus-visible,
 .workspace-close:focus-visible {
   outline: 2px solid #2563eb;
@@ -289,33 +289,42 @@
   background: #fff;
 }
 
-.workspace-citation {
-  margin-left: 5px;
-  border: 1px solid #bfdbfe;
-  border-radius: 999px;
+.workspace-claim {
+  border-bottom: 1px solid #2563eb;
   background: #eff6ff;
-  padding: 1px 6px;
-  font-size: 12px;
-  font-weight: 700;
   color: #1d4ed8;
-  transition:
-    background-color 180ms ease,
-    box-shadow 180ms ease,
-    color 180ms ease;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
 }
 
-.workspace-citation-active {
-  background: #2563eb;
-  color: #fff;
-  box-shadow: 0 0 0 3px rgb(37 99 235 / 18%);
+.workspace-claim-active {
+  background: #bfdbfe;
+  box-shadow: 0 0 0 2px rgb(37 99 235 / 22%);
 }
 
-.workspace-snippet {
+.workspace-source-section {
+  margin-top: 10px;
+  border-radius: 6px;
+}
+
+.workspace-source-button {
   display: block;
   width: 100%;
-  border-radius: 6px;
-  padding: 8px;
+  padding: 10px;
   text-align: left;
+}
+
+.workspace-source-button h3 {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.workspace-source-button pre {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-family: inherit;
   font-size: 12px;
   line-height: 1.6;
 }

@@ -15,6 +15,7 @@ export function WorkspacePage() {
   const [isDesktop, setIsDesktop] = createSignal(false);
   const [libraryOpen, setLibraryOpen] = createSignal(false);
   const [evidenceOpen, setEvidenceOpen] = createSignal(false);
+  const [documentRevision, setDocumentRevision] = createSignal(0);
   const [fileSearch, setFileSearch] = createSignal("");
   const [sessionSearch, setSessionSearch] = createSignal("");
   const [uploadErrors, setUploadErrors] = createSignal<
@@ -28,15 +29,12 @@ export function WorkspacePage() {
     id: string;
   } | null>(null);
   const [announcement, setAnnouncement] = createSignal("");
-  const citationElements = new Map<string, HTMLButtonElement>();
-  const snippetElements = new Map<string, HTMLButtonElement>();
+  const claimElements = new Map<string, HTMLButtonElement>();
+  const sectionElements = new Map<string, HTMLElement>();
   const messageElements = new Map<string, HTMLElement>();
-  const evidenceElements = new Map<string, HTMLElement>();
   let mediaQuery: MediaQueryList | undefined;
-  const reducedMotion = () =>
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  const behavior = () => (reducedMotion() ? "auto" : "smooth");
+  const behavior = () =>
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   onMount(() => {
     if (!window.matchMedia) return;
     mediaQuery = window.matchMedia("(min-width: 1280px)");
@@ -51,25 +49,26 @@ export function WorkspacePage() {
   });
   onCleanup(() => controller.dispose());
   createEffect(() => {
+    documentRevision();
     const active = controller.state.activeReference;
     if (!active) return;
-    const reference = citationElements.get(active.referenceId);
-    const snippet = snippetElements.get(active.referenceId);
-    const evidence = controller
-      .activeWorkspace()
-      ?.files.find((file) =>
-        controller
-          .activeSession()
-          ?.messages.some((item) =>
-            item.references?.some(
-              (reference) => reference.id === active.referenceId && reference.fileId === file.id,
-            ),
-          ),
-      );
-    if (evidence)
-      evidenceElements.get(evidence.id)?.scrollIntoView({ block: "nearest", behavior: behavior() });
-    snippet?.scrollIntoView({ block: "nearest", behavior: behavior() });
-    reference?.scrollIntoView({ block: "nearest", behavior: behavior() });
+    const session = controller.activeSession();
+    const reference = session?.messages
+      .find((message) => message.id === active.messageId)
+      ?.references?.find((item) => item.id === active.referenceId);
+    if (!reference) return;
+    if (!isDesktop()) setEvidenceOpen(true);
+    const file = controller.activeWorkspace()?.files.find((item) => item.id === reference.fileId);
+    if (!file) return;
+    if (!file.document?.sections.length) {
+      void controller.loadDocument(file.id).then(() => setDocumentRevision((value) => value + 1));
+      return;
+    }
+    queueMicrotask(() =>
+      sectionElements
+        .get(`${file.id}:${reference.sectionId}`)
+        ?.scrollIntoView({ block: "center", behavior: behavior() }),
+    );
   });
   const library = (
     <LibraryPanel
@@ -91,11 +90,16 @@ export function WorkspacePage() {
   const evidence = (
     <EvidencePanel
       controller={controller}
-      evidenceRef={(id, element) => evidenceElements.set(id, element)}
-      snippetRef={(id, element) => snippetElements.set(id, element)}
-      onSnippet={(messageId, referenceId) => {
-        controller.activateReference(messageId, referenceId);
-        messageElements.get(messageId)?.scrollIntoView({ block: "nearest", behavior: behavior() });
+      sectionRef={(key, element) => {
+        if (element) sectionElements.set(key, element);
+        else sectionElements.delete(key);
+      }}
+      onMounted={() => setDocumentRevision((value) => value + 1)}
+      onSection={(messageId, referenceId) => {
+        if (controller.activateReference(messageId, referenceId))
+          messageElements
+            .get(messageId)
+            ?.scrollIntoView({ block: "nearest", behavior: behavior() });
       }}
     />
   );
@@ -103,22 +107,40 @@ export function WorkspacePage() {
     <ConversationPanel
       controller={controller}
       composerRef={() => undefined}
-      citationRef={(id, element) => citationElements.set(id, element)}
-      messageRef={(id, element) => messageElements.set(id, element)}
-      onCitation={(messageId, referenceId) => {
-        controller.activateReference(messageId, referenceId);
-        if (!isDesktop()) setEvidenceOpen(true);
+      claimRef={(id, element) => {
+        if (element) claimElements.set(id, element);
+        else claimElements.delete(id);
+      }}
+      messageRef={(id, element) => {
+        if (element) messageElements.set(id, element);
+        else messageElements.delete(id);
+      }}
+      onClaim={(messageId, referenceId) => {
+        if (controller.activateReference(messageId, referenceId) && !isDesktop())
+          setEvidenceOpen(true);
       }}
     />
   );
   const header = (
     <header class="border-b border-slate-200 p-3 lg:hidden">
       <div class="flex justify-between gap-2">
-        <Button variant="outline" size="sm" onClick={() => setLibraryOpen(true)}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setLibraryOpen(true);
+          }}
+        >
           资料与会话
         </Button>
-        <Button variant="outline" size="sm" onClick={() => setEvidenceOpen(true)}>
-          引用
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setEvidenceOpen(true);
+          }}
+        >
+          原文
         </Button>
       </div>
     </header>
@@ -165,7 +187,7 @@ export function WorkspacePage() {
       />
       <Show when={!isDesktop()}>
         {drawer("left", libraryOpen(), setLibraryOpen, "资料与会话", library)}
-        {drawer("right", evidenceOpen(), setEvidenceOpen, "引用", evidence)}
+        {drawer("right", evidenceOpen(), setEvidenceOpen, "原文", evidence)}
       </Show>
       <ManagementDialogs
         controller={controller}

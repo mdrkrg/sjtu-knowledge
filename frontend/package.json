@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "pnpm run codegen && vite build",
+    "build": "pnpm run codegen && pnpm run cssgen && vite build",
     "preview": "vite preview",
     "codegen": "panda codegen",
+    "cssgen": "panda cssgen --outfile styled-system/styles.css",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "lint": "biome lint .",

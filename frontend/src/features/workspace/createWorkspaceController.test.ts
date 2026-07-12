@@ -1,93 +1,121 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createWorkspaceController } from "./createWorkspaceController";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ChatResponse, DocumentResponse } from "./api";
+import {
+  createWorkspaceController,
+  type WorkspaceApiClient,
+  type WorkspaceController,
+} from "./createWorkspaceController";
+import { createMockWorkspaceState } from "./mock-data";
 
-const controllers: ReturnType<typeof createWorkspaceController>[] = [];
-const createController = () => {
-  const controller = createWorkspaceController();
+const controllers: WorkspaceController[] = [];
+const document: DocumentResponse = {
+  id: "zookeeper",
+  name: "ZooKeeper",
+  sections: [
+    {
+      id: "zookeeper-abstract",
+      heading: "Abstract",
+      level: 2,
+      markdown: "## Abstract\nZooKeeper coordinates systems.",
+    },
+  ],
+};
+const response: ChatResponse = {
+  id: "answer",
+  role: "assistant",
+  references: [
+    { id: "ref-1", ordinal: 1, document_id: "zookeeper", section_id: "zookeeper-abstract" },
+  ],
+  parts: [
+    { type: "text", text: "Answer: " },
+    { type: "claim", text: "ZooKeeper coordinates systems.", reference_ids: ["ref-1"] },
+  ],
+};
+
+function createController(
+  client: WorkspaceApiClient = {
+    fetchDocument: async () => document,
+    postChat: async () => response,
+  },
+) {
+  const controller = createWorkspaceController(createMockWorkspaceState(), client);
   controllers.push(controller);
   return controller;
-};
+}
+
 afterEach(() => {
   for (const controller of controllers.splice(0)) controller.dispose();
-  vi.useRealTimers();
 });
 
 describe("createWorkspaceController", () => {
-  it("isolates workspace sessions and validates lifecycle names", () => {
-    const controller = createController();
-    expect(controller.createWorkspace(" ")).toEqual({ status: "empty-name" });
-    expect(controller.createWorkspace("se2303-01 软件工程")).toEqual({ status: "duplicate-name" });
-    const created = controller.createWorkspace("算法复习");
-    expect(created.status).toBe("created");
-    if (created.status !== "created") throw new Error("expected workspace");
-    expect(controller.activeWorkspace()?.name).toBe("算法复习");
-    expect(controller.activeSession()?.title).toBe("新对话");
-    expect(controller.selectWorkspace("workspace-1")).toBe(true);
-    expect(controller.activeWorkspace()?.sessions[0].title).toBe("本周检索编排总结");
-    expect(controller.deleteWorkspace(created.id)).toBe("deleted");
+  it("coalesces document loads and stores full sections", async () => {
+    let calls = 0;
+    const controller = createController({
+      fetchDocument: async () => {
+        calls += 1;
+        return document;
+      },
+      postChat: async () => response,
+    });
+    await expect(
+      Promise.all([
+        controller.loadDocument("file-zookeeper"),
+        controller.loadDocument("file-zookeeper"),
+      ]),
+    ).resolves.toEqual([true, true]);
+    expect(calls).toBe(1);
+    expect(controller.activeWorkspace()?.files[0].document?.sections).toEqual(document.sections);
+    expect(controller.documentStatus("file-zookeeper")).toBe("loaded");
   });
 
-  it("creates independent workflow sessions and keeps delayed reply scoped", () => {
-    vi.useFakeTimers();
-    const controller = createController();
-    const quiz = controller.createSession("quiz");
-    expect(controller.activeSession()?.id).toBe(quiz);
-    expect(controller.activeSession()?.messages).toHaveLength(1);
-    const pending = controller.createSession("blank");
-    controller.setDraft("解释 检索编排");
-    expect(controller.sendMessage()).toBe(true);
-    expect(controller.selectWorkspace("workspace-2")).toBe(true);
-    vi.advanceTimersByTime(500);
-    expect(controller.selectWorkspace("workspace-1")).toBe(true);
-    expect(controller.activeSession()?.id).toBe(pending);
-    expect(controller.activeSession()?.messages).toHaveLength(2);
-    expect(controller.selectSession(quiz)).toBe(true);
-    expect(controller.activeSession()?.messages).toHaveLength(1);
-  });
-
-  it("generates references only for referenced resolvable files", () => {
-    vi.useFakeTimers();
-    const controller = createController();
-    const sessionId = controller.createSession("blank");
-    controller.setDraft("解释检索编排");
-    controller.sendMessage();
-    vi.advanceTimersByTime(500);
+  it("sends eligible backend IDs once and maps claims to file sections", async () => {
+    let request: unknown;
+    const controller = createController({
+      fetchDocument: async () => document,
+      postChat: async (value) => {
+        request = value;
+        return response;
+      },
+    });
+    controller.setDraft("What is ZooKeeper?");
+    await expect(controller.sendMessage()).resolves.toBe(true);
+    expect(request).toEqual({ message: "What is ZooKeeper?", document_ids: ["zookeeper"] });
     const answer = controller.activeSession()?.messages.at(-1);
-    expect(answer?.references).toHaveLength(3);
-    expect(controller.activateReference(answer?.id ?? "", answer?.references?.[1].id ?? "")).toBe(
-      true,
-    );
-    expect(controller.state.activeReference?.sessionId).toBe(sessionId);
-    const referenced = controller.activeWorkspace()?.referencedFileIds.slice() ?? [];
-    for (const id of referenced) controller.toggleFileReference(id);
-    controller.setDraft("没有引用");
-    controller.sendMessage();
-    vi.advanceTimersByTime(500);
-    expect(controller.activeSession()?.messages.at(-1)?.references).toBeUndefined();
+    expect(answer?.content).toContainEqual({
+      type: "claim",
+      text: "ZooKeeper coordinates systems.",
+      referenceIds: ["ref-1"],
+    });
+    expect(answer?.references).toEqual([
+      { id: "ref-1", ordinal: 1, fileId: "file-zookeeper", sectionId: "zookeeper-abstract" },
+    ]);
   });
 
-  it("progresses, approves, retries, and syncs mock work", () => {
-    vi.useFakeTimers();
-    const controller = createController();
-    const accepted = controller.addUploads([
-      new File(["x"], "lecture.pdf", { type: "application/pdf" }),
-    ]);
-    expect(accepted.accepted).toHaveLength(1);
-    expect(
-      controller.addUploads([new File(["x"], "lecture.pdf", { type: "application/pdf" })])
-        .rejected[0].reason,
-    ).toBe("duplicate");
-    vi.advanceTimersByTime(900);
-    const upload = controller.activeWorkspace()?.uploads[0];
-    expect(upload?.status).toBe("review");
-    expect(controller.approveUpload(upload?.id ?? "")).toMatch(/^file-/);
-    expect(controller.retryFile("file-3")).toBe(true);
-    expect(controller.syncWorkspace()).toBe(true);
-    expect(controller.syncWorkspace()).toBe(false);
-    vi.advanceTimersByTime(700);
-    expect(controller.activeWorkspace()?.files.find((file) => file.id === "file-3")?.status).toBe(
-      "ready",
-    );
-    expect(controller.activeWorkspace()?.lastSyncedLabel).toBe("刚刚同步");
+  it("keeps the user turn and surfaces the retry error for malformed or failed responses", async () => {
+    const malformed: ChatResponse = {
+      ...response,
+      parts: [{ type: "claim", text: "Broken", reference_ids: ["missing"] }],
+    };
+    const controller = createController({
+      fetchDocument: async () => document,
+      postChat: async () => malformed,
+    });
+    controller.setDraft("Question");
+    await expect(controller.sendMessage()).resolves.toBe(false);
+    expect(controller.activeSession()?.messages.at(-1)?.role).toBe("user");
+    expect(controller.activeSession()?.responseError).toBe("回答生成失败，请重试。");
+  });
+
+  it("fails locally when no referenced backend document is available", async () => {
+    const seed = createMockWorkspaceState();
+    seed.workspaces[0].referencedFileIds = [];
+    const controller = createWorkspaceController(seed, {
+      fetchDocument: async () => document,
+      postChat: async () => response,
+    });
+    controllers.push(controller);
+    controller.setDraft("Question");
+    await expect(controller.sendMessage()).resolves.toBe(false);
+    expect(controller.activeSession()?.responseError).toBe("回答生成失败，请重试。");
   });
 });

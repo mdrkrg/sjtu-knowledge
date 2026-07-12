@@ -36,6 +36,8 @@ pnpm --filter sjtu-knowledge-base-frontend run codegen
 | `pnpm run test` | 单次执行 Vitest 测试。 |
 | `pnpm run test:watch` | 以监听模式运行 Vitest。 |
 | `pnpm run verify` | 依次执行代码生成、Biome 检查、类型检查、测试与生产构建。 |
+Local full-stack development requires the backend on port `8000`; Vite proxies `/api` to `http://127.0.0.1:8000` while `pnpm run dev` serves the frontend on port `5173`.
+
 
 ## 工具链约定
 

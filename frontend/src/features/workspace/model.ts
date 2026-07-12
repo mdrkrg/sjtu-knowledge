@@ -15,12 +15,12 @@ export interface ChatReference {
   id: ReferenceId;
   ordinal: number;
   fileId: FileId;
-  snippetId: string;
+  sectionId: string;
 }
 
 export type MessagePart =
   | { type: "text"; text: string }
-  | { type: "reference"; referenceId: ReferenceId };
+  | { type: "claim"; text: string; referenceIds: ReferenceId[] };
 
 export interface ChatMessage {
   id: MessageId;
@@ -37,6 +37,7 @@ export interface Session {
   messages: ChatMessage[];
   draft: string;
   responseStatus: "idle" | "responding";
+  responseError: string | null;
 }
 
 export interface FileAsset {
@@ -49,7 +50,10 @@ export interface FileAsset {
   tags: string[];
   status: FileStatus;
   statusDetail: string;
-  snippets: { id: string; locator: string; text: string }[];
+  backendDocumentId?: string;
+  document?: {
+    sections: { id: string; heading: string; level: number; markdown: string }[];
+  };
 }
 
 export interface UploadItem {

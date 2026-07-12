@@ -1,5 +1,6 @@
 import { createMemo } from "solid-js";
 import { createStore } from "solid-js/store";
+import { type ChatResponse, type DocumentResponse, fetchDocument, postChat } from "./api";
 import { createMockWorkspaceState } from "./mock-data";
 import type {
   FileId,
@@ -11,6 +12,13 @@ import type {
   WorkspaceId,
   WorkspaceState,
 } from "./model";
+
+export interface WorkspaceApiClient {
+  fetchDocument(documentId: string): Promise<DocumentResponse>;
+  postChat(request: { message: string; document_ids: string[] }): Promise<ChatResponse>;
+}
+
+type TimerHandle = number | NodeJS.Timeout;
 
 export interface WorkspaceController {
   readonly state: WorkspaceState;
@@ -40,7 +48,9 @@ export interface WorkspaceController {
   setWorkspaceView(view: WorkspaceState["workspaceView"]): void;
   setDraft(text: string): void;
   toggleFileReference(fileId: FileId): boolean;
-  sendMessage(): boolean;
+  documentStatus(fileId: FileId): "idle" | "loading" | "loaded" | "failed";
+  loadDocument(fileId: FileId): Promise<boolean>;
+  sendMessage(): Promise<boolean>;
   activateReference(messageId: string, referenceId: string): boolean;
   clearActiveReference(): void;
   addUploads(files: readonly File[]): {
@@ -68,7 +78,10 @@ const starterMessages: Partial<Record<WorkflowId, string>> = {
   "crash-course": "速通计划已就绪。输入可用时间和目标，我会按优先级生成学习路径。",
 };
 
-export function createWorkspaceController(seed = createMockWorkspaceState()): WorkspaceController {
+export function createWorkspaceController(
+  seed = createMockWorkspaceState(),
+  client: WorkspaceApiClient = { fetchDocument, postChat },
+): WorkspaceController {
   const [state, setState] = createStore(seed);
   let workspaceCounter = state.workspaces.length + 1;
   let sessionCounter =
@@ -79,7 +92,53 @@ export function createWorkspaceController(seed = createMockWorkspaceState()): Wo
       .flatMap((session) => session.messages).length + 1;
   let uploadCounter = 1;
   let fileCounter = state.workspaces.flatMap((workspace) => workspace.files).length + 1;
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const documentRequests = new Map<FileId, Promise<boolean>>();
+  const documentStates = new Map<FileId, "idle" | "loading" | "loaded" | "failed">();
+  const documentStatus = (fileId: FileId) =>
+    documentStates.get(fileId) ??
+    (state.workspaces.some((workspace) =>
+      workspace.files.some((file) => file.id === fileId && file.document?.sections.length),
+    )
+      ? "loaded"
+      : "idle");
+  const mapResponse = (
+    response: ChatResponse,
+    workspaceId: string,
+    requestedDocumentIds: string[],
+  ) => {
+    const workspace = state.workspaces.find((item) => item.id === workspaceId);
+    if (!workspace || response.role !== "assistant") return undefined;
+    const references = response.references.map((reference) => {
+      if (!requestedDocumentIds.includes(reference.document_id)) return undefined;
+      const file = workspace.files.find((item) => item.backendDocumentId === reference.document_id);
+      return file
+        ? {
+            id: reference.id,
+            ordinal: reference.ordinal,
+            fileId: file.id,
+            sectionId: reference.section_id,
+          }
+        : undefined;
+    });
+    if (references.some((reference) => !reference)) return undefined;
+    const knownReferenceIds = new Set(references.map((reference) => reference?.id));
+    if (
+      response.parts.some(
+        (part) =>
+          part.type === "claim" && part.reference_ids.some((id) => !knownReferenceIds.has(id)),
+      )
+    )
+      return undefined;
+    return {
+      references: references as NonNullable<(typeof references)[number]>[],
+      content: response.parts.map((part) =>
+        part.type === "text"
+          ? { type: "text" as const, text: part.text }
+          : { type: "claim" as const, text: part.text, referenceIds: part.reference_ids },
+      ),
+    };
+  };
+  const timers = new Map<string, TimerHandle>();
   const activeWorkspace = createMemo(() =>
     state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId),
   );
@@ -146,6 +205,7 @@ export function createWorkspaceController(seed = createMockWorkspaceState()): Wo
             messages: [],
             draft: "",
             responseStatus: "idle",
+            responseError: null,
           },
         ],
         activeSessionId: sessionId,
@@ -230,6 +290,7 @@ export function createWorkspaceController(seed = createMockWorkspaceState()): Wo
         messages,
         draft: "",
         responseStatus: "idle",
+        responseError: null,
       });
       setState("workspaces", wi, "activeSessionId", id);
       setState("activeReference", null);
@@ -290,22 +351,63 @@ export function createWorkspaceController(seed = createMockWorkspaceState()): Wo
       );
       return true;
     },
-    sendMessage() {
+    documentStatus,
+    loadDocument(fileId) {
+      const existing = documentRequests.get(fileId);
+      if (existing) return existing;
+      const workspace = activeWorkspace();
+      const wi = workspace ? workspaceIndex(workspace.id) : -1;
+      const file =
+        wi < 0 ? undefined : state.workspaces[wi].files.find((item) => item.id === fileId);
+      if (!file?.backendDocumentId) return Promise.resolve(false);
+      if (file.document?.sections.length) {
+        documentStates.set(fileId, "loaded");
+        return Promise.resolve(true);
+      }
+      documentStates.set(fileId, "loading");
+      const request = client
+        .fetchDocument(file.backendDocumentId)
+        .then((document: DocumentResponse) => {
+          const currentWi = workspaceIndex(workspace?.id ?? "");
+          const currentFi =
+            currentWi < 0
+              ? -1
+              : state.workspaces[currentWi].files.findIndex((item) => item.id === fileId);
+          if (currentFi < 0) return false;
+          setState("workspaces", currentWi, "files", currentFi, "document", {
+            sections: document.sections,
+          });
+          documentStates.set(fileId, "loaded");
+          return true;
+        })
+        .catch(() => {
+          documentStates.set(fileId, "failed");
+          return false;
+        })
+        .finally(() => documentRequests.delete(fileId));
+      documentRequests.set(fileId, request);
+      return request;
+    },
+    async sendMessage() {
       const indexes = activeIndexes();
       if (!indexes) return false;
       const session = state.workspaces[indexes.wi].sessions[indexes.si];
       const prompt = session.draft.trim();
       if (!prompt || session.responseStatus === "responding") return false;
-      const display = prompt.replace(/\s+/g, " ");
-      if (/^新对话( \d+)?$/.test(session.title))
-        setState(
-          "workspaces",
-          indexes.wi,
-          "sessions",
-          indexes.si,
-          "title",
-          Array.from(display).slice(0, 24).join(""),
-        );
+      const workspaceId = state.workspaces[indexes.wi].id;
+      const sessionId = session.id;
+      const documentIds = [
+        ...new Set(
+          state.workspaces[indexes.wi].files
+            .filter(
+              (file) =>
+                state.workspaces[indexes.wi].referencedFileIds.includes(file.id) &&
+                file.status === "ready" &&
+                file.backendDocumentId,
+            )
+            .map((file) => file.backendDocumentId as string),
+        ),
+      ];
       setState("workspaces", indexes.wi, "sessions", indexes.si, "messages", (messages) => [
         ...messages,
         {
@@ -315,53 +417,51 @@ export function createWorkspaceController(seed = createMockWorkspaceState()): Wo
         },
       ]);
       setState("workspaces", indexes.wi, "sessions", indexes.si, "draft", "");
+      setState("workspaces", indexes.wi, "sessions", indexes.si, "responseError", null);
+      if (!documentIds.length) {
+        setState(
+          "workspaces",
+          indexes.wi,
+          "sessions",
+          indexes.si,
+          "responseError",
+          "回答生成失败，请重试。",
+        );
+        return false;
+      }
       setState("workspaces", indexes.wi, "sessions", indexes.si, "responseStatus", "responding");
-      const workspaceId = state.workspaces[indexes.wi].id;
-      const sessionId = session.id;
-      const timerKey = key("reply", workspaceId, sessionId);
-      const timer = setTimeout(() => {
-        timers.delete(timerKey);
+      try {
+        const mapped = mapResponse(
+          await client.postChat({ message: prompt, document_ids: documentIds }),
+          workspaceId,
+          documentIds,
+        );
         const wi = workspaceIndex(workspaceId);
         const si =
           wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((item) => item.id === sessionId);
-        if (si < 0) return;
-        const workspace = state.workspaces[wi];
-        const sources = workspace.files
-          .filter(
-            (file) =>
-              workspace.referencedFileIds.includes(file.id) &&
-              file.status === "ready" &&
-              file.snippets.length > 0,
-          )
-          .slice(0, 3);
-        const refs = sources.map((file, index) => ({
-          id: `reference-${messageCounter}-${index + 1}`,
-          ordinal: index + 1,
-          fileId: file.id,
-          snippetId: file.snippets[0].id,
-        }));
+        if (wi < 0 || si < 0 || !mapped) throw new Error("Invalid chat response");
         setState("workspaces", wi, "sessions", si, "messages", (messages) => [
           ...messages,
           {
             id: `message-${messageCounter++}`,
             role: "assistant" as const,
-            content: [
-              {
-                type: "text" as const,
-                text: `已收到“${Array.from(display).slice(0, 32).join("")}”。这是基于当前引用范围生成的模拟回答。`,
-              },
-              ...refs.map((reference) => ({
-                type: "reference" as const,
-                referenceId: reference.id,
-              })),
-            ],
-            ...(refs.length ? { references: refs } : {}),
+            content: mapped.content,
+            references: mapped.references,
           },
         ]);
         setState("workspaces", wi, "sessions", si, "responseStatus", "idle");
-      }, 500);
-      timers.set(timerKey, timer);
-      return true;
+        setState("workspaces", wi, "sessions", si, "responseError", null);
+        return true;
+      } catch {
+        const wi = workspaceIndex(workspaceId);
+        const si =
+          wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((item) => item.id === sessionId);
+        if (wi >= 0 && si >= 0) {
+          setState("workspaces", wi, "sessions", si, "responseStatus", "idle");
+          setState("workspaces", wi, "sessions", si, "responseError", "回答生成失败，请重试。");
+        }
+        return false;
+      }
     },
     activateReference(messageId, referenceId) {
       const workspace = activeWorkspace();
@@ -370,13 +470,7 @@ export function createWorkspaceController(seed = createMockWorkspaceState()): Wo
         (item) => item.id === messageId && item.role === "assistant",
       );
       const reference = message?.references?.find((item) => item.id === referenceId);
-      const valid =
-        reference &&
-        workspace?.files.some(
-          (file) =>
-            file.id === reference.fileId &&
-            file.snippets.some((snippet) => snippet.id === reference.snippetId),
-        );
+      const valid = reference && workspace?.files.some((file) => file.id === reference.fileId);
       if (!workspace || !session || !valid) return false;
       setState("activeReference", {
         workspaceId: workspace.id,
@@ -502,10 +596,9 @@ export function createWorkspaceController(seed = createMockWorkspaceState()): Wo
         sizeBytes: upload.sizeBytes,
         category: upload.metadata.category,
         path: upload.metadata.path,
-        tags: upload.metadata.tags,
+        document: { sections: [] },
         status: "ready",
         statusDetail: upload.metadata.summary || "已建立索引",
-        snippets: [],
       });
       setState("sidebarView", "files");
       return fileId;
@@ -562,6 +655,8 @@ export function createWorkspaceController(seed = createMockWorkspaceState()): Wo
     dispose() {
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
+      documentRequests.clear();
+      documentStates.clear();
     },
   };
   return controller;

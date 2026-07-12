@@ -12,7 +12,7 @@ describe("HomePage", () => {
     ));
 
     expect(screen.getByRole("button", { name: "资料与会话" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "本周检索编排总结" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "ZooKeeper 阅读" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "发送" })).toBeTruthy();
   });
 });
