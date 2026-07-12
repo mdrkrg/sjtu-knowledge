@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
+import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
-import uvicorn
-
 from mock_document import ZK_SECTIONS
+from pydantic import BaseModel, Field
 
 
 class DocumentSection(BaseModel):
@@ -107,16 +106,21 @@ def post_chat(request: ChatRequest) -> ChatResponse:
         id="zookeeper-answer-1",
         role="assistant",
         parts=[
-            TextAnswerPart(type="text", text="ZooKeeper is described in the supplied paper as a coordination service. "),
+            TextAnswerPart(
+                type="text",
+                text="ZooKeeper is described in the supplied paper as a coordination service. ",
+            ),
             ClaimAnswerPart(
                 type="claim",
-                text="It provides a simple, high-performance kernel for building coordination primitives in distributed applications.",
+                text="It provides a simple, high-performance kernel for"
+                "building coordination primitives in distributed applications.",
                 reference_ids=["zookeeper-reference-1"],
             ),
             TextAnswerPart(type="text", text=" "),
             ClaimAnswerPart(
                 type="claim",
-                text="The introduction identifies configuration, group membership, leader election, and locks as common coordination needs.",
+                text="The introduction identifies configuration, group membership,"
+                "leader election, and locks as common coordination needs.",
                 reference_ids=["zookeeper-reference-2"],
             ),
         ],

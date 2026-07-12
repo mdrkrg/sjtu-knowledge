@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
-import re
 
 FIXTURE_PATH = Path(__file__).parent / "example" / "MinerU_markdown_zookeeper_2075550434460278784.md"
 
