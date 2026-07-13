@@ -38,30 +38,40 @@ export function ConversationPanel(props: ConversationPanelProps) {
             </span>
           </div>
           <Menu.Root>
-            <Menu.Trigger class="workspace-new-session-button" aria-label="新建 Session">
+            <Menu.Trigger
+              class="workspace-new-session-button"
+              aria-label="新建 Session"
+              disabled={workspace()?.sessionStatus === "loading"}
+            >
               <Plus size={18} />
               <span>新建 Session</span>
             </Menu.Trigger>
             <Menu.Positioner>
               <Menu.Content class="workspace-session-menu">
-                <Menu.Item value="blank" onSelect={() => props.controller.createSession("blank")}>
+                <Menu.Item
+                  value="blank"
+                  onSelect={() => void props.controller.createSession("blank")}
+                >
                   <Plus size={16} />
                   空白对话
                 </Menu.Item>
-                <Menu.Item value="quiz" onSelect={() => props.controller.createSession("quiz")}>
+                <Menu.Item
+                  value="quiz"
+                  onSelect={() => void props.controller.createSession("quiz")}
+                >
                   <ListChecks size={16} />
                   生成测验
                 </Menu.Item>
                 <Menu.Item
                   value="cheatsheet"
-                  onSelect={() => props.controller.createSession("cheatsheet")}
+                  onSelect={() => void props.controller.createSession("cheatsheet")}
                 >
                   <FileText size={16} />
                   重点速览
                 </Menu.Item>
                 <Menu.Item
                   value="crash-course"
-                  onSelect={() => props.controller.createSession("crash-course")}
+                  onSelect={() => void props.controller.createSession("crash-course")}
                 >
                   <Zap size={16} />
                   速通计划
@@ -83,7 +93,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
                   class="workspace-session-card-main"
                   type="button"
                   aria-current={item.id === workspace()?.activeSessionId ? "page" : undefined}
-                  onClick={() => props.controller.selectSession(item.id)}
+                  disabled={workspace()?.sessionStatus === "loading"}
+                  onClick={() => void props.controller.selectSession(item.id)}
                 >
                   <strong>{item.title}</strong>
                   <span>
@@ -118,6 +129,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
             )}
           </For>
         </section>
+        <Show when={workspace()?.sessionError}>
+          {(error) => <p class="px-3 text-sm text-red-600">{error()}</p>}
+        </Show>
       </header>
       <Tabs.Root
         value={props.controller.state.workspaceView}
@@ -231,7 +245,11 @@ export function ConversationPanel(props: ConversationPanelProps) {
                 variant="solid"
                 type="submit"
                 class="workspace-send-button"
-                disabled={!current().draft.trim() || current().responseStatus === "responding"}
+                disabled={
+                  !current().draft.trim() ||
+                  current().responseStatus === "responding" ||
+                  workspace()?.sessionStatus === "loading"
+                }
               >
                 <Send size={16} />
                 {current().responseStatus === "responding" ? "回复中" : "发送"}

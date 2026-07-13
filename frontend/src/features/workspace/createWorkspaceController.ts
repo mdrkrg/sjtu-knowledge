@@ -1,6 +1,21 @@
 import { createMemo } from "solid-js";
 import { createStore } from "solid-js/store";
-import { type ChatResponse, type DocumentResponse, fetchDocument, postChat } from "./api";
+import type {
+  ChatResponse,
+  DocumentResponse,
+  SessionDetail,
+  SessionSummary,
+  StreamHandlers,
+} from "./api";
+import {
+  createSession as createBackendSession,
+  deleteSession as deleteBackendSession,
+  fetchDocument,
+  fetchSession,
+  listSessions,
+  renameSession as renameBackendSession,
+  streamChat,
+} from "./api";
 import { createMockWorkspaceState } from "./mock-data";
 import type {
   FileId,
@@ -15,7 +30,17 @@ import type {
 
 export interface WorkspaceApiClient {
   fetchDocument(documentId: string): Promise<DocumentResponse>;
-  postChat(request: { message: string; document_ids: string[] }): Promise<ChatResponse>;
+  listSessions?(): Promise<SessionSummary[]>;
+  createSession?(request: { title?: string; workflow_id?: WorkflowId }): Promise<SessionDetail>;
+  fetchSession?(sessionId: string): Promise<SessionDetail>;
+  renameSession?(sessionId: string, title: string): Promise<SessionSummary>;
+  deleteSession?(sessionId: string): Promise<void>;
+  streamChat?(
+    sessionId: string,
+    request: { message: string; document_ids: string[] },
+    handlers: StreamHandlers,
+    signal?: AbortSignal,
+  ): Promise<void>;
 }
 
 type TimerHandle = number | NodeJS.Timeout;
@@ -37,13 +62,13 @@ export interface WorkspaceController {
     name: string,
   ): "renamed" | "empty-name" | "duplicate-name" | "name-too-long" | "not-found";
   deleteWorkspace(id: WorkspaceId): "deleted" | "last-workspace" | "not-found";
-  selectSession(id: SessionId): boolean;
-  createSession(workflowId: WorkflowId): SessionId;
+  selectSession(id: SessionId): Promise<boolean>;
+  createSession(workflowId: WorkflowId): Promise<SessionId | null>;
   renameSession(
     id: SessionId,
     title: string,
-  ): "renamed" | "empty-name" | "name-too-long" | "not-found";
-  deleteSession(id: SessionId): boolean;
+  ): Promise<"renamed" | "empty-name" | "name-too-long" | "not-found">;
+  deleteSession(id: SessionId): Promise<boolean>;
   setSidebarView(view: SidebarView): void;
   setWorkspaceView(view: WorkspaceState["workspaceView"]): void;
   setDraft(text: string): void;
@@ -72,15 +97,18 @@ const labels: Record<WorkflowId, string> = {
   cheatsheet: "Cheatsheet",
   "crash-course": "速通计划",
 };
-const starterMessages: Partial<Record<WorkflowId, string>> = {
-  quiz: "Quiz 生成已就绪。输入知识范围、题量和题型，我会生成带答案与引用的测验。",
-  cheatsheet: "Cheatsheet 已就绪。输入主题或时间范围，我会生成一页式重点摘要并附引用。",
-  "crash-course": "速通计划已就绪。输入可用时间和目标，我会按优先级生成学习路径。",
-};
 
 export function createWorkspaceController(
   seed = createMockWorkspaceState(),
-  client: WorkspaceApiClient = { fetchDocument, postChat },
+  client: WorkspaceApiClient = {
+    fetchDocument,
+    listSessions,
+    createSession: createBackendSession,
+    fetchSession,
+    renameSession: renameBackendSession,
+    deleteSession: deleteBackendSession,
+    streamChat,
+  },
 ): WorkspaceController {
   const [state, setState] = createStore(seed);
   let workspaceCounter = state.workspaces.length + 1;
@@ -139,6 +167,34 @@ export function createWorkspaceController(
       ),
     };
   };
+  const mapSession = (detail: SessionDetail, workspace: WorkspaceState["workspaces"][number]) => ({
+    id: detail.id,
+    workspaceId: workspace.id,
+    title: detail.title,
+    workflowId: detail.workflow_id,
+    draft: "",
+    responseStatus: "idle" as const,
+    responseError: null,
+    messages: detail.messages.map((message) => {
+      const mapped = mapResponse(
+        { id: message.id, role: "assistant", parts: message.parts, references: message.references },
+        workspace.id,
+        workspace.files.flatMap((file) => (file.backendDocumentId ? [file.backendDocumentId] : [])),
+      );
+      return message.role === "user"
+        ? {
+            id: message.id,
+            role: "user" as const,
+            content: message.parts.map((part) => ({ type: "text" as const, text: part.text })),
+          }
+        : {
+            id: message.id,
+            role: "assistant" as const,
+            content: mapped?.content ?? [],
+            references: mapped?.references,
+          };
+    }),
+  });
   const timers = new Map<string, TimerHandle>();
   const activeWorkspace = createMemo(() =>
     state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId),
@@ -254,82 +310,103 @@ export function createWorkspaceController(
       setState("activeReference", null);
       return "deleted";
     },
-    selectSession(id) {
+    async selectSession(id) {
       const wi = workspaceIndex(state.activeWorkspaceId);
       const si =
         wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((session) => session.id === id);
-      if (si < 0) return false;
+      if (si < 0 || !client.fetchSession) return false;
+      const previous = state.workspaces[wi].activeSessionId;
       setState("workspaces", wi, "activeSessionId", id);
+      setState("workspaces", wi, "sessionStatus", "loading");
+      setState("workspaces", wi, "sessionError", null);
       setState("activeReference", null);
-      return true;
+      try {
+        const detail = await client.fetchSession(id);
+        if (state.workspaces[wi]?.activeSessionId !== id) return false;
+        setState("workspaces", wi, "sessions", si, (session) => ({
+          ...session,
+          ...mapSession(detail, state.workspaces[wi]),
+        }));
+        setState("workspaces", wi, "sessionStatus", "idle");
+        return true;
+      } catch (error) {
+        setState("workspaces", wi, "activeSessionId", previous);
+        setState("workspaces", wi, "sessionStatus", "error");
+        setState(
+          "workspaces",
+          wi,
+          "sessionError",
+          error instanceof Error ? error.message : "加载会话失败。",
+        );
+        return false;
+      }
     },
-    createSession(workflowId) {
+    async createSession(workflowId) {
       const workspace = activeWorkspace();
-      if (!workspace) throw new Error("No active workspace");
-      const base = labels[workflowId];
-      let title = base;
-      let suffix = 2;
-      while (workspace.sessions.some((session) => session.title === title))
-        title = `${base} ${suffix++}`;
-      const id = `session-${sessionCounter++}`;
-      const starter = starterMessages[workflowId];
-      const messages = starter
-        ? [
-            {
-              id: `message-${messageCounter++}`,
-              role: "assistant" as const,
-              content: [{ type: "text" as const, text: starter }],
-            },
-          ]
-        : [];
-      const wi = workspaceIndex(workspace.id);
-      setState("workspaces", wi, "sessions", workspace.sessions.length, {
-        id,
-        workspaceId: workspace.id,
-        title,
-        workflowId,
-        messages,
-        draft: "",
-        responseStatus: "idle",
-        responseError: null,
-      });
-      setState("workspaces", wi, "activeSessionId", id);
-      setState("activeReference", null);
-      return id;
+      if (!workspace || !client.createSession) return null;
+      try {
+        const detail = await client.createSession({
+          title: labels[workflowId],
+          workflow_id: workflowId,
+        });
+        const wi = workspaceIndex(workspace.id);
+        if (wi < 0) return null;
+        setState("workspaces", wi, "sessions", (items) => [
+          ...items,
+          mapSession(detail, state.workspaces[wi]),
+        ]);
+        setState("workspaces", wi, "activeSessionId", detail.id);
+        setState("activeReference", null);
+        return detail.id;
+      } catch (error) {
+        const wi = workspaceIndex(workspace.id);
+        if (wi >= 0)
+          setState(
+            "workspaces",
+            wi,
+            "sessionError",
+            error instanceof Error ? error.message : "创建会话失败。",
+          );
+        return null;
+      }
     },
-    renameSession(id, title) {
-      const indexes = activeIndexes();
-      if (!indexes) return "not-found";
-      const si = state.workspaces[indexes.wi].sessions.findIndex((session) => session.id === id);
-      if (si < 0) return "not-found";
+    async renameSession(id, title) {
       const value = validName(title, 80);
       if (value === "") return "empty-name";
       if (!value) return "name-too-long";
-      setState("workspaces", indexes.wi, "sessions", si, "title", value);
-      return "renamed";
-    },
-    deleteSession(id) {
-      const indexes = activeIndexes();
-      if (!indexes) return false;
-      const workspace = state.workspaces[indexes.wi];
-      const si = workspace.sessions.findIndex((session) => session.id === id);
-      if (si < 0) return false;
-      clearTimer("reply", workspace.id, id);
-      const wasActive = workspace.activeSessionId === id;
-      setState("workspaces", indexes.wi, "sessions", (items) =>
-        items.filter((session) => session.id !== id),
-      );
-      if (wasActive) {
-        const sessions = state.workspaces[indexes.wi].sessions;
-        setState(
-          "workspaces",
-          indexes.wi,
-          "activeSessionId",
-          sessions[Math.min(si, sessions.length - 1)]?.id ?? null,
-        );
+      const wi = workspaceIndex(state.activeWorkspaceId);
+      const si =
+        wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((session) => session.id === id);
+      if (si < 0 || !client.renameSession) return "not-found";
+      try {
+        const summary = await client.renameSession(id, value);
+        setState("workspaces", wi, "sessions", si, "title", summary.title);
+        return "renamed";
+      } catch {
+        return "not-found";
       }
-      if (state.activeReference?.sessionId === id) setState("activeReference", null);
-      return true;
+    },
+    async deleteSession(id) {
+      const wi = workspaceIndex(state.activeWorkspaceId);
+      const si =
+        wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((session) => session.id === id);
+      if (si < 0 || !client.deleteSession) return false;
+      const workspace = state.workspaces[wi];
+      try {
+        await client.deleteSession(id);
+        const next = workspace.sessions[si + 1] ?? workspace.sessions[si - 1];
+        setState("workspaces", wi, "sessions", (items) =>
+          items.filter((session) => session.id !== id),
+        );
+        if (workspace.activeSessionId === id) {
+          if (next) await controller.selectSession(next.id);
+          else await controller.createSession("blank");
+        }
+        if (state.activeReference?.sessionId === id) setState("activeReference", null);
+        return true;
+      } catch {
+        return false;
+      }
     },
     setSidebarView(view) {
       setState("sidebarView", view);
@@ -391,7 +468,7 @@ export function createWorkspaceController(
     },
     async sendMessage() {
       const indexes = activeIndexes();
-      if (!indexes) return false;
+      if (!indexes || !client.streamChat) return false;
       const session = state.workspaces[indexes.wi].sessions[indexes.si];
       const prompt = session.draft.trim();
       if (!prompt || session.responseStatus === "responding") return false;
@@ -409,16 +486,6 @@ export function createWorkspaceController(
             .map((file) => file.backendDocumentId as string),
         ),
       ];
-      setState("workspaces", indexes.wi, "sessions", indexes.si, "messages", (messages) => [
-        ...messages,
-        {
-          id: `message-${messageCounter++}`,
-          role: "user" as const,
-          content: [{ type: "text" as const, text: prompt }],
-        },
-      ]);
-      setState("workspaces", indexes.wi, "sessions", indexes.si, "draft", "");
-      setState("workspaces", indexes.wi, "sessions", indexes.si, "responseError", null);
       if (!documentIds.length) {
         setState(
           "workspaces",
@@ -426,40 +493,96 @@ export function createWorkspaceController(
           "sessions",
           indexes.si,
           "responseError",
-          "回答生成失败，请重试。",
+          "请选择至少一个已就绪文档。",
         );
         return false;
       }
+      const temporaryId = `stream-${messageCounter++}`;
+      setState("workspaces", indexes.wi, "sessions", indexes.si, "messages", (messages) => [
+        ...messages,
+        {
+          id: `message-${messageCounter++}`,
+          role: "user" as const,
+          content: [{ type: "text" as const, text: prompt }],
+        },
+        {
+          id: temporaryId,
+          role: "assistant" as const,
+          content: [{ type: "text" as const, text: "" }],
+        },
+      ]);
+      setState("workspaces", indexes.wi, "sessions", indexes.si, "draft", "");
       setState("workspaces", indexes.wi, "sessions", indexes.si, "responseStatus", "responding");
+      setState("workspaces", indexes.wi, "sessions", indexes.si, "responseError", null);
+      let completed = false;
+      const current = () => {
+        const wi = workspaceIndex(workspaceId);
+        const si =
+          wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((item) => item.id === sessionId);
+        return wi >= 0 && si >= 0 ? { wi, si } : undefined;
+      };
       try {
-        const mapped = mapResponse(
-          await client.postChat({ message: prompt, document_ids: documentIds }),
-          workspaceId,
-          documentIds,
-        );
-        const wi = workspaceIndex(workspaceId);
-        const si =
-          wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((item) => item.id === sessionId);
-        if (wi < 0 || si < 0 || !mapped) throw new Error("Invalid chat response");
-        setState("workspaces", wi, "sessions", si, "messages", (messages) => [
-          ...messages,
+        await client.streamChat(
+          sessionId,
+          { message: prompt, document_ids: documentIds },
           {
-            id: `message-${messageCounter++}`,
-            role: "assistant" as const,
-            content: mapped.content,
-            references: mapped.references,
+            start: () => undefined,
+            delta: ({ text }) => {
+              const active = current();
+              if (!active) return;
+              setState("workspaces", active.wi, "sessions", active.si, "messages", (messages) =>
+                messages.map((message) =>
+                  message.id === temporaryId
+                    ? {
+                        ...message,
+                        content: [{ type: "text" as const, text: message.content[0]?.text + text }],
+                      }
+                    : message,
+                ),
+              );
+            },
+            complete: (response) => {
+              const active = current();
+              const mapped = mapResponse(response, workspaceId, documentIds);
+              if (!active || !mapped) return;
+              completed = true;
+              setState("workspaces", active.wi, "sessions", active.si, "messages", (messages) =>
+                messages.map((message) =>
+                  message.id === temporaryId
+                    ? {
+                        id: response.id,
+                        role: "assistant" as const,
+                        content: mapped.content,
+                        references: mapped.references,
+                      }
+                    : message,
+                ),
+              );
+            },
+            error: ({ detail }) => {
+              throw new Error(detail);
+            },
           },
-        ]);
-        setState("workspaces", wi, "sessions", si, "responseStatus", "idle");
-        setState("workspaces", wi, "sessions", si, "responseError", null);
-        return true;
-      } catch {
-        const wi = workspaceIndex(workspaceId);
-        const si =
-          wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((item) => item.id === sessionId);
-        if (wi >= 0 && si >= 0) {
-          setState("workspaces", wi, "sessions", si, "responseStatus", "idle");
-          setState("workspaces", wi, "sessions", si, "responseError", "回答生成失败，请重试。");
+        );
+        const active = current();
+        if (active)
+          setState("workspaces", active.wi, "sessions", active.si, "responseStatus", "idle");
+        return completed;
+      } catch (error) {
+        const active = current();
+        if (active) {
+          setState("workspaces", active.wi, "sessions", active.si, "messages", (messages) =>
+            messages.filter((message) => message.id !== temporaryId),
+          );
+          setState("workspaces", active.wi, "sessions", active.si, "responseStatus", "idle");
+          setState(
+            "workspaces",
+            active.wi,
+            "sessions",
+            active.si,
+            "responseError",
+            error instanceof Error ? error.message : "回答生成失败，请重试。",
+          );
         }
         return false;
       }
@@ -660,5 +783,39 @@ export function createWorkspaceController(
       documentStates.clear();
     },
   };
+  void (async () => {
+    const workspace = state.workspaces[0];
+    if (!workspace || workspace.sessions.length || !client.listSessions || !client.createSession)
+      return;
+    try {
+      const summaries = await client.listSessions();
+      const details = summaries.length
+        ? await Promise.all(summaries.map((summary) => client.fetchSession?.(summary.id)))
+        : [await client.createSession({ workflow_id: "blank" })];
+      const valid = details.filter((detail): detail is SessionDetail => Boolean(detail));
+      if (!valid.length) return;
+      const wi = workspaceIndex(workspace.id);
+      if (wi < 0) return;
+      setState(
+        "workspaces",
+        wi,
+        "sessions",
+        valid.map((detail) => mapSession(detail, state.workspaces[wi])),
+      );
+      setState("workspaces", wi, "activeSessionId", valid[0].id);
+      setState("workspaces", wi, "sessionStatus", "idle");
+    } catch (error) {
+      const wi = workspaceIndex(workspace.id);
+      if (wi >= 0) {
+        setState("workspaces", wi, "sessionStatus", "error");
+        setState(
+          "workspaces",
+          wi,
+          "sessionError",
+          error instanceof Error ? error.message : "加载会话失败。",
+        );
+      }
+    }
+  })();
   return controller;
 }

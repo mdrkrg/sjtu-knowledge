@@ -5,5 +5,6 @@ sync:
 frontend arg:
     pnpm --filter sjtu-knowledge-base-frontend dev {{ arg }}
 
+[working-directory("apps/backend")]
 backend:
-    uv run --project unicorn apps/backend/main.py
+    uv run main.py --reload

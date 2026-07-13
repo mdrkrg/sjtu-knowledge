@@ -8,6 +8,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+  "ipdb>=0.13.13",
   "ruff>=0.15.21",
 ]
 

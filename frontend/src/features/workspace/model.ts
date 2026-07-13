@@ -83,6 +83,8 @@ export interface Workspace {
   referencedFileIds: FileId[];
   sessions: Session[];
   activeSessionId: SessionId | null;
+  sessionStatus: "loading" | "idle" | "error";
+  sessionError: string | null;
   boardColumns: { title: string; cards: string[] }[];
   mapNodes: { title: string; detail?: string }[];
   uploads: UploadItem[];

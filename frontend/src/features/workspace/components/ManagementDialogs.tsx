@@ -57,15 +57,15 @@ export function ManagementDialogs(props: ManagementDialogsProps) {
       props.close();
     }
   };
-  const submitSession = () => {
+  const submitSession = async () => {
     const session = props.sessionAction;
     if (!session) return;
     if (session.action === "delete") {
-      props.controller.deleteSession(session.id);
-      props.close();
+      if (await props.controller.deleteSession(session.id)) props.close();
+      else setError("删除会话失败");
       return;
     }
-    const result = props.controller.renameSession(session.id, name());
+    const result = await props.controller.renameSession(session.id, name());
     if (result === "renamed") return props.close();
     setError(result === "empty-name" ? "请输入会话名称" : "会话名称最多 80 个字符");
   };
