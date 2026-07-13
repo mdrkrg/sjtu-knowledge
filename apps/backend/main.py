@@ -27,11 +27,26 @@ class ChatRequest(BaseModel):
     document_ids: Annotated[list[str], Field(min_length=1)]
 
 
+class EvidenceSpan(BaseModel):
+    start: int
+    end: int
+    text: str
+
+
 class SourceReference(BaseModel):
     id: str
     ordinal: int
     document_id: str
     section_id: str
+    evidence: EvidenceSpan
+
+
+def sentence_evidence(section_id: str, sentence: str) -> EvidenceSpan:
+    section = next(section for section in ZK_SECTIONS if section.id == section_id)
+    start = section.markdown.find(sentence)
+    if start < 0:
+        raise RuntimeError(f"Mock evidence sentence not found in section: {section_id}")
+    return EvidenceSpan(start=start, end=start + len(sentence), text=sentence)
 
 
 class TextAnswerPart(BaseModel):
@@ -88,18 +103,31 @@ def post_chat(request: ChatRequest) -> ChatResponse:
         get_document(document_id)
 
     document_id = request.document_ids[0]
+    abstract_sentence = (
+        "Since ZooKeeper is part of critical infrastructure, ZooKeeper aims to provide "
+        "a simple and high performance kernel for building more complex coordination "
+        "primitives at the client."
+    )
+    introduction_sentence = (
+        "Group membership and leader election are also common in distributed systems: "
+        "often processes need to know which other processes are alive and what those "
+        "processes are in charge of."
+    )
+
     references = [
         SourceReference(
             id="zookeeper-reference-1",
             ordinal=1,
             document_id=document_id,
             section_id="zookeeper-abstract",
+            evidence=sentence_evidence("zookeeper-abstract", abstract_sentence),
         ),
         SourceReference(
             id="zookeeper-reference-2",
             ordinal=2,
             document_id=document_id,
             section_id="zookeeper-1-introduction",
+            evidence=sentence_evidence("zookeeper-1-introduction", introduction_sentence),
         ),
     ]
     return ChatResponse(

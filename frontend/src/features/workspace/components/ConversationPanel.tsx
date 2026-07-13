@@ -1,5 +1,5 @@
 import { Menu, Tabs } from "@ark-ui/solid";
-import { BookOpen, FileText, ListChecks, Plus, Send, Zap } from "lucide-solid";
+import { BookOpen, FileText, ListChecks, MoreHorizontal, Plus, Send, Zap } from "lucide-solid";
 import { For, Show } from "solid-js";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
@@ -9,9 +9,9 @@ interface ConversationPanelProps {
   composerRef(element: HTMLTextAreaElement): void;
   claimRef(id: string, element: HTMLButtonElement | undefined): void;
   messageRef(id: string, element: HTMLElement | undefined): void;
+  onSessionManage(action: "rename" | "delete", id: string): void;
   onClaim(messageId: string, referenceId: string): void;
 }
-
 export function ConversationPanel(props: ConversationPanelProps) {
   const workspace = () => props.controller.activeWorkspace();
   const session = () => props.controller.activeSession();
@@ -21,23 +21,32 @@ export function ConversationPanel(props: ConversationPanelProps) {
   };
   return (
     <div class="min-h-0 flex flex-1 flex-col">
-      <header class="border-b border-slate-200 p-4">
+      <header class="workspace-conversation-header">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <p class="workspace-eyebrow">当前会话</p>
+            <div class="flex items-center gap-2">
+              <p class="workspace-eyebrow">当前会话</p>
+              <span class="workspace-session-workflow">{session()?.workflowId ?? "blank"}</span>
+            </div>
             <h2 class="mt-1 truncate text-lg font-semibold">
               {session()?.title ?? "开始一个新会话"}
             </h2>
+            <span class="mt-2 flex items-center text-xs text-slate-500">
+              <BookOpen size={14} class="mr-1" />
+              引用中 {workspace()?.referencedFileIds.length ?? 0}/
+              {workspace()?.files.filter((file) => file.status === "ready").length ?? 0}
+            </span>
           </div>
           <Menu.Root>
-            <Menu.Trigger class="workspace-new-session-trigger" aria-label="新建会话">
+            <Menu.Trigger class="workspace-new-session-button" aria-label="新建 Session">
               <Plus size={18} />
+              <span>新建 Session</span>
             </Menu.Trigger>
             <Menu.Positioner>
               <Menu.Content class="workspace-session-menu">
                 <Menu.Item value="blank" onSelect={() => props.controller.createSession("blank")}>
                   <Plus size={16} />
-                  新会话
+                  空白对话
                 </Menu.Item>
                 <Menu.Item value="quiz" onSelect={() => props.controller.createSession("quiz")}>
                   <ListChecks size={16} />
@@ -61,13 +70,54 @@ export function ConversationPanel(props: ConversationPanelProps) {
             </Menu.Positioner>
           </Menu.Root>
         </div>
-        <div class="mt-3 flex flex-wrap gap-2">
-          <span class="flex items-center text-xs text-slate-500">
-            <BookOpen size={14} class="mr-1" />
-            引用中 {workspace()?.referencedFileIds.length ?? 0}/
-            {workspace()?.files.filter((file) => file.status === "ready").length ?? 0}
-          </span>
-        </div>
+        <section class="workspace-session-strip" aria-labelledby="workspace-session-list-heading">
+          <h3 id="workspace-session-list-heading" class="sr-only">
+            当前工作区会话
+          </h3>
+          <For each={workspace()?.sessions ?? []}>
+            {(item) => (
+              <article
+                class={`workspace-session-card ${item.id === workspace()?.activeSessionId ? "workspace-session-card-active" : ""}`}
+              >
+                <button
+                  class="workspace-session-card-main"
+                  type="button"
+                  aria-current={item.id === workspace()?.activeSessionId ? "page" : undefined}
+                  onClick={() => props.controller.selectSession(item.id)}
+                >
+                  <strong>{item.title}</strong>
+                  <span>
+                    {item.messages.length} 条消息 · {item.workflowId}
+                  </span>
+                </button>
+                <Menu.Root>
+                  <Menu.Trigger
+                    class="workspace-session-card-menu"
+                    aria-label={`管理 ${item.title}`}
+                  >
+                    <MoreHorizontal size={16} />
+                  </Menu.Trigger>
+                  <Menu.Positioner>
+                    <Menu.Content class="workspace-session-menu">
+                      <Menu.Item
+                        value="rename"
+                        onSelect={() => props.onSessionManage("rename", item.id)}
+                      >
+                        重命名
+                      </Menu.Item>
+                      <Menu.Item
+                        value="delete"
+                        onSelect={() => props.onSessionManage("delete", item.id)}
+                      >
+                        删除
+                      </Menu.Item>
+                    </Menu.Content>
+                  </Menu.Positioner>
+                </Menu.Root>
+              </article>
+            )}
+          </For>
+        </section>
       </header>
       <Tabs.Root
         value={props.controller.state.workspaceView}
@@ -117,18 +167,22 @@ export function ConversationPanel(props: ConversationPanelProps) {
                                       )
                                       .find(Boolean);
                                     return reference ? (
-                                      <button
-                                        ref={(element) => props.claimRef(reference.id, element)}
-                                        type="button"
-                                        class={`workspace-claim ${part.referenceIds.includes(props.controller.state.activeReference?.referenceId ?? "") ? "workspace-claim-active" : ""}`}
-                                        aria-label={`查看来源：${part.text}`}
-                                        aria-pressed={part.referenceIds.includes(
-                                          props.controller.state.activeReference?.referenceId ?? "",
-                                        )}
-                                        onClick={() => props.onClaim(message.id, reference.id)}
-                                      >
+                                      <>
                                         {part.text}
-                                      </button>
+                                        <button
+                                          ref={(element) => props.claimRef(reference.id, element)}
+                                          type="button"
+                                          class={`workspace-citation ${part.referenceIds.includes(props.controller.state.activeReference?.referenceId ?? "") ? "workspace-citation-active" : ""}`}
+                                          aria-label={`查看引用 ${reference.ordinal}：${part.text}`}
+                                          aria-pressed={part.referenceIds.includes(
+                                            props.controller.state.activeReference?.referenceId ??
+                                              "",
+                                          )}
+                                          onClick={() => props.onClaim(message.id, reference.id)}
+                                        >
+                                          {reference.ordinal}
+                                        </button>
+                                      </>
                                     ) : (
                                       part.text
                                     );

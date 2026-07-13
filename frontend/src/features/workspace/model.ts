@@ -11,11 +11,18 @@ export type WorkflowId = "blank" | "quiz" | "cheatsheet" | "crash-course";
 export type FileStatus = "ready" | "processing" | "failed" | "soft-deleted";
 export type UploadStatus = "processing" | "review" | "indexed";
 
+export interface EvidenceSpan {
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface ChatReference {
   id: ReferenceId;
   ordinal: number;
   fileId: FileId;
   sectionId: string;
+  evidence: EvidenceSpan;
 }
 
 export type MessagePart =

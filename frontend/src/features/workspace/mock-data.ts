@@ -50,12 +50,22 @@ export function createMockWorkspaceState(): WorkspaceState {
                     ordinal: 1,
                     fileId: "file-zookeeper",
                     sectionId: "zookeeper-abstract",
+                    evidence: {
+                      start: 124,
+                      end: 279,
+                      text: "Since ZooKeeper is part of critical infrastructure, ZooKeeper aims to provide a simple and high performance kernel for building more complex coordination primitives at the client.",
+                    },
                   },
                   {
                     id: "zookeeper-reference-2",
                     ordinal: 2,
                     fileId: "file-zookeeper",
                     sectionId: "zookeeper-1-introduction",
+                    evidence: {
+                      start: 170,
+                      end: 338,
+                      text: "Group membership and leader election are also common in distributed systems: often processes need to know which other processes are alive and what those processes are in charge of.",
+                    },
                   },
                 ],
                 content: [

@@ -18,11 +18,18 @@ export interface ChatRequest {
   document_ids: string[];
 }
 
+export interface EvidenceSpan {
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface SourceReference {
   id: string;
   ordinal: number;
   document_id: string;
   section_id: string;
+  evidence: EvidenceSpan;
 }
 
 export type AnswerPart =

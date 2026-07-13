@@ -42,7 +42,13 @@ const chatResponse = {
   id: "answer",
   role: "assistant",
   references: [
-    { id: "ref-1", ordinal: 1, document_id: "zookeeper", section_id: "zookeeper-abstract" },
+    {
+      id: "ref-1",
+      ordinal: 1,
+      document_id: "zookeeper",
+      section_id: "zookeeper-abstract",
+      evidence: { start: 12, end: 42, text: "ZooKeeper coordinates systems." },
+    },
   ],
   parts: [
     { type: "text", text: "Answer: " },
@@ -57,7 +63,7 @@ afterEach(() => {
 });
 
 describe("WorkspacePage", () => {
-  it("loads, highlights, and centers a source after clicking a marked claim", async () => {
+  it("renders citation footnotes and scrolls to the highlighted evidence sentence", async () => {
     const fetchMock = vi.fn(
       async (input: RequestInfo | URL) =>
         new Response(
@@ -73,11 +79,22 @@ describe("WorkspacePage", () => {
         <Route path="/" component={WorkspacePage} />
       </Router>
     ));
-    fireEvent.click(screen.getByRole("button", { name: /查看来源：It provides/ }));
+    fireEvent.input(screen.getByRole("textbox", { name: "消息内容" }), {
+      target: { value: "What is ZooKeeper?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    const citation = await screen.findByRole("button", {
+      name: "查看引用 1：ZooKeeper coordinates systems.",
+    });
+    expect(citation.textContent).toBe("1");
+    fireEvent.click(citation);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Abstract" })).toBeTruthy());
     const source = screen.getByRole("heading", { name: "Abstract" }).closest("article");
+    const highlightedSentence = source?.querySelector("mark");
     expect(source?.classList).toContain("workspace-highlight");
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "smooth" });
+    expect(highlightedSentence?.textContent).toBe("ZooKeeper coordinates systems.");
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "center", behavior: "smooth" });
+    expect(scrollIntoView.mock.instances.at(-1)).toBe(highlightedSentence);
   });
 
   it("sends backend chat answers as marked claims", async () => {
@@ -102,7 +119,7 @@ describe("WorkspacePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "查看来源：ZooKeeper coordinates systems." }),
+        screen.getByRole("button", { name: "查看引用 1：ZooKeeper coordinates systems." }),
       ).toBeTruthy(),
     );
   });

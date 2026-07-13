@@ -48,6 +48,14 @@ def test_chat_validates_shape_and_returns_resolvable_evidence():
         for reference_id in claim["reference_ids"]:
             assert reference_id in references
             assert references[reference_id]["section_id"] in sections
+            evidence = references[reference_id]["evidence"]
+            section = next(
+                section
+                for section in client.get("/api/documents/zookeeper").json()["sections"]
+                if section["id"] == references[reference_id]["section_id"]
+            )
+            assert section["markdown"][evidence["start"] : evidence["end"]] == evidence["text"]
+            assert evidence["text"] != claim["text"]
 
     missing = client.post(
         "/api/chat",

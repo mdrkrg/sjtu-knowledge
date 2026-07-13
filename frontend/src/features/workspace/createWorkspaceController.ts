@@ -117,6 +117,7 @@ export function createWorkspaceController(
             ordinal: reference.ordinal,
             fileId: file.id,
             sectionId: reference.section_id,
+            evidence: reference.evidence,
           }
         : undefined;
     });

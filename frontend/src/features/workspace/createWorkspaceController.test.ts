@@ -24,7 +24,13 @@ const response: ChatResponse = {
   id: "answer",
   role: "assistant",
   references: [
-    { id: "ref-1", ordinal: 1, document_id: "zookeeper", section_id: "zookeeper-abstract" },
+    {
+      id: "ref-1",
+      ordinal: 1,
+      document_id: "zookeeper",
+      section_id: "zookeeper-abstract",
+      evidence: { start: 12, end: 42, text: "ZooKeeper coordinates systems." },
+    },
   ],
   parts: [
     { type: "text", text: "Answer: " },
@@ -87,7 +93,13 @@ describe("createWorkspaceController", () => {
       referenceIds: ["ref-1"],
     });
     expect(answer?.references).toEqual([
-      { id: "ref-1", ordinal: 1, fileId: "file-zookeeper", sectionId: "zookeeper-abstract" },
+      {
+        id: "ref-1",
+        ordinal: 1,
+        fileId: "file-zookeeper",
+        sectionId: "zookeeper-abstract",
+        evidence: { start: 12, end: 42, text: "ZooKeeper coordinates systems." },
+      },
     ]);
   });
 

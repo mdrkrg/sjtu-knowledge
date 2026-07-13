@@ -17,7 +17,6 @@ export function WorkspacePage() {
   const [evidenceOpen, setEvidenceOpen] = createSignal(false);
   const [documentRevision, setDocumentRevision] = createSignal(0);
   const [fileSearch, setFileSearch] = createSignal("");
-  const [sessionSearch, setSessionSearch] = createSignal("");
   const [uploadErrors, setUploadErrors] = createSignal<
     { name: string; reason: "unsupported-type" | "duplicate" }[]
   >([]);
@@ -28,9 +27,8 @@ export function WorkspacePage() {
     action: "rename" | "delete";
     id: string;
   } | null>(null);
-  const [announcement, setAnnouncement] = createSignal("");
   const claimElements = new Map<string, HTMLButtonElement>();
-  const sectionElements = new Map<string, HTMLElement>();
+  const evidenceElements = new Map<string, HTMLElement>();
   const messageElements = new Map<string, HTMLElement>();
   let mediaQuery: MediaQueryList | undefined;
   const behavior = () =>
@@ -65,8 +63,8 @@ export function WorkspacePage() {
       return;
     }
     queueMicrotask(() =>
-      sectionElements
-        .get(`${file.id}:${reference.sectionId}`)
+      evidenceElements
+        .get(`${active.messageId}:${active.referenceId}`)
         ?.scrollIntoView({ block: "center", behavior: behavior() }),
     );
   });
@@ -74,27 +72,19 @@ export function WorkspacePage() {
     <LibraryPanel
       controller={controller}
       fileSearch={fileSearch()}
-      sessionSearch={sessionSearch()}
       uploadErrors={uploadErrors()}
       setFileSearch={setFileSearch}
-      setSessionSearch={setSessionSearch}
       setUploadErrors={setUploadErrors}
       onManage={setWorkspaceAction}
-      onSessionManage={(action, id) => setSessionAction({ action, id })}
-      onSessionSelected={() => {
-        setLibraryOpen(false);
-        setAnnouncement("已切换会话");
-      }}
     />
   );
   const evidence = (
     <EvidencePanel
       controller={controller}
-      sectionRef={(key, element) => {
-        if (element) sectionElements.set(key, element);
-        else sectionElements.delete(key);
+      evidenceRef={(key, element) => {
+        if (element) evidenceElements.set(key, element);
+        else evidenceElements.delete(key);
       }}
-      onMounted={() => setDocumentRevision((value) => value + 1)}
       onSection={(messageId, referenceId) => {
         if (controller.activateReference(messageId, referenceId))
           messageElements
@@ -115,6 +105,7 @@ export function WorkspacePage() {
         if (element) messageElements.set(id, element);
         else messageElements.delete(id);
       }}
+      onSessionManage={(action, id) => setSessionAction({ action, id })}
       onClaim={(messageId, referenceId) => {
         if (controller.activateReference(messageId, referenceId) && !isDesktop())
           setEvidenceOpen(true);
@@ -184,6 +175,9 @@ export function WorkspacePage() {
             {evidence}
           </Show>
         }
+        syncStatus={controller.activeWorkspace()?.syncStatus ?? "idle"}
+        syncLabel={controller.activeWorkspace()?.lastSyncedLabel ?? "未同步"}
+        onSync={() => controller.syncWorkspace()}
       />
       <Show when={!isDesktop()}>
         {drawer("left", libraryOpen(), setLibraryOpen, "资料与会话", library)}
@@ -198,9 +192,6 @@ export function WorkspacePage() {
           setSessionAction(null);
         }}
       />
-      <div class="sr-only" aria-live="polite">
-        {announcement()}
-      </div>
     </>
   );
 }

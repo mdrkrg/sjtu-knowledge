@@ -3,9 +3,37 @@ import type { WorkspaceController } from "../createWorkspaceController";
 
 interface EvidencePanelProps {
   controller: WorkspaceController;
-  sectionRef(key: string, element: HTMLElement | undefined): void;
+  evidenceRef(key: string, element: HTMLElement | undefined): void;
   onSection(messageId: string, referenceId: string): void;
-  onMounted(): void;
+}
+
+function renderSectionMarkdown(
+  markdown: string,
+  evidence: { start: number; end: number; text: string } | undefined,
+  evidenceKey: string,
+  evidenceRef: EvidencePanelProps["evidenceRef"],
+) {
+  const start =
+    evidence && markdown.slice(evidence.start, evidence.end) === evidence.text
+      ? evidence.start
+      : evidence
+        ? markdown.indexOf(evidence.text)
+        : -1;
+  const end = start >= 0 ? start + (evidence?.text.length ?? 0) : -1;
+  if (!evidence || start < 0 || end > markdown.length || markdown.indexOf(evidence.text, end) >= 0)
+    return markdown;
+  return (
+    <>
+      {markdown.slice(0, start)}
+      <mark
+        ref={(element) => evidenceRef(evidenceKey, element)}
+        class="workspace-evidence-highlight"
+      >
+        {evidence.text}
+      </mark>
+      {markdown.slice(end)}
+    </>
+  );
 }
 
 export function EvidencePanel(props: EvidencePanelProps) {
@@ -105,12 +133,14 @@ export function EvidencePanel(props: EvidencePanelProps) {
                           const highlighted = () =>
                             activeReference()?.fileId === file.id &&
                             activeReference()?.sectionId === section.id;
+                          const activeEvidence = () =>
+                            highlighted() ? activeReference()?.evidence : undefined;
+                          const evidenceKey = () => {
+                            const active = props.controller.state.activeReference;
+                            return active ? `${active.messageId}:${active.referenceId}` : "";
+                          };
                           return (
                             <article
-                              ref={(element) => {
-                                props.sectionRef(`${file.id}:${section.id}`, element);
-                                props.onMounted();
-                              }}
                               class={`workspace-source-section ${highlighted() ? "workspace-highlight" : ""}`}
                             >
                               <button
@@ -122,7 +152,14 @@ export function EvidencePanel(props: EvidencePanelProps) {
                                 }}
                               >
                                 <h3>{section.heading}</h3>
-                                <pre>{section.markdown}</pre>
+                                <pre>
+                                  {renderSectionMarkdown(
+                                    section.markdown,
+                                    activeEvidence(),
+                                    evidenceKey(),
+                                    props.evidenceRef,
+                                  )}
+                                </pre>
                               </button>
                             </article>
                           );

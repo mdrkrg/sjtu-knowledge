@@ -1,5 +1,5 @@
 import { FileUpload, Tabs } from "@ark-ui/solid";
-import { FileUp, Pencil, RotateCw, Trash2, Upload } from "lucide-solid";
+import { CheckSquare, FileUp, FolderPlus, RotateCw, Trash2, Upload, X } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
@@ -8,14 +8,10 @@ import type { UploadMetadataPatch } from "../model";
 interface LibraryPanelProps {
   controller: WorkspaceController;
   fileSearch: string;
-  sessionSearch: string;
   uploadErrors: { name: string; reason: "unsupported-type" | "duplicate" }[];
   setFileSearch(value: string): void;
-  setSessionSearch(value: string): void;
   setUploadErrors(errors: { name: string; reason: "unsupported-type" | "duplicate" }[]): void;
   onManage(action: "create" | "rename" | "delete"): void;
-  onSessionManage(action: "rename" | "delete", id: string): void;
-  onSessionSelected(): void;
 }
 
 export function LibraryPanel(props: LibraryPanelProps) {
@@ -28,23 +24,29 @@ export function LibraryPanel(props: LibraryPanelProps) {
         .toLowerCase()
         .includes(props.fileSearch.toLowerCase()),
     ) ?? [];
-  const sessions = () =>
-    workspace()?.sessions.filter((session) =>
-      [session.title, session.workflowId]
-        .join(" ")
-        .toLowerCase()
-        .includes(props.sessionSearch.toLowerCase()),
-    ) ?? [];
   const updateMetadata = (id: string, patch: UploadMetadataPatch) =>
     props.controller.updateUploadMetadata(id, patch);
 
   return (
     <aside class="workspace-card min-h-0 flex flex-col">
-      <header class="border-b border-slate-200 p-4">
-        <p class="workspace-eyebrow">知识工作区</p>
-        <div class="mt-1 flex items-center justify-between gap-3">
-          <h1 class="text-base font-semibold">资料库</h1>
-          <span class="workspace-status">已连接</span>
+      <header class="workspace-library-header">
+        <div class="workspace-panel-title">
+          <h2>左侧工作区</h2>
+          <div class="workspace-panel-actions">
+            <Button variant="outline" size="sm" onClick={() => props.onManage("create")}>
+              <FolderPlus size={16} />
+              新建工作区
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label="上传资料"
+              aria-expanded={uploadOpen()}
+              onClick={() => setUploadOpen(!uploadOpen())}
+            >
+              <FileUp size={16} />
+            </Button>
+          </div>
         </div>
         <label class="mt-3 block text-xs font-medium" for="workspace-select">
           工作区
@@ -56,123 +58,137 @@ export function LibraryPanel(props: LibraryPanelProps) {
           onChange={(event) => {
             props.controller.selectWorkspace(event.currentTarget.value);
             props.setFileSearch("");
-            props.setSessionSearch("");
           }}
         >
           <For each={props.controller.state.workspaces}>
             {(item) => <option value={item.id}>{item.name}</option>}
           </For>
         </select>
-        <div class="mt-3 flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            loading={workspace()?.syncStatus === "syncing"}
-            onClick={() => props.controller.syncWorkspace()}
-          >
-            同步
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => props.onManage("create")}>
-            新建工作区
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => props.onManage("rename")}>
-            重命名
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            aria-description={
-              props.controller.state.workspaces.length === 1 ? "至少保留一个工作区" : undefined
-            }
-            disabled={props.controller.state.workspaces.length === 1}
-            onClick={() => props.onManage("delete")}
-          >
-            删除
-          </Button>
+        <div class="mt-3 flex items-center justify-between gap-2">
+          <div class="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => props.onManage("rename")}>
+              重命名
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-description={
+                props.controller.state.workspaces.length === 1 ? "至少保留一个工作区" : undefined
+              }
+              disabled={props.controller.state.workspaces.length === 1}
+              onClick={() => props.onManage("delete")}
+            >
+              删除
+            </Button>
+          </div>
+          <span class="workspace-status">已连接</span>
         </div>
-        <p class="mt-2 text-xs text-slate-500">{workspace()?.lastSyncedLabel}</p>
-        <Show when={props.controller.state.workspaces.length === 1}>
-          <p class="mt-1 text-xs text-slate-500">至少保留一个工作区</p>
-        </Show>
       </header>
-      <Tabs.Root
-        value={props.controller.state.sidebarView}
-        onValueChange={(details) =>
-          props.controller.setSidebarView(details.value as "files" | "sessions")
-        }
-        class="min-h-0 flex flex-1 flex-col"
-      >
-        <Tabs.List class="m-3 grid grid-cols-2 rounded-lg bg-slate-100 p-1">
+      <Show when={uploadOpen()}>
+        <section class="workspace-upload-panel" aria-label="批量导入">
+          <div class="workspace-panel-title">
+            <div>
+              <h3>批量导入</h3>
+              <p>多文件上传到当前工作区</p>
+            </div>
+            <Button
+              variant="plain"
+              size="sm"
+              aria-label="关闭上传"
+              onClick={() => setUploadOpen(false)}
+            >
+              <X size={16} />
+            </Button>
+          </div>
+          <FileUpload.Root
+            maxFiles={20}
+            accept={{
+              "application/pdf": [".pdf"],
+              "application/vnd.ms-powerpoint": [".ppt"],
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation": [
+                ".pptx",
+              ],
+              "application/msword": [".doc"],
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
+              "text/markdown": [".md"],
+            }}
+            onFileAccept={(details) =>
+              props.setUploadErrors(props.controller.addUploads(details.files).rejected)
+            }
+          >
+            <FileUpload.Dropzone class="workspace-dropzone">
+              <FileUpload.HiddenInput />
+              <Upload size={20} />
+              <p class="font-medium">选择文件或拖拽到此处</p>
+              <p class="text-xs text-slate-500">PDF · PPT · PPTX · DOC · DOCX · Markdown</p>
+              <FileUpload.Trigger class="workspace-trigger">选择文件</FileUpload.Trigger>
+            </FileUpload.Dropzone>
+          </FileUpload.Root>
+          <Show when={props.uploadErrors.length}>
+            <ul role="alert" class="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">
+              <For each={props.uploadErrors}>
+                {(error) => (
+                  <li>
+                    {error.name}：
+                    {error.reason === "duplicate" ? "文件已在上传队列中" : "不支持的文件类型"}
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+        </section>
+      </Show>
+      <Tabs.Root value="files" class="min-h-0 flex flex-1 flex-col">
+        <Tabs.List class="m-3 grid grid-cols-1 rounded-lg bg-slate-100 p-1">
           <Tabs.Trigger class="workspace-tab" value="files">
             文件
-          </Tabs.Trigger>
-          <Tabs.Trigger class="workspace-tab" value="sessions">
-            会话
           </Tabs.Trigger>
         </Tabs.List>
         <div class="min-h-0 flex-1 overflow-y-auto p-3 pt-0">
           <Tabs.Content value="files" class="space-y-3">
-            <div class="flex gap-2">
-              <input
-                id="file-search"
-                class="workspace-input workspace-file-search"
-                aria-label="搜索文件"
-                value={props.fileSearch}
-                placeholder="搜索标题、标签、类型"
-                onInput={(event) => props.setFileSearch(event.currentTarget.value)}
-              />
-              <Button
-                variant="solid"
-                class="workspace-action-primary workspace-upload-button"
-                aria-expanded={uploadOpen()}
-                onClick={() => setUploadOpen(!uploadOpen())}
-              >
-                <FileUp size={16} />
-                上传
-              </Button>
-            </div>
-            <Show when={uploadOpen()}>
-              <section class="workspace-upload-panel space-y-3" aria-label="上传文件">
-                <FileUpload.Root
-                  maxFiles={20}
-                  accept={{
-                    "application/pdf": [".pdf"],
-                    "application/vnd.ms-powerpoint": [".ppt"],
-                    "application/vnd.openxmlformats-officedocument.presentationml.presentation": [
-                      ".pptx",
-                    ],
-                    "application/msword": [".doc"],
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
-                      ".docx",
-                    ],
-                    "text/markdown": [".md"],
+            <div class="workspace-file-tools">
+              <div>
+                <h3>显示 {files().length} 个文件</h3>
+                <p>当前工作区资料</p>
+              </div>
+              <div class="workspace-panel-actions">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label="勾选显示项"
+                  onClick={() => {
+                    for (const file of files()) {
+                      if (
+                        file.status === "ready" &&
+                        !workspace()?.referencedFileIds.includes(file.id)
+                      )
+                        props.controller.toggleFileReference(file.id);
+                    }
                   }}
-                  onFileAccept={(details) =>
-                    props.setUploadErrors(props.controller.addUploads(details.files).rejected)
-                  }
                 >
-                  <FileUpload.Dropzone class="workspace-dropzone">
-                    <FileUpload.HiddenInput />
-                    <Upload size={20} />
-                    <p class="font-medium">选择文件或拖拽到此处</p>
-                    <p class="text-xs text-slate-500">PDF · PPT · PPTX · DOC · DOCX · Markdown</p>
-                    <FileUpload.Trigger class="workspace-trigger">选择文件</FileUpload.Trigger>
-                  </FileUpload.Dropzone>
-                </FileUpload.Root>
-                <Show when={props.uploadErrors.length}>
-                  <ul role="alert" class="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">
-                    <For each={props.uploadErrors}>
-                      {(error) => (
-                        <li>
-                          {error.name}：
-                          {error.reason === "duplicate" ? "文件已在上传队列中" : "不支持的文件类型"}
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </Show>
-              </section>
-            </Show>
+                  <CheckSquare size={16} />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label="清空已选文件"
+                  onClick={() => {
+                    for (const fileId of workspace()?.referencedFileIds ?? [])
+                      props.controller.toggleFileReference(fileId);
+                  }}
+                >
+                  <X size={16} />
+                </Button>
+              </div>
+            </div>
+            <input
+              id="file-search"
+              class="workspace-input workspace-file-search"
+              aria-label="搜索文件"
+              value={props.fileSearch}
+              placeholder="搜索标题、标签、类型"
+              onInput={(event) => props.setFileSearch(event.currentTarget.value)}
+            />
             <For each={workspace()?.uploads ?? []}>
               {(upload) => (
                 <article class="workspace-row block">
@@ -324,58 +340,6 @@ export function LibraryPanel(props: LibraryPanelProps) {
                         {workspace()?.referencedFileIds.includes(file.id) ? "已引用" : "加入引用"}
                       </Button>
                     </Show>
-                  </article>
-                )}
-              </For>
-            </Show>
-          </Tabs.Content>
-          <Tabs.Content value="sessions" class="space-y-3">
-            <label class="block text-xs font-medium" for="session-search">
-              搜索会话
-            </label>
-            <input
-              id="session-search"
-              class="workspace-input"
-              value={props.sessionSearch}
-              placeholder="搜索会话、工作流"
-              onInput={(event) => props.setSessionSearch(event.currentTarget.value)}
-            />
-            <Show when={sessions().length} fallback={<p class="workspace-empty">没有匹配的会话</p>}>
-              <For each={sessions()}>
-                {(session) => (
-                  <article class="workspace-row">
-                    <button
-                      class="workspace-session-select min-w-0 flex-1 text-left"
-                      type="button"
-                      aria-current={
-                        workspace()?.activeSessionId === session.id ? "page" : undefined
-                      }
-                      onClick={() => {
-                        props.controller.selectSession(session.id);
-                        props.onSessionSelected();
-                      }}
-                    >
-                      <p class="truncate font-medium">{session.title}</p>
-                      <p class="mt-1 text-xs text-slate-500">{session.workflowId}</p>
-                    </button>
-                    <Button
-                      variant="subtle"
-                      size="sm"
-                      class="workspace-session-rename"
-                      aria-label={`重命名 ${session.title}`}
-                      onClick={() => props.onSessionManage("rename", session.id)}
-                    >
-                      <Pencil size={14} />
-                    </Button>
-                    <Button
-                      variant="subtle"
-                      size="sm"
-                      class="workspace-session-delete"
-                      aria-label={`删除 ${session.title}`}
-                      onClick={() => props.onSessionManage("delete", session.id)}
-                    >
-                      <Trash2 size={14} />
-                    </Button>
                   </article>
                 )}
               </For>
