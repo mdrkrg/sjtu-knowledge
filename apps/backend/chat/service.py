@@ -12,8 +12,9 @@ from sessions.repository import SessionRepository
 from settings import Settings
 from sqlalchemy.ext.asyncio import AsyncSession
 
-CITATION_PATTERN = re.compile(r"\[(\d+(?:,\d+)*)\]")
-SENTENCE_PATTERN = re.compile(r".*?(?:[.!?](?:\s|$)|$)", re.DOTALL)
+CITATION_PATTERN = re.compile(r'<cite\s+id="([1-9]\d*)"\s*/>')
+CITATION_TAG_PATTERN = re.compile(r"</?cite\b[^>]*>")
+SENTENCE_PATTERN = re.compile(r'.*?(?:[.!?](?:\s*<cite\s+id="[1-9]\d*"\s*/>)*(?=\s|$)|$)', re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -49,9 +50,10 @@ class ChatService:
             history = await self.repository.messages(session_id, limit=20)
             context = "\n\n".join(f"[{index}] {chunk.text}" for index, chunk in enumerate(chunks, 1))
             prompt = (
-                "Answer only from the supplied context. Every factual sentence must end with one "
-                "or more citation markers such as [1] or [1,2]. Never invent markers. State when "
-                "the context is insufficient.\n\nContext:\n" + context
+                "Answer only from the supplied context. Every factual statement must end with one "
+                'or more exact citation tags such as <cite id="1"/> or <cite id="1"/><cite id="2"/>. '
+                "The id is the 1-based context item number. Never invent IDs, emit no other cite tags, "
+                "and state when the context is insufficient.\n\nContext:\n" + context
             )
             messages = [{"role": "system", "content": prompt}]
             for item in history:
@@ -90,6 +92,12 @@ class ChatService:
             yield ChatEvent("error", {"code": "provider_error", "detail": str(error)})
 
     def _parse_answer(self, output: str, chunks: list[RetrievedChunk]):
+        invalid_tag = next(
+            (tag for tag in CITATION_TAG_PATTERN.findall(output) if CITATION_PATTERN.fullmatch(tag) is None),
+            None,
+        )
+        if invalid_tag:
+            raise InvalidCitationError(f"Malformed citation tag: {invalid_tag}")
         references: list[SourceReference] = []
         reference_ids: dict[int, str] = {}
         parts: list[TextAnswerPart | ClaimAnswerPart] = []
@@ -99,10 +107,10 @@ class ChatService:
             if not cited:
                 parts.append(TextAnswerPart(type="text", text=sentence))
                 continue
-            chunk_indexes = [int(value) for group in cited for value in group.split(",")]
+            chunk_indexes = [int(value) for value in cited]
             for index in chunk_indexes:
-                if index < 1 or index > len(chunks):
-                    raise InvalidCitationError(f"Citation [{index}] is outside retrieved context")
+                if index > len(chunks):
+                    raise InvalidCitationError(f"Citation id {index} is outside retrieved context")
                 if index not in reference_ids:
                     chunk = chunks[index - 1]
                     ref_id = str(uuid4())

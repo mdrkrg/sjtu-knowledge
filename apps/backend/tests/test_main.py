@@ -7,6 +7,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
+from chat.retrieval import RetrievedChunk
+from chat.service import ChatService, InvalidCitationError
 from main import create_app
 from settings import Settings
 
@@ -89,3 +91,52 @@ def test_retrieval_returns_resolvable_sentence_spans():
     for chunk in chunks:
         assert sections[chunk.section_id][chunk.start : chunk.end] == chunk.text
         assert len(chunk.text) < len(sections[chunk.section_id])
+
+
+def test_citation_parser_preserves_bracketed_content_and_extracts_cite_tags():
+    chunks = [
+        RetrievedChunk(
+            document_id="zookeeper",
+            section_id="zookeeper-abstract",
+            text="ZooKeeper coordinates systems.",
+            start=12,
+            end=42,
+            score=1,
+        )
+    ]
+
+    parts, references = ChatService._parse_answer(
+        None,
+        'The literal text [1] is not a citation. ZooKeeper coordinates systems.<cite id="1"/>',
+        chunks,
+    )
+
+    assert [part.model_dump() for part in parts] == [
+        {"type": "text", "text": "The literal text [1] is not a citation."},
+        {
+            "type": "claim",
+            "text": "ZooKeeper coordinates systems.",
+            "reference_ids": [references[0].id],
+        },
+    ]
+    assert references[0].document_id == "zookeeper"
+
+
+@pytest.mark.parametrize(
+    "output",
+    ['ZooKeeper coordinates systems.<cite id="0"/>', 'ZooKeeper coordinates systems.<cite id="2"/>'],
+)
+def test_citation_parser_rejects_invalid_cite_ids(output):
+    chunks = [
+        RetrievedChunk(
+            document_id="zookeeper",
+            section_id="zookeeper-abstract",
+            text="ZooKeeper coordinates systems.",
+            start=12,
+            end=42,
+            score=1,
+        )
+    ]
+
+    with pytest.raises(InvalidCitationError):
+        ChatService._parse_answer(None, output, chunks)
