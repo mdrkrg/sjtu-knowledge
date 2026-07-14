@@ -2,18 +2,18 @@
 
 `apps/web` is the deployable SolidStart TypeScript application. It serves the SSR UI, REST/SSE API, Drizzle-managed SQLite session data, and OpenAI streaming chat. Future deployable applications belong under `apps/*`; no shared workspace package exists until a second consumer needs one.
 
-## Commands
+## Git Hooks
 
 ```sh
-pnpm install
-pnpm run hooks:install
-pnpm dev
-pnpm build
-pnpm start
-pnpm test
-pnpm verify
-pnpm --filter @sjtu-knowledge/web db:generate
-pnpm --filter @sjtu-knowledge/web db:migrate
+just sync
+pnpm hooks:install
 ```
 
-Configure `DATABASE_PATH` (defaults to `./data/sjtu-knowledge.db`), `OPENAI_API_KEY`, and `OPENAI_MODEL`. `OPENAI_BASE_URL` is optional.
+## Quick Start
+
+```sh
+just migrate
+# Optional: Create and update apps/web/.env
+# Configure `DATABASE_PATH` (defaults to `./data/sjtu-knowledge.db`), `OPENAI_API_KEY`, and `OPENAI_MODEL`. `OPENAI_BASE_URL` is optional.
+pnpm dev
+```

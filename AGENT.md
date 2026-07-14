@@ -35,42 +35,21 @@ Biome is the source of truth for formatting and linting:
 Run focused quality checks from the repository root:
 
 ```sh
-pnpm --filter @sjtu-knowledge/web format:check
-pnpm --filter @sjtu-knowledge/web lint
+just fix
 pnpm typecheck
 pnpm test
 ```
 
-For an autofix/format pass:
-
 ```sh
-pnpm --filter @sjtu-knowledge/web format
+just fix
 ```
+
+Will run `biome` `write` and `format` with `--write` for quick fix
 
 ## Required verification
 
 - Run the narrowest relevant test for behavioral changes.
 - Run `pnpm typecheck` after TypeScript changes.
-- Before considering a substantial change complete, run:
+- Before considering a substantial change complete, run: `just verify`, which runs Panda code generation, Biome checks, TypeScript checking, Vitest, and a production build.
 
-```sh
-pnpm verify
-```
-
-`pnpm verify` runs Panda code generation, Biome checks, TypeScript checking, Vitest, and a production build.
-
-## Hooks
-
-Install repository hooks after dependencies are installed:
-
-```sh
-pnpm run hooks:install
-```
-
-Validate and run hooks across tracked files with:
-
-```sh
-pnpm run hooks:check
-```
-
-Hooks run Biome checks for TypeScript, JavaScript, JSON, CSS, and Markdown, plus whitespace, syntax, large-file, and private-key checks.
+- After a feature added, run `just fix` for lint
