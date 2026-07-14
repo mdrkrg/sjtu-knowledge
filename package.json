@@ -7,6 +7,12 @@
     "pnpm": ">=11.10.0 <12"
   },
   "scripts": {
+    "dev": "pnpm --filter @sjtu-knowledge/web dev",
+    "build": "pnpm --filter @sjtu-knowledge/web build",
+    "start": "pnpm --filter @sjtu-knowledge/web start",
+    "typecheck": "pnpm --filter @sjtu-knowledge/web typecheck",
+    "test": "pnpm --filter @sjtu-knowledge/web test",
+    "verify": "pnpm --filter @sjtu-knowledge/web verify",
     "hooks:install": "prek install",
     "hooks:check": "prek validate-config prek.toml && prek run --all-files"
   },

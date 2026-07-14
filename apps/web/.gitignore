@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+styled-system
+.env
+.env.*
+!.env.example
+*.local
+.vinxi/
+.output/
+data/

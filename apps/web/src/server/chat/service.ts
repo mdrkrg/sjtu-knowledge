@@ -1,0 +1,134 @@
+import OpenAI from "openai";
+import type { AnswerPart, ChatResponse, SourceReference } from "@/shared/contracts";
+import { SessionService } from "../sessions/service";
+import { type RetrievedChunk, retrieve } from "./retrieval";
+
+const citationPattern = /<cite\s+id="([1-9]\d*)"\s*\/>/g;
+const citationTagPattern = /<\/?cite\b[^>]*>/g;
+const sentencePattern = /.*?(?:[.!?](?:\s*<cite\s+id="[1-9]\d*"\s*\/>)*(?=\s|$)|$)/gs;
+export interface ChatEvent {
+  name: "start" | "delta" | "complete" | "error";
+  data: Record<string, unknown>;
+}
+export class InvalidCitationError extends Error {}
+export interface ChatProvider {
+  chat: {
+    completions: {
+      create(
+        options: Record<string, unknown>,
+      ): Promise<AsyncIterable<{ choices: Array<{ delta: { content?: string | null } }> }>>;
+    };
+  };
+}
+
+export class ChatService {
+  constructor(
+    private readonly sessions = new SessionService(),
+    private readonly provider?: ChatProvider,
+  ) {}
+  private getProvider(): ChatProvider {
+    if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL)
+      throw new Error("OPENAI_API_KEY and OPENAI_MODEL must be configured");
+    return (
+      this.provider ??
+      (new OpenAI({
+        apiKey: process.env.OPENAI_API_KEY,
+        baseURL: process.env.OPENAI_BASE_URL,
+      }) as unknown as ChatProvider)
+    );
+  }
+  async *streamAnswer(
+    sessionId: string,
+    message: string,
+    documentIds: string[],
+  ): AsyncGenerator<ChatEvent> {
+    this.sessions.get(sessionId);
+    const chunks = retrieve(message, documentIds);
+    this.sessions.addMessage(sessionId, "user", [{ type: "text", text: message }], []);
+    yield { name: "start", data: { message_id: crypto.randomUUID() } };
+    try {
+      const history = this.sessions.messages(sessionId, 20);
+      const context = chunks.map((chunk, index) => `[${index + 1}] ${chunk.text}`).join("\n\n");
+      const system =
+        'Answer only from the supplied context. Every factual statement must end with one or more exact citation tags such as <cite id="1"/> or <cite id="1"/><cite id="2"/>. The id is the 1-based context item number. Never invent IDs, emit no other cite tags, and state when the context is insufficient.\n\nContext:\n' +
+        context;
+      const model = process.env.OPENAI_MODEL;
+      if (!model) throw new Error("OPENAI_API_KEY and OPENAI_MODEL must be configured");
+      const stream = await this.getProvider().chat.completions.create({
+        model,
+        messages: [
+          { role: "system", content: system },
+          ...history.map((item) => ({
+            role: item.role,
+            content: item.parts.map((part) => part.text).join(""),
+          })),
+        ],
+        stream: true,
+      });
+      let output = "";
+      for await (const chunk of stream) {
+        const delta = chunk.choices[0]?.delta.content;
+        if (delta) {
+          output += delta;
+          yield { name: "delta", data: { text: delta } };
+        }
+      }
+      const { parts, references } = this.parseAnswer(output, chunks);
+      const assistant = this.sessions.addMessage(sessionId, "assistant", parts, references);
+      const response: ChatResponse = { id: assistant.id, role: "assistant", parts, references };
+      yield { name: "complete", data: response as unknown as Record<string, unknown> };
+    } catch (error) {
+      const code =
+        error instanceof InvalidCitationError
+          ? "invalid_citation"
+          : error instanceof Error && error.message.includes("OPENAI_API_KEY")
+            ? "configuration_error"
+            : "provider_error";
+      yield {
+        name: "error",
+        data: { code, detail: error instanceof Error ? error.message : String(error) },
+      };
+    }
+  }
+  parseAnswer(
+    output: string,
+    chunks: RetrievedChunk[],
+  ): { parts: AnswerPart[]; references: SourceReference[] } {
+    const malformed = [...output.matchAll(citationTagPattern)]
+      .map((match) => match[0])
+      .find((tag) => !/^<cite\s+id="[1-9]\d*"\s*\/>$/.test(tag));
+    if (malformed) throw new InvalidCitationError(`Malformed citation tag: ${malformed}`);
+    const parts: AnswerPart[] = [];
+    const references: SourceReference[] = [];
+    const ids = new Map<number, string>();
+    for (const sentence of output.match(sentencePattern) ?? []) {
+      if (!sentence.trim()) continue;
+      const cited = [...sentence.matchAll(citationPattern)].map((match) => Number(match[1]));
+      const clean = sentence.replace(citationPattern, "").trim();
+      if (!cited.length) {
+        parts.push({ type: "text", text: sentence });
+        continue;
+      }
+      const referenceIds = cited.map((index) => {
+        if (index > chunks.length)
+          throw new InvalidCitationError(`Citation id ${index} is outside retrieved context`);
+        let id = ids.get(index);
+        if (!id) {
+          const chunk = chunks[index - 1];
+          id = crypto.randomUUID();
+          ids.set(index, id);
+          references.push({
+            id,
+            ordinal: references.length + 1,
+            document_id: chunk.documentId,
+            section_id: chunk.sectionId,
+            evidence: { start: chunk.start, end: chunk.end, text: chunk.text },
+          });
+        }
+        return id;
+      });
+      parts.push({ type: "claim", text: clean, reference_ids: referenceIds });
+    }
+    return { parts, references };
+  }
+}

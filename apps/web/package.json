@@ -1,0 +1,52 @@
+{
+  "name": "@sjtu-knowledge/web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vinxi dev --host 0.0.0.0",
+    "build": "pnpm run codegen && pnpm run cssgen && vinxi build",
+    "start": "node server.mjs",
+    "codegen": "panda codegen",
+    "cssgen": "panda cssgen --outfile styled-system/styles.css",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "lint": "biome lint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify": "pnpm run codegen && biome check . && pnpm run typecheck && pnpm run test && pnpm run build"
+  },
+  "dependencies": {
+    "@ark-ui/solid": "5.37.1",
+    "@solidjs/meta": "0.29.4",
+    "@solidjs/router": "0.16.1",
+    "@solidjs/start": "1.3.2",
+    "@tanstack/solid-query": "5.101.2",
+    "better-sqlite3": "12.11.1",
+    "drizzle-orm": "0.45.2",
+    "ky": "2.0.2",
+    "lucide-solid": "1.24.0",
+    "openai": "6.46.0",
+    "solid-js": "1.9.14",
+    "vinxi": "0.5.11",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@pandacss/dev": "1.11.4",
+    "@park-ui/cli": "1.0.1",
+    "@solidjs/testing-library": "0.8.10",
+    "@types/better-sqlite3": "7.6.13",
+    "@types/node": "26.1.1",
+    "@unocss/reset": "66.7.5",
+    "drizzle-kit": "0.31.10",
+    "jsdom": "29.1.1",
+    "typescript": "5.9.3",
+    "unocss": "66.7.5",
+    "vite": "8.1.4",
+    "vite-plugin-solid": "2.11.12",
+    "vitest": "4.1.10"
+  }
+}

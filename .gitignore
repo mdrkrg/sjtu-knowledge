@@ -6,6 +6,6 @@ styled-system
 .env.*
 !.env.example
 *.local
-__pycache__
 *.db
-.*_cache
+data/
+.output/

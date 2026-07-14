@@ -12,21 +12,6 @@ entry = "./node_modules/.bin/biome check --no-errors-on-unmatched"
 files = "\\.(ts|tsx|js|jsx|json|jsonc|css|md)$"
 pass_filenames = true
 
-[[repos.hooks]]
-id = "ruff-check"
-name = "ruff check"
-language = "system"
-entry = "uv run ruff check"
-files = "^apps/.*\\.py$"
-pass_filenames = true
-
-[[repos.hooks]]
-id = "ruff-format"
-name = "ruff format"
-language = "system"
-entry = "uv run ruff format"
-files = "^apps/.*\\.py$"
-pass_filenames = true
 
 [[repos]]
 repo = "builtin"

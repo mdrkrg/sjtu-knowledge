@@ -1,10 +1,17 @@
 sync:
     pnpm install
-    uv sync --all-groups --all-packages --all-extras
 
-frontend arg:
-    pnpm --filter sjtu-knowledge-base-frontend dev {{ arg }}
+dev:
+    pnpm dev
 
-[working-directory("apps/backend")]
-backend:
-    uv run main.py --reload
+build:
+    pnpm build
+
+start:
+    pnpm start
+
+test:
+    pnpm test
+
+verify:
+    pnpm verify
