@@ -1,3 +1,4 @@
+// @refresh reload
 import { createHandler, type DocumentComponentProps, StartServer } from "@solidjs/start/server";
 import type { JSX } from "solid-js";
 
@@ -16,4 +17,4 @@ function Document(props: DocumentComponentProps): JSX.Element {
     </html>
   );
 }
-export default createHandler(() => <StartServer document={Document} />, { mode: "sync" });
+export default createHandler(() => <StartServer document={Document} />);

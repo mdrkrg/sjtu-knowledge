@@ -87,6 +87,25 @@ afterEach(() => {
 });
 
 describe("createWorkspaceController", () => {
+  it("does not create a backend session until client bootstrap runs", async () => {
+    let created = 0;
+    const controller = createWorkspaceController(createMockWorkspaceState(), {
+      fetchDocument: async () => document,
+      listSessions: async () => [],
+      createSession: async () => {
+        created += 1;
+        return detail;
+      },
+    });
+    controllers.push(controller);
+
+    expect(created).toBe(0);
+    await controller.initializeSessions();
+
+    expect(created).toBe(1);
+    expect(controller.activeSession()?.id).toBe(detail.id);
+    expect(controller.activeWorkspace()?.sessionStatus).toBe("idle");
+  });
   it("coalesces document loads and stores full sections", async () => {
     let calls = 0;
     const controller = createController({

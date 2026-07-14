@@ -45,6 +45,7 @@ export function WorkspacePage() {
     mediaQuery.addEventListener("change", update);
     onCleanup(() => mediaQuery?.removeEventListener("change", update));
   });
+  onMount(() => void controller.initializeSessions());
   onCleanup(() => controller.dispose());
   createEffect(() => {
     documentRevision();

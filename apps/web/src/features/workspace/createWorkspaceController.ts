@@ -63,6 +63,7 @@ export interface WorkspaceController {
   ): "renamed" | "empty-name" | "duplicate-name" | "name-too-long" | "not-found";
   deleteWorkspace(id: WorkspaceId): "deleted" | "last-workspace" | "not-found";
   selectSession(id: SessionId): Promise<boolean>;
+  initializeSessions(): Promise<void>;
   createSession(workflowId: WorkflowId): Promise<SessionId | null>;
   renameSession(
     id: SessionId,
@@ -229,6 +230,7 @@ export function createWorkspaceController(
       return state;
     },
     activeWorkspace,
+    initializeSessions,
     activeSession,
     selectWorkspace(id) {
       if (workspaceIndex(id) < 0) return false;
@@ -783,7 +785,7 @@ export function createWorkspaceController(
       documentStates.clear();
     },
   };
-  void (async () => {
+  async function initializeSessions(): Promise<void> {
     const workspace = state.workspaces[0];
     if (!workspace || workspace.sessions.length || !client.listSessions || !client.createSession)
       return;
@@ -816,6 +818,6 @@ export function createWorkspaceController(
         );
       }
     }
-  })();
+  }
   return controller;
 }

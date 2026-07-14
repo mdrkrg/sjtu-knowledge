@@ -246,7 +246,7 @@
   background: #1d4ed8;
 }
 
-.workspace-new-session-trigger {
+.workspace-page .workspace-new-session-trigger {
   display: inline-flex;
   height: 32px;
   width: 32px;
@@ -258,11 +258,11 @@
   transition: background-color 180ms ease;
 }
 
-.workspace-new-session-trigger:hover {
+.workspace-page .workspace-new-session-trigger:hover {
   background: #1d4ed8;
 }
 
-.workspace-new-session-button {
+.workspace-page .workspace-new-session-button {
   display: inline-flex;
   height: 34px;
   align-items: center;
@@ -276,7 +276,7 @@
   color: #fff;
 }
 
-.workspace-new-session-button:hover {
+.workspace-page .workspace-new-session-button:hover {
   background: #1d4ed8;
 }
 

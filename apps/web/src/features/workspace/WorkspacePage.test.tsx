@@ -78,7 +78,11 @@ function responseFor(url: string) {
     return new Response(JSON.stringify([session]), {
       headers: { "Content-Type": "application/json" },
     });
-  return new Response(JSON.stringify(session), { headers: { "Content-Type": "application/json" } });
+  if (url.includes("/api/sessions/"))
+    return new Response(JSON.stringify(session), {
+      headers: { "Content-Type": "application/json" },
+    });
+  throw new Error(`Unexpected request: ${url}`);
 }
 
 describe("WorkspacePage", () => {
