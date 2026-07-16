@@ -1,5 +1,11 @@
 # SJTU Knowledge Base
 
+## Prerequisite
+
+- **nodejs**: 26
+- **pnpm**: 11
+- **just**: Optional. If you doesn't have, see `jusfile` for commands
+
 `apps/web` is the deployable SolidStart TypeScript application. It serves the SSR UI, REST/SSE API, Drizzle-managed SQLite session data, and OpenAI streaming chat. Future deployable applications belong under `apps/*`; no shared workspace package exists until a second consumer needs one.
 
 ## Git Hooks
