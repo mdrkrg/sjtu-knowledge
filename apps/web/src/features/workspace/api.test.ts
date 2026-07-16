@@ -19,10 +19,10 @@ describe("workspace API", () => {
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       start(controller) {
-        controller.enqueue(encoder.encode('event: start\ndata: {"message_id":"m"}\n\nevent: del'));
+        controller.enqueue(encoder.encode('event: start\ndata: {"message_id":"m"}\n\nevent: ti'));
         controller.enqueue(
           encoder.encode(
-            'ta\ndata: {"text":"Hi"}\n\nevent: complete\ndata: {"id":"a","role":"assistant","parts":[],"references":[]}\n\n',
+            'tle\ndata: {"title":"ZooKeeper 协调机制"}\n\nevent: delta\ndata: {"text":"Hi"}\n\nevent: complete\ndata: {"id":"a","role":"assistant","parts":[],"references":[]}\n\n',
           ),
         );
         controller.close();
@@ -38,11 +38,12 @@ describe("workspace API", () => {
       { message: "Hi", document_ids: ["zookeeper"] },
       {
         start: () => events.push("start"),
+        title: ({ title }) => events.push(title),
         delta: ({ text }) => events.push(text),
         complete: () => events.push("complete"),
         error: () => events.push("error"),
       },
     );
-    expect(events).toEqual(["start", "Hi", "complete"]);
+    expect(events).toEqual(["start", "ZooKeeper 协调机制", "Hi", "complete"]);
   });
 });

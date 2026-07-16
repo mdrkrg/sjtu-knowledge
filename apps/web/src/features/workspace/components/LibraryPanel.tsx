@@ -1,5 +1,19 @@
-import { FileUpload, Tabs } from "@ark-ui/solid";
-import { CheckSquare, FileUp, FolderPlus, RotateCw, Trash2, Upload, X } from "lucide-solid";
+import { FileUpload, Menu, Tabs } from "@ark-ui/solid";
+import {
+  CheckSquare,
+  FileText,
+  FileUp,
+  FolderPlus,
+  GitFork,
+  ListChecks,
+  MoreHorizontal,
+  Plus,
+  RotateCw,
+  Trash2,
+  Upload,
+  X,
+  Zap,
+} from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
@@ -12,6 +26,7 @@ interface LibraryPanelProps {
   setFileSearch(value: string): void;
   setUploadErrors(errors: { name: string; reason: "unsupported-type" | "duplicate" }[]): void;
   onManage(action: "create" | "rename" | "delete"): void;
+  onSessionManage(action: "rename" | "delete", id: string): void;
 }
 
 export function LibraryPanel(props: LibraryPanelProps) {
@@ -138,10 +153,19 @@ export function LibraryPanel(props: LibraryPanelProps) {
           </Show>
         </section>
       </Show>
-      <Tabs.Root value="files" class="min-h-0 flex flex-1 flex-col">
-        <Tabs.List class="m-3 grid grid-cols-1 rounded-lg bg-slate-100 p-1">
+      <Tabs.Root
+        value={props.controller.state.sidebarView}
+        onValueChange={(details) =>
+          props.controller.setSidebarView(details.value as "files" | "sessions")
+        }
+        class="min-h-0 flex flex-1 flex-col"
+      >
+        <Tabs.List class="m-3 grid grid-cols-2 rounded-lg bg-slate-100 p-1">
           <Tabs.Trigger class="workspace-tab" value="files">
             文件
+          </Tabs.Trigger>
+          <Tabs.Trigger class="workspace-tab" value="sessions">
+            会话
           </Tabs.Trigger>
         </Tabs.List>
         <div class="min-h-0 flex-1 overflow-y-auto p-3 pt-0">
@@ -343,6 +367,114 @@ export function LibraryPanel(props: LibraryPanelProps) {
                   </article>
                 )}
               </For>
+            </Show>
+          </Tabs.Content>
+          <Tabs.Content value="sessions" class="space-y-3">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <h3 class="font-medium">当前工作区会话</h3>
+                <p class="text-xs text-slate-500">选择或管理已有会话</p>
+              </div>
+              <Menu.Root>
+                <Menu.Trigger
+                  class="workspace-new-session-button"
+                  aria-label="新建 Session"
+                  disabled={workspace()?.sessionStatus === "loading"}
+                >
+                  <Plus size={18} />
+                  <span>新建 Session</span>
+                </Menu.Trigger>
+                <Menu.Positioner>
+                  <Menu.Content class="workspace-session-menu">
+                    <Menu.Item
+                      value="blank"
+                      onSelect={() => void props.controller.createSession("blank")}
+                    >
+                      <Plus size={16} />
+                      空白对话
+                    </Menu.Item>
+                    <Menu.Item
+                      value="quiz"
+                      onSelect={() => void props.controller.createSession("quiz")}
+                    >
+                      <ListChecks size={16} />
+                      生成测验
+                    </Menu.Item>
+                    <Menu.Item
+                      value="cheatsheet"
+                      onSelect={() => void props.controller.createSession("cheatsheet")}
+                    >
+                      <FileText size={16} />
+                      重点速览
+                    </Menu.Item>
+                    <Menu.Item
+                      value="crash-course"
+                      onSelect={() => void props.controller.createSession("crash-course")}
+                    >
+                      <Zap size={16} />
+                      速通计划
+                    </Menu.Item>
+                  </Menu.Content>
+                </Menu.Positioner>
+              </Menu.Root>
+            </div>
+            <For each={workspace()?.sessions ?? []}>
+              {(item) => (
+                <article
+                  class={`workspace-session-card ${item.id === workspace()?.activeSessionId ? "workspace-session-card-active" : ""}`}
+                >
+                  <button
+                    class="workspace-session-card-main"
+                    type="button"
+                    aria-current={item.id === workspace()?.activeSessionId ? "page" : undefined}
+                    disabled={workspace()?.sessionStatus === "loading"}
+                    onClick={() => void props.controller.selectSession(item.id)}
+                  >
+                    <strong>{item.title}</strong>
+                    <span>
+                      {item.messages.length} 条消息 · {item.workflowId}
+                    </span>
+                  </button>
+                  <Menu.Root>
+                    <Menu.Trigger
+                      class="workspace-session-card-menu"
+                      aria-label={`管理 ${item.title}`}
+                    >
+                      <MoreHorizontal size={16} />
+                    </Menu.Trigger>
+                    <Menu.Positioner>
+                      <Menu.Content class="workspace-session-menu">
+                        <Menu.Item
+                          value="fork"
+                          disabled={
+                            workspace()?.sessionStatus === "loading" ||
+                            item.responseStatus === "responding"
+                          }
+                          onSelect={() => void props.controller.forkSession(item.id)}
+                        >
+                          <GitFork size={16} />
+                          Fork
+                        </Menu.Item>
+                        <Menu.Item
+                          value="rename"
+                          onSelect={() => props.onSessionManage("rename", item.id)}
+                        >
+                          重命名
+                        </Menu.Item>
+                        <Menu.Item
+                          value="delete"
+                          onSelect={() => props.onSessionManage("delete", item.id)}
+                        >
+                          删除
+                        </Menu.Item>
+                      </Menu.Content>
+                    </Menu.Positioner>
+                  </Menu.Root>
+                </article>
+              )}
+            </For>
+            <Show when={workspace()?.sessionError}>
+              {(error) => <p class="text-sm text-red-600">{error()}</p>}
             </Show>
           </Tabs.Content>
         </div>

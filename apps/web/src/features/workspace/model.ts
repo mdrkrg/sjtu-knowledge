@@ -5,8 +5,8 @@ export type ReferenceId = string;
 export type FileId = string;
 export type UploadId = string;
 
-export type SidebarView = "files" | "sessions" | "ingest";
-export type WorkspaceView = "conversation" | "board" | "map";
+export type SidebarView = "files" | "sessions";
+export type RightPaneView = "evidence" | "board";
 export type WorkflowId = "blank" | "quiz" | "cheatsheet" | "crash-course";
 export type FileStatus = "ready" | "processing" | "failed" | "soft-deleted";
 export type UploadStatus = "processing" | "review" | "indexed";
@@ -95,7 +95,6 @@ export interface Workspace {
   cards: WorkspaceCard[];
   cardStatus: "idle" | "loading" | "saving" | "error";
   cardError: string | null;
-  mapNodes: { title: string; detail?: string }[];
   uploads: UploadItem[];
   syncStatus: "idle" | "syncing";
   lastSyncedLabel: string;
@@ -105,7 +104,7 @@ export interface WorkspaceState {
   workspaces: Workspace[];
   activeWorkspaceId: WorkspaceId;
   sidebarView: SidebarView;
-  workspaceView: WorkspaceView;
+  rightPaneView: RightPaneView;
   activeReference: {
     workspaceId: WorkspaceId;
     sessionId: SessionId;

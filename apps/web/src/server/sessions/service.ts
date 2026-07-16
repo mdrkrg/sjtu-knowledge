@@ -1,4 +1,4 @@
-import { count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import type {
   AnswerPart,
   ChatMessage,
@@ -58,7 +58,15 @@ export class SessionService {
     const timestamp = now();
     const id = crypto.randomUUID();
     db.insert(chatSessions)
-      .values({ id, workspaceId, title, workflowId, createdAt: timestamp, updatedAt: timestamp })
+      .values({
+        id,
+        workspaceId,
+        title,
+        workflowId,
+        autoTitlePending: true,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      })
       .run();
     return {
       id,
@@ -109,6 +117,7 @@ export class SessionService {
           workspaceId: source.workspaceId,
           title,
           workflowId: source.workflowId,
+          autoTitlePending: false,
           createdAt: finalTimestamp,
           updatedAt: finalTimestamp,
         })
@@ -141,8 +150,11 @@ export class SessionService {
     const session = db.transaction(() => {
       const found = db.select().from(chatSessions).where(eq(chatSessions.id, id)).get();
       if (!found) throw new Error(`Session not found: ${id}`);
-      db.update(chatSessions).set({ title, updatedAt }).where(eq(chatSessions.id, id)).run();
-      return { ...found, title, updatedAt };
+      db.update(chatSessions)
+        .set({ title, autoTitlePending: false, updatedAt })
+        .where(eq(chatSessions.id, id))
+        .run();
+      return { ...found, title, autoTitlePending: false, updatedAt };
     });
     const messageCount =
       db
@@ -151,6 +163,46 @@ export class SessionService {
         .where(eq(chatMessages.sessionId, id))
         .get()?.count ?? 0;
     return summary(session, messageCount);
+  }
+  consumeAutoTitlePending(id: string): boolean {
+    const { db } = getDatabase();
+    if (!db.select({ id: chatSessions.id }).from(chatSessions).where(eq(chatSessions.id, id)).get())
+      throw new Error(`Session not found: ${id}`);
+    return (
+      db
+        .update(chatSessions)
+        .set({ autoTitlePending: false })
+        .where(and(eq(chatSessions.id, id), eq(chatSessions.autoTitlePending, true)))
+        .run().changes === 1
+    );
+  }
+  setGeneratedTitle(id: string, title: string): SessionSummary {
+    const { db } = getDatabase();
+    const found = db.select().from(chatSessions).where(eq(chatSessions.id, id)).get();
+    if (!found) throw new Error(`Session not found: ${id}`);
+    const value = truncate(title.replace(/\s+/g, " ").trim(), 80);
+    if (!value)
+      return summary(
+        found,
+        db
+          .select({ count: count(chatMessages.id) })
+          .from(chatMessages)
+          .where(eq(chatMessages.sessionId, id))
+          .get()?.count ?? 0,
+      );
+    const updatedAt = now();
+    db.update(chatSessions)
+      .set({ title: value, autoTitlePending: false, updatedAt })
+      .where(eq(chatSessions.id, id))
+      .run();
+    return summary(
+      { ...found, title: value, autoTitlePending: false, updatedAt },
+      db
+        .select({ count: count(chatMessages.id) })
+        .from(chatMessages)
+        .where(eq(chatMessages.sessionId, id))
+        .get()?.count ?? 0,
+    );
   }
   delete(id: string): void {
     const { db } = getDatabase();

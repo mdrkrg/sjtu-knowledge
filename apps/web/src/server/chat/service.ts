@@ -7,7 +7,7 @@ const citationPattern = /<cite\s+id="([1-9]\d*)"\s*\/>/g;
 const citationTagPattern = /<\/?cite\b[^>]*>/g;
 const sentencePattern = /.*?(?:[.!?](?:\s*<cite\s+id="[1-9]\d*"\s*\/>)*(?=\s|$)|$)/gs;
 export interface ChatEvent {
-  name: "start" | "delta" | "complete" | "error";
+  name: "start" | "title" | "delta" | "complete" | "error";
   data: Record<string, unknown>;
 }
 export class InvalidCitationError extends Error {}
@@ -15,8 +15,11 @@ export interface ChatProvider {
   chat: {
     completions: {
       create(
-        options: Record<string, unknown>,
+        options: Record<string, unknown> & { stream: true },
       ): Promise<AsyncIterable<{ choices: Array<{ delta: { content?: string | null } }> }>>;
+      create(
+        options: Record<string, unknown> & { stream: false },
+      ): Promise<{ choices: Array<{ message: { content?: string | null } }> }>;
     };
   };
 }
@@ -37,6 +40,28 @@ export class ChatService {
       }) as unknown as ChatProvider)
     );
   }
+  private async generateTitle(message: string): Promise<string | null> {
+    const model = process.env.OPENAI_MODEL;
+    if (!model) return null;
+    const response = await this.getProvider().chat.completions.create({
+      model,
+      messages: [
+        {
+          role: "system",
+          content:
+            "为对话生成简洁中文标题。仅输出标题，不加引号、句号或解释，最多 20 个汉字；保留必要的英文术语。",
+        },
+        { role: "user", content: message },
+      ],
+      stream: false,
+      temperature: 0.2,
+    });
+    const value = response.choices[0]?.message.content
+      ?.replace(/\s+/g, " ")
+      .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+      .trim();
+    return value ? Array.from(value).slice(0, 20).join("") : null;
+  }
   async *streamAnswer(
     sessionId: string,
     message: string,
@@ -46,6 +71,17 @@ export class ChatService {
     const chunks = retrieve(message, documentIds);
     this.sessions.addMessage(sessionId, "user", [{ type: "text", text: message }], []);
     yield { name: "start", data: { message_id: crypto.randomUUID() } };
+    if (this.sessions.consumeAutoTitlePending(sessionId)) {
+      try {
+        const title = await this.generateTitle(message);
+        if (title) {
+          this.sessions.setGeneratedTitle(sessionId, title);
+          yield { name: "title", data: { title } };
+        }
+      } catch {
+        // A title is optional and must not make the answer stream fail.
+      }
+    }
     try {
       const history = this.sessions.messages(sessionId, 20);
       const context = chunks.map((chunk, index) => `[${index + 1}] ${chunk.text}`).join("\n\n");

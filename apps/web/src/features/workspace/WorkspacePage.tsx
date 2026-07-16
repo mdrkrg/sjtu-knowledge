@@ -3,9 +3,9 @@ import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
 import { ConversationPanel } from "./components/ConversationPanel";
-import { EvidencePanel } from "./components/EvidencePanel";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { ManagementDialogs } from "./components/ManagementDialogs";
+import { RightPanel } from "./components/RightPanel";
 import { WorkspaceShell } from "./components/WorkspaceShell";
 import { createWorkspaceController } from "./createWorkspaceController";
 import "./workspace.css";
@@ -56,7 +56,7 @@ export function WorkspacePage() {
       .find((message) => message.id === active.messageId)
       ?.references?.find((item) => item.id === active.referenceId);
     if (!reference) return;
-    if (!isDesktop()) setEvidenceOpen(true);
+    controller.setRightPaneView("evidence");
     const file = controller.activeWorkspace()?.files.find((item) => item.id === reference.fileId);
     if (!file) return;
     if (!file.document?.sections.length) {
@@ -77,10 +77,11 @@ export function WorkspacePage() {
       setFileSearch={setFileSearch}
       setUploadErrors={setUploadErrors}
       onManage={setWorkspaceAction}
+      onSessionManage={(action, id) => setSessionAction({ action, id })}
     />
   );
-  const evidence = (
-    <EvidencePanel
+  const rightPanel = (
+    <RightPanel
       controller={controller}
       evidenceRef={(key, element) => {
         if (element) evidenceElements.set(key, element);
@@ -106,15 +107,19 @@ export function WorkspacePage() {
         if (element) messageElements.set(id, element);
         else messageElements.delete(id);
       }}
-      onSessionManage={(action, id) => setSessionAction({ action, id })}
       onClaim={(messageId, referenceId) => {
-        if (controller.activateReference(messageId, referenceId) && !isDesktop())
-          setEvidenceOpen(true);
+        if (controller.activateReference(messageId, referenceId)) {
+          controller.setRightPaneView("evidence");
+          if (!isDesktop()) setEvidenceOpen(true);
+        }
+      }}
+      onCardCreated={() => {
+        if (!isDesktop()) setEvidenceOpen(true);
       }}
     />
   );
   const header = (
-    <header class="border-b border-slate-200 p-3 lg:hidden">
+    <header class="workspace-mobile-header border-b border-slate-200 p-3">
       <div class="flex justify-between gap-2">
         <Button
           variant="outline"
@@ -132,7 +137,7 @@ export function WorkspacePage() {
             setEvidenceOpen(true);
           }}
         >
-          原文
+          原文与看板
         </Button>
       </div>
     </header>
@@ -167,14 +172,14 @@ export function WorkspacePage() {
         header={header}
         library={library}
         conversation={conversation}
-        evidence={evidence}
+        rightPanel={rightPanel}
         syncStatus={controller.activeWorkspace()?.syncStatus ?? "idle"}
         syncLabel={controller.activeWorkspace()?.lastSyncedLabel ?? "未同步"}
         onSync={() => controller.syncWorkspace()}
       />
       <Show when={!isDesktop()}>
         {drawer("left", libraryOpen(), setLibraryOpen, "资料与会话", library)}
-        {drawer("right", evidenceOpen(), setEvidenceOpen, "原文", evidence)}
+        {drawer("right", evidenceOpen(), setEvidenceOpen, "原文与看板", rightPanel)}
       </Show>
       <ManagementDialogs
         controller={controller}

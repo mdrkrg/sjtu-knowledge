@@ -22,7 +22,7 @@ const useDatabase = (): void => {
   process.env.DATABASE_PATH = path;
   const { sqlite } = getDatabase();
   sqlite.exec(
-    "CREATE TABLE workspaces (id text primary key, name text not null, created_at text not null, updated_at text not null); CREATE TABLE chat_sessions (id text primary key, workspace_id text not null references workspaces(id) on delete cascade, title text not null, workflow_id text not null, created_at text not null, updated_at text not null); CREATE TABLE chat_messages (id text primary key, session_id text not null references chat_sessions(id) on delete cascade, role text not null, parts_json text not null, references_json text not null, created_at text not null); CREATE INDEX ix_chat_messages_session_created ON chat_messages(session_id, created_at); CREATE TABLE workspace_cards (id text primary key, workspace_id text not null references workspaces(id) on delete cascade, content text not null, position integer not null, created_at text not null, updated_at text not null); CREATE UNIQUE INDEX ux_workspace_cards_workspace_position ON workspace_cards(workspace_id, position); INSERT INTO workspaces VALUES ('00000000-0000-4000-8000-000000000001', 'Test', 'now', 'now');",
+    "CREATE TABLE workspaces (id text primary key, name text not null, created_at text not null, updated_at text not null); CREATE TABLE chat_sessions (id text primary key, workspace_id text not null references workspaces(id) on delete cascade, title text not null, workflow_id text not null, auto_title_pending integer not null default false, created_at text not null, updated_at text not null); CREATE TABLE chat_messages (id text primary key, session_id text not null references chat_sessions(id) on delete cascade, role text not null, parts_json text not null, references_json text not null, created_at text not null); CREATE INDEX ix_chat_messages_session_created ON chat_messages(session_id, created_at); CREATE TABLE workspace_cards (id text primary key, workspace_id text not null references workspaces(id) on delete cascade, content text not null, position integer not null, created_at text not null, updated_at text not null); CREATE UNIQUE INDEX ux_workspace_cards_workspace_position ON workspace_cards(workspace_id, position); INSERT INTO workspaces VALUES ('00000000-0000-4000-8000-000000000001', 'Test', 'now', 'now');",
   );
 };
 
@@ -92,13 +92,17 @@ describe("server domain", () => {
     const provider: ChatProvider = {
       chat: {
         completions: {
-          create: async () => ({
-            async *[Symbol.asyncIterator]() {
-              yield {
-                choices: [{ delta: { content: 'ZooKeeper coordinates systems.<cite id="1"/>' } }],
-              };
-            },
-          }),
+          create: (async (options: { stream: boolean }) => {
+            if (!options.stream)
+              return { choices: [{ message: { content: "ZooKeeper 协调机制" } }] };
+            return {
+              async *[Symbol.asyncIterator]() {
+                yield {
+                  choices: [{ delta: { content: 'ZooKeeper coordinates systems.<cite id="1"/>' } }],
+                };
+              },
+            };
+          }) as ChatProvider["chat"]["completions"]["create"],
         },
       },
     };
@@ -109,7 +113,7 @@ describe("server domain", () => {
       ["zookeeper"],
     ))
       events.push(event);
-    expect(events.at(-1)?.name).toBe("complete");
+    expect(events.map((event) => event.name)).toEqual(["start", "title", "delta", "complete"]);
   });
   it("migrates legacy sessions and messages with enforced foreign keys", () => {
     path = `/tmp/sjtu-migration-${crypto.randomUUID()}.db`;
@@ -119,10 +123,11 @@ describe("server domain", () => {
     sqlite.exec(
       "INSERT INTO chat_sessions VALUES ('legacy-session', 'Legacy', 'blank', '2025-01-01T00:00:00.000Z', '2025-01-02T00:00:00.000Z'); INSERT INTO chat_messages VALUES ('legacy-message', 'legacy-session', 'user', '[{\"type\":\"text\",\"text\":\"preserved\"}]', '[]', '2025-01-01T00:01:00.000Z');",
     );
-    for (const statement of readFileSync("drizzle/0001_motionless_red_hulk.sql", "utf8").split(
-      "--> statement-breakpoint",
-    ))
-      sqlite.exec(statement);
+    for (const migration of ["0001_motionless_red_hulk.sql", "0002_awesome_captain_cross.sql"])
+      for (const statement of readFileSync(`drizzle/${migration}`, "utf8").split(
+        "--> statement-breakpoint",
+      ))
+        sqlite.exec(statement);
     expect(
       sqlite.prepare("SELECT * FROM chat_sessions WHERE id = 'legacy-session'").get(),
     ).toMatchObject({
@@ -131,6 +136,11 @@ describe("server domain", () => {
       created_at: "2025-01-01T00:00:00.000Z",
       updated_at: "2025-01-02T00:00:00.000Z",
     });
+    expect(
+      sqlite
+        .prepare("SELECT auto_title_pending FROM chat_sessions WHERE id = 'legacy-session'")
+        .get(),
+    ).toEqual({ auto_title_pending: 0 });
     expect(
       sqlite.prepare("SELECT * FROM chat_messages WHERE id = 'legacy-message'").get(),
     ).toMatchObject({

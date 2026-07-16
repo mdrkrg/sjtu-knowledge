@@ -15,6 +15,13 @@
       "when": 1784103961122,
       "tag": "0001_motionless_red_hulk",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1784168851884,
+      "tag": "0002_awesome_captain_cross",
+      "breakpoints": true
     }
   ]
 }

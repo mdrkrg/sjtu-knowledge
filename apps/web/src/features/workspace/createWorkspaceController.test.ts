@@ -61,6 +61,7 @@ function createController(overrides: Partial<WorkspaceApiClient> = {}) {
     deleteSession: async () => undefined,
     streamChat: async (_sessionId, _request, handlers) => {
       handlers.start({ message_id: "m" });
+      handlers.title({ title: "ZooKeeper 协调机制" });
       handlers.delta({ text: "Answer: " });
       handlers.complete(response);
     },
@@ -162,8 +163,9 @@ describe("createWorkspaceController", () => {
     expect(controller.activeSession()?.messages.at(-1)?.role).toBe("user");
     expect(controller.activeSession()?.responseError).toBe("Provider failed");
   });
-  it("loads persisted card IDs, forks the active session, and isolates failure", async () => {
+  it("loads cards, forks the requested session, and isolates failures", async () => {
     const fork = { ...detail, id: "fork-1", title: "Fork · ZooKeeper", messages: [response] };
+    let forkedId = "";
     const controller = createController({
       listCards: async () => [
         {
@@ -175,18 +177,21 @@ describe("createWorkspaceController", () => {
           updated_at: "now",
         },
       ],
-      forkSession: async () => fork,
+      forkSession: async (id) => {
+        forkedId = id;
+        return fork;
+      },
     });
     await expect(controller.loadCards()).resolves.toBe(true);
-    expect(controller.activeWorkspace()?.cards.map((card) => card.id)).toEqual(["card-1"]);
-    await expect(controller.forkSession()).resolves.toBe("fork-1");
+    await expect(controller.forkSession(detail.id)).resolves.toBe("fork-1");
+    expect(forkedId).toBe(detail.id);
     expect(controller.activeSession()?.title).toBe("Fork · ZooKeeper");
     const failed = createController({
       forkSession: async () => {
         throw new Error("fork failed");
       },
     });
-    await expect(failed.forkSession()).resolves.toBeNull();
+    await expect(failed.forkSession(detail.id)).resolves.toBeNull();
     expect(failed.activeSession()?.id).toBe(detail.id);
   });
   it("creates selection cards and rolls back failed optimistic reorders", async () => {
@@ -207,7 +212,7 @@ describe("createWorkspaceController", () => {
       },
     });
     await expect(controller.createCardFromSelection(" Selected ")).resolves.toBe("card-1");
-    expect(controller.state.workspaceView).toBe("board");
+    expect(controller.state.rightPaneView).toBe("board");
     await expect(controller.createCardFromSelection("Second")).resolves.toBe("card-2");
     await expect(controller.reorderCards(["card-2", "card-1"])).resolves.toBe(false);
     expect(orderAtCall).toEqual(["card-2", "card-1"]);

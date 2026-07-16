@@ -29,6 +29,7 @@ import {
 import { createMockWorkspaceState } from "./mock-data";
 import type {
   FileId,
+  RightPaneView,
   SessionId,
   SidebarView,
   UploadId,
@@ -37,7 +38,6 @@ import type {
   WorkspaceId,
   WorkspaceState,
 } from "./model";
-
 export interface WorkspaceApiClient {
   fetchDocument(documentId: string): Promise<DocumentResponse>;
   listWorkspaces?(): Promise<WorkspaceSummary[]>;
@@ -89,7 +89,7 @@ export interface WorkspaceController {
   initializeSessions(): Promise<void>;
   loadCards(workspaceId?: WorkspaceId): Promise<boolean>;
   createSession(workflowId: WorkflowId): Promise<SessionId | null>;
-  forkSession(): Promise<SessionId | null>;
+  forkSession(id: SessionId): Promise<SessionId | null>;
   createCardFromSelection(content: string): Promise<string | null>;
   reorderCards(cardIds: string[]): Promise<boolean>;
   renameSession(
@@ -98,7 +98,7 @@ export interface WorkspaceController {
   ): Promise<"renamed" | "empty-name" | "name-too-long" | "not-found">;
   deleteSession(id: SessionId): Promise<boolean>;
   setSidebarView(view: SidebarView): void;
-  setWorkspaceView(view: WorkspaceState["workspaceView"]): void;
+  setRightPaneView(view: RightPaneView): void;
   setDraft(text: string): void;
   toggleFileReference(fileId: FileId): boolean;
   documentStatus(fileId: FileId): "idle" | "loading" | "loaded" | "failed";
@@ -296,7 +296,6 @@ export function createWorkspaceController(
           cards: [],
           cardStatus: "idle",
           cardError: null,
-          mapNodes: [],
           uploads: [],
           syncStatus: "idle",
           lastSyncedLabel: "刚刚创建",
@@ -402,9 +401,9 @@ export function createWorkspaceController(
         return null;
       }
     },
-    async forkSession() {
+    async forkSession(id) {
       const workspace = activeWorkspace();
-      const session = activeSession();
+      const session = workspace?.sessions.find((item) => item.id === id);
       if (
         !workspace ||
         !session ||
@@ -414,7 +413,7 @@ export function createWorkspaceController(
       )
         return null;
       try {
-        const detail = await client.forkSession(session.id);
+        const detail = await client.forkSession(id);
         const wi = workspaceIndex(workspace.id);
         if (wi < 0 || detail.workspace_id !== workspace.id) return null;
         setState("workspaces", wi, "sessions", (items) => [
@@ -431,7 +430,7 @@ export function createWorkspaceController(
             "workspaces",
             wi,
             "sessionError",
-            error instanceof Error ? error.message : "创建会话失败。",
+            error instanceof Error ? error.message : "Fork 会话失败。",
           );
         return null;
       }
@@ -446,7 +445,7 @@ export function createWorkspaceController(
         const wi = workspaceIndex(workspace.id);
         if (wi < 0 || card.workspace_id !== workspace.id) return null;
         setState("workspaces", wi, "cards", (items) => [...items, mapCard(card)]);
-        setState("workspaceView", "board");
+        setState("rightPaneView", "board");
         return card.id;
       } catch {
         return null;
@@ -540,8 +539,8 @@ export function createWorkspaceController(
     setSidebarView(view) {
       setState("sidebarView", view);
     },
-    setWorkspaceView(view) {
-      setState("workspaceView", view);
+    setRightPaneView(view) {
+      setState("rightPaneView", view);
     },
     setDraft(text) {
       const indexes = activeIndexes();
@@ -656,6 +655,10 @@ export function createWorkspaceController(
           { message: prompt, document_ids: documentIds },
           {
             start: () => undefined,
+            title: ({ title }) => {
+              const active = current();
+              if (active) setState("workspaces", active.wi, "sessions", active.si, "title", title);
+            },
             delta: ({ text }) => {
               const active = current();
               if (!active) return;
@@ -954,7 +957,6 @@ export function createWorkspaceController(
           cards: [],
           cardStatus: "idle",
           cardError: null,
-          mapNodes: [],
           uploads: [],
           syncStatus: "idle",
           lastSyncedLabel: "刚刚同步",

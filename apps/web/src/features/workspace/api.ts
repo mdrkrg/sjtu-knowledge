@@ -116,6 +116,7 @@ export async function streamChat(
     if (!data.length) return;
     const payload = JSON.parse(data.join("\n"));
     if (event === "start") handlers.start(payload);
+    else if (event === "title") handlers.title(payload);
     else if (event === "delta") handlers.delta(payload);
     else if (event === "complete") handlers.complete(payload);
     else if (event === "error") handlers.error(payload);

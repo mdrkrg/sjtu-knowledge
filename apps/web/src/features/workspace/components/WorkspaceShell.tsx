@@ -6,7 +6,7 @@ interface WorkspaceShellProps {
   header: JSX.Element;
   library: JSX.Element;
   conversation: JSX.Element;
-  evidence: JSX.Element;
+  rightPanel: JSX.Element;
   syncStatus: "idle" | "syncing";
   syncLabel: string;
   onSync(): void;
@@ -43,7 +43,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
           {props.header}
           {props.conversation}
         </section>
-        {props.evidence}
+        {props.rightPanel}
       </div>
     </main>
   );

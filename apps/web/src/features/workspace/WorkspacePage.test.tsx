@@ -72,7 +72,7 @@ function responseFor(url: string) {
         start(controller) {
           controller.enqueue(
             encoder.encode(
-              `event: start\ndata: {"message_id":"m"}\n\nevent: delta\ndata: {"text":"ZooKeeper coordinates systems."}\n\nevent: complete\ndata: ${JSON.stringify(answer)}\n\n`,
+              `event: start\ndata: {"message_id":"m"}\n\nevent: title\ndata: {"title":"ZooKeeper 协调机制"}\n\nevent: delta\ndata: {"text":"ZooKeeper coordinates systems."}\n\nevent: complete\ndata: ${JSON.stringify(answer)}\n\n`,
             ),
           );
           controller.close();
@@ -119,5 +119,7 @@ describe("WorkspacePage", () => {
         screen.getByRole("button", { name: "查看引用 1：ZooKeeper coordinates systems." }),
       ).toBeTruthy(),
     );
+    expect(screen.getByText("ZooKeeper 协调机制")).toBeTruthy();
+    expect(screen.queryByText("导图")).toBeNull();
   });
 });

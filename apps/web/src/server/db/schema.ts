@@ -17,6 +17,7 @@ export const chatSessions = sqliteTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     workflowId: text("workflow_id").notNull(),
+    autoTitlePending: integer("auto_title_pending", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },

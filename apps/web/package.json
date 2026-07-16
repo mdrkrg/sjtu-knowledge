@@ -29,6 +29,7 @@
     "drizzle-orm": "0.45.2",
     "ky": "2.0.2",
     "lucide-solid": "1.24.0",
+    "@sjtu-knowledge/weknora-sdk": "workspace:*",
     "openai": "6.46.0",
     "solid-js": "1.9.14",
     "vinxi": "0.5.11",

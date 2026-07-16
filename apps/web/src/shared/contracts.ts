@@ -69,6 +69,7 @@ export interface ChatRequest {
 }
 export interface StreamHandlers {
   start(data: { message_id: string }): void;
+  title(data: { title: string }): void;
   delta(data: { text: string }): void;
   complete(data: ChatResponse): void;
   error(data: {

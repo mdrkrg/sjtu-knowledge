@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { WorkspaceController } from "../createWorkspaceController";
 
-interface EvidencePanelProps {
+export interface EvidencePanelProps {
   controller: WorkspaceController;
   evidenceRef(key: string, element: HTMLElement | undefined): void;
   onSection(messageId: string, referenceId: string): void;
@@ -49,7 +49,7 @@ export function EvidencePanel(props: EvidencePanelProps) {
     );
   });
   return (
-    <aside class="workspace-card min-h-0 flex flex-col">
+    <section class="min-h-0 flex h-full flex-col">
       <header class="border-b border-slate-200 p-4">
         <p class="workspace-eyebrow">会话证据</p>
         <h2 class="mt-1 text-base font-semibold">原文</h2>
@@ -173,6 +173,6 @@ export function EvidencePanel(props: EvidencePanelProps) {
           </For>
         </Show>
       </div>
-    </aside>
+    </section>
   );
 }

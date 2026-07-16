@@ -4,7 +4,7 @@ export function createMockWorkspaceState(): WorkspaceState {
   return {
     activeWorkspaceId: "workspace-1",
     sidebarView: "files",
-    workspaceView: "conversation",
+    rightPaneView: "evidence",
     activeReference: null,
     workspaces: [
       {
@@ -33,7 +33,6 @@ export function createMockWorkspaceState(): WorkspaceState {
         cards: [],
         cardStatus: "idle",
         cardError: null,
-        mapNodes: [],
         uploads: [],
         syncStatus: "idle",
         lastSyncedLabel: "刚刚同步",
