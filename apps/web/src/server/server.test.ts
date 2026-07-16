@@ -184,7 +184,7 @@ describe("server domain", () => {
       `CREATE TRIGGER reject_fork_copy BEFORE INSERT ON chat_messages WHEN NEW.session_id != '${source.id}' BEGIN SELECT RAISE(ABORT, 'copy failed'); END;`,
     );
     expect(() => sessions.fork(source.id)).toThrow("copy failed");
-    expect(sessions.list(source.workspace_id)).toHaveLength(2);
+    expect(sessions.list(Number(source.workspace_id))).toHaveLength(2);
   });
   it("isolates cards, validates complete reorderings, and cascades workspace deletion", () => {
     useDatabase();

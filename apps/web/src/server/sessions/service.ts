@@ -13,7 +13,7 @@ const now = (): string => new Date().toISOString();
 const truncate = (value: string, length: number) => Array.from(value).slice(0, length).join("");
 const summary = (row: typeof chatSessions.$inferSelect, messageCount: number): SessionSummary => ({
   id: row.id,
-  workspace_id: row.workspaceId,
+  workspace_id: String(row.workspaceId),
   title: row.title,
   workflow_id: row.workflowId as SessionSummary["workflow_id"],
   created_at: row.createdAt,
@@ -28,14 +28,14 @@ const message = (row: typeof chatMessages.$inferSelect): ChatMessage => ({
 });
 
 export class SessionService {
-  private requireWorkspace(workspaceId: string): void {
+  private requireWorkspace(workspaceId: number): void {
     const { db } = getDatabase();
     if (
       !db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspaceId)).get()
     )
       throw new Error(`Workspace not found: ${workspaceId}`);
   }
-  list(workspaceId: string): SessionSummary[] {
+  list(workspaceId: number): SessionSummary[] {
     this.requireWorkspace(workspaceId);
     const { db } = getDatabase();
     return db
@@ -49,7 +49,7 @@ export class SessionService {
       .map(({ session, messageCount }) => summary(session, messageCount));
   }
   create(
-    workspaceId: string,
+    workspaceId: number,
     title: string,
     workflowId: SessionSummary["workflow_id"],
   ): SessionDetail {
@@ -70,7 +70,7 @@ export class SessionService {
       .run();
     return {
       id,
-      workspace_id: workspaceId,
+      workspace_id: String(workspaceId),
       title,
       workflow_id: workflowId,
       created_at: timestamp,
@@ -134,7 +134,7 @@ export class SessionService {
       });
       return {
         id,
-        workspace_id: source.workspaceId,
+        workspace_id: String(source.workspaceId),
         title,
         workflow_id: source.workflowId as SessionSummary["workflow_id"],
         created_at: finalTimestamp,

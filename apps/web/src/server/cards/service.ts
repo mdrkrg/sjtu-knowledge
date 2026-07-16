@@ -7,7 +7,7 @@ const now = (): string => new Date().toISOString();
 const codePoints = (value: string) => Array.from(value).length;
 const card = (row: typeof workspaceCards.$inferSelect): WorkspaceCard => ({
   id: row.id,
-  workspace_id: row.workspaceId,
+  workspace_id: String(row.workspaceId),
   content: row.content,
   position: row.position,
   created_at: row.createdAt,
@@ -15,7 +15,7 @@ const card = (row: typeof workspaceCards.$inferSelect): WorkspaceCard => ({
 });
 
 export class CardService {
-  private requireWorkspace(workspaceId: string): void {
+  private requireWorkspace(workspaceId: number): void {
     const { db } = getDatabase();
     if (
       !db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspaceId)).get()
@@ -23,7 +23,7 @@ export class CardService {
       throw new Error(`Workspace not found: ${workspaceId}`);
   }
 
-  list(workspaceId: string): WorkspaceCard[] {
+  list(workspaceId: number): WorkspaceCard[] {
     this.requireWorkspace(workspaceId);
     const { db } = getDatabase();
     return db
@@ -35,7 +35,7 @@ export class CardService {
       .map(card);
   }
 
-  create(workspaceId: string, content: string): WorkspaceCard {
+  create(workspaceId: number, content: string): WorkspaceCard {
     const value = content.trim();
     if (!value || codePoints(value) > 5000) throw new Error("Invalid card content");
     const { db } = getDatabase();
@@ -61,7 +61,7 @@ export class CardService {
         .run();
       return {
         id,
-        workspace_id: workspaceId,
+        workspace_id: String(workspaceId),
         content: value,
         position,
         created_at: timestamp,
@@ -70,7 +70,7 @@ export class CardService {
     });
   }
 
-  reorder(workspaceId: string, cardIds: string[]): WorkspaceCard[] {
+  reorder(workspaceId: number, cardIds: string[]): WorkspaceCard[] {
     const { db } = getDatabase();
     return db.transaction(() => {
       this.requireWorkspace(workspaceId);

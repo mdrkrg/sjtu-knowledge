@@ -1,6 +1,5 @@
 import { CardService } from "@/server/cards/service";
-import { errorResponse, parseJson, parseUuid, reorderCardsSchema } from "@/server/validation";
-
+import { errorResponse, parseJson, parseTenantId, reorderCardsSchema } from "@/server/validation";
 export async function PUT({
   params,
   request,
@@ -10,7 +9,9 @@ export async function PUT({
 }): Promise<Response> {
   try {
     const input = await parseJson(request, reorderCardsSchema);
-    return Response.json(new CardService().reorder(parseUuid(params.workspaceId), input.card_ids));
+    return Response.json(
+      new CardService().reorder(parseTenantId(params.workspaceId), input.card_ids),
+    );
   } catch (error) {
     return errorResponse(error);
   }

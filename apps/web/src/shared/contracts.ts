@@ -36,11 +36,56 @@ export interface ChatMessage {
   parts: AnswerPart[];
   references: SourceReference[];
 }
+export interface ApiEnvelope<T> {
+  success: true;
+  data: T;
+}
+export interface Tenant {
+  id: number;
+  name: string;
+  description: string;
+  status: "active";
+  created_at: string;
+  updated_at: string;
+}
 export interface WorkspaceSummary {
   id: string;
   name: string;
   created_at: string;
   updated_at: string;
+}
+export type OrganizationMemberRole = "owner" | "editor" | "viewer";
+export type SharePermission = "viewer" | "editor";
+export interface MockUserSummary {
+  id: string;
+  username: string;
+  email: string;
+  avatar: string | null;
+  tenant_id: number;
+}
+export interface OrganizationMember extends MockUserSummary {
+  organization_id: string;
+  user_id: string;
+  role: OrganizationMemberRole;
+  joined_at: string;
+}
+export interface KnowledgeBaseShare {
+  id: string;
+  knowledge_base_id: string;
+  organization_id: string;
+  permission: SharePermission;
+  created_at: string;
+}
+export interface WorkspaceRecord {
+  id: string;
+  name: string;
+  description: string;
+  status: "active";
+  created_at: string;
+  updated_at: string;
+  organizationId: string;
+  myRole: OrganizationMemberRole;
+  defaultKnowledgeBaseId: string;
 }
 export interface WorkspaceCard {
   id: string;
@@ -50,7 +95,6 @@ export interface WorkspaceCard {
   created_at: string;
   updated_at: string;
 }
-
 export interface SessionSummary {
   workspace_id: string;
   id: string;
