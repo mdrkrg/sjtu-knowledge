@@ -1,13 +1,28 @@
-import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { AnswerPart, SourceReference } from "@/shared/contracts";
 
-export const chatSessions = sqliteTable("chat_sessions", {
+export const workspaces = sqliteTable("workspaces", {
   id: text("id").primaryKey(),
-  title: text("title").notNull(),
-  workflowId: text("workflow_id").notNull(),
+  name: text("name").notNull(),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
+
+export const chatSessions = sqliteTable(
+  "chat_sessions",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    workflowId: text("workflow_id").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [index("ix_chat_sessions_workspace_updated").on(table.workspaceId, table.updatedAt)],
+);
+
 export const chatMessages = sqliteTable(
   "chat_messages",
   {
@@ -21,4 +36,21 @@ export const chatMessages = sqliteTable(
     createdAt: text("created_at").notNull(),
   },
   (table) => [index("ix_chat_messages_session_created").on(table.sessionId, table.createdAt)],
+);
+
+export const workspaceCards = sqliteTable(
+  "workspace_cards",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    position: integer("position").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("ux_workspace_cards_workspace_position").on(table.workspaceId, table.position),
+  ],
 );

@@ -1,0 +1,26 @@
+import { CardService } from "@/server/cards/service";
+import { createCardSchema, errorResponse, parseJson, parseUuid } from "@/server/validation";
+
+export async function GET({ params }: { params: { workspaceId: string } }): Promise<Response> {
+  try {
+    return Response.json(new CardService().list(parseUuid(params.workspaceId)));
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+export async function POST({
+  params,
+  request,
+}: {
+  params: { workspaceId: string };
+  request: Request;
+}): Promise<Response> {
+  try {
+    const input = await parseJson(request, createCardSchema);
+    return Response.json(new CardService().create(parseUuid(params.workspaceId), input.content), {
+      status: 201,
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}

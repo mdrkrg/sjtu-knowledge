@@ -7,11 +7,13 @@ import type {
   SourceReference,
 } from "@/shared/contracts";
 import { getDatabase } from "../db/client";
-import { chatMessages, chatSessions } from "../db/schema";
+import { chatMessages, chatSessions, workspaces } from "../db/schema";
 
 const now = (): string => new Date().toISOString();
+const truncate = (value: string, length: number) => Array.from(value).slice(0, length).join("");
 const summary = (row: typeof chatSessions.$inferSelect, messageCount: number): SessionSummary => ({
   id: row.id,
+  workspace_id: row.workspaceId,
   title: row.title,
   workflow_id: row.workflowId as SessionSummary["workflow_id"],
   created_at: row.createdAt,
@@ -26,26 +28,41 @@ const message = (row: typeof chatMessages.$inferSelect): ChatMessage => ({
 });
 
 export class SessionService {
-  list(): SessionSummary[] {
+  private requireWorkspace(workspaceId: string): void {
+    const { db } = getDatabase();
+    if (
+      !db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspaceId)).get()
+    )
+      throw new Error(`Workspace not found: ${workspaceId}`);
+  }
+  list(workspaceId: string): SessionSummary[] {
+    this.requireWorkspace(workspaceId);
     const { db } = getDatabase();
     return db
       .select({ session: chatSessions, messageCount: count(chatMessages.id) })
       .from(chatSessions)
       .leftJoin(chatMessages, eq(chatMessages.sessionId, chatSessions.id))
+      .where(eq(chatSessions.workspaceId, workspaceId))
       .groupBy(chatSessions.id)
       .orderBy(desc(chatSessions.updatedAt))
       .all()
       .map(({ session, messageCount }) => summary(session, messageCount));
   }
-  create(title: string, workflowId: SessionSummary["workflow_id"]): SessionDetail {
+  create(
+    workspaceId: string,
+    title: string,
+    workflowId: SessionSummary["workflow_id"],
+  ): SessionDetail {
+    this.requireWorkspace(workspaceId);
     const { db } = getDatabase();
     const timestamp = now();
     const id = crypto.randomUUID();
     db.insert(chatSessions)
-      .values({ id, title, workflowId, createdAt: timestamp, updatedAt: timestamp })
+      .values({ id, workspaceId, title, workflowId, createdAt: timestamp, updatedAt: timestamp })
       .run();
     return {
       id,
+      workspace_id: workspaceId,
       title,
       workflow_id: workflowId,
       created_at: timestamp,
@@ -66,6 +83,57 @@ export class SessionService {
       .all()
       .map(message);
     return { ...summary(session, messages.length), messages };
+  }
+  fork(sourceSessionId: string): SessionDetail {
+    const { db } = getDatabase();
+    return db.transaction(() => {
+      const source = db
+        .select()
+        .from(chatSessions)
+        .where(eq(chatSessions.id, sourceSessionId))
+        .get();
+      if (!source) throw new Error(`Session not found: ${sourceSessionId}`);
+      const sourceMessages = db
+        .select()
+        .from(chatMessages)
+        .where(eq(chatMessages.sessionId, sourceSessionId))
+        .orderBy(chatMessages.createdAt)
+        .all();
+      const startedAt = Date.now();
+      const id = crypto.randomUUID();
+      const title = truncate(`Fork · ${source.title}`, 80);
+      const finalTimestamp = new Date(startedAt + sourceMessages.length).toISOString();
+      db.insert(chatSessions)
+        .values({
+          id,
+          workspaceId: source.workspaceId,
+          title,
+          workflowId: source.workflowId,
+          createdAt: finalTimestamp,
+          updatedAt: finalTimestamp,
+        })
+        .run();
+      const messages = sourceMessages.map((item, index) => {
+        const copy = {
+          ...item,
+          id: crypto.randomUUID(),
+          sessionId: id,
+          createdAt: new Date(startedAt + index).toISOString(),
+        };
+        db.insert(chatMessages).values(copy).run();
+        return message(copy);
+      });
+      return {
+        id,
+        workspace_id: source.workspaceId,
+        title,
+        workflow_id: source.workflowId as SessionSummary["workflow_id"],
+        created_at: finalTimestamp,
+        updated_at: finalTimestamp,
+        message_count: messages.length,
+        messages,
+      };
+    });
   }
   rename(id: string, title: string): SessionSummary {
     const { db } = getDatabase();
@@ -91,13 +159,15 @@ export class SessionService {
   }
   messages(id: string, limit?: number): ChatMessage[] {
     const { db } = getDatabase();
-    const rows = db
+    return db
       .select()
       .from(chatMessages)
       .where(eq(chatMessages.sessionId, id))
       .orderBy(desc(chatMessages.createdAt))
-      .all();
-    return rows.slice(0, limit).reverse().map(message);
+      .all()
+      .slice(0, limit)
+      .reverse()
+      .map(message);
   }
   addMessage(
     id: string,

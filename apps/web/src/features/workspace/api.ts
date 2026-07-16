@@ -5,6 +5,8 @@ import type {
   SessionDetail,
   SessionSummary,
   StreamHandlers,
+  WorkspaceCard,
+  WorkspaceSummary,
 } from "@/shared/contracts";
 
 export type {
@@ -19,21 +21,51 @@ export type {
   SessionSummary,
   SourceReference,
   StreamHandlers,
+  WorkspaceCard,
+  WorkspaceSummary,
 } from "@/shared/contracts";
 
 export function fetchDocument(documentId: string): Promise<DocumentResponse> {
   return api.get(`api/documents/${documentId}`).json<DocumentResponse>();
 }
 
-export function listSessions(): Promise<SessionSummary[]> {
-  return api.get("api/sessions").json<SessionSummary[]>();
+export function listWorkspaces(): Promise<WorkspaceSummary[]> {
+  return api.get("api/workspaces").json<WorkspaceSummary[]>();
 }
-
+export function createWorkspace(name: string): Promise<WorkspaceSummary> {
+  return api.post("api/workspaces", { json: { name } }).json<WorkspaceSummary>();
+}
+export function renameWorkspace(workspaceId: string, name: string): Promise<WorkspaceSummary> {
+  return api.patch(`api/workspaces/${workspaceId}`, { json: { name } }).json<WorkspaceSummary>();
+}
+export function deleteWorkspace(workspaceId: string): Promise<void> {
+  return api.delete(`api/workspaces/${workspaceId}`).then(() => undefined);
+}
+export function listSessions(workspaceId: string): Promise<SessionSummary[]> {
+  return api.get(`api/sessions?workspace_id=${workspaceId}`).json<SessionSummary[]>();
+}
 export function createSession(request: {
+  workspace_id: string;
   title?: string;
   workflow_id?: SessionSummary["workflow_id"];
 }): Promise<SessionDetail> {
   return api.post("api/sessions", { json: request }).json<SessionDetail>();
+}
+export function forkSession(sessionId: string): Promise<SessionDetail> {
+  return api.post(`api/sessions/${sessionId}/fork`).json<SessionDetail>();
+}
+export function listCards(workspaceId: string): Promise<WorkspaceCard[]> {
+  return api.get(`api/workspaces/${workspaceId}/cards`).json<WorkspaceCard[]>();
+}
+export function createCard(workspaceId: string, content: string): Promise<WorkspaceCard> {
+  return api
+    .post(`api/workspaces/${workspaceId}/cards`, { json: { content } })
+    .json<WorkspaceCard>();
+}
+export function reorderCards(workspaceId: string, cardIds: string[]): Promise<WorkspaceCard[]> {
+  return api
+    .put(`api/workspaces/${workspaceId}/cards/order`, { json: { card_ids: cardIds } })
+    .json<WorkspaceCard[]>();
 }
 
 export function fetchSession(sessionId: string): Promise<SessionDetail> {

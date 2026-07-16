@@ -1,10 +1,14 @@
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
+import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
+import { CardService } from "./cards/service";
 import { retrieve } from "./chat/retrieval";
 import { type ChatProvider, ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
 import { zookeeperDocument } from "./documents/catalog";
 import { SessionService } from "./sessions/service";
+
+import { WorkspaceService } from "./workspaces/service";
 
 let path = "";
 afterEach(() => {
@@ -18,7 +22,7 @@ const useDatabase = (): void => {
   process.env.DATABASE_PATH = path;
   const { sqlite } = getDatabase();
   sqlite.exec(
-    "CREATE TABLE chat_sessions (id text primary key, title text not null, workflow_id text not null, created_at text not null, updated_at text not null); CREATE TABLE chat_messages (id text primary key, session_id text not null references chat_sessions(id) on delete cascade, role text not null, parts_json text not null, references_json text not null, created_at text not null); CREATE INDEX ix_chat_messages_session_created ON chat_messages(session_id, created_at);",
+    "CREATE TABLE workspaces (id text primary key, name text not null, created_at text not null, updated_at text not null); CREATE TABLE chat_sessions (id text primary key, workspace_id text not null references workspaces(id) on delete cascade, title text not null, workflow_id text not null, created_at text not null, updated_at text not null); CREATE TABLE chat_messages (id text primary key, session_id text not null references chat_sessions(id) on delete cascade, role text not null, parts_json text not null, references_json text not null, created_at text not null); CREATE INDEX ix_chat_messages_session_created ON chat_messages(session_id, created_at); CREATE TABLE workspace_cards (id text primary key, workspace_id text not null references workspaces(id) on delete cascade, content text not null, position integer not null, created_at text not null, updated_at text not null); CREATE UNIQUE INDEX ux_workspace_cards_workspace_position ON workspace_cards(workspace_id, position); INSERT INTO workspaces VALUES ('00000000-0000-4000-8000-000000000001', 'Test', 'now', 'now');",
   );
 };
 
@@ -38,7 +42,7 @@ describe("server domain", () => {
   it("persists session lifecycle and cascades messages", () => {
     useDatabase();
     const service = new SessionService();
-    const created = service.create("A", "blank");
+    const created = service.create("00000000-0000-4000-8000-000000000001", "A", "blank");
     service.addMessage(created.id, "user", [{ type: "text", text: "Hi" }], []);
     expect(service.rename(created.id, "B").title).toBe("B");
     service.delete(created.id);
@@ -47,7 +51,7 @@ describe("server domain", () => {
   it("persists users before configuration errors", async () => {
     useDatabase();
     const sessions = new SessionService();
-    const session = sessions.create("A", "blank");
+    const session = sessions.create("00000000-0000-4000-8000-000000000001", "A", "blank");
     const events = [];
     for await (const event of new ChatService().streamAnswer(session.id, "What is ZooKeeper?", [
       "zookeeper",
@@ -84,7 +88,7 @@ describe("server domain", () => {
     process.env.OPENAI_API_KEY = "fake";
     process.env.OPENAI_MODEL = "fake";
     const sessions = new SessionService();
-    const session = sessions.create("A", "blank");
+    const session = sessions.create("00000000-0000-4000-8000-000000000001", "A", "blank");
     const provider: ChatProvider = {
       chat: {
         completions: {
@@ -106,5 +110,88 @@ describe("server domain", () => {
     ))
       events.push(event);
     expect(events.at(-1)?.name).toBe("complete");
+  });
+  it("migrates legacy sessions and messages with enforced foreign keys", () => {
+    path = `/tmp/sjtu-migration-${crypto.randomUUID()}.db`;
+    const sqlite = new Database(path);
+    sqlite.pragma("foreign_keys = ON");
+    sqlite.exec(readFileSync("drizzle/0000_young_donald_blake.sql", "utf8"));
+    sqlite.exec(
+      "INSERT INTO chat_sessions VALUES ('legacy-session', 'Legacy', 'blank', '2025-01-01T00:00:00.000Z', '2025-01-02T00:00:00.000Z'); INSERT INTO chat_messages VALUES ('legacy-message', 'legacy-session', 'user', '[{\"type\":\"text\",\"text\":\"preserved\"}]', '[]', '2025-01-01T00:01:00.000Z');",
+    );
+    for (const statement of readFileSync("drizzle/0001_motionless_red_hulk.sql", "utf8").split(
+      "--> statement-breakpoint",
+    ))
+      sqlite.exec(statement);
+    expect(
+      sqlite.prepare("SELECT * FROM chat_sessions WHERE id = 'legacy-session'").get(),
+    ).toMatchObject({
+      id: "legacy-session",
+      workspace_id: "00000000-0000-4000-8000-000000000001",
+      created_at: "2025-01-01T00:00:00.000Z",
+      updated_at: "2025-01-02T00:00:00.000Z",
+    });
+    expect(
+      sqlite.prepare("SELECT * FROM chat_messages WHERE id = 'legacy-message'").get(),
+    ).toMatchObject({
+      id: "legacy-message",
+      session_id: "legacy-session",
+      parts_json: '[{"type":"text","text":"preserved"}]',
+    });
+    expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    sqlite.close();
+  });
+  it("forks ordered messages independently and rolls back a failed copy", () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const source = sessions.create("00000000-0000-4000-8000-000000000001", "Original", "blank");
+    sessions.addMessage(source.id, "user", [{ type: "text", text: "first" }], []);
+    sessions.addMessage(source.id, "assistant", [{ type: "text", text: "second" }], []);
+    const fork = sessions.fork(source.id);
+    expect(fork).toMatchObject({
+      workspace_id: source.workspace_id,
+      workflow_id: "blank",
+      title: "Fork · Original",
+    });
+    expect(fork.messages.map((item) => item.parts)).toEqual(
+      sessions.get(source.id).messages.map((item) => item.parts),
+    );
+    expect(fork.messages.map((item) => item.id)).not.toEqual(
+      sessions.get(source.id).messages.map((item) => item.id),
+    );
+    sessions.addMessage(fork.id, "user", [{ type: "text", text: "fork only" }], []);
+    expect(sessions.get(source.id).message_count).toBe(2);
+    const { sqlite } = getDatabase();
+    sqlite.exec(
+      `CREATE TRIGGER reject_fork_copy BEFORE INSERT ON chat_messages WHEN NEW.session_id != '${source.id}' BEGIN SELECT RAISE(ABORT, 'copy failed'); END;`,
+    );
+    expect(() => sessions.fork(source.id)).toThrow("copy failed");
+    expect(sessions.list(source.workspace_id)).toHaveLength(2);
+  });
+  it("isolates cards, validates complete reorderings, and cascades workspace deletion", () => {
+    useDatabase();
+    const workspaces = new WorkspaceService();
+    const cards = new CardService();
+    const sessions = new SessionService();
+    const first = "00000000-0000-4000-8000-000000000001";
+    const second = workspaces.create("Second").id;
+    const a = cards.create(first, "A");
+    const b = cards.create(first, "B");
+    const foreign = cards.create(second, "Foreign");
+    expect(cards.list(second).map((item) => item.id)).toEqual([foreign.id]);
+    expect(() => cards.reorder(first, [b.id])).toThrow("Invalid card order");
+    expect(() => cards.reorder(first, [a.id, foreign.id])).toThrow("Invalid card order");
+    expect(cards.list(first).map((item) => item.id)).toEqual([a.id, b.id]);
+    expect(cards.reorder(first, [b.id, a.id]).map((item) => item.id)).toEqual([b.id, a.id]);
+    sessions.create(first, "Cascade", "blank");
+    workspaces.delete(first);
+    const { sqlite } = getDatabase();
+    expect(sqlite.prepare("SELECT count(*) AS count FROM chat_sessions").get()).toEqual({
+      count: 0,
+    });
+    expect(sqlite.prepare("SELECT count(*) AS count FROM workspace_cards").get()).toEqual({
+      count: 1,
+    });
+    expect(() => workspaces.delete(second)).toThrow("Cannot delete the last workspace");
   });
 });

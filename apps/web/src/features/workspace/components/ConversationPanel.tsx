@@ -1,8 +1,19 @@
 import { Menu, Tabs } from "@ark-ui/solid";
-import { BookOpen, FileText, ListChecks, MoreHorizontal, Plus, Send, Zap } from "lucide-solid";
-import { For, Show } from "solid-js";
+import {
+  BookOpen,
+  FileText,
+  GitFork,
+  ListChecks,
+  MoreHorizontal,
+  Plus,
+  Send,
+  Zap,
+} from "lucide-solid";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
+import { BoardPanel } from "./BoardPanel";
 
 interface ConversationPanelProps {
   controller: WorkspaceController;
@@ -19,8 +30,53 @@ export function ConversationPanel(props: ConversationPanelProps) {
     event.preventDefault();
     void props.controller.sendMessage();
   };
+  const [selection, setSelection] = createSignal<{ content: string; x: number; y: number } | null>(
+    null,
+  );
+  const selectText = (bubble: HTMLElement) => {
+    const value = window.getSelection();
+    if (!value || value.isCollapsed || value.rangeCount !== 1) return setSelection(null);
+    const range = value.getRangeAt(0);
+    if (!bubble.contains(range.startContainer) || !bubble.contains(range.endContainer))
+      return setSelection(null);
+    const fragment = range.cloneContents();
+    for (const citation of fragment.querySelectorAll(".workspace-citation")) citation.remove();
+    const content = fragment.textContent?.trim() ?? "";
+    if (!content || Array.from(content).length > 5000) return setSelection(null);
+    const rect = range.getBoundingClientRect();
+    setSelection({
+      content,
+      x: Math.max(8, Math.min(innerWidth - 96, rect.right)),
+      y: Math.max(8, Math.min(innerHeight - 40, rect.bottom + 6)),
+    });
+  };
+  const dismissSelection = () => setSelection(null);
+  onMount(() => {
+    const selectionChange = () => {
+      if (window.getSelection()?.isCollapsed) dismissSelection();
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") dismissSelection();
+    };
+    const captureSelection = () => {
+      const anchor = window.getSelection()?.anchorNode;
+      const bubble =
+        anchor instanceof Element
+          ? anchor.closest(".workspace-assistant-bubble")
+          : anchor?.parentElement?.closest(".workspace-assistant-bubble");
+      if (bubble instanceof HTMLElement) selectText(bubble);
+    };
+    window.addEventListener("selectionchange", selectionChange);
+    window.addEventListener("mouseup", captureSelection);
+    window.addEventListener("keydown", dismissOnEscape);
+    onCleanup(() => {
+      window.removeEventListener("selectionchange", selectionChange);
+      window.removeEventListener("mouseup", captureSelection);
+      window.removeEventListener("keydown", dismissOnEscape);
+    });
+  });
   return (
-    <div class="min-h-0 flex flex-1 flex-col">
+    <div class="min-h-0 flex flex-1 flex-col" onScroll={dismissSelection}>
       <header class="workspace-conversation-header">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
@@ -75,6 +131,18 @@ export function ConversationPanel(props: ConversationPanelProps) {
                 >
                   <Zap size={16} />
                   速通计划
+                </Menu.Item>
+                <Menu.Item
+                  value="fork"
+                  disabled={
+                    !session() ||
+                    workspace()?.sessionStatus === "loading" ||
+                    session()?.responseStatus === "responding"
+                  }
+                  onSelect={() => void props.controller.forkSession()}
+                >
+                  <GitFork size={16} />
+                  Fork 当前会话
                 </Menu.Item>
               </Menu.Content>
             </Menu.Positioner>
@@ -172,35 +240,34 @@ export function ConversationPanel(props: ConversationPanelProps) {
                         >
                           <For each={message.content}>
                             {(part) =>
-                              part.type === "text"
-                                ? part.text
-                                : (() => {
-                                    const reference = part.referenceIds
-                                      .map((id) =>
-                                        message.references?.find((item) => item.id === id),
-                                      )
-                                      .find(Boolean);
-                                    return reference ? (
-                                      <>
-                                        {part.text}
-                                        <button
-                                          ref={(element) => props.claimRef(reference.id, element)}
-                                          type="button"
-                                          class={`workspace-citation ${part.referenceIds.includes(props.controller.state.activeReference?.referenceId ?? "") ? "workspace-citation-active" : ""}`}
-                                          aria-label={`查看引用 ${reference.ordinal}：${part.text}`}
-                                          aria-pressed={part.referenceIds.includes(
-                                            props.controller.state.activeReference?.referenceId ??
-                                              "",
-                                          )}
-                                          onClick={() => props.onClaim(message.id, reference.id)}
-                                        >
-                                          {reference.ordinal}
-                                        </button>
-                                      </>
-                                    ) : (
-                                      part.text
-                                    );
-                                  })()
+                              part.type === "text" ? (
+                                <span>{part.text}</span>
+                              ) : (
+                                (() => {
+                                  const reference = part.referenceIds
+                                    .map((id) => message.references?.find((item) => item.id === id))
+                                    .find(Boolean);
+                                  return reference ? (
+                                    <>
+                                      <span>{part.text}</span>
+                                      <button
+                                        ref={(element) => props.claimRef(reference.id, element)}
+                                        type="button"
+                                        class={`workspace-citation select-none ${part.referenceIds.includes(props.controller.state.activeReference?.referenceId ?? "") ? "workspace-citation-active" : ""}`}
+                                        aria-label={`查看引用 ${reference.ordinal}：${part.text}`}
+                                        aria-pressed={part.referenceIds.includes(
+                                          props.controller.state.activeReference?.referenceId ?? "",
+                                        )}
+                                        onClick={() => props.onClaim(message.id, reference.id)}
+                                      >
+                                        {reference.ordinal}
+                                      </button>
+                                    </>
+                                  ) : (
+                                    part.text
+                                  );
+                                })()
+                              )
                             }
                           </For>
                         </div>
@@ -215,7 +282,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
             </Show>
           </Tabs.Content>
           <Tabs.Content value="board">
-            <p class="workspace-empty">当前工作区暂无看板输出</p>
+            <BoardPanel controller={props.controller} />
           </Tabs.Content>
           <Tabs.Content value="map">
             <p class="workspace-empty">当前工作区暂无导图输出</p>
@@ -256,6 +323,23 @@ export function ConversationPanel(props: ConversationPanelProps) {
               </Button>
             </div>
           </form>
+        )}
+      </Show>
+      <Show when={selection()}>
+        {(current) => (
+          <Portal>
+            <button
+              class="workspace-selection-card-button"
+              type="button"
+              style={{ position: "fixed", left: `${current().x}px`, top: `${current().y}px` }}
+              onClick={async () => {
+                if (await props.controller.createCardFromSelection(current().content))
+                  setSelection(null);
+              }}
+            >
+              生成卡片
+            </button>
+          </Portal>
         )}
       </Show>
     </div>

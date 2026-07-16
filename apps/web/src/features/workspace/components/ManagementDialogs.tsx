@@ -24,9 +24,9 @@ export function ManagementDialogs(props: ManagementDialogsProps) {
     else setName("");
     setError("");
   });
-  const submitWorkspace = () => {
+  const submitWorkspace = async () => {
     if (props.workspaceAction === "create") {
-      const result = props.controller.createWorkspace(name());
+      const result = await props.controller.createWorkspace(name());
       if (result.status === "created") return props.close();
       setError(
         result.status === "empty-name"
@@ -38,7 +38,7 @@ export function ManagementDialogs(props: ManagementDialogsProps) {
       return;
     }
     if (props.workspaceAction === "rename") {
-      const result = props.controller.renameWorkspace(
+      const result = await props.controller.renameWorkspace(
         props.controller.state.activeWorkspaceId,
         name(),
       );
@@ -53,8 +53,8 @@ export function ManagementDialogs(props: ManagementDialogsProps) {
       return;
     }
     if (props.workspaceAction === "delete") {
-      props.controller.deleteWorkspace(props.controller.state.activeWorkspaceId);
-      props.close();
+      if (await props.controller.deleteWorkspace(props.controller.state.activeWorkspaceId))
+        props.close();
     }
   };
   const submitSession = async () => {

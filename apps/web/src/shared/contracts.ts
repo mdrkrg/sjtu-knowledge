@@ -36,7 +36,23 @@ export interface ChatMessage {
   parts: AnswerPart[];
   references: SourceReference[];
 }
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+export interface WorkspaceCard {
+  id: string;
+  workspace_id: string;
+  content: string;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface SessionSummary {
+  workspace_id: string;
   id: string;
   title: string;
   workflow_id: "blank" | "quiz" | "cheatsheet" | "crash-course";

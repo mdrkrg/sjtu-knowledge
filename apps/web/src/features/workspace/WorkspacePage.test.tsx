@@ -29,8 +29,15 @@ const documentResponse = {
     },
   ],
 };
+const workspace = {
+  id: "00000000-0000-4000-8000-000000000001",
+  name: "SE2303-01 软件工程",
+  created_at: "now",
+  updated_at: "now",
+};
 const session = {
   id: "session-1",
+  workspace_id: workspace.id,
   title: "ZooKeeper",
   workflow_id: "blank",
   created_at: "now",
@@ -74,7 +81,13 @@ function responseFor(url: string) {
       { headers: { "Content-Type": "text/event-stream" } },
     );
   }
-  if (url.endsWith("/api/sessions"))
+  if (url.endsWith("/api/workspaces"))
+    return new Response(JSON.stringify([workspace]), {
+      headers: { "Content-Type": "application/json" },
+    });
+  if (url.includes("/cards"))
+    return new Response(JSON.stringify([]), { headers: { "Content-Type": "application/json" } });
+  if (url.includes("/api/sessions?workspace_id="))
     return new Response(JSON.stringify([session]), {
       headers: { "Content-Type": "application/json" },
     });

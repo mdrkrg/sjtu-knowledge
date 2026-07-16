@@ -76,6 +76,13 @@ export interface UploadItem {
 
 export type UploadMetadataPatch = Partial<UploadItem["metadata"]>;
 
+export interface WorkspaceCard {
+  id: string;
+  workspaceId: WorkspaceId;
+  content: string;
+  position: number;
+}
+
 export interface Workspace {
   id: WorkspaceId;
   name: string;
@@ -85,7 +92,9 @@ export interface Workspace {
   activeSessionId: SessionId | null;
   sessionStatus: "loading" | "idle" | "error";
   sessionError: string | null;
-  boardColumns: { title: string; cards: string[] }[];
+  cards: WorkspaceCard[];
+  cardStatus: "idle" | "loading" | "saving" | "error";
+  cardError: string | null;
   mapNodes: { title: string; detail?: string }[];
   uploads: UploadItem[];
   syncStatus: "idle" | "syncing";

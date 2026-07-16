@@ -39,6 +39,7 @@ const response: ChatResponse = {
 };
 const detail: SessionDetail = {
   id: "session-1",
+  workspace_id: "workspace-1",
   title: "ZooKeeper",
   workflow_id: "blank",
   created_at: "now",
@@ -50,6 +51,9 @@ const detail: SessionDetail = {
 function createController(overrides: Partial<WorkspaceApiClient> = {}) {
   const client: WorkspaceApiClient = {
     fetchDocument: async () => document,
+    listWorkspaces: async () => [
+      { id: "workspace-1", name: "SE2303-01 软件工程", created_at: "now", updated_at: "now" },
+    ],
     listSessions: async () => [{ ...detail }],
     createSession: async () => detail,
     fetchSession: async () => detail,
@@ -91,6 +95,9 @@ describe("createWorkspaceController", () => {
     let created = 0;
     const controller = createWorkspaceController(createMockWorkspaceState(), {
       fetchDocument: async () => document,
+      listWorkspaces: async () => [
+        { id: "workspace-1", name: "SE2303-01 软件工程", created_at: "now", updated_at: "now" },
+      ],
       listSessions: async () => [],
       createSession: async () => {
         created += 1;
@@ -154,5 +161,60 @@ describe("createWorkspaceController", () => {
     await expect(controller.sendMessage()).resolves.toBe(false);
     expect(controller.activeSession()?.messages.at(-1)?.role).toBe("user");
     expect(controller.activeSession()?.responseError).toBe("Provider failed");
+  });
+  it("loads persisted card IDs, forks the active session, and isolates failure", async () => {
+    const fork = { ...detail, id: "fork-1", title: "Fork · ZooKeeper", messages: [response] };
+    const controller = createController({
+      listCards: async () => [
+        {
+          id: "card-1",
+          workspace_id: "workspace-1",
+          content: "Saved",
+          position: 0,
+          created_at: "now",
+          updated_at: "now",
+        },
+      ],
+      forkSession: async () => fork,
+    });
+    await expect(controller.loadCards()).resolves.toBe(true);
+    expect(controller.activeWorkspace()?.cards.map((card) => card.id)).toEqual(["card-1"]);
+    await expect(controller.forkSession()).resolves.toBe("fork-1");
+    expect(controller.activeSession()?.title).toBe("Fork · ZooKeeper");
+    const failed = createController({
+      forkSession: async () => {
+        throw new Error("fork failed");
+      },
+    });
+    await expect(failed.forkSession()).resolves.toBeNull();
+    expect(failed.activeSession()?.id).toBe(detail.id);
+  });
+  it("creates selection cards and rolls back failed optimistic reorders", async () => {
+    let orderAtCall: string[] | undefined;
+    let created = 0;
+    const controller = createController({
+      createCard: async (workspaceId, content) => ({
+        id: `card-${++created}`,
+        workspace_id: workspaceId,
+        content,
+        position: created - 1,
+        created_at: "now",
+        updated_at: "now",
+      }),
+      reorderCards: async (_workspaceId, ids) => {
+        orderAtCall = [...ids];
+        throw new Error("order failed");
+      },
+    });
+    await expect(controller.createCardFromSelection(" Selected ")).resolves.toBe("card-1");
+    expect(controller.state.workspaceView).toBe("board");
+    await expect(controller.createCardFromSelection("Second")).resolves.toBe("card-2");
+    await expect(controller.reorderCards(["card-2", "card-1"])).resolves.toBe(false);
+    expect(orderAtCall).toEqual(["card-2", "card-1"]);
+    expect(controller.activeWorkspace()?.cards.map((card) => card.id)).toEqual([
+      "card-1",
+      "card-2",
+    ]);
+    expect(controller.activeWorkspace()?.cardStatus).toBe("error");
   });
 });
