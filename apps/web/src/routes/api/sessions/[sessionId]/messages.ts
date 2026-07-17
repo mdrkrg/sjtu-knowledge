@@ -1,5 +1,4 @@
 import { ChatService } from "@/server/chat/service";
-import { getDocument } from "@/server/documents/catalog";
 import { SessionService } from "@/server/sessions/service";
 import { chatRequestSchema, errorResponse, parseJson, parseUuid } from "@/server/validation";
 export async function POST({
@@ -12,7 +11,6 @@ export async function POST({
   try {
     const sessionId = parseUuid(params.sessionId);
     const input = await parseJson(request, chatRequestSchema);
-    input.document_ids.forEach(getDocument);
     new SessionService().get(sessionId);
     const encoder = new TextEncoder();
     let timer: ReturnType<typeof setInterval> | undefined;

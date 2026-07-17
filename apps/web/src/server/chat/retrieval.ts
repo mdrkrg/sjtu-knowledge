@@ -1,4 +1,4 @@
-import { getDocument, zookeeperSections } from "../documents/catalog";
+import { zookeeperSections } from "../documents/catalog";
 export interface RetrievedChunk {
   documentId: string;
   sectionId: string;
@@ -9,7 +9,7 @@ export interface RetrievedChunk {
 }
 const words = (value: string): Set<string> => new Set(value.toLowerCase().match(/\w+/g) ?? []);
 export function retrieve(query: string, documentIds: string[], limit = 6): RetrievedChunk[] {
-  documentIds.forEach(getDocument);
+  if (!documentIds.includes("zookeeper")) return [];
   const tokens = words(query);
   let candidates = zookeeperSections.flatMap((section, sectionIndex) => {
     if (["zookeeper-title", "zookeeper-references"].includes(section.id)) return [];

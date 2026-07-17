@@ -5,7 +5,7 @@ import { CardService } from "./cards/service";
 import { retrieve } from "./chat/retrieval";
 import { type ChatProvider, ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
-import { zookeeperDocument } from "./documents/catalog";
+import { getDocument, zookeeperDocument } from "./documents/catalog";
 import { SessionService } from "./sessions/service";
 import { createWeKnoraService } from "./weknora/client";
 
@@ -139,6 +139,50 @@ describe("server domain", () => {
     await expect(service.listKnowledgeFiles()).rejects.toThrow(
       "Weknora knowledge pagination made no progress",
     );
+  });
+  it("builds ordered artifact sections and rewrites only correlated storage images", async () => {
+    const service = {
+      client: {
+        knowledge: {
+          get: vi
+            .fn()
+            .mockResolvedValue({ id: "knowledge-1", title: "Document", file_name: "doc.md" }),
+          getArtifact: vi.fn().mockResolvedValue({
+            knowledge_id: "knowledge-1",
+            content:
+              "Lead-in\n![kept](s3://bucket/image.png)\n![removed](https://example.test/image.png)\n# Repeated\nOne\n# Repeated\nTwo",
+          }),
+        },
+      },
+    };
+    await expect(getDocument("knowledge-1", service as never)).resolves.toEqual({
+      id: "knowledge-1",
+      name: "Document",
+      sections: [
+        {
+          id: "knowledge-1-0",
+          heading: "",
+          level: 0,
+          markdown:
+            "Lead-in\n![kept](/api/documents/knowledge-1/images?file_path=s3%3A%2F%2Fbucket%2Fimage.png)\n\n",
+        },
+        { id: "knowledge-1-1", heading: "Repeated", level: 1, markdown: "# Repeated\nOne\n" },
+        { id: "knowledge-1-2", heading: "Repeated", level: 1, markdown: "# Repeated\nTwo" },
+      ],
+    });
+  });
+  it("rejects missing, empty, and mismatched Markdown artifacts", async () => {
+    const get = vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" });
+    for (const artifact of [
+      undefined,
+      { knowledge_id: "other", content: "# text" },
+      { knowledge_id: "knowledge-1", content: "" },
+    ])
+      await expect(
+        getDocument("knowledge-1", {
+          client: { knowledge: { get, getArtifact: vi.fn().mockResolvedValue(artifact) } },
+        } as never),
+      ).rejects.toThrow();
   });
   it("preserves document ordering and retrieval spans", () => {
     expect(
