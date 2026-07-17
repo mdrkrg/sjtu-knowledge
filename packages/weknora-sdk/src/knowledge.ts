@@ -357,6 +357,7 @@ export class KnowledgeApi {
 
   /**
    * Filter knowledge across visible knowledge bases with offset pagination.
+   * This is the RETRIEVE endpoint
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/knowledge.md
    */
   async filter(
