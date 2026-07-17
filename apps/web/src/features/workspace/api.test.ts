@@ -46,4 +46,61 @@ describe("workspace API", () => {
     );
     expect(events).toEqual(["start", "ZooKeeper 协调机制", "Hi", "complete"]);
   });
+
+  it("ignores ping blocks and rejects a stream without a terminal event", async () => {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode(': ping\n\nevent: delta\ndata: {"text":"Hi"}\n\n'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(stream)),
+    );
+    await expect(
+      streamChat(
+        "session",
+        { message: "Hi" },
+        {
+          start: () => undefined,
+          title: () => undefined,
+          delta: () => undefined,
+          complete: () => undefined,
+          error: () => undefined,
+        },
+      ),
+    ).rejects.toThrow("聊天流在完成前中断。");
+  });
+
+  it("ignores events after a terminal event", async () => {
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            'event: complete\ndata: {"id":"a","role":"assistant","parts":[],"references":[]}\n\nevent: delta\ndata: {"text":"ignored"}\n\n',
+          ),
+        );
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(stream)),
+    );
+    const events: string[] = [];
+    await streamChat(
+      "session",
+      { message: "Hi" },
+      {
+        start: () => events.push("start"),
+        title: () => events.push("title"),
+        delta: () => events.push("delta"),
+        complete: () => events.push("complete"),
+        error: () => events.push("error"),
+      },
+    );
+    expect(events).toEqual(["complete"]);
+  });
 });

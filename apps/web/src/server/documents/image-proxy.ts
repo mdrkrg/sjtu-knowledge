@@ -1,4 +1,4 @@
-import { type WeKnoraService } from "../weknora/client";
+import type { WeKnoraService } from "../weknora/client";
 import { resolveArtifactImages } from "./catalog";
 
 const notFoundResponse = (): Response => new Response(null, { status: 404 });

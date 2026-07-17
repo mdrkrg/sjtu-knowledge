@@ -290,29 +290,49 @@ describe("server domain", () => {
       ).rejects.toThrow();
     }
   });
-  it("retrieves only uniquely locatable artifact evidence from requested knowledge", async () => {
+  it("retrieves only exact text chunks from completed enabled knowledge", async () => {
+    const markdown = "# Heading\nUnique evidence.\nRepeated\n# Other\nRepeated";
     const search = vi.fn().mockResolvedValue([
-      {
-        knowledge_id: "knowledge-1",
-        matched_content: "Unique evidence.",
-        content: "ignored",
-        score: 0.9,
-        start_at: 9,
-        end_at: 25,
-      },
-      { knowledge_id: "knowledge-1", content: "Repeated", score: 0.8 },
-      { knowledge_id: "other", content: "outside", score: 0.7 },
+      { id: "chunk-1", knowledge_id: "knowledge-1", score: 0.9 },
+      { id: "summary", knowledge_id: "knowledge-1", score: 0.8 },
+      { id: "outside", knowledge_id: "other", score: 0.7 },
     ]);
     const service = {
-      listKnowledgeFiles: vi.fn().mockResolvedValue([{ id: "knowledge-1" }]),
+      listKnowledgeFiles: vi.fn().mockResolvedValue([
+        {
+          id: "knowledge-1",
+          knowledgeBaseId: "kb-1",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+        },
+        {
+          id: "disabled",
+          knowledgeBaseId: "kb-1",
+          parseStatus: "completed",
+          enableStatus: "disabled",
+        },
+      ]),
       client: {
         search: { knowledge: search },
         knowledge: {
           get: vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" }),
-          getArtifact: vi.fn().mockResolvedValue({
-            knowledge_id: "knowledge-1",
-            content: "# Heading\nUnique evidence.\nRepeated\n# Other\nRepeated",
-          }),
+          getArtifact: vi.fn((_: string, type: string) =>
+            Promise.resolve({
+              knowledge_id: "knowledge-1",
+              content: type === "markdown" ? markdown : "{}",
+            }),
+          ),
+          getChunk: vi.fn((id: string) =>
+            Promise.resolve(
+              id === "chunk-1"
+                ? {
+                    content: "Unique evidence.",
+                    start_at: 10,
+                    end_at: 26,
+                  }
+                : { content: "summary", start_at: 0, end_at: 0 },
+            ),
+          ),
         },
       },
     };
@@ -349,6 +369,66 @@ describe("server domain", () => {
       events.push(event);
     expect(events.map((event) => event.name)).toEqual(["start", "error"]);
     expect(events[1].data.code).toBe("configuration_error");
+    expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
+  });
+  it("does not call the provider when no citable evidence exists", async () => {
+    useDatabase();
+    process.env.OPENAI_API_KEY = "fake";
+    process.env.OPENAI_MODEL = "fake";
+    const sessions = new SessionService();
+    const session = sessions.create(10000, "A", "blank");
+    const create = vi.fn();
+    const events = [];
+    for await (const event of new ChatService(
+      sessions,
+      { chat: { completions: { create } } } as never,
+      async () => [],
+    ).streamAnswer(session.id, "unknown"))
+      events.push(event);
+    expect(events).toMatchObject([
+      { name: "start" },
+      {
+        name: "error",
+        data: { code: "no_retrieval_results", detail: "未检索到可引用的相关资料。" },
+      },
+    ]);
+    expect(create).not.toHaveBeenCalled();
+    expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
+  });
+  it("rejects an empty provider stream without persisting an assistant", async () => {
+    useDatabase();
+    process.env.OPENAI_API_KEY = "fake";
+    process.env.OPENAI_MODEL = "fake";
+    const sessions = new SessionService();
+    const session = sessions.create(10000, "A", "blank");
+    const provider: ChatProvider = {
+      chat: {
+        completions: {
+          create: (async (options: { stream: boolean }) => {
+            if (!options.stream) return { choices: [{ message: { content: null } }] };
+            return {
+              async *[Symbol.asyncIterator]() {},
+            };
+          }) as ChatProvider["chat"]["completions"]["create"],
+        },
+      },
+    };
+    const events = [];
+    for await (const event of new ChatService(sessions, provider, async () => [
+      {
+        documentId: "zookeeper",
+        sectionId: "zookeeper-0",
+        text: "ZooKeeper coordinates systems.",
+        start: 0,
+        end: 31,
+        score: 1,
+      },
+    ]).streamAnswer(session.id, "ZooKeeper"))
+      events.push(event);
+    expect(events).toMatchObject([
+      { name: "start" },
+      { name: "error", data: { code: "empty_answer", detail: "回答服务未返回内容，请重试。" } },
+    ]);
     expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
   });
   it("parses legal citations and rejects invalid ids", () => {

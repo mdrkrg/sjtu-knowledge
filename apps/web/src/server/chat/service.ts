@@ -11,14 +11,18 @@ export interface ChatEvent {
   data: Record<string, unknown>;
 }
 export class InvalidCitationError extends Error {}
+export class NoRetrievalResultsError extends Error {}
+export class EmptyAnswerError extends Error {}
 export interface ChatProvider {
   chat: {
     completions: {
       create(
         options: Record<string, unknown> & { stream: true },
+        requestOptions?: { signal?: AbortSignal },
       ): Promise<AsyncIterable<{ choices: Array<{ delta: { content?: string | null } }> }>>;
       create(
         options: Record<string, unknown> & { stream: false },
+        requestOptions?: { signal?: AbortSignal },
       ): Promise<{ choices: Array<{ message: { content?: string | null } }> }>;
     };
   };
@@ -41,45 +45,57 @@ export class ChatService {
       }) as unknown as ChatProvider)
     );
   }
-  private async generateTitle(message: string): Promise<string | null> {
+  private async generateTitle(message: string, signal?: AbortSignal): Promise<string | null> {
+    signal?.throwIfAborted();
     const model = process.env.OPENAI_MODEL;
     if (!model) return null;
-    const response = await this.getProvider().chat.completions.create({
-      model,
-      messages: [
-        {
-          role: "system",
-          content:
-            "为对话生成简洁中文标题。仅输出标题，不加引号、句号或解释，最多 20 个汉字；保留必要的英文术语。",
-        },
-        { role: "user", content: message },
-      ],
-      stream: false,
-      temperature: 0.2,
-    });
+    const response = await this.getProvider().chat.completions.create(
+      {
+        model,
+        messages: [
+          {
+            role: "system",
+            content:
+              "为对话生成简洁中文标题。仅输出标题，不加引号、句号或解释，最多 20 个汉字；保留必要的英文术语。",
+          },
+          { role: "user", content: message },
+        ],
+        stream: false,
+        temperature: 0.2,
+      },
+      { signal },
+    );
+    signal?.throwIfAborted();
     const value = response.choices[0]?.message.content
       ?.replace(/\s+/g, " ")
       .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
       .trim();
     return value ? Array.from(value).slice(0, 20).join("") : null;
   }
-  async *streamAnswer(sessionId: string, message: string): AsyncGenerator<ChatEvent> {
+  async *streamAnswer(
+    sessionId: string,
+    message: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<ChatEvent> {
     this.sessions.get(sessionId);
     this.sessions.addMessage(sessionId, "user", [{ type: "text", text: message }], []);
+    signal?.throwIfAborted();
     yield { name: "start", data: { message_id: crypto.randomUUID() } };
-    if (this.sessions.consumeAutoTitlePending(sessionId)) {
-      try {
-        const title = await this.generateTitle(message);
-        if (title) {
-          this.sessions.setGeneratedTitle(sessionId, title);
-          yield { name: "title", data: { title } };
-        }
-      } catch {
-        // A title is optional and must not make the answer stream fail.
-      }
-    }
     try {
-      const chunks = await this.retrieval(message);
+      const chunks = await this.retrieval(message, 6, undefined, signal);
+      signal?.throwIfAborted();
+      if (!chunks.length) throw new NoRetrievalResultsError("未检索到可引用的相关资料。");
+      if (this.sessions.consumeAutoTitlePending(sessionId)) {
+        try {
+          const title = await this.generateTitle(message, signal);
+          if (title) {
+            this.sessions.setGeneratedTitle(sessionId, title);
+            yield { name: "title", data: { title } };
+          }
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") throw error;
+        }
+      }
       const history = this.sessions.messages(sessionId, 20);
       const context = chunks.map((chunk, index) => `[${index + 1}] ${chunk.text}`).join("\n\n");
       const system =
@@ -87,38 +103,48 @@ export class ChatService {
         context;
       const model = process.env.OPENAI_MODEL;
       if (!model) throw new Error("OPENAI_API_KEY and OPENAI_MODEL must be configured");
-      const stream = await this.getProvider().chat.completions.create({
-        model,
-        messages: [
-          { role: "system", content: system },
-          ...history.map((item) => ({
-            role: item.role,
-            content: item.parts.map((part) => part.text).join(""),
-          })),
-        ],
-        stream: true,
-      });
+      const stream = await this.getProvider().chat.completions.create(
+        {
+          model,
+          messages: [
+            { role: "system", content: system },
+            ...history.map((item) => ({
+              role: item.role,
+              content: item.parts.map((part) => part.text).join(""),
+            })),
+          ],
+          stream: true,
+        },
+        { signal },
+      );
       let output = "";
       for await (const chunk of stream) {
+        signal?.throwIfAborted();
         const delta = chunk.choices[0]?.delta.content;
         if (delta) {
           output += delta;
           yield { name: "delta", data: { text: delta } };
         }
       }
+      if (!output.trim()) throw new EmptyAnswerError("回答服务未返回内容，请重试。");
       const { parts, references } = this.parseAnswer(output, chunks);
       const assistant = this.sessions.addMessage(sessionId, "assistant", parts, references);
       const response: ChatResponse = { id: assistant.id, role: "assistant", parts, references };
       yield { name: "complete", data: response as unknown as Record<string, unknown> };
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") throw error;
       const code =
-        error instanceof InvalidCitationError
-          ? "invalid_citation"
-          : error instanceof Error &&
-              (error.message.includes("OPENAI_API_KEY") ||
-                error.message === "WEKNORA_BASE_URL and WEKNORA_API_KEY must be configured")
-            ? "configuration_error"
-            : "provider_error";
+        error instanceof NoRetrievalResultsError
+          ? "no_retrieval_results"
+          : error instanceof EmptyAnswerError
+            ? "empty_answer"
+            : error instanceof InvalidCitationError
+              ? "invalid_citation"
+              : error instanceof Error &&
+                  (error.message.includes("OPENAI_API_KEY") ||
+                    error.message === "WEKNORA_BASE_URL and WEKNORA_API_KEY must be configured")
+                ? "configuration_error"
+                : "provider_error";
       yield {
         name: "error",
         data: { code, detail: error instanceof Error ? error.message : String(error) },

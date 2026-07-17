@@ -96,7 +96,9 @@ export async function streamChat(
 
   const decoder = new TextDecoder();
   let buffer = "";
+  let terminal = false;
   const dispatch = (block: string) => {
+    if (terminal) return;
     const lines = block.split(/\r?\n/);
     let event = "message";
     const data: string[] = [];
@@ -109,9 +111,13 @@ export async function streamChat(
     if (event === "start") handlers.start(payload);
     else if (event === "title") handlers.title(payload);
     else if (event === "delta") handlers.delta(payload);
-    else if (event === "complete") handlers.complete(payload);
-    else if (event === "error") handlers.error(payload);
-    else throw new Error(`Unknown SSE event: ${event}`);
+    else if (event === "complete") {
+      terminal = true;
+      handlers.complete(payload);
+    } else if (event === "error") {
+      terminal = true;
+      handlers.error(payload);
+    } else throw new Error(`Unknown SSE event: ${event}`);
   };
   const reader = response.body.getReader();
   while (true) {
@@ -127,4 +133,5 @@ export async function streamChat(
     if (done) break;
   }
   if (buffer.trim()) dispatch(buffer);
+  if (!terminal) throw new Error("聊天流在完成前中断。");
 }

@@ -13,28 +13,57 @@ export async function POST({
     const input = await parseJson(request, chatRequestSchema);
     new SessionService().get(sessionId);
     const encoder = new TextEncoder();
+    const abortController = new AbortController();
     let timer: ReturnType<typeof setInterval> | undefined;
+    let closed = false;
+    let cancelled = false;
+    const onAbort = () => {
+      cancelled = true;
+      abortController.abort();
+    };
+    request.signal.addEventListener("abort", onAbort, { once: true });
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        const emit = (name: string, data: unknown): void =>
-          controller.enqueue(encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`));
-        timer = setInterval(() => controller.enqueue(encoder.encode(": ping\n\n")), 15_000);
+        const finish = () => {
+          if (closed) return;
+          closed = true;
+          if (timer) clearInterval(timer);
+          request.signal.removeEventListener("abort", onAbort);
+          if (!cancelled) controller.close();
+        };
+        const emit = (name: string, data: unknown): void => {
+          if (!closed && !cancelled)
+            controller.enqueue(encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`));
+        };
+        timer = setInterval(() => {
+          if (!closed && !cancelled) controller.enqueue(encoder.encode(": ping\n\n"));
+        }, 15_000);
         void (async () => {
           try {
-            for await (const event of new ChatService().streamAnswer(sessionId, input.message))
+            for await (const event of new ChatService().streamAnswer(
+              sessionId,
+              input.message,
+              abortController.signal,
+            ))
               emit(event.name, event.data);
+          } catch (error) {
+            if (!(error instanceof DOMException && error.name === "AbortError"))
+              emit("error", {
+                code: "provider_error",
+                detail: error instanceof Error ? error.message : String(error),
+              });
           } finally {
-            if (timer) clearInterval(timer);
-            controller.close();
+            finish();
           }
         })();
       },
       cancel() {
+        cancelled = true;
+        abortController.abort();
         if (timer) clearInterval(timer);
+        request.signal.removeEventListener("abort", onAbort);
+        closed = true;
       },
-    });
-    request.signal.addEventListener("abort", () => {
-      if (timer) clearInterval(timer);
     });
     return new Response(stream, {
       headers: {

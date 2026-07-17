@@ -478,4 +478,13 @@ describe("createWorkspaceController", () => {
     expect(controller.canManageWorkspace()).toBe(false);
     await expect(controller.renameWorkspace("workspace-1", "Denied")).resolves.toBe("not-found");
   });
+  it("removes the provisional answer when the stream returns no completion", async () => {
+    const controller = createController({ streamChat: async () => undefined });
+    controller.setDraft("What is ZooKeeper?");
+    await expect(controller.sendMessage()).resolves.toBe(false);
+    const session = controller.state.workspaces[0]?.sessions[0];
+    expect(session?.messages.map((message) => message.role)).toEqual(["user"]);
+    expect(session?.responseStatus).toBe("idle");
+    expect(session?.responseError).toBe("回答数据无效，请重试。");
+  });
 });

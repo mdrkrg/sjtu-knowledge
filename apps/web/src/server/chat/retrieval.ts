@@ -1,6 +1,6 @@
-import type { SearchResult } from "@sjtu-knowledge/weknora-sdk";
+import type { Chunk, SearchResult } from "@sjtu-knowledge/weknora-sdk";
 import type { DocumentResponse } from "@/shared/contracts";
-import { getDocument } from "../documents/catalog";
+import { type DocumentArtifact, getDocumentArtifact } from "../documents/catalog";
 import { createWeKnoraService, type WeKnoraService } from "../weknora/client";
 
 export interface RetrievedChunk {
@@ -14,63 +14,58 @@ export interface RetrievedChunk {
 
 function locateEvidence(
   document: DocumentResponse,
-  evidence: string,
+  markdown: string,
+  chunk: Chunk,
   result: SearchResult,
 ): RetrievedChunk | undefined {
-  const artifact = document.sections.map((section) => section.markdown).join("");
-  const exactSpan =
-    result.start_at >= 0 &&
-    result.end_at > result.start_at &&
-    artifact.slice(result.start_at, result.end_at) === evidence
-      ? { start: result.start_at, end: result.end_at }
-      : undefined;
-  const matches = document.sections.flatMap((section) => {
-    const start = section.markdown.indexOf(evidence);
-    return start >= 0 && section.markdown.indexOf(evidence, start + evidence.length) < 0
-      ? [{ section, start }]
-      : [];
-  });
-  if (exactSpan) {
-    let offset = 0;
-    for (const section of document.sections) {
-      const sectionEnd = offset + section.markdown.length;
-      if (exactSpan.start >= offset && exactSpan.end <= sectionEnd)
-        return {
-          documentId: document.id,
-          sectionId: section.id,
-          text: evidence,
-          start: exactSpan.start - offset,
-          end: exactSpan.end - offset,
-          score: result.score,
-        };
-      offset = sectionEnd;
+  if (
+    chunk.start_at < 0 ||
+    chunk.end_at <= chunk.start_at ||
+    markdown.slice(chunk.start_at, chunk.end_at) !== chunk.content
+  )
+    return undefined;
+  const headings = [...markdown.matchAll(/^(#{1,6})\s+.+?\s*$/gm)];
+  const starts = headings.length
+    ? [...(headings[0]?.index ? [0] : []), ...headings.map((heading) => heading.index ?? 0)]
+    : [0];
+  for (const [index, start] of starts.entries()) {
+    const end = starts[index + 1] ?? markdown.length;
+    if (chunk.start_at >= start && chunk.end_at <= end) {
+      const section = document.sections[index];
+      if (!section) return undefined;
+      return {
+        documentId: document.id,
+        sectionId: section.id,
+        text: chunk.content,
+        start: chunk.start_at - start,
+        end: chunk.end_at - start,
+        score: result.score,
+      };
     }
   }
-  if (matches.length !== 1) return undefined;
-  return {
-    documentId: document.id,
-    sectionId: matches[0].section.id,
-    text: evidence,
-    start: matches[0].start,
-    end: matches[0].start + evidence.length,
-    score: result.score,
-  };
+  return undefined;
 }
 
 export async function retrieve(
   query: string,
   limit = 6,
   service: WeKnoraService = createWeKnoraService(),
+  signal?: AbortSignal,
 ): Promise<RetrievedChunk[]> {
-  const knowledgeIds = (await service.listKnowledgeFiles()).map((file) => file.id);
+  const files = (await service.listKnowledgeFiles()).filter(
+    (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
+  );
+  const knowledgeIds = files.map((file) => file.id);
   if (!knowledgeIds.length) return [];
   const allowedIds = new Set(knowledgeIds);
-  const results = await service.client.search.knowledge({ query, knowledge_ids: knowledgeIds });
-  const documents = new Map<string, Promise<DocumentResponse>>();
+  const results = await (signal
+    ? service.client.search.knowledge({ query, knowledge_ids: knowledgeIds }, { signal })
+    : service.client.search.knowledge({ query, knowledge_ids: knowledgeIds }));
+  const documents = new Map<string, Promise<DocumentArtifact>>();
   const loadDocument = (knowledgeId: string) => {
     let document = documents.get(knowledgeId);
     if (!document) {
-      document = getDocument(knowledgeId, service);
+      document = getDocumentArtifact(knowledgeId, service, signal);
       documents.set(knowledgeId, document);
     }
     return document;
@@ -78,13 +73,17 @@ export async function retrieve(
   const chunks: RetrievedChunk[] = [];
   for (const result of results) {
     if (!allowedIds.has(result.knowledge_id)) continue;
-    const evidence = result.matched_content || result.content;
-    if (!evidence) continue;
     try {
-      const chunk = locateEvidence(await loadDocument(result.knowledge_id), evidence, result);
-      if (chunk) chunks.push(chunk);
+      const [source, chunk] = await Promise.all([
+        loadDocument(result.knowledge_id),
+        signal
+          ? service.client.knowledge.getChunk(result.id, { signal })
+          : service.client.knowledge.getChunk(result.id),
+      ]);
+      const evidence = locateEvidence(source.document, source.markdown, chunk, result);
+      if (evidence) chunks.push(evidence);
     } catch {
-      // Unloadable artifacts cannot be cited.
+      // A single unavailable or non-citable result must not discard later evidence.
     }
     if (chunks.length === limit) break;
   }

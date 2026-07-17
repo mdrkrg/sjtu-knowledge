@@ -695,8 +695,9 @@ export function createWorkspaceController(
             },
             complete: (response) => {
               const active = current();
+              if (!active || response.parts.length === 0) throw new Error("回答数据无效，请重试。");
               const mapped = mapResponse(response, workspaceId);
-              if (!active || !mapped) return;
+              if (!mapped) throw new Error("回答数据无效，请重试。");
               completed = true;
               setState("workspaces", active.wi, "sessions", active.si, "messages", (messages) =>
                 messages.map((message) =>
@@ -717,9 +718,10 @@ export function createWorkspaceController(
           },
         );
         const active = current();
+        if (!completed) throw new Error("回答数据无效，请重试。");
         if (active)
           setState("workspaces", active.wi, "sessions", active.si, "responseStatus", "idle");
-        return completed;
+        return true;
       } catch (error) {
         const active = current();
         if (active) {

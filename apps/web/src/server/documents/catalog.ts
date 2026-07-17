@@ -150,16 +150,28 @@ function sectionsFromArtifact(
   return sections;
 }
 
-export async function getDocument(
+export interface DocumentArtifact {
+  document: DocumentResponse;
+  markdown: string;
+}
+
+export async function getDocumentArtifact(
   documentId: string,
   service: WeKnoraService = createWeKnoraService(),
-): Promise<DocumentResponse> {
-  const manifest = service.client.knowledge
-    .getArtifact(documentId, "image_manifest")
-    .catch(() => undefined);
+  signal?: AbortSignal,
+): Promise<DocumentArtifact> {
+  const manifest = (
+    signal
+      ? service.client.knowledge.getArtifact(documentId, "image_manifest", { signal })
+      : service.client.knowledge.getArtifact(documentId, "image_manifest")
+  ).catch(() => undefined);
   const [knowledge, artifact, imageManifest] = await Promise.all([
-    service.client.knowledge.get(documentId),
-    service.client.knowledge.getArtifact(documentId, "markdown"),
+    signal
+      ? service.client.knowledge.get(documentId, { signal })
+      : service.client.knowledge.get(documentId),
+    signal
+      ? service.client.knowledge.getArtifact(documentId, "markdown", { signal })
+      : service.client.knowledge.getArtifact(documentId, "markdown"),
     manifest,
   ]);
   if (!artifact?.content || artifact.knowledge_id !== documentId)
@@ -169,8 +181,18 @@ export async function getDocument(
       ? resolveArtifactImages(artifact.content, imageManifest.content)
       : new Map<string, string>();
   return {
-    id: knowledge.id,
-    name: knowledge.title || knowledge.file_name || knowledge.id,
-    sections: sectionsFromArtifact(documentId, artifact.content, images),
+    markdown: artifact.content,
+    document: {
+      id: knowledge.id,
+      name: knowledge.title || knowledge.file_name || knowledge.id,
+      sections: sectionsFromArtifact(documentId, artifact.content, images),
+    },
   };
+}
+
+export async function getDocument(
+  documentId: string,
+  service: WeKnoraService = createWeKnoraService(),
+): Promise<DocumentResponse> {
+  return (await getDocumentArtifact(documentId, service)).document;
 }
