@@ -6,6 +6,7 @@ import {
   type WorkspaceController,
 } from "./createWorkspaceController";
 import { createMockWorkspaceState } from "./mock-data";
+import type { WorkspaceGateway } from "./tenantGateway";
 
 const controllers: WorkspaceController[] = [];
 const document: DocumentResponse = {
@@ -47,6 +48,44 @@ const detail: SessionDetail = {
   message_count: 0,
   messages: [],
 };
+const workspaceRecord = {
+  id: "workspace-1",
+  name: "SE2303-01 软件工程",
+  description: "课程资料",
+  status: "active" as const,
+  created_at: "now",
+  updated_at: "now",
+  organizationId: "org-workspace-1",
+  myRole: "owner" as const,
+  defaultKnowledgeBaseId: "kb-workspace-1",
+};
+
+function createGateway(overrides: Partial<WorkspaceGateway> = {}): WorkspaceGateway {
+  return {
+    list: async () => [workspaceRecord],
+    create: async ({ name, description = "" }) => ({
+      ...workspaceRecord,
+      id: "workspace-2",
+      name,
+      description,
+      organizationId: "org-workspace-2",
+      defaultKnowledgeBaseId: "kb-workspace-2",
+    }),
+    update: async (id, input) => ({
+      ...workspaceRecord,
+      id,
+      name: input.name ?? workspaceRecord.name,
+      description: input.description ?? workspaceRecord.description,
+    }),
+    delete: async () => undefined,
+    members: async () => [],
+    searchUsers: async () => [],
+    grant: async () => undefined,
+    updateAccess: async () => undefined,
+    remove: async () => undefined,
+    ...overrides,
+  };
+}
 
 function createController(overrides: Partial<WorkspaceApiClient> = {}) {
   const client: WorkspaceApiClient = {
@@ -94,17 +133,18 @@ afterEach(() => {
 describe("createWorkspaceController", () => {
   it("does not create a backend session until client bootstrap runs", async () => {
     let created = 0;
-    const controller = createWorkspaceController(createMockWorkspaceState(), {
-      fetchDocument: async () => document,
-      listWorkspaces: async () => [
-        { id: "workspace-1", name: "SE2303-01 软件工程", created_at: "now", updated_at: "now" },
-      ],
-      listSessions: async () => [],
-      createSession: async () => {
-        created += 1;
-        return detail;
+    const controller = createWorkspaceController(
+      createMockWorkspaceState(),
+      {
+        fetchDocument: async () => document,
+        listSessions: async () => [],
+        createSession: async () => {
+          created += 1;
+          return detail;
+        },
       },
-    });
+      createGateway(),
+    );
     controllers.push(controller);
 
     expect(created).toBe(0);
@@ -113,6 +153,42 @@ describe("createWorkspaceController", () => {
     expect(created).toBe(1);
     expect(controller.activeSession()?.id).toBe(detail.id);
     expect(controller.activeWorkspace()?.sessionStatus).toBe("idle");
+  });
+  it("routes workspace CRUD through the tenant gateway and preserves collaboration metadata", async () => {
+    const calls: string[] = [];
+    const gateway = createGateway({
+      create: async (input) => {
+        calls.push(`create:${input.name}`);
+        return { ...workspaceRecord, id: "workspace-2", name: input.name };
+      },
+      update: async (id, input) => {
+        calls.push(`update:${id}:${input.name}`);
+        return { ...workspaceRecord, id, name: input.name ?? workspaceRecord.name };
+      },
+      delete: async (id) => {
+        calls.push(`delete:${id}`);
+      },
+    });
+    const controller = createWorkspaceController(
+      createMockWorkspaceState(),
+      { fetchDocument: async () => document },
+      gateway,
+    );
+    controllers.push(controller);
+
+    await expect(controller.createWorkspace("Research")).resolves.toEqual({
+      status: "created",
+      id: "workspace-2",
+    });
+    expect(controller.activeWorkspace()).toMatchObject({
+      id: "workspace-2",
+      organizationId: "org-workspace-1",
+      myRole: "owner",
+      defaultKnowledgeBaseId: "kb-workspace-1",
+    });
+    await expect(controller.renameWorkspace("workspace-2", "Renamed")).resolves.toBe("renamed");
+    await expect(controller.deleteWorkspace("workspace-2")).resolves.toBe("deleted");
+    expect(calls).toEqual(["create:Research", "update:workspace-2:Renamed", "delete:workspace-2"]);
   });
   it("coalesces document loads and stores full sections", async () => {
     let calls = 0;
@@ -221,5 +297,53 @@ describe("createWorkspaceController", () => {
       "card-2",
     ]);
     expect(controller.activeWorkspace()?.cardStatus).toBe("error");
+  });
+  it("loads and mutates collaboration access through the workspace gateway", async () => {
+    const gateway: WorkspaceGateway = {
+      list: async () => [],
+      create: async () => {
+        throw new Error("unused");
+      },
+      update: async () => {
+        throw new Error("unused");
+      },
+      delete: async () => undefined,
+      members: async () => [
+        {
+          id: "member",
+          user_id: "mock-user-alice",
+          username: "alice",
+          email: "alice@example.com",
+          avatar: null,
+          tenant_id: 20001,
+          organization_id: "org-workspace-1",
+          role: "viewer",
+          joined_at: "now",
+        },
+      ],
+      searchUsers: async () => [
+        {
+          id: "mock-user-alice",
+          username: "alice",
+          email: "alice@example.com",
+          avatar: null,
+          tenant_id: 20001,
+        },
+      ],
+      grant: async () => undefined,
+      updateAccess: async () => undefined,
+      remove: async () => undefined,
+    };
+    const controller = createWorkspaceController(
+      createMockWorkspaceState(),
+      { fetchDocument: async () => document },
+      gateway,
+    );
+    controllers.push(controller);
+    await expect(controller.loadWorkspaceMembers()).resolves.toBe(true);
+    await expect(controller.searchWorkspaceUsers("alice")).resolves.toHaveLength(1);
+    await expect(controller.grantWorkspaceAccess("mock-user-alice", "editor")).resolves.toBe(true);
+    expect(controller.canManageWorkspace()).toBe(true);
+    expect(controller.canWriteWorkspace()).toBe(true);
   });
 });
