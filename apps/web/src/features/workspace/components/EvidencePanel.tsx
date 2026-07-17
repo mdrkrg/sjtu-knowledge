@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { WorkspaceController } from "../createWorkspaceController";
+import { MarkdownView } from "./MarkdownView";
 
 export interface EvidencePanelProps {
   controller: WorkspaceController;
@@ -7,46 +8,21 @@ export interface EvidencePanelProps {
   onSection(messageId: string, referenceId: string): void;
 }
 
-function renderSectionMarkdown(
-  markdown: string,
-  evidence: { start: number; end: number; text: string } | undefined,
-  evidenceKey: string,
-  evidenceRef: EvidencePanelProps["evidenceRef"],
-) {
-  const start =
-    evidence && markdown.slice(evidence.start, evidence.end) === evidence.text
-      ? evidence.start
-      : evidence
-        ? markdown.indexOf(evidence.text)
-        : -1;
-  const end = start >= 0 ? start + (evidence?.text.length ?? 0) : -1;
-  if (!evidence || start < 0 || end > markdown.length || markdown.indexOf(evidence.text, end) >= 0)
-    return markdown;
-  return (
-    <>
-      {markdown.slice(0, start)}
-      <mark
-        ref={(element) => evidenceRef(evidenceKey, element)}
-        class="workspace-evidence-highlight"
-      >
-        {evidence.text}
-      </mark>
-      {markdown.slice(end)}
-    </>
-  );
-}
-
 export function EvidencePanel(props: EvidencePanelProps) {
   const [expanded, setExpanded] = createSignal<string | null>(null);
   const groups = createMemo(() => {
     const workspace = props.controller.activeWorkspace();
     const session = props.controller.activeSession();
-    if (!workspace || !session) return [];
-    return workspace.files.filter((file) =>
-      session.messages.some((message) =>
+    if (!workspace) return [];
+    const selected = workspace.files.find(
+      (file) => file.id === props.controller.state.selectedFileId,
+    );
+    const cited = workspace.files.filter((file) =>
+      session?.messages.some((message) =>
         message.references?.some((reference) => reference.fileId === file.id),
       ),
     );
+    return selected ? [selected, ...cited.filter((file) => file.id !== selected.id)] : cited;
   });
   return (
     <section class="min-h-0 flex h-full flex-col">
@@ -152,14 +128,12 @@ export function EvidencePanel(props: EvidencePanelProps) {
                                 }}
                               >
                                 <h3>{section.heading}</h3>
-                                <pre>
-                                  {renderSectionMarkdown(
-                                    section.markdown,
-                                    activeEvidence(),
-                                    evidenceKey(),
-                                    props.evidenceRef,
-                                  )}
-                                </pre>
+                                <MarkdownView
+                                  markdown={section.markdown}
+                                  evidence={activeEvidence()?.text}
+                                  evidenceKey={evidenceKey()}
+                                  evidenceRef={props.evidenceRef}
+                                />
                               </button>
                             </article>
                           );

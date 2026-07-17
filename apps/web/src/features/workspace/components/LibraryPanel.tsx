@@ -311,12 +311,17 @@ export function LibraryPanel(props: LibraryPanelProps) {
                   <article
                     class={`workspace-row ${file.status === "soft-deleted" ? "opacity-50" : ""}`}
                   >
-                    <div class="min-w-0">
+                    <button
+                      class="min-w-0 text-left"
+                      type="button"
+                      disabled={file.status !== "ready"}
+                      onClick={() => void props.controller.selectFile(file.id)}
+                    >
                       <p class="truncate font-medium">{file.name}</p>
                       <p class="mt-1 text-xs text-slate-500">
                         {file.kind} · {file.statusDetail}
                       </p>
-                    </div>
+                    </button>
                   </article>
                 )}
               </For>
