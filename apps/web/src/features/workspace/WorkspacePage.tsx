@@ -14,6 +14,7 @@ import "./workspace.css";
 export function WorkspacePage() {
   const controller = createWorkspaceController();
   const [isDesktop, setIsDesktop] = createSignal(false);
+  const [hydrated, setHydrated] = createSignal(false);
   const [libraryOpen, setLibraryOpen] = createSignal(false);
   const [evidenceOpen, setEvidenceOpen] = createSignal(false);
   const [documentRevision, setDocumentRevision] = createSignal(0);
@@ -36,16 +37,14 @@ export function WorkspacePage() {
   const behavior = () =>
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   onMount(() => {
-    if (!window.matchMedia) return;
-    mediaQuery = window.matchMedia("(min-width: 1280px)");
-    const update = () => {
-      setIsDesktop(mediaQuery?.matches ?? false);
-      setLibraryOpen(false);
-      setEvidenceOpen(false);
-    };
-    update();
-    mediaQuery.addEventListener("change", update);
-    onCleanup(() => mediaQuery?.removeEventListener("change", update));
+    if (window.matchMedia) {
+      mediaQuery = window.matchMedia("(min-width: 1280px)");
+      const update = () => setIsDesktop(mediaQuery?.matches ?? false);
+      mediaQuery.addEventListener("change", update);
+      update();
+      onCleanup(() => mediaQuery?.removeEventListener("change", update));
+    }
+    setHydrated(true);
   });
   onMount(() => void controller.initializeSessions());
   onCleanup(() => controller.dispose());
@@ -184,7 +183,7 @@ export function WorkspacePage() {
         syncLabel={controller.activeWorkspace()?.lastSyncedLabel ?? "未同步"}
         onSync={() => controller.syncWorkspace()}
       />
-      <Show when={!isDesktop()}>
+      <Show when={hydrated() && !isDesktop()}>
         {drawer("left", libraryOpen(), setLibraryOpen, "资料与会话", library())}
         {drawer("right", evidenceOpen(), setEvidenceOpen, "原文与看板", rightPanel())}
       </Show>
