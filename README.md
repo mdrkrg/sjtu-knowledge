@@ -15,6 +15,12 @@ just sync
 pnpm hooks:install
 ```
 
+To run quick fix with `biome`, run
+
+```sh
+just fix
+```
+
 ## Quick Start
 
 ```sh
