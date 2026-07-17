@@ -9,6 +9,16 @@ export interface DocumentResponse {
   name: string;
   sections: DocumentSection[];
 }
+export interface KnowledgeFileSummary {
+  id: string;
+  name: string;
+  fileType: string;
+  sizeBytes: number;
+  knowledgeBaseId: string;
+  parseStatus: "pending" | "processing" | "finalizing" | "completed" | "failed" | "cancelled";
+  enableStatus: string;
+  filePath: string;
+}
 export interface EvidenceSpan {
   start: number;
   end: number;

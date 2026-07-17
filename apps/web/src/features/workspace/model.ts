@@ -95,7 +95,8 @@ export interface Workspace {
   memberStatus?: "idle" | "loading" | "error";
   memberError?: string | null;
   files: FileAsset[];
-  referencedFileIds: FileId[];
+  fileStatus: "loading" | "idle" | "error";
+  fileError: string | null;
   sessions: Session[];
   activeSessionId: SessionId | null;
   sessionStatus: "loading" | "idle" | "error";
@@ -113,6 +114,7 @@ export interface WorkspaceState {
   activeWorkspaceId: WorkspaceId;
   sidebarView: SidebarView;
   rightPaneView: RightPaneView;
+  selectedFileId: FileId | null;
   activeReference: {
     workspaceId: WorkspaceId;
     sessionId: SessionId;

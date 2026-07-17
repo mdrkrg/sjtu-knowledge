@@ -269,6 +269,6 @@ describe("WorkspacePage", () => {
     expect(screen.queryByRole("button", { name: "协作权限" })).toBeNull();
     expect(screen.queryByRole("button", { name: "新建 Session" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "消息内容" })).toBeNull();
-    expect(screen.getByRole("button", { name: "勾选显示项" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "勾选显示项" })).toBeNull();
   });
 });

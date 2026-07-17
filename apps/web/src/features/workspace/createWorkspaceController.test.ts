@@ -90,6 +90,7 @@ function createGateway(overrides: Partial<WorkspaceGateway> = {}): WorkspaceGate
 function createController(overrides: Partial<WorkspaceApiClient> = {}) {
   const client: WorkspaceApiClient = {
     fetchDocument: async () => document,
+    listDocuments: async () => [],
     listSessions: async () => [{ ...detail }],
     createSession: async () => detail,
     fetchSession: async () => detail,
@@ -150,6 +151,29 @@ describe("createWorkspaceController", () => {
     expect(created).toBe(1);
     expect(controller.activeSession()?.id).toBe(detail.id);
     expect(controller.activeWorkspace()?.sessionStatus).toBe("idle");
+  });
+  it("installs configured catalog files into every workspace and removes stale references", async () => {
+    const controller = createController({
+      listDocuments: async () => [
+        {
+          id: "knowledge-1",
+          name: "Server file",
+          fileType: "PDF",
+          sizeBytes: 42,
+          knowledgeBaseId: "kb",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+          filePath: "s3://server",
+        },
+      ],
+    });
+    await controller.refreshFiles();
+    await controller.initializeSessions();
+    const active = controller.activeWorkspace();
+    expect(active?.files).toMatchObject([
+      { id: "knowledge-1", backendDocumentId: "knowledge-1", status: "ready" },
+    ]);
+    expect(active?.fileStatus).toBe("idle");
   });
   it("routes workspace CRUD through the tenant gateway and preserves collaboration metadata", async () => {
     const calls: string[] = [];

@@ -1,4 +1,4 @@
-import { BookOpen, Send } from "lucide-solid";
+import { Send } from "lucide-solid";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
@@ -75,11 +75,6 @@ export function ConversationPanel(props: ConversationPanelProps) {
           <h2 class="mt-1 truncate text-lg font-semibold">
             {session()?.title ?? "开始一个新会话"}
           </h2>
-          <span class="mt-2 flex items-center text-xs text-slate-500">
-            <BookOpen size={14} class="mr-1" />
-            引用中 {workspace()?.referencedFileIds.length ?? 0}/
-            {workspace()?.files.filter((file) => file.status === "ready").length ?? 0}
-          </span>
         </div>
         <Show when={workspace()?.sessionError}>
           {(error) => <p class="mt-3 text-sm text-red-600">{error()}</p>}

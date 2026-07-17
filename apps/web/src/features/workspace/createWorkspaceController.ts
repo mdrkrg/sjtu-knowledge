@@ -1,6 +1,11 @@
 import { createMemo } from "solid-js";
 import { createStore } from "solid-js/store";
-import type { MockUserSummary, SharePermission, WorkspaceRecord } from "@/shared/contracts";
+import type {
+  KnowledgeFileSummary,
+  MockUserSummary,
+  SharePermission,
+  WorkspaceRecord,
+} from "@/shared/contracts";
 import type {
   ChatResponse,
   DocumentResponse,
@@ -17,6 +22,7 @@ import {
   fetchSession,
   forkSession as forkBackendSession,
   listCards,
+  listDocuments,
   listSessions,
   renameSession as renameBackendSession,
   reorderCards as reorderBackendCards,
@@ -37,6 +43,7 @@ import type {
 import { createMockWorkspaceGateway, type WorkspaceGateway } from "./tenantGateway";
 export interface WorkspaceApiClient {
   fetchDocument(documentId: string): Promise<DocumentResponse>;
+  listDocuments?(): Promise<KnowledgeFileSummary[]>;
   listSessions?(workspaceId: string): Promise<SessionSummary[]>;
   createSession?(request: {
     workspace_id: string;
@@ -80,6 +87,7 @@ export interface WorkspaceController {
   deleteWorkspace(id: WorkspaceId): Promise<"deleted" | "last-workspace" | "not-found">;
   selectSession(id: SessionId): Promise<boolean>;
   initializeSessions(): Promise<void>;
+  refreshFiles(): Promise<boolean>;
   loadCards(workspaceId?: WorkspaceId): Promise<boolean>;
   createSession(workflowId: WorkflowId): Promise<SessionId | null>;
   forkSession(id: SessionId): Promise<SessionId | null>;
@@ -93,7 +101,7 @@ export interface WorkspaceController {
   setSidebarView(view: SidebarView): void;
   setRightPaneView(view: RightPaneView): void;
   setDraft(text: string): void;
-  toggleFileReference(fileId: FileId): boolean;
+  selectFile(fileId: FileId): Promise<boolean>;
   documentStatus(fileId: FileId): "idle" | "loading" | "loaded" | "failed";
   loadDocument(fileId: FileId): Promise<boolean>;
   sendMessage(): Promise<boolean>;
@@ -130,6 +138,7 @@ export function createWorkspaceController(
   seed = createMockWorkspaceState(),
   client: WorkspaceApiClient = {
     fetchDocument,
+    listDocuments,
     listSessions,
     createSession: createBackendSession,
     forkSession: forkBackendSession,
@@ -270,7 +279,6 @@ export function createWorkspaceController(
     remote: WorkspaceRecord,
     lastSyncedLabel: string,
     template = state.workspaces[0],
-    withFixtureFiles = false,
   ) => ({
     id: remote.id,
     name: remote.name,
@@ -282,8 +290,9 @@ export function createWorkspaceController(
     members: [],
     memberStatus: "idle" as const,
     memberError: null,
-    files: withFixtureFiles ? template.files : [],
-    referencedFileIds: withFixtureFiles ? template.referencedFileIds : [],
+    files: template.files,
+    fileStatus: "loading" as const,
+    fileError: null,
     sessions: [],
     activeSessionId: null,
     sessionStatus: "loading" as const,
@@ -302,6 +311,7 @@ export function createWorkspaceController(
     },
     activeWorkspace,
     initializeSessions,
+    refreshFiles,
     loadCards,
     activeSession,
     selectWorkspace(id) {
@@ -309,6 +319,10 @@ export function createWorkspaceController(
       setState("activeWorkspaceId", id);
       setState("activeReference", null);
       void loadCards(id);
+      if (!state.selectedFileId) {
+        const first = activeWorkspace()?.files.find((file) => file.status === "ready");
+        if (first) void controller.selectFile(first.id);
+      }
       return true;
     },
     async createWorkspace(name) {
@@ -578,18 +592,15 @@ export function createWorkspaceController(
       const indexes = activeIndexes();
       if (indexes) setState("workspaces", indexes.wi, "sessions", indexes.si, "draft", text);
     },
-    toggleFileReference(fileId) {
-      const workspace = activeWorkspace();
-      if (!workspace) return false;
-      const file = workspace.files.find((item) => item.id === fileId);
-      if (file?.status !== "ready") return false;
-      const wi = workspaceIndex(workspace.id);
-      setState("workspaces", wi, "referencedFileIds", (ids) =>
-        ids.includes(fileId) ? ids.filter((id) => id !== fileId) : [...ids, fileId],
-      );
-      return true;
-    },
     documentStatus,
+    async selectFile(fileId) {
+      const workspace = activeWorkspace();
+      const file = workspace?.files.find((item) => item.id === fileId);
+      if (file?.status !== "ready") return false;
+      setState("selectedFileId", fileId);
+      setState("rightPaneView", "evidence");
+      return controller.loadDocument(fileId);
+    },
     loadDocument(fileId) {
       const existing = documentRequests.get(fileId);
       if (existing) return existing;
@@ -1017,7 +1028,7 @@ export function createWorkspaceController(
       const template = state.workspaces[0];
       setState(
         "workspaces",
-        remotes.map((item, index) => emptyWorkspace(item, "刚刚同步", template, index === 0)),
+        remotes.map((item) => emptyWorkspace(item, "刚刚同步", template)),
       );
       const active = remotes.some((item) => item.id === state.activeWorkspaceId)
         ? state.activeWorkspaceId
@@ -1044,6 +1055,7 @@ export function createWorkspaceController(
         setState("workspaces", wi, "sessionStatus", "idle");
         await loadCards(remote.id);
       }
+      await refreshFiles();
     } catch (error) {
       const wi = workspaceIndex(state.activeWorkspaceId);
       if (wi >= 0) {
@@ -1055,6 +1067,51 @@ export function createWorkspaceController(
           error instanceof Error ? error.message : "加载工作区失败。",
         );
       }
+    }
+  }
+  async function refreshFiles(): Promise<boolean> {
+    if (!client.listDocuments) return false;
+    for (let wi = 0; wi < state.workspaces.length; wi++)
+      setState("workspaces", wi, "fileStatus", "loading");
+    try {
+      const catalog = await client.listDocuments();
+      const files = catalog.map((item) => ({
+        id: item.id,
+        backendDocumentId: item.id,
+        name: item.name,
+        kind: item.fileType || "File",
+        sizeBytes: item.sizeBytes,
+        category: "",
+        path: item.filePath,
+        tags: [],
+        status:
+          item.parseStatus === "completed" && item.enableStatus === "enabled"
+            ? ("ready" as const)
+            : item.parseStatus === "failed" || item.parseStatus === "cancelled"
+              ? ("failed" as const)
+              : ("processing" as const),
+        statusDetail: `${item.parseStatus} · ${item.enableStatus}`,
+      }));
+      for (let wi = 0; wi < state.workspaces.length; wi++) {
+        setState("workspaces", wi, "files", files);
+        setState("workspaces", wi, "fileStatus", "idle");
+      }
+      if (!state.selectedFileId) {
+        const first = files.find((file) => file.status === "ready");
+        if (first) await controller.selectFile(first.id);
+      }
+      return true;
+    } catch (error) {
+      for (let wi = 0; wi < state.workspaces.length; wi++) {
+        setState("workspaces", wi, "fileStatus", "error");
+        setState(
+          "workspaces",
+          wi,
+          "fileError",
+          error instanceof Error ? error.message : "加载文件失败。",
+        );
+      }
+      return false;
     }
   }
   return controller;

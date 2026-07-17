@@ -1,6 +1,5 @@
 import { FileUpload, Menu, Tabs } from "@ark-ui/solid";
 import {
-  CheckSquare,
   FileText,
   FileUp,
   FolderPlus,
@@ -8,7 +7,6 @@ import {
   ListChecks,
   MoreHorizontal,
   Plus,
-  RotateCw,
   Trash2,
   Upload,
   X,
@@ -185,35 +183,6 @@ export function LibraryPanel(props: LibraryPanelProps) {
                 <h3>显示 {files().length} 个文件</h3>
                 <p>当前工作区资料</p>
               </div>
-              <div class="workspace-panel-actions">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label="勾选显示项"
-                  onClick={() => {
-                    for (const file of files()) {
-                      if (
-                        file.status === "ready" &&
-                        !workspace()?.referencedFileIds.includes(file.id)
-                      )
-                        props.controller.toggleFileReference(file.id);
-                    }
-                  }}
-                >
-                  <CheckSquare size={16} />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label="清空已选文件"
-                  onClick={() => {
-                    for (const fileId of workspace()?.referencedFileIds ?? [])
-                      props.controller.toggleFileReference(fileId);
-                  }}
-                >
-                  <X size={16} />
-                </Button>
-              </div>
             </div>
             <input
               id="file-search"
@@ -348,32 +317,6 @@ export function LibraryPanel(props: LibraryPanelProps) {
                         {file.kind} · {file.statusDetail}
                       </p>
                     </div>
-                    <Show
-                      when={file.status === "ready"}
-                      fallback={
-                        <Show when={file.status === "failed"}>
-                          <Button
-                            variant="subtle"
-                            size="sm"
-                            class="workspace-action-warning"
-                            onClick={() => props.controller.retryFile(file.id)}
-                          >
-                            <RotateCw size={14} />
-                            重试
-                          </Button>
-                        </Show>
-                      }
-                    >
-                      <Button
-                        variant="subtle"
-                        size="sm"
-                        class={`workspace-reference-toggle ${workspace()?.referencedFileIds.includes(file.id) ? "workspace-reference-toggle-active" : ""}`}
-                        aria-pressed={workspace()?.referencedFileIds.includes(file.id)}
-                        onClick={() => props.controller.toggleFileReference(file.id)}
-                      >
-                        {workspace()?.referencedFileIds.includes(file.id) ? "已引用" : "加入引用"}
-                      </Button>
-                    </Show>
                   </article>
                 )}
               </For>

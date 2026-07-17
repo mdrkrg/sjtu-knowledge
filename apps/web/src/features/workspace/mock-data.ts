@@ -6,6 +6,7 @@ export function createMockWorkspaceState(): WorkspaceState {
     sidebarView: "files",
     rightPaneView: "evidence",
     activeReference: null,
+    selectedFileId: null,
     workspaces: [
       {
         id: "workspace-1",
@@ -18,7 +19,8 @@ export function createMockWorkspaceState(): WorkspaceState {
         members: [],
         memberStatus: "idle",
         memberError: null,
-        referencedFileIds: ["file-zookeeper"],
+        fileStatus: "idle",
+        fileError: null,
         files: [
           {
             id: "file-zookeeper",

@@ -1,22 +1,8 @@
-import {
-  type Knowledge,
-  type ParseStatus,
-  type WeKnoraApiError,
-  WeKnoraClient,
-} from "@sjtu-knowledge/weknora-sdk";
+import { type Knowledge, type WeKnoraApiError, WeKnoraClient } from "@sjtu-knowledge/weknora-sdk";
+import type { KnowledgeFileSummary } from "@/shared/contracts";
 
+export type { KnowledgeFileSummary } from "@/shared/contracts";
 export type { WeKnoraApiError };
-
-export interface KnowledgeFileSummary {
-  id: string;
-  name: string;
-  fileType: string;
-  sizeBytes: number;
-  knowledgeBaseId: string;
-  parseStatus: ParseStatus;
-  enableStatus: string;
-  filePath: string;
-}
 
 export interface WeKnoraService {
   client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search">;
