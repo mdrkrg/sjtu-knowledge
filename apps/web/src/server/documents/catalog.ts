@@ -1,6 +1,5 @@
 import type { DocumentResponse, DocumentSection } from "@/shared/contracts";
 import { createWeKnoraService, type WeKnoraService } from "../weknora/client";
-import fixture from "./fixtures/zookeeper.md?raw";
 
 const headingPattern = /^(#{1,6})\s+(.+?)\s*$/gm;
 const storageImagePattern = /!\[([^\]]*)\]\(([^\s)]+)(?:\s+"[^"]*")?\)/g;
@@ -62,23 +61,3 @@ export async function getDocument(
     sections: sectionsFromArtifact(documentId, artifact.content),
   };
 }
-
-const fixtureSectionIds: Record<string, string> = {
-  "ZooKeeper: Wait-free coordination for Internet-scale systems": "zookeeper-title",
-  Abstract: "zookeeper-abstract",
-  "1 Introduction": "zookeeper-1-introduction",
-  References: "zookeeper-references",
-};
-
-// Temporary retrieval-test fixture; removed with the final fixture slice.
-export const zookeeperSections: DocumentSection[] = sectionsFromArtifact("zookeeper", fixture).map(
-  (section, index) => ({
-    ...section,
-    id: fixtureSectionIds[section.heading] ?? `zookeeper-fixture-${index}`,
-  }),
-);
-export const zookeeperDocument: DocumentResponse = {
-  id: "zookeeper",
-  name: "ZooKeeper: Wait-free coordination for Internet-scale systems",
-  sections: zookeeperSections,
-};

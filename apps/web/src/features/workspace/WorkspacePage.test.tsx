@@ -87,7 +87,22 @@ async function requestDetails(input: RequestInfo | URL, init?: RequestInit) {
   return { url, method, body };
 }
 
+const catalogResponse = [
+  {
+    id: "zookeeper",
+    name: "ZooKeeper",
+    fileType: "Markdown",
+    sizeBytes: 1,
+    knowledgeBaseId: "kb",
+    parseStatus: "completed",
+    enableStatus: "enabled",
+    filePath: "local://zookeeper",
+  },
+];
+
 function responseFor(url: string) {
+  if (url.includes("/api/documents") && !url.includes("/api/documents/"))
+    return json(catalogResponse);
   if (url.includes("/documents/"))
     return new Response(JSON.stringify(documentResponse), {
       headers: { "Content-Type": "application/json" },
@@ -149,13 +164,11 @@ function responseFor(url: string) {
 }
 
 describe("WorkspacePage", () => {
-  it("streams a cited answer after backend session bootstrap", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) =>
-        responseFor(input instanceof Request ? input.url : String(input)),
-      ),
+  it("sends chat without selecting a catalog file", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
+      responseFor(input instanceof Request ? input.url : String(input)),
     );
+    vi.stubGlobal("fetch", fetchMock);
     render(() => (
       <Router>
         <Route path="/" component={WorkspacePage} />
@@ -166,10 +179,17 @@ describe("WorkspacePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "查看引用 1：ZooKeeper coordinates systems." }),
-      ).toBeTruthy(),
+        fetchMock.mock.calls.some(([input]) =>
+          String(input instanceof Request ? input.url : input).includes("/messages"),
+        ),
+      ).toBe(true),
     );
-    expect(screen.getAllByText("ZooKeeper 协调机制").length).toBeGreaterThan(0);
+    const messageCall = fetchMock.mock.calls.find(([input]) =>
+      String(input instanceof Request ? input.url : input).includes("/messages"),
+    );
+    expect(messageCall).toBeDefined();
+    const init = messageCall?.[1] as RequestInit | undefined;
+    expect(init?.body).toBe(JSON.stringify({ message: "What is ZooKeeper?" }));
   });
   it("opens owner collaboration controls and assigns read-only access", async () => {
     const requests: { method: string; url: string; body: unknown }[] = [];
@@ -177,24 +197,22 @@ describe("WorkspacePage", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const details = await requestDetails(input, init);
-        const url = details.url;
-        const rawBody = await details.body;
-        const body = typeof rawBody === "string" && rawBody ? JSON.parse(rawBody) : undefined;
+        const body = details.body ? JSON.parse(String(details.body)) : undefined;
         requests.push({
           method: details.method,
-          url: new URL(url, "http://localhost").pathname,
+          url: new URL(details.url, "http://localhost").pathname,
           body,
         });
-        if (url.includes("/search-users")) return json({ success: true, data: [alice] });
-        if (url.includes("/api/v1/knowledge-bases/") && url.includes("/shares"))
+        if (details.url.includes("/search-users")) return json({ success: true, data: [alice] });
+        if (details.url.includes("/api/v1/knowledge-bases/") && details.url.includes("/shares"))
           return json({ success: true, data: { shares: [], total: 0 } });
-        if (url.includes("/invite"))
+        if (details.url.includes("/invite"))
           return json(
             { success: true, data: { message: "Member added successfully" } },
             { status: 201 },
           );
-        if (url.includes("/members/")) return json({ success: true, data: null });
-        return responseFor(url);
+        if (details.url.includes("/members/")) return json({ success: true, data: null });
+        return responseFor(details.url);
       }),
     );
     render(() => (
@@ -202,7 +220,6 @@ describe("WorkspacePage", () => {
         <Route path="/" component={WorkspacePage} />
       </Router>
     ));
-
     fireEvent.click(await screen.findByRole("button", { name: "资料与会话" }));
     await waitFor(() =>
       expect(requests).toContainEqual({
@@ -212,12 +229,12 @@ describe("WorkspacePage", () => {
       }),
     );
     fireEvent.click(await screen.findByRole("button", { name: "协作权限" }));
-    expect(await screen.findByRole("dialog", { name: "协作权限" })).toBeTruthy();
+    await screen.findByRole("dialog", { name: "协作权限" });
     fireEvent.input(screen.getByRole("textbox", { name: "搜索用户" }), {
       target: { value: "alice" },
     });
     fireEvent.click(screen.getByRole("button", { name: "搜索" }));
-    expect(await screen.findByText("alice · alice@example.com")).toBeTruthy();
+    await screen.findByText("alice · alice@example.com");
     fireEvent.click(screen.getByRole("button", { name: "授予只读" }));
     await waitFor(() =>
       expect(requests).toContainEqual({

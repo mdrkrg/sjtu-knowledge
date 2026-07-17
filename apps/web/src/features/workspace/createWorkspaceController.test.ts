@@ -105,6 +105,20 @@ function createController(overrides: Partial<WorkspaceApiClient> = {}) {
     ...overrides,
   };
   const seed = createMockWorkspaceState();
+  seed.workspaces[0].files = [
+    {
+      id: "file-zookeeper",
+      backendDocumentId: "zookeeper",
+      name: "ZooKeeper",
+      kind: "Markdown",
+      sizeBytes: 1,
+      category: "",
+      path: "local://zookeeper",
+      tags: [],
+      status: "ready",
+      statusDetail: "completed · enabled",
+    },
+  ];
   seed.workspaces[0].sessions = [
     {
       id: detail.id,
