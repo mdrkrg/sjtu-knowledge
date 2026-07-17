@@ -21,11 +21,7 @@ export async function POST({
         timer = setInterval(() => controller.enqueue(encoder.encode(": ping\n\n")), 15_000);
         void (async () => {
           try {
-            for await (const event of new ChatService().streamAnswer(
-              sessionId,
-              input.message,
-              input.document_ids,
-            ))
+            for await (const event of new ChatService().streamAnswer(sessionId, input.message))
               emit(event.name, event.data);
           } finally {
             if (timer) clearInterval(timer);

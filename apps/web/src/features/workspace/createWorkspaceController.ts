@@ -52,7 +52,7 @@ export interface WorkspaceApiClient {
   reorderCards?(workspaceId: string, cardIds: string[]): Promise<WorkspaceCardContract[]>;
   streamChat?(
     sessionId: string,
-    request: { message: string; document_ids: string[] },
+    request: { message: string },
     handlers: StreamHandlers,
     signal?: AbortSignal,
   ): Promise<void>;
@@ -159,15 +159,12 @@ export function createWorkspaceController(
     )
       ? "loaded"
       : "idle");
-  const mapResponse = (
-    response: ChatResponse,
-    workspaceId: string,
-    requestedDocumentIds: string[],
-  ) => {
+  const mapResponse = (response: ChatResponse, workspaceId: string) => {
     const workspace = state.workspaces.find((item) => item.id === workspaceId);
     if (!workspace || response.role !== "assistant") return undefined;
     const references = response.references.map((reference) => {
-      if (!requestedDocumentIds.includes(reference.document_id)) return undefined;
+      if (!workspace.files.some((item) => item.backendDocumentId === reference.document_id))
+        return undefined;
       const file = workspace.files.find((item) => item.backendDocumentId === reference.document_id);
       return file
         ? {
@@ -209,7 +206,6 @@ export function createWorkspaceController(
       const mapped = mapResponse(
         { id: message.id, role: "assistant", parts: message.parts, references: message.references },
         workspace.id,
-        workspace.files.flatMap((file) => (file.backendDocumentId ? [file.backendDocumentId] : [])),
       );
       return message.role === "user"
         ? {
@@ -638,29 +634,6 @@ export function createWorkspaceController(
       if (!prompt || session.responseStatus === "responding") return false;
       const workspaceId = state.workspaces[indexes.wi].id;
       const sessionId = session.id;
-      const documentIds = [
-        ...new Set(
-          state.workspaces[indexes.wi].files
-            .filter(
-              (file) =>
-                state.workspaces[indexes.wi].referencedFileIds.includes(file.id) &&
-                file.status === "ready" &&
-                file.backendDocumentId,
-            )
-            .map((file) => file.backendDocumentId as string),
-        ),
-      ];
-      if (!documentIds.length) {
-        setState(
-          "workspaces",
-          indexes.wi,
-          "sessions",
-          indexes.si,
-          "responseError",
-          "请选择至少一个已就绪文档。",
-        );
-        return false;
-      }
       const temporaryId = `stream-${messageCounter++}`;
       setState("workspaces", indexes.wi, "sessions", indexes.si, "messages", (messages) => [
         ...messages,
@@ -688,7 +661,7 @@ export function createWorkspaceController(
       try {
         await client.streamChat(
           sessionId,
-          { message: prompt, document_ids: documentIds },
+          { message: prompt },
           {
             start: () => undefined,
             title: ({ title }) => {
@@ -711,7 +684,7 @@ export function createWorkspaceController(
             },
             complete: (response) => {
               const active = current();
-              const mapped = mapResponse(response, workspaceId, documentIds);
+              const mapped = mapResponse(response, workspaceId);
               if (!active || !mapped) return;
               completed = true;
               setState("workspaces", active.wi, "sessions", active.si, "messages", (messages) =>

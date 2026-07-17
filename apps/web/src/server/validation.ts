@@ -32,7 +32,6 @@ export const createCardSchema = z.object({ content: z.string().trim().min(1).max
 export const reorderCardsSchema = z.object({ card_ids: z.array(z.string().uuid()) });
 export const chatRequestSchema = z.object({
   message: z.string().min(1),
-  document_ids: z.array(z.string()).min(1),
 });
 export const uuidSchema = z.string().uuid();
 export class ValidationError extends Error {}

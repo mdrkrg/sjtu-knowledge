@@ -5,7 +5,7 @@ import { CardService } from "./cards/service";
 import { retrieve } from "./chat/retrieval";
 import { type ChatProvider, ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
-import { getDocument, zookeeperDocument } from "./documents/catalog";
+import { getDocument } from "./documents/catalog";
 import { SessionService } from "./sessions/service";
 import { createWeKnoraService } from "./weknora/client";
 
@@ -184,17 +184,43 @@ describe("server domain", () => {
         } as never),
       ).rejects.toThrow();
   });
-  it("preserves document ordering and retrieval spans", () => {
-    expect(
-      zookeeperDocument.sections.findIndex((item) => item.id === "zookeeper-abstract"),
-    ).toBeLessThan(
-      zookeeperDocument.sections.findIndex((item) => item.id === "zookeeper-1-introduction"),
-    );
-    for (const chunk of retrieve("coordination processes", ["zookeeper"])) {
-      const section = zookeeperDocument.sections.find((item) => item.id === chunk.sectionId);
-      expect(section).toBeDefined();
-      expect(section?.markdown.slice(chunk.start, chunk.end)).toBe(chunk.text);
-    }
+  it("retrieves only uniquely locatable artifact evidence from requested knowledge", async () => {
+    const search = vi.fn().mockResolvedValue([
+      {
+        knowledge_id: "knowledge-1",
+        matched_content: "Unique evidence.",
+        content: "ignored",
+        score: 0.9,
+        start_at: 9,
+        end_at: 25,
+      },
+      { knowledge_id: "knowledge-1", content: "Repeated", score: 0.8 },
+      { knowledge_id: "other", content: "outside", score: 0.7 },
+    ]);
+    const service = {
+      listKnowledgeFiles: vi.fn().mockResolvedValue([{ id: "knowledge-1" }]),
+      client: {
+        search: { knowledge: search },
+        knowledge: {
+          get: vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" }),
+          getArtifact: vi.fn().mockResolvedValue({
+            knowledge_id: "knowledge-1",
+            content: "# Heading\nUnique evidence.\nRepeated\n# Other\nRepeated",
+          }),
+        },
+      },
+    };
+    await expect(retrieve("question", 6, service as never)).resolves.toEqual([
+      {
+        documentId: "knowledge-1",
+        sectionId: "knowledge-1-0",
+        text: "Unique evidence.",
+        start: 10,
+        end: 26,
+        score: 0.9,
+      },
+    ]);
+    expect(search).toHaveBeenCalledWith({ query: "question", knowledge_ids: ["knowledge-1"] });
   });
   it("persists session lifecycle and cascades messages", () => {
     useDatabase();
@@ -205,14 +231,15 @@ describe("server domain", () => {
     service.delete(created.id);
     expect(() => service.get(created.id)).toThrow(`Session not found: ${created.id}`);
   });
-  it("persists users before configuration errors", async () => {
+  it("persists users before Weknora configuration errors", async () => {
     useDatabase();
     const sessions = new SessionService();
     const session = sessions.create(10000, "A", "blank");
     const events = [];
-    for await (const event of new ChatService().streamAnswer(session.id, "What is ZooKeeper?", [
-      "zookeeper",
-    ]))
+    for await (const event of new ChatService(sessions).streamAnswer(
+      session.id,
+      "What is ZooKeeper?",
+    ))
       events.push(event);
     expect(events.map((event) => event.name)).toEqual(["start", "error"]);
     expect(events[1].data.code).toBe("configuration_error");
@@ -264,11 +291,16 @@ describe("server domain", () => {
       },
     };
     const events = [];
-    for await (const event of new ChatService(sessions, provider).streamAnswer(
-      session.id,
-      "ZooKeeper",
-      ["zookeeper"],
-    ))
+    for await (const event of new ChatService(sessions, provider, async () => [
+      {
+        documentId: "zookeeper",
+        sectionId: "zookeeper-abstract",
+        text: "ZooKeeper coordinates systems.",
+        start: 0,
+        end: 31,
+        score: 1,
+      },
+    ]).streamAnswer(session.id, "ZooKeeper"))
       events.push(event);
     expect(events.map((event) => event.name)).toEqual(["start", "title", "delta", "complete"]);
   });

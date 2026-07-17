@@ -109,7 +109,6 @@ export interface SessionDetail extends SessionSummary {
 }
 export interface ChatRequest {
   message: string;
-  document_ids: string[];
 }
 export interface StreamHandlers {
   start(data: { message_id: string }): void;

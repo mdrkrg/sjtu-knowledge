@@ -28,6 +28,7 @@ export class ChatService {
   constructor(
     private readonly sessions = new SessionService(),
     private readonly provider?: ChatProvider,
+    private readonly retrieval: typeof retrieve = retrieve,
   ) {}
   private getProvider(): ChatProvider {
     if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL)
@@ -62,13 +63,8 @@ export class ChatService {
       .trim();
     return value ? Array.from(value).slice(0, 20).join("") : null;
   }
-  async *streamAnswer(
-    sessionId: string,
-    message: string,
-    documentIds: string[],
-  ): AsyncGenerator<ChatEvent> {
+  async *streamAnswer(sessionId: string, message: string): AsyncGenerator<ChatEvent> {
     this.sessions.get(sessionId);
-    const chunks = retrieve(message, documentIds);
     this.sessions.addMessage(sessionId, "user", [{ type: "text", text: message }], []);
     yield { name: "start", data: { message_id: crypto.randomUUID() } };
     if (this.sessions.consumeAutoTitlePending(sessionId)) {
@@ -83,6 +79,7 @@ export class ChatService {
       }
     }
     try {
+      const chunks = await this.retrieval(message);
       const history = this.sessions.messages(sessionId, 20);
       const context = chunks.map((chunk, index) => `[${index + 1}] ${chunk.text}`).join("\n\n");
       const system =
@@ -117,7 +114,9 @@ export class ChatService {
       const code =
         error instanceof InvalidCitationError
           ? "invalid_citation"
-          : error instanceof Error && error.message.includes("OPENAI_API_KEY")
+          : error instanceof Error &&
+              (error.message.includes("OPENAI_API_KEY") ||
+                error.message === "WEKNORA_BASE_URL and WEKNORA_API_KEY must be configured")
             ? "configuration_error"
             : "provider_error";
       yield {

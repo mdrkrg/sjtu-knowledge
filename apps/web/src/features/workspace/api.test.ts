@@ -35,7 +35,7 @@ describe("workspace API", () => {
     const events: string[] = [];
     await streamChat(
       "session",
-      { message: "Hi", document_ids: ["zookeeper"] },
+      { message: "Hi" },
       {
         start: () => events.push("start"),
         title: ({ title }) => events.push(title),

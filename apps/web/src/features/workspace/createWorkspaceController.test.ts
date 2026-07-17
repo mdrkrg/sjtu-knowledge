@@ -217,7 +217,7 @@ describe("createWorkspaceController", () => {
     });
     controller.setDraft("What is ZooKeeper?");
     await expect(controller.sendMessage()).resolves.toBe(true);
-    expect(request).toEqual({ message: "What is ZooKeeper?", document_ids: ["zookeeper"] });
+    expect(request).toEqual({ message: "What is ZooKeeper?" });
     expect(controller.activeSession()?.messages.at(-1)?.content).toContainEqual({
       type: "claim",
       text: "ZooKeeper coordinates systems.",
