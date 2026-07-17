@@ -1,13 +1,45 @@
+import { resolveArtifactImages } from "@/server/documents/catalog";
 import { errorResponse } from "@/server/validation";
-import { createWeKnoraService } from "@/server/weknora/client";
+import { createWeKnoraService, type WeKnoraService } from "@/server/weknora/client";
 
-const imageDestinationPattern = /!\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)/g;
-const storagePathPattern = /^(?:local|minio|s3|tos|oss|ks3|obs|cos):\/\//;
+const notFoundResponse = (): Response => new Response(null, { status: 404 });
 
-function containsArtifactImage(markdown: string, filePath: string): boolean {
-  return [...markdown.matchAll(imageDestinationPattern)].some(
-    (match) => match[1] === filePath && storagePathPattern.test(filePath),
+export async function getDocumentImage(
+  documentId: string,
+  filePath: string,
+  service: WeKnoraService,
+  fetcher: typeof fetch = fetch,
+): Promise<Response> {
+  const manifest = service.client.knowledge
+    .getArtifact(documentId, "image_manifest")
+    .catch(() => undefined);
+  const [knowledge, artifact, imageManifest] = await Promise.all([
+    service.client.knowledge.get(documentId),
+    service.client.knowledge.getArtifact(documentId, "markdown"),
+    manifest,
+  ]);
+  if (
+    artifact?.knowledge_id !== documentId ||
+    typeof artifact?.content !== "string" ||
+    imageManifest?.knowledge_id !== documentId ||
+    typeof imageManifest.content !== "string" ||
+    !process.env.WEKNORA_BASE_URL ||
+    !process.env.WEKNORA_API_KEY
+  )
+    return notFoundResponse();
+  const images = resolveArtifactImages(artifact.content, imageManifest.content);
+  if (![...images.values()].includes(filePath)) return notFoundResponse();
+  const response = await fetcher(
+    `${process.env.WEKNORA_BASE_URL.replace(/\/+$/, "")}/api/v1/knowledge-bases/${encodeURIComponent(knowledge.knowledge_base_id)}/files?file_path=${encodeURIComponent(filePath)}`,
+    { headers: { "X-API-Key": process.env.WEKNORA_API_KEY } },
   );
+  const contentType = response.headers.get("Content-Type") ?? "";
+  if (!response.ok || !contentType.startsWith("image/")) return notFoundResponse();
+  const body = await response.arrayBuffer();
+  if (!body.byteLength) return notFoundResponse();
+  return new Response(body, {
+    headers: { "Cache-Control": "private, max-age=300", "Content-Type": contentType },
+  });
 }
 
 export async function GET({
@@ -19,31 +51,8 @@ export async function GET({
 }): Promise<Response> {
   try {
     const filePath = new URL(request.url).searchParams.get("file_path");
-    if (!filePath) return new Response(null, { status: 404 });
-    const service = createWeKnoraService();
-    const [knowledge, artifact] = await Promise.all([
-      service.client.knowledge.get(params.documentId),
-      service.client.knowledge.getArtifact(params.documentId, "markdown"),
-    ]);
-    if (
-      artifact.knowledge_id !== params.documentId ||
-      !containsArtifactImage(artifact.content, filePath) ||
-      !process.env.WEKNORA_BASE_URL ||
-      !process.env.WEKNORA_API_KEY
-    )
-      return new Response(null, { status: 404 });
-    const response = await fetch(
-      `${process.env.WEKNORA_BASE_URL.replace(/\/+$/, "")}/api/v1/knowledge-bases/${encodeURIComponent(knowledge.knowledge_base_id)}/files?file_path=${encodeURIComponent(filePath)}`,
-      { headers: { "X-API-Key": process.env.WEKNORA_API_KEY } },
-    );
-    const contentType = response.headers.get("Content-Type") ?? "";
-    if (!response.ok || !contentType.startsWith("image/"))
-      return new Response(null, { status: 404 });
-    const body = await response.arrayBuffer();
-    if (!body.byteLength) return new Response(null, { status: 404 });
-    return new Response(body, {
-      headers: { "Cache-Control": "private, max-age=300", "Content-Type": contentType },
-    });
+    if (!filePath) return notFoundResponse();
+    return await getDocumentImage(params.documentId, filePath, createWeKnoraService());
   } catch (error) {
     return errorResponse(error);
   }

@@ -140,18 +140,47 @@ describe("server domain", () => {
       "Weknora knowledge pagination made no progress",
     );
   });
-  it("builds ordered artifact sections and rewrites only correlated storage images", async () => {
+  it("builds ordered artifact sections and rewrites manifest-mapped images", async () => {
+    const getArtifact = vi.fn((_: string, type: string) =>
+      Promise.resolve(
+        type === "markdown"
+          ? {
+              knowledge_id: "knowledge-1",
+              content:
+                'Lead-in\n![complete](local://tenant/exports/complete.png)\n![suffix](tenant/exports/suffix.png)\n![reference](images/reference.png "figure")\n![removed](https://example.test/image.png)\n# Repeated\nOne\n# Repeated\nTwo',
+            }
+          : {
+              knowledge_id: "knowledge-1",
+              content: JSON.stringify({
+                "local://tenant/exports/complete.png": {
+                  serving_url: "local://tenant/exports/complete.png",
+                  original_refs: [],
+                  mime_type: "image/png",
+                  size: 1,
+                },
+                "tenant/exports/suffix.png": {
+                  serving_url: "tenant/exports/suffix.png",
+                  original_refs: [],
+                  mime_type: "image/png",
+                  size: 1,
+                },
+                "local://tenant/exports/reference.png": {
+                  serving_url: "local://tenant/exports/reference.png",
+                  original_refs: ["images/reference.png"],
+                  mime_type: "image/jpeg",
+                  size: 1,
+                },
+              }),
+            },
+      ),
+    );
     const service = {
       client: {
         knowledge: {
           get: vi
             .fn()
             .mockResolvedValue({ id: "knowledge-1", title: "Document", file_name: "doc.md" }),
-          getArtifact: vi.fn().mockResolvedValue({
-            knowledge_id: "knowledge-1",
-            content:
-              "Lead-in\n![kept](s3://bucket/image.png)\n![removed](https://example.test/image.png)\n# Repeated\nOne\n# Repeated\nTwo",
-          }),
+          getArtifact,
         },
       },
     };
@@ -164,12 +193,85 @@ describe("server domain", () => {
           heading: "",
           level: 0,
           markdown:
-            "Lead-in\n![kept](/api/documents/knowledge-1/images?file_path=s3%3A%2F%2Fbucket%2Fimage.png)\n\n",
+            'Lead-in\n![complete](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fcomplete.png)\n![suffix](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fsuffix.png)\n![reference](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Freference.png "figure")\n\n',
         },
         { id: "knowledge-1-1", heading: "Repeated", level: 1, markdown: "# Repeated\nOne\n" },
         { id: "knowledge-1-2", heading: "Repeated", level: 1, markdown: "# Repeated\nTwo" },
       ],
     });
+    expect(getArtifact).toHaveBeenCalledWith("knowledge-1", "markdown");
+    expect(getArtifact).toHaveBeenCalledWith("knowledge-1", "image_manifest");
+  });
+  it("removes invalid, unmapped, conflicting, and unusable manifest images", async () => {
+    const getArtifact = vi.fn((_: string, type: string) =>
+      Promise.resolve(
+        type === "markdown"
+          ? {
+              knowledge_id: "knowledge-1",
+              content:
+                "Before\n![invalid](invalid.png)\n![unmapped](unmapped.png)\n![http](https://example.test/image.png)\n![invalid-serving](invalid-serving.png)\n![conflict](shared.png)\nAfter\n# Heading\nText",
+            }
+          : {
+              knowledge_id: "knowledge-1",
+              content: JSON.stringify({
+                "local://tenant/exports/invalid.png": { mime_type: "text/plain", size: 1 },
+                "local://tenant/exports/zero.png": { mime_type: "image/png", size: 0 },
+                "https://example.test/image.png": { mime_type: "image/png", size: 1 },
+                "local://tenant/exports/one.png": {
+                  original_refs: ["shared.png"],
+                  mime_type: "image/png",
+                  size: 1,
+                },
+                "local://tenant/exports/two.png": {
+                  original_refs: ["shared.png"],
+                  mime_type: "image/png",
+                  size: 1,
+                },
+                "local://tenant/exports/invalid-serving.png": {
+                  serving_url: "https://example.test/image.png",
+                  original_refs: ["invalid-serving.png"],
+                  mime_type: "image/png",
+                  size: 1,
+                },
+              }),
+            },
+      ),
+    );
+    const service = {
+      client: {
+        knowledge: {
+          get: vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" }),
+          getArtifact,
+        },
+      },
+    };
+    await expect(getDocument("knowledge-1", service as never)).resolves.toMatchObject({
+      sections: [
+        { markdown: "Before\n\n\n\n\n\nAfter\n" },
+        { heading: "Heading", markdown: "# Heading\nText" },
+      ],
+    });
+  });
+  it("removes images when the manifest is invalid or belongs to another knowledge record", async () => {
+    const get = vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" });
+    for (const manifest of [
+      { knowledge_id: "knowledge-1", content: "{" },
+      { knowledge_id: "other", content: "{}" },
+    ]) {
+      const getArtifact = vi.fn((_: string, type: string) =>
+        Promise.resolve(
+          type === "markdown"
+            ? {
+                knowledge_id: "knowledge-1",
+                content: "Text\n![image](local://tenant/exports/image.png)",
+              }
+            : manifest,
+        ),
+      );
+      await expect(
+        getDocument("knowledge-1", { client: { knowledge: { get, getArtifact } } } as never),
+      ).resolves.toMatchObject({ sections: [{ markdown: "Text\n" }] });
+    }
   });
   it("rejects missing, empty, and mismatched Markdown artifacts", async () => {
     const get = vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" });
@@ -177,12 +279,16 @@ describe("server domain", () => {
       undefined,
       { knowledge_id: "other", content: "# text" },
       { knowledge_id: "knowledge-1", content: "" },
-    ])
+    ]) {
+      const getArtifact = vi.fn((_: string, type: string) =>
+        Promise.resolve(
+          type === "markdown" ? artifact : { knowledge_id: "knowledge-1", content: "{}" },
+        ),
+      );
       await expect(
-        getDocument("knowledge-1", {
-          client: { knowledge: { get, getArtifact: vi.fn().mockResolvedValue(artifact) } },
-        } as never),
+        getDocument("knowledge-1", { client: { knowledge: { get, getArtifact } } } as never),
       ).rejects.toThrow();
+    }
   });
   it("retrieves only uniquely locatable artifact evidence from requested knowledge", async () => {
     const search = vi.fn().mockResolvedValue([
