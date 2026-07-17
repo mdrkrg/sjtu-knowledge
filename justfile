@@ -1,7 +1,11 @@
 sync:
     pnpm install
+    @mkdir apps/web/data
 
-dev:
+build: sync
+    pnpm build
+
+dev: build
     pnpm dev
 
 test:
@@ -14,6 +18,6 @@ fix:
     pnpm biome format --write
     pnpm biome check --write
 
-migrate:
+migrate: sync
     pnpm --filter @sjtu-knowledge/web db:generate
     cd apps/web && pnpm --filter @sjtu-knowledge/web db:migrate
