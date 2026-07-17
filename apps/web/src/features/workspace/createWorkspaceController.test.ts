@@ -90,9 +90,6 @@ function createGateway(overrides: Partial<WorkspaceGateway> = {}): WorkspaceGate
 function createController(overrides: Partial<WorkspaceApiClient> = {}) {
   const client: WorkspaceApiClient = {
     fetchDocument: async () => document,
-    listWorkspaces: async () => [
-      { id: "workspace-1", name: "SE2303-01 软件工程", created_at: "now", updated_at: "now" },
-    ],
     listSessions: async () => [{ ...detail }],
     createSession: async () => detail,
     fetchSession: async () => detail,
@@ -121,7 +118,7 @@ function createController(overrides: Partial<WorkspaceApiClient> = {}) {
   ];
   seed.workspaces[0].activeSessionId = detail.id;
   seed.workspaces[0].sessionStatus = "idle";
-  const controller = createWorkspaceController(seed, client);
+  const controller = createWorkspaceController(seed, client, createGateway());
   controllers.push(controller);
   return controller;
 }

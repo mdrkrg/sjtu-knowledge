@@ -6,7 +6,6 @@ import type {
   SessionSummary,
   StreamHandlers,
   WorkspaceCard,
-  WorkspaceSummary,
 } from "@/shared/contracts";
 
 export type {
@@ -22,25 +21,12 @@ export type {
   SourceReference,
   StreamHandlers,
   WorkspaceCard,
-  WorkspaceSummary,
 } from "@/shared/contracts";
 
 export function fetchDocument(documentId: string): Promise<DocumentResponse> {
   return api.get(`api/documents/${documentId}`).json<DocumentResponse>();
 }
 
-export function listWorkspaces(): Promise<WorkspaceSummary[]> {
-  return api.get("api/workspaces").json<WorkspaceSummary[]>();
-}
-export function createWorkspace(name: string): Promise<WorkspaceSummary> {
-  return api.post("api/workspaces", { json: { name } }).json<WorkspaceSummary>();
-}
-export function renameWorkspace(workspaceId: string, name: string): Promise<WorkspaceSummary> {
-  return api.patch(`api/workspaces/${workspaceId}`, { json: { name } }).json<WorkspaceSummary>();
-}
-export function deleteWorkspace(workspaceId: string): Promise<void> {
-  return api.delete(`api/workspaces/${workspaceId}`).then(() => undefined);
-}
 export function listSessions(workspaceId: string): Promise<SessionSummary[]> {
   return api.get(`api/sessions?workspace_id=${workspaceId}`).json<SessionSummary[]>();
 }

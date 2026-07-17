@@ -9,10 +9,8 @@ export async function GET({
   request: Request;
 }): Promise<Response> {
   try {
-    return Response.json({
-      success: true,
-      data: new OrganizationService().list(params.organizationId, mockActor(request)),
-    });
+    const members = new OrganizationService().list(params.organizationId, mockActor(request));
+    return Response.json({ success: true, data: { members, total: members.length } });
   } catch (error) {
     return errorResponse(error);
   }

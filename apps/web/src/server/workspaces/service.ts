@@ -3,7 +3,6 @@ import type { Tenant } from "@/shared/contracts";
 import { ensureMockUsers } from "../auth/mock-actor";
 import { getDatabase } from "../db/client";
 import {
-  knowledgeBaseShares,
   mockUsers,
   organizationMembers,
   organizations,
@@ -159,23 +158,6 @@ export class WorkspaceService {
     db.insert(workspaceKnowledgeBases)
       .values({ id, tenantId, name, createdAt: timestamp, updatedAt: timestamp })
       .run();
-    const organizationId = `org-${tenantId}`;
-    for (const member of db
-      .select()
-      .from(organizationMembers)
-      .where(eq(organizationMembers.organizationId, organizationId))
-      .all()) {
-      if (member.role !== "owner")
-        db.insert(knowledgeBaseShares)
-          .values({
-            id: crypto.randomUUID(),
-            knowledgeBaseId: id,
-            organizationId,
-            permission: member.role,
-            createdAt: timestamp,
-          })
-          .run();
-    }
     return id;
   }
 

@@ -9,10 +9,8 @@ export async function GET({
   request: Request;
 }): Promise<Response> {
   try {
-    return Response.json({
-      success: true,
-      data: new ShareService().list(params.knowledgeBaseId, mockActor(request)),
-    });
+    const shares = new ShareService().list(params.knowledgeBaseId, mockActor(request));
+    return Response.json({ success: true, data: { shares, total: shares.length } });
   } catch (error) {
     return errorResponse(error);
   }

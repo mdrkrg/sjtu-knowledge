@@ -5,13 +5,7 @@ import type {
   OrganizationMemberRole,
 } from "@/shared/contracts";
 import { getDatabase } from "../db/client";
-import {
-  knowledgeBaseShares,
-  mockUsers,
-  organizationMembers,
-  organizations,
-  workspaceKnowledgeBases,
-} from "../db/schema";
+import { mockUsers, organizationMembers, organizations } from "../db/schema";
 
 const now = () => new Date().toISOString();
 const user = (row: typeof mockUsers.$inferSelect): MockUserSummary => ({
@@ -98,20 +92,6 @@ export class OrganizationService {
       db.insert(organizationMembers)
         .values({ id: crypto.randomUUID(), organizationId: id, userId, role, joinedAt })
         .run();
-      for (const kb of db
-        .select()
-        .from(workspaceKnowledgeBases)
-        .where(eq(workspaceKnowledgeBases.tenantId, this.organization(id).tenantId))
-        .all())
-        db.insert(knowledgeBaseShares)
-          .values({
-            id: crypto.randomUUID(),
-            knowledgeBaseId: kb.id,
-            organizationId: id,
-            permission: role,
-            createdAt: joinedAt,
-          })
-          .run();
       return { ...user(target), organization_id: id, user_id: userId, role, joined_at: joinedAt };
     });
   }
@@ -137,20 +117,6 @@ export class OrganizationService {
         .set({ role })
         .where(eq(organizationMembers.id, member.id))
         .run();
-      for (const kb of db
-        .select()
-        .from(workspaceKnowledgeBases)
-        .where(eq(workspaceKnowledgeBases.tenantId, this.organization(id).tenantId))
-        .all())
-        db.update(knowledgeBaseShares)
-          .set({ permission: role })
-          .where(
-            and(
-              eq(knowledgeBaseShares.knowledgeBaseId, kb.id),
-              eq(knowledgeBaseShares.organizationId, id),
-            ),
-          )
-          .run();
     });
   }
   remove(id: string, actor: string, userId: string): void {
@@ -167,7 +133,6 @@ export class OrganizationService {
       if (!member) throw new Error(`Member not found: ${userId}`);
       if (member.role === "owner") throw new Error("Cannot remove owner");
       db.delete(organizationMembers).where(eq(organizationMembers.id, member.id)).run();
-      db.delete(knowledgeBaseShares).where(eq(knowledgeBaseShares.organizationId, id)).run();
     });
   }
 }

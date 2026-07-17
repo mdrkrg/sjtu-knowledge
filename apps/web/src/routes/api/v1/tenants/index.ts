@@ -3,7 +3,10 @@ import { createWorkspaceSchema, errorResponse, parseJson } from "@/server/valida
 import { WorkspaceService } from "@/server/workspaces/service";
 export async function GET({ request }: { request: Request }): Promise<Response> {
   try {
-    return Response.json({ success: true, data: new WorkspaceService().list(mockActor(request)) });
+    return Response.json({
+      success: true,
+      data: { items: new WorkspaceService().list(mockActor(request)) },
+    });
   } catch (error) {
     return errorResponse(error);
   }

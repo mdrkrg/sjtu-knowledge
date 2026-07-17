@@ -5,6 +5,10 @@ import {
   DELETE as deleteShare,
   PUT as updateShare,
 } from "./knowledge-bases/[knowledgeBaseId]/shares/[shareId]";
+import {
+  POST as createShare,
+  GET as listShares,
+} from "./knowledge-bases/[knowledgeBaseId]/shares/index";
 import { POST as invite } from "./organizations/[organizationId]/invite";
 import {
   DELETE as deleteMember,
@@ -84,7 +88,7 @@ describe("tenant mock routes", () => {
       await (
         await listTenants({ request: actorRequest("http://localhost/api/v1/tenants") })
       ).json(),
-    ).toEqual({ success: true, data: [body.data] });
+    ).toEqual({ success: true, data: { items: [body.data] } });
   });
 
   it("enforces partial updates, authority, and cascade deletion", async () => {
@@ -198,10 +202,9 @@ describe("tenant mock routes", () => {
       }),
     });
     expect(invited.status).toBe(201);
-    const inviteBody = await invited.json();
-    expect(inviteBody).toMatchObject({
+    expect(await invited.json()).toEqual({
       success: true,
-      data: { user_id: "mock-user-alice", role: "viewer" },
+      message: "Member added successfully",
     });
     expect(
       (
@@ -233,15 +236,36 @@ describe("tenant mock routes", () => {
     });
     expect(await members.json()).toMatchObject({
       success: true,
-      data: expect.arrayContaining([
-        expect.objectContaining({ user_id: "mock-user-alice", role: "viewer" }),
-      ]),
+      data: {
+        members: expect.arrayContaining([
+          expect.objectContaining({ user_id: "mock-user-alice", role: "viewer" }),
+        ]),
+        total: 2,
+      },
     });
     const { sqlite } = getDatabase();
-    const share = sqlite
-      .prepare("SELECT id, permission FROM knowledge_base_shares WHERE knowledge_base_id = ?")
-      .get(knowledgeBaseId) as { id: string; permission: string };
-    expect(share.permission).toBe("viewer");
+    expect(
+      sqlite
+        .prepare("SELECT count(*) AS count FROM knowledge_base_shares WHERE knowledge_base_id = ?")
+        .get(knowledgeBaseId),
+    ).toEqual({ count: 0 });
+    const createdShare = await createShare({
+      params: { knowledgeBaseId },
+      request: actorRequest("http://localhost", {
+        method: "POST",
+        body: JSON.stringify({ organization_id: organizationId, permission: "editor" }),
+      }),
+    });
+    expect(createdShare.status).toBe(201);
+    const share = (await createdShare.json()).data as { id: string; permission: string };
+    expect(
+      await (
+        await listShares({
+          params: { knowledgeBaseId },
+          request: actorRequest("http://localhost"),
+        })
+      ).json(),
+    ).toMatchObject({ success: true, data: { shares: [share], total: 1 } });
     expect(
       (
         await updateMember({
@@ -265,17 +289,6 @@ describe("tenant mock routes", () => {
       ).status,
     ).toBe(200);
     expect(
-      (
-        await updateShare({
-          params: { knowledgeBaseId, shareId: share.id },
-          request: actorRequest("http://localhost", {
-            method: "PUT",
-            body: JSON.stringify({ organization_id: organizationId, permission: "editor" }),
-          }),
-        })
-      ).status,
-    ).toBe(200);
-    expect(
       sqlite
         .prepare("SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?")
         .get(organizationId, "mock-user-alice"),
@@ -283,6 +296,20 @@ describe("tenant mock routes", () => {
     expect(
       sqlite.prepare("SELECT permission FROM knowledge_base_shares WHERE id = ?").get(share.id),
     ).toEqual({ permission: "editor" });
+    expect(
+      (
+        await updateShare({
+          params: { knowledgeBaseId, shareId: share.id },
+          request: actorRequest("http://localhost", {
+            method: "PUT",
+            body: JSON.stringify({ organization_id: organizationId, permission: "viewer" }),
+          }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      sqlite.prepare("SELECT permission FROM knowledge_base_shares WHERE id = ?").get(share.id),
+    ).toEqual({ permission: "viewer" });
     expect(
       (
         await deleteShare({
@@ -303,6 +330,17 @@ describe("tenant mock routes", () => {
       (
         await deleteMember({
           params: { organizationId, userId: "mock-user-alice" },
+          request: actorRequest("http://localhost"),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      sqlite.prepare("SELECT permission FROM knowledge_base_shares WHERE id = ?").get(share.id),
+    ).toEqual({ permission: "viewer" });
+    expect(
+      (
+        await deleteShare({
+          params: { knowledgeBaseId, shareId: share.id },
           request: actorRequest("http://localhost"),
         })
       ).status,

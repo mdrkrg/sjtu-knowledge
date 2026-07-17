@@ -1,5 +1,6 @@
 import { createMemo } from "solid-js";
 import { createStore } from "solid-js/store";
+import type { MockUserSummary, SharePermission, WorkspaceRecord } from "@/shared/contracts";
 import type {
   ChatResponse,
   DocumentResponse,
@@ -7,22 +8,17 @@ import type {
   SessionSummary,
   StreamHandlers,
   WorkspaceCard as WorkspaceCardContract,
-  WorkspaceSummary,
 } from "./api";
 import {
   createSession as createBackendSession,
-  createWorkspace as createBackendWorkspace,
   createCard,
   deleteSession as deleteBackendSession,
-  deleteWorkspace as deleteBackendWorkspace,
   fetchDocument,
   fetchSession,
   forkSession as forkBackendSession,
   listCards,
   listSessions,
-  listWorkspaces,
   renameSession as renameBackendSession,
-  renameWorkspace as renameBackendWorkspace,
   reorderCards as reorderBackendCards,
   streamChat,
 } from "./api";
@@ -38,12 +34,9 @@ import type {
   WorkspaceId,
   WorkspaceState,
 } from "./model";
+import { createMockWorkspaceGateway, type WorkspaceGateway } from "./tenantGateway";
 export interface WorkspaceApiClient {
   fetchDocument(documentId: string): Promise<DocumentResponse>;
-  listWorkspaces?(): Promise<WorkspaceSummary[]>;
-  createWorkspace?(name: string): Promise<WorkspaceSummary>;
-  renameWorkspace?(id: string, name: string): Promise<WorkspaceSummary>;
-  deleteWorkspace?(id: string): Promise<void>;
   listSessions?(workspaceId: string): Promise<SessionSummary[]>;
   createSession?(request: {
     workspace_id: string;
@@ -116,6 +109,13 @@ export interface WorkspaceController {
   retryFile(fileId: FileId): boolean;
   syncWorkspace(): boolean;
   dispose(): void;
+  searchWorkspaceUsers(query: string): Promise<MockUserSummary[]>;
+  loadWorkspaceMembers(): Promise<boolean>;
+  grantWorkspaceAccess(userId: string, permission: SharePermission): Promise<boolean>;
+  updateWorkspaceAccess(userId: string, permission: SharePermission): Promise<boolean>;
+  removeWorkspaceAccess(userId: string): Promise<boolean>;
+  canManageWorkspace(): boolean;
+  canWriteWorkspace(): boolean;
 }
 
 const supportedExtensions = new Set(["pdf", "ppt", "pptx", "doc", "docx", "md"]);
@@ -130,10 +130,6 @@ export function createWorkspaceController(
   seed = createMockWorkspaceState(),
   client: WorkspaceApiClient = {
     fetchDocument,
-    listWorkspaces,
-    createWorkspace: createBackendWorkspace,
-    renameWorkspace: renameBackendWorkspace,
-    deleteWorkspace: deleteBackendWorkspace,
     listSessions,
     createSession: createBackendSession,
     forkSession: forkBackendSession,
@@ -145,6 +141,7 @@ export function createWorkspaceController(
     reorderCards: reorderBackendCards,
     streamChat,
   },
+  workspaceGateway: WorkspaceGateway = createMockWorkspaceGateway(),
 ): WorkspaceController {
   const [state, setState] = createStore(seed);
   let messageCounter =
@@ -262,6 +259,46 @@ export function createWorkspaceController(
   const normalized = (value: string) => value.trim();
   const validName = (value: string, max: number) =>
     Array.from(normalized(value)).length <= max ? normalized(value) : undefined;
+  const workspaceRecord = (workspace: WorkspaceState["workspaces"][number]): WorkspaceRecord => ({
+    id: workspace.id,
+    name: workspace.name,
+    description: workspace.description ?? "",
+    status: workspace.status ?? "active",
+    created_at: "",
+    updated_at: "",
+    organizationId: workspace.organizationId ?? `org-${workspace.id}`,
+    myRole: workspace.myRole ?? "owner",
+    defaultKnowledgeBaseId: workspace.defaultKnowledgeBaseId ?? `kb-${workspace.id}`,
+  });
+  const emptyWorkspace = (
+    remote: WorkspaceRecord,
+    lastSyncedLabel: string,
+    template = state.workspaces[0],
+    withFixtureFiles = false,
+  ) => ({
+    id: remote.id,
+    name: remote.name,
+    description: remote.description,
+    status: remote.status,
+    organizationId: remote.organizationId,
+    myRole: remote.myRole,
+    defaultKnowledgeBaseId: remote.defaultKnowledgeBaseId,
+    members: [],
+    memberStatus: "idle" as const,
+    memberError: null,
+    files: withFixtureFiles ? template.files : [],
+    referencedFileIds: withFixtureFiles ? template.referencedFileIds : [],
+    sessions: [],
+    activeSessionId: null,
+    sessionStatus: "loading" as const,
+    sessionError: null,
+    cards: [],
+    cardStatus: "idle" as const,
+    cardError: null,
+    uploads: [],
+    syncStatus: "idle" as const,
+    lastSyncedLabel,
+  });
 
   const controller: WorkspaceController = {
     get state() {
@@ -281,25 +318,10 @@ export function createWorkspaceController(
     async createWorkspace(name) {
       const value = validName(name, 60);
       if (value === "") return { status: "empty-name" as const };
-      if (!value || !client.createWorkspace) return { status: "name-too-long" as const };
+      if (!value) return { status: "name-too-long" as const };
       try {
-        const remote = await client.createWorkspace(value);
-        setState("workspaces", state.workspaces.length, {
-          id: remote.id,
-          name: remote.name,
-          files: [],
-          referencedFileIds: [],
-          sessions: [],
-          activeSessionId: null,
-          sessionStatus: "idle",
-          sessionError: null,
-          cards: [],
-          cardStatus: "idle",
-          cardError: null,
-          uploads: [],
-          syncStatus: "idle",
-          lastSyncedLabel: "刚刚创建",
-        });
+        const remote = await workspaceGateway.create({ name: value });
+        setState("workspaces", state.workspaces.length, emptyWorkspace(remote, "刚刚创建"));
         setState("activeWorkspaceId", remote.id);
         return { status: "created" as const, id: remote.id };
       } catch (error) {
@@ -314,12 +336,13 @@ export function createWorkspaceController(
     async renameWorkspace(id, name) {
       const wi = workspaceIndex(id);
       const value = validName(name, 60);
-      if (wi < 0 || !client.renameWorkspace) return "not-found";
+      if (wi < 0 || !controller.canManageWorkspace()) return "not-found";
       if (value === "") return "empty-name";
       if (!value) return "name-too-long";
       try {
-        const remote = await client.renameWorkspace(id, value);
+        const remote = await workspaceGateway.update(id, { name: value });
         setState("workspaces", wi, "name", remote.name);
+        setState("workspaces", wi, "description", remote.description);
         return "renamed";
       } catch {
         return "not-found";
@@ -327,9 +350,9 @@ export function createWorkspaceController(
     },
     async deleteWorkspace(id) {
       const wi = workspaceIndex(id);
-      if (wi < 0 || !client.deleteWorkspace) return "not-found";
+      if (wi < 0 || !controller.canManageWorkspace()) return "not-found";
       try {
-        await client.deleteWorkspace(id);
+        await workspaceGateway.delete(id);
         setState("workspaces", (items) => items.filter((item) => item.id !== id));
         if (state.activeWorkspaceId === id)
           setState("activeWorkspaceId", state.workspaces[0]?.id ?? "");
@@ -908,6 +931,70 @@ export function createWorkspaceController(
       );
       return true;
     },
+    canManageWorkspace() {
+      return activeWorkspace()?.myRole === "owner";
+    },
+    canWriteWorkspace() {
+      const role = activeWorkspace()?.myRole;
+      return role === "owner" || role === "editor";
+    },
+    async loadWorkspaceMembers() {
+      const workspace = activeWorkspace();
+      if (!workspace) return false;
+      const wi = workspaceIndex(workspace.id);
+      setState("workspaces", wi, "memberStatus", "loading");
+      try {
+        const members = await workspaceGateway.members(workspaceRecord(workspace));
+        setState("workspaces", wi, "members", members);
+        setState("workspaces", wi, "memberStatus", "idle");
+        return true;
+      } catch (error) {
+        setState("workspaces", wi, "memberStatus", "error");
+        setState(
+          "workspaces",
+          wi,
+          "memberError",
+          error instanceof Error ? error.message : "加载成员失败。",
+        );
+        return false;
+      }
+    },
+    async searchWorkspaceUsers(query) {
+      const workspace = activeWorkspace();
+      return workspace && query.trim()
+        ? workspaceGateway.searchUsers(workspaceRecord(workspace), query)
+        : [];
+    },
+    async grantWorkspaceAccess(userId, permission) {
+      const workspace = activeWorkspace();
+      if (workspace?.myRole !== "owner") return false;
+      try {
+        await workspaceGateway.grant(workspaceRecord(workspace), userId, permission);
+        return controller.loadWorkspaceMembers();
+      } catch {
+        return false;
+      }
+    },
+    async updateWorkspaceAccess(userId, permission) {
+      const workspace = activeWorkspace();
+      if (workspace?.myRole !== "owner") return false;
+      try {
+        await workspaceGateway.updateAccess(workspaceRecord(workspace), userId, permission);
+        return controller.loadWorkspaceMembers();
+      } catch {
+        return false;
+      }
+    },
+    async removeWorkspaceAccess(userId) {
+      const workspace = activeWorkspace();
+      if (workspace?.myRole !== "owner") return false;
+      try {
+        await workspaceGateway.remove(workspaceRecord(workspace), userId);
+        return controller.loadWorkspaceMembers();
+      } catch {
+        return false;
+      }
+    },
     dispose() {
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
@@ -936,31 +1023,14 @@ export function createWorkspaceController(
     }
   }
   async function initializeSessions(): Promise<void> {
-    if (!client.listWorkspaces) return;
     try {
-      let remotes = await client.listWorkspaces();
-      if (!remotes.length && client.createWorkspace)
-        remotes = [await client.createWorkspace("SE2303-01 软件工程")];
-      if (!remotes.length) return;
+      let remotes = await workspaceGateway.list();
+      if (!remotes.length)
+        remotes = [await workspaceGateway.create({ name: "SE2303-01 软件工程" })];
       const template = state.workspaces[0];
       setState(
         "workspaces",
-        remotes.map((item, index) => ({
-          id: item.id,
-          name: item.name,
-          files: index === 0 ? template.files : [],
-          referencedFileIds: index === 0 ? template.referencedFileIds : [],
-          sessions: [],
-          activeSessionId: null,
-          sessionStatus: "loading",
-          sessionError: null,
-          cards: [],
-          cardStatus: "idle",
-          cardError: null,
-          uploads: [],
-          syncStatus: "idle",
-          lastSyncedLabel: "刚刚同步",
-        })),
+        remotes.map((item, index) => emptyWorkspace(item, "刚刚同步", template, index === 0)),
       );
       const active = remotes.some((item) => item.id === state.activeWorkspaceId)
         ? state.activeWorkspaceId

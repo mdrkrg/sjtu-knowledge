@@ -17,6 +17,7 @@ const alice: OrganizationMember = {
   email: "alice@example.com",
   avatar: null,
   tenant_id: 20001,
+  organization_id: "org-10000",
   role: "viewer",
   joined_at: "now",
 };
@@ -109,13 +110,12 @@ describe("workspace tenant gateway", () => {
 
     expect(calls.map(({ method, url }) => `${method} ${new URL(url).pathname}`)).toEqual([
       "POST /api/v1/organizations/org-10000/invite",
-      "GET /api/v1/knowledge-bases/kb-10000/shares",
       "POST /api/v1/knowledge-bases/kb-10000/shares",
       "PUT /api/v1/organizations/org-10000/members/mock-user-alice",
       "DELETE /api/v1/organizations/org-10000/members/mock-user-alice",
     ]);
     expect(calls[0].body).toEqual({ user_id: "mock-user-alice", role: "viewer" });
-    expect(calls[2].body).toEqual({ organization_id: "org-10000", permission: "editor" });
-    expect(calls[3].body).toEqual({ role: "editor" });
+    expect(calls[1].body).toEqual({ organization_id: "org-10000", permission: "viewer" });
+    expect(calls[2].body).toEqual({ role: "editor" });
   });
 });
