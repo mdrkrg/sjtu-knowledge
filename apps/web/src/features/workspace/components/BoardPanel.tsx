@@ -35,15 +35,16 @@ export function BoardPanel(props: { controller: WorkspaceController }) {
         {(card, index) => (
           <article
             class="workspace-board-card"
-            draggable={workspace()?.cardStatus !== "saving"}
+            draggable={props.controller.canWriteWorkspace() && workspace()?.cardStatus !== "saving"}
             onDragStart={(event) => {
               if (!event.dataTransfer) return;
               event.dataTransfer.setData("text/plain", card.id);
               event.dataTransfer.effectAllowed = "move";
               setDraggedId(card.id);
             }}
-            onDragOver={(event) => event.preventDefault()}
+            onDragOver={(event) => props.controller.canWriteWorkspace() && event.preventDefault()}
             onDrop={(event) => {
+              if (!props.controller.canWriteWorkspace()) return;
               event.preventDefault();
               const from = draggedId();
               const cards = workspace()?.cards ?? [];
@@ -65,27 +66,29 @@ export function BoardPanel(props: { controller: WorkspaceController }) {
             onDragEnd={() => setDraggedId(null)}
           >
             <p>{card.content}</p>
-            <div class="workspace-board-controls">
-              <button
-                type="button"
-                aria-label={`上移 ${card.content}`}
-                disabled={index() === 0 || workspace()?.cardStatus === "saving"}
-                onClick={() => move(card.id, -1)}
-              >
-                上移
-              </button>
-              <button
-                type="button"
-                aria-label={`下移 ${card.content}`}
-                disabled={
-                  index() === (workspace()?.cards.length ?? 0) - 1 ||
-                  workspace()?.cardStatus === "saving"
-                }
-                onClick={() => move(card.id, 1)}
-              >
-                下移
-              </button>
-            </div>
+            <Show when={props.controller.canWriteWorkspace()}>
+              <div class="workspace-board-controls">
+                <button
+                  type="button"
+                  aria-label={`上移 ${card.content}`}
+                  disabled={index() === 0 || workspace()?.cardStatus === "saving"}
+                  onClick={() => move(card.id, -1)}
+                >
+                  上移
+                </button>
+                <button
+                  type="button"
+                  aria-label={`下移 ${card.content}`}
+                  disabled={
+                    index() === (workspace()?.cards.length ?? 0) - 1 ||
+                    workspace()?.cardStatus === "saving"
+                  }
+                  onClick={() => move(card.id, 1)}
+                >
+                  下移
+                </button>
+              </div>
+            </Show>
           </article>
         )}
       </For>

@@ -146,7 +146,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
           )}
         </Show>
       </div>
-      <Show when={session()}>
+      <Show when={props.controller.canWriteWorkspace() && session()}>
         {(current) => (
           <form class="border-t border-slate-200 p-3" onSubmit={send}>
             <div class="flex items-end gap-3">
@@ -182,7 +182,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
           </form>
         )}
       </Show>
-      <Show when={selection()}>
+      <Show when={props.controller.canWriteWorkspace() && selection()}>
         {(current) => (
           <Portal>
             <button

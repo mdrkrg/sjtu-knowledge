@@ -25,7 +25,7 @@ interface LibraryPanelProps {
   uploadErrors: { name: string; reason: "unsupported-type" | "duplicate" }[];
   setFileSearch(value: string): void;
   setUploadErrors(errors: { name: string; reason: "unsupported-type" | "duplicate" }[]): void;
-  onManage(action: "create" | "rename" | "delete"): void;
+  onManage(action: "create" | "rename" | "delete" | "access"): void;
   onSessionManage(action: "rename" | "delete", id: string): void;
 }
 
@@ -52,15 +52,17 @@ export function LibraryPanel(props: LibraryPanelProps) {
               <FolderPlus size={16} />
               新建工作区
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label="上传资料"
-              aria-expanded={uploadOpen()}
-              onClick={() => setUploadOpen(!uploadOpen())}
-            >
-              <FileUp size={16} />
-            </Button>
+            <Show when={props.controller.canWriteWorkspace()}>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="上传资料"
+                aria-expanded={uploadOpen()}
+                onClick={() => setUploadOpen(!uploadOpen())}
+              >
+                <FileUp size={16} />
+              </Button>
+            </Show>
           </div>
         </div>
         <label class="mt-3 block text-xs font-medium" for="workspace-select">
@@ -81,25 +83,33 @@ export function LibraryPanel(props: LibraryPanelProps) {
         </select>
         <div class="mt-3 flex items-center justify-between gap-2">
           <div class="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => props.onManage("rename")}>
-              重命名
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-description={
-                props.controller.state.workspaces.length === 1 ? "至少保留一个工作区" : undefined
-              }
-              disabled={props.controller.state.workspaces.length === 1}
-              onClick={() => props.onManage("delete")}
-            >
-              删除
-            </Button>
+            <Show when={props.controller.canManageWorkspace()}>
+              <Button variant="outline" size="sm" onClick={() => props.onManage("rename")}>
+                重命名
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={props.controller.state.workspaces.length === 1}
+                onClick={() => props.onManage("delete")}
+              >
+                删除
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => props.onManage("access")}>
+                协作权限
+              </Button>
+            </Show>
           </div>
-          <span class="workspace-status">已连接</span>
+          <span class="workspace-status">
+            {props.controller.activeWorkspace()?.myRole === "viewer"
+              ? "只读"
+              : props.controller.activeWorkspace()?.myRole === "editor"
+                ? "读写"
+                : "所有者"}
+          </span>
         </div>
       </header>
-      <Show when={uploadOpen()}>
+      <Show when={props.controller.canWriteWorkspace() && uploadOpen()}>
         <section class="workspace-upload-panel" aria-label="批量导入">
           <div class="workspace-panel-title">
             <div>
@@ -375,48 +385,50 @@ export function LibraryPanel(props: LibraryPanelProps) {
                 <h3 class="font-medium">当前工作区会话</h3>
                 <p class="text-xs text-slate-500">选择或管理已有会话</p>
               </div>
-              <Menu.Root>
-                <Menu.Trigger
-                  class="workspace-new-session-button"
-                  aria-label="新建 Session"
-                  disabled={workspace()?.sessionStatus === "loading"}
-                >
-                  <Plus size={18} />
-                  <span>新建 Session</span>
-                </Menu.Trigger>
-                <Menu.Positioner>
-                  <Menu.Content class="workspace-session-menu">
-                    <Menu.Item
-                      value="blank"
-                      onSelect={() => void props.controller.createSession("blank")}
-                    >
-                      <Plus size={16} />
-                      空白对话
-                    </Menu.Item>
-                    <Menu.Item
-                      value="quiz"
-                      onSelect={() => void props.controller.createSession("quiz")}
-                    >
-                      <ListChecks size={16} />
-                      生成测验
-                    </Menu.Item>
-                    <Menu.Item
-                      value="cheatsheet"
-                      onSelect={() => void props.controller.createSession("cheatsheet")}
-                    >
-                      <FileText size={16} />
-                      重点速览
-                    </Menu.Item>
-                    <Menu.Item
-                      value="crash-course"
-                      onSelect={() => void props.controller.createSession("crash-course")}
-                    >
-                      <Zap size={16} />
-                      速通计划
-                    </Menu.Item>
-                  </Menu.Content>
-                </Menu.Positioner>
-              </Menu.Root>
+              <Show when={props.controller.canWriteWorkspace()}>
+                <Menu.Root>
+                  <Menu.Trigger
+                    class="workspace-new-session-button"
+                    aria-label="新建 Session"
+                    disabled={workspace()?.sessionStatus === "loading"}
+                  >
+                    <Plus size={18} />
+                    <span>新建 Session</span>
+                  </Menu.Trigger>
+                  <Menu.Positioner>
+                    <Menu.Content class="workspace-session-menu">
+                      <Menu.Item
+                        value="blank"
+                        onSelect={() => void props.controller.createSession("blank")}
+                      >
+                        <Plus size={16} />
+                        空白对话
+                      </Menu.Item>
+                      <Menu.Item
+                        value="quiz"
+                        onSelect={() => void props.controller.createSession("quiz")}
+                      >
+                        <ListChecks size={16} />
+                        生成测验
+                      </Menu.Item>
+                      <Menu.Item
+                        value="cheatsheet"
+                        onSelect={() => void props.controller.createSession("cheatsheet")}
+                      >
+                        <FileText size={16} />
+                        重点速览
+                      </Menu.Item>
+                      <Menu.Item
+                        value="crash-course"
+                        onSelect={() => void props.controller.createSession("crash-course")}
+                      >
+                        <Zap size={16} />
+                        速通计划
+                      </Menu.Item>
+                    </Menu.Content>
+                  </Menu.Positioner>
+                </Menu.Root>
+              </Show>
             </div>
             <For each={workspace()?.sessions ?? []}>
               {(item) => (
@@ -435,41 +447,43 @@ export function LibraryPanel(props: LibraryPanelProps) {
                       {item.messages.length} 条消息 · {item.workflowId}
                     </span>
                   </button>
-                  <Menu.Root>
-                    <Menu.Trigger
-                      class="workspace-session-card-menu"
-                      aria-label={`管理 ${item.title}`}
-                    >
-                      <MoreHorizontal size={16} />
-                    </Menu.Trigger>
-                    <Menu.Positioner>
-                      <Menu.Content class="workspace-session-menu">
-                        <Menu.Item
-                          value="fork"
-                          disabled={
-                            workspace()?.sessionStatus === "loading" ||
-                            item.responseStatus === "responding"
-                          }
-                          onSelect={() => void props.controller.forkSession(item.id)}
-                        >
-                          <GitFork size={16} />
-                          Fork
-                        </Menu.Item>
-                        <Menu.Item
-                          value="rename"
-                          onSelect={() => props.onSessionManage("rename", item.id)}
-                        >
-                          重命名
-                        </Menu.Item>
-                        <Menu.Item
-                          value="delete"
-                          onSelect={() => props.onSessionManage("delete", item.id)}
-                        >
-                          删除
-                        </Menu.Item>
-                      </Menu.Content>
-                    </Menu.Positioner>
-                  </Menu.Root>
+                  <Show when={props.controller.canWriteWorkspace()}>
+                    <Menu.Root>
+                      <Menu.Trigger
+                        class="workspace-session-card-menu"
+                        aria-label={`管理 ${item.title}`}
+                      >
+                        <MoreHorizontal size={16} />
+                      </Menu.Trigger>
+                      <Menu.Positioner>
+                        <Menu.Content class="workspace-session-menu">
+                          <Menu.Item
+                            value="fork"
+                            disabled={
+                              workspace()?.sessionStatus === "loading" ||
+                              item.responseStatus === "responding"
+                            }
+                            onSelect={() => void props.controller.forkSession(item.id)}
+                          >
+                            <GitFork size={16} />
+                            Fork
+                          </Menu.Item>
+                          <Menu.Item
+                            value="rename"
+                            onSelect={() => props.onSessionManage("rename", item.id)}
+                          >
+                            重命名
+                          </Menu.Item>
+                          <Menu.Item
+                            value="delete"
+                            onSelect={() => props.onSessionManage("delete", item.id)}
+                          >
+                            删除
+                          </Menu.Item>
+                        </Menu.Content>
+                      </Menu.Positioner>
+                    </Menu.Root>
+                  </Show>
                 </article>
               )}
             </For>

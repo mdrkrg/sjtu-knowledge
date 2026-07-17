@@ -6,6 +6,7 @@ import { ConversationPanel } from "./components/ConversationPanel";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { ManagementDialogs } from "./components/ManagementDialogs";
 import { RightPanel } from "./components/RightPanel";
+import { WorkspaceAccessDialog } from "./components/WorkspaceAccessDialog";
 import { WorkspaceShell } from "./components/WorkspaceShell";
 import { createWorkspaceController } from "./createWorkspaceController";
 import "./workspace.css";
@@ -23,6 +24,7 @@ export function WorkspacePage() {
   const [workspaceAction, setWorkspaceAction] = createSignal<"create" | "rename" | "delete" | null>(
     null,
   );
+  const [accessOpen, setAccessOpen] = createSignal(false);
   const [sessionAction, setSessionAction] = createSignal<{
     action: "rename" | "delete";
     id: string;
@@ -69,18 +71,23 @@ export function WorkspacePage() {
         ?.scrollIntoView({ block: "center", behavior: behavior() }),
     );
   });
-  const library = (
+  const library = () => (
     <LibraryPanel
       controller={controller}
       fileSearch={fileSearch()}
       uploadErrors={uploadErrors()}
       setFileSearch={setFileSearch}
       setUploadErrors={setUploadErrors}
-      onManage={setWorkspaceAction}
+      onManage={(action) => {
+        if (action === "access") {
+          setAccessOpen(true);
+          void controller.loadWorkspaceMembers();
+        } else setWorkspaceAction(action);
+      }}
       onSessionManage={(action, id) => setSessionAction({ action, id })}
     />
   );
-  const rightPanel = (
+  const rightPanel = () => (
     <RightPanel
       controller={controller}
       evidenceRef={(key, element) => {
@@ -170,17 +177,22 @@ export function WorkspacePage() {
     <>
       <WorkspaceShell
         header={header}
-        library={library}
+        library={library()}
         conversation={conversation}
-        rightPanel={rightPanel}
+        rightPanel={rightPanel()}
         syncStatus={controller.activeWorkspace()?.syncStatus ?? "idle"}
         syncLabel={controller.activeWorkspace()?.lastSyncedLabel ?? "未同步"}
         onSync={() => controller.syncWorkspace()}
       />
       <Show when={!isDesktop()}>
-        {drawer("left", libraryOpen(), setLibraryOpen, "资料与会话", library)}
-        {drawer("right", evidenceOpen(), setEvidenceOpen, "原文与看板", rightPanel)}
+        {drawer("left", libraryOpen(), setLibraryOpen, "资料与会话", library())}
+        {drawer("right", evidenceOpen(), setEvidenceOpen, "原文与看板", rightPanel())}
       </Show>
+      <WorkspaceAccessDialog
+        controller={controller}
+        open={accessOpen()}
+        close={() => setAccessOpen(false)}
+      />
       <ManagementDialogs
         controller={controller}
         workspaceAction={workspaceAction()}

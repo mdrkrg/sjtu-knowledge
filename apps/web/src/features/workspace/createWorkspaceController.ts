@@ -266,9 +266,9 @@ export function createWorkspaceController(
     status: workspace.status ?? "active",
     created_at: "",
     updated_at: "",
-    organizationId: workspace.organizationId ?? `org-${workspace.id}`,
+    organizationId: `org-${workspace.id}`,
     myRole: workspace.myRole ?? "owner",
-    defaultKnowledgeBaseId: workspace.defaultKnowledgeBaseId ?? `kb-${workspace.id}`,
+    defaultKnowledgeBaseId: `kb-${workspace.id}`,
   });
   const emptyWorkspace = (
     remote: WorkspaceRecord,
@@ -396,7 +396,7 @@ export function createWorkspaceController(
     },
     async createSession(workflowId) {
       const workspace = activeWorkspace();
-      if (!workspace || !client.createSession) return null;
+      if (!workspace || !controller.canWriteWorkspace() || !client.createSession) return null;
       try {
         const detail = await client.createSession({
           workspace_id: workspace.id,
@@ -427,6 +427,7 @@ export function createWorkspaceController(
     async forkSession(id) {
       const workspace = activeWorkspace();
       const session = workspace?.sessions.find((item) => item.id === id);
+      if (!controller.canWriteWorkspace()) return null;
       if (
         !workspace ||
         !session ||
@@ -461,7 +462,13 @@ export function createWorkspaceController(
     async createCardFromSelection(content) {
       const workspace = activeWorkspace();
       const value = content.trim();
-      if (!workspace || !value || Array.from(value).length > 5000 || !client.createCard)
+      if (
+        !workspace ||
+        !controller.canWriteWorkspace() ||
+        !value ||
+        Array.from(value).length > 5000 ||
+        !client.createCard
+      )
         return null;
       try {
         const card = await client.createCard(workspace.id, value);
@@ -476,7 +483,13 @@ export function createWorkspaceController(
     },
     async reorderCards(cardIds) {
       const workspace = activeWorkspace();
-      if (!workspace || !client.reorderCards || workspace.cardStatus === "saving") return false;
+      if (
+        !workspace ||
+        !controller.canWriteWorkspace() ||
+        !client.reorderCards ||
+        workspace.cardStatus === "saving"
+      )
+        return false;
       const known = new Set(workspace.cards.map((card) => card.id));
       if (
         cardIds.length !== workspace.cards.length ||
@@ -528,7 +541,7 @@ export function createWorkspaceController(
       const wi = workspaceIndex(state.activeWorkspaceId);
       const si =
         wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((session) => session.id === id);
-      if (si < 0 || !client.renameSession) return "not-found";
+      if (si < 0 || !controller.canWriteWorkspace() || !client.renameSession) return "not-found";
       try {
         const summary = await client.renameSession(id, value);
         setState("workspaces", wi, "sessions", si, "title", summary.title);
@@ -541,7 +554,7 @@ export function createWorkspaceController(
       const wi = workspaceIndex(state.activeWorkspaceId);
       const si =
         wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((session) => session.id === id);
-      if (si < 0 || !client.deleteSession) return false;
+      if (si < 0 || !controller.canWriteWorkspace() || !client.deleteSession) return false;
       const workspace = state.workspaces[wi];
       try {
         await client.deleteSession(id);
@@ -619,7 +632,7 @@ export function createWorkspaceController(
     },
     async sendMessage() {
       const indexes = activeIndexes();
-      if (!indexes || !client.streamChat) return false;
+      if (!indexes || !controller.canWriteWorkspace() || !client.streamChat) return false;
       const session = state.workspaces[indexes.wi].sessions[indexes.si];
       const prompt = session.draft.trim();
       if (!prompt || session.responseStatus === "responding") return false;
@@ -763,7 +776,7 @@ export function createWorkspaceController(
       setState("activeReference", null);
     },
     addUploads(files) {
-      const workspace = activeWorkspace();
+      const workspace = controller.canWriteWorkspace() ? activeWorkspace() : undefined;
       if (!workspace)
         return {
           accepted: [],
@@ -837,7 +850,8 @@ export function createWorkspaceController(
     removeUpload(id) {
       const workspace = activeWorkspace();
       const upload = workspace?.uploads.find((item) => item.id === id);
-      if (!workspace || !upload || upload.status === "indexed") return false;
+      if (!workspace || !controller.canWriteWorkspace() || !upload || upload.status === "indexed")
+        return false;
       clearTimer("upload", workspace.id, id);
       clearTimer("upload-step", workspace.id, id);
       const wi = workspaceIndex(workspace.id);
@@ -846,7 +860,7 @@ export function createWorkspaceController(
     },
     updateUploadMetadata(id, patch) {
       const workspace = activeWorkspace();
-      const wi = workspace ? workspaceIndex(workspace.id) : -1;
+      const wi = workspace && controller.canWriteWorkspace() ? workspaceIndex(workspace.id) : -1;
       const ui =
         wi < 0
           ? -1
@@ -862,7 +876,7 @@ export function createWorkspaceController(
     },
     approveUpload(id) {
       const workspace = activeWorkspace();
-      const wi = workspace ? workspaceIndex(workspace.id) : -1;
+      const wi = workspace && controller.canWriteWorkspace() ? workspaceIndex(workspace.id) : -1;
       const ui = wi < 0 ? -1 : state.workspaces[wi].uploads.findIndex((item) => item.id === id);
       const upload = ui >= 0 ? state.workspaces[wi].uploads[ui] : undefined;
       if (upload?.status !== "review" || !upload.metadata.title.trim()) return null;
@@ -891,7 +905,7 @@ export function createWorkspaceController(
           : state.workspaces[wi].files.findIndex(
               (file) => file.id === fileId && file.status === "failed",
             );
-      if (fi < 0 || !workspace) return false;
+      if (fi < 0 || !workspace || !controller.canWriteWorkspace()) return false;
       setState("workspaces", wi, "files", fi, "status", "processing");
       const timerKey = key("retry", workspace.id, fileId);
       timers.set(

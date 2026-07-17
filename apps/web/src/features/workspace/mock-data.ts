@@ -10,6 +10,14 @@ export function createMockWorkspaceState(): WorkspaceState {
       {
         id: "workspace-1",
         name: "SE2303-01 软件工程",
+        description: "",
+        status: "active",
+        organizationId: "org-workspace-1",
+        myRole: "owner",
+        defaultKnowledgeBaseId: "kb-workspace-1",
+        members: [],
+        memberStatus: "idle",
+        memberError: null,
         referencedFileIds: ["file-zookeeper"],
         files: [
           {

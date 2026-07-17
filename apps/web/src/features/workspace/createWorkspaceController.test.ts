@@ -343,4 +343,101 @@ describe("createWorkspaceController", () => {
     expect(controller.canManageWorkspace()).toBe(true);
     expect(controller.canWriteWorkspace()).toBe(true);
   });
+  it("blocks every workspace mutation for viewers while retaining read access", async () => {
+    let writes = 0;
+    const seed = createMockWorkspaceState();
+    seed.workspaces[0].myRole = "viewer";
+    seed.workspaces[0].sessions = [
+      {
+        id: detail.id,
+        workspaceId: "workspace-1",
+        title: detail.title,
+        workflowId: "blank",
+        messages: [],
+        draft: "Question",
+        responseStatus: "idle",
+        responseError: null,
+      },
+    ];
+    seed.workspaces[0].activeSessionId = detail.id;
+    seed.workspaces[0].sessionStatus = "idle";
+    seed.workspaces[0].cards = [
+      { id: "card-1", workspaceId: "workspace-1", content: "A", position: 0 },
+      { id: "card-2", workspaceId: "workspace-1", content: "B", position: 1 },
+    ];
+    const write = async () => {
+      writes += 1;
+      return detail;
+    };
+    const controller = createWorkspaceController(
+      seed,
+      {
+        fetchDocument: async () => document,
+        createSession: write,
+        forkSession: write,
+        createCard: async () => {
+          writes += 1;
+          return {
+            id: "card-3",
+            workspace_id: "workspace-1",
+            content: "C",
+            position: 2,
+            created_at: "now",
+            updated_at: "now",
+          };
+        },
+        reorderCards: async () => {
+          writes += 1;
+          return [];
+        },
+        renameSession: async () => {
+          writes += 1;
+          return detail;
+        },
+        deleteSession: async () => {
+          writes += 1;
+        },
+        streamChat: async () => {
+          writes += 1;
+        },
+      },
+      createGateway(),
+    );
+    controllers.push(controller);
+
+    expect(controller.selectSession(detail.id)).toBeInstanceOf(Promise);
+    await expect(controller.createSession("blank")).resolves.toBeNull();
+    await expect(controller.forkSession(detail.id)).resolves.toBeNull();
+    await expect(controller.createCardFromSelection("card")).resolves.toBeNull();
+    await expect(controller.reorderCards(["card-2", "card-1"])).resolves.toBe(false);
+    await expect(controller.renameSession(detail.id, "renamed")).resolves.toBe("not-found");
+    await expect(controller.deleteSession(detail.id)).resolves.toBe(false);
+    await expect(controller.sendMessage()).resolves.toBe(false);
+    expect(controller.addUploads([new File(["x"], "notes.md")]).accepted).toEqual([]);
+    expect(controller.removeUpload("missing")).toBe(false);
+    expect(controller.updateUploadMetadata("missing", { title: "x" })).toBe(false);
+    expect(controller.approveUpload("missing")).toBeNull();
+    expect(controller.retryFile("file-zookeeper")).toBe(false);
+    expect(controller.canWriteWorkspace()).toBe(false);
+    expect(writes).toBe(0);
+  });
+
+  it("allows editors to mutate workspace contents without tenant administration", async () => {
+    const seed = createMockWorkspaceState();
+    seed.workspaces[0].myRole = "editor";
+    seed.workspaces[0].sessions = [];
+    seed.workspaces[0].activeSessionId = null;
+    seed.workspaces[0].sessionStatus = "idle";
+    const controller = createWorkspaceController(
+      seed,
+      { fetchDocument: async () => document, createSession: async () => detail },
+      createGateway(),
+    );
+    controllers.push(controller);
+
+    await expect(controller.createSession("blank")).resolves.toBe(detail.id);
+    expect(controller.canWriteWorkspace()).toBe(true);
+    expect(controller.canManageWorkspace()).toBe(false);
+    await expect(controller.renameWorkspace("workspace-1", "Denied")).resolves.toBe("not-found");
+  });
 });

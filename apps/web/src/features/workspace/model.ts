@@ -86,6 +86,14 @@ export interface WorkspaceCard {
 export interface Workspace {
   id: WorkspaceId;
   name: string;
+  description?: string;
+  status?: "active";
+  organizationId?: string;
+  myRole?: "owner" | "editor" | "viewer";
+  defaultKnowledgeBaseId?: string;
+  members?: import("@/shared/contracts").OrganizationMember[];
+  memberStatus?: "idle" | "loading" | "error";
+  memberError?: string | null;
   files: FileAsset[];
   referencedFileIds: FileId[];
   sessions: Session[];
