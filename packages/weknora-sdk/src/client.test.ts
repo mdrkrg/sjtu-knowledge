@@ -168,6 +168,7 @@ describe("WeKnoraClient", () => {
       "https://weknora.test/api/v1/knowledge/knowledge%2F1/artifact?type=markdown",
     ]);
   });
+
   it("uploads files as multipart data", async () => {
     const { client, requests } = mockClient(() => json({ success: true, data: { id: "doc-1" } }));
 
