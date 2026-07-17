@@ -1,12 +1,13 @@
 import { readFileSync, rmSync } from "node:fs";
 import Database from "better-sqlite3";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CardService } from "./cards/service";
 import { retrieve } from "./chat/retrieval";
 import { type ChatProvider, ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
 import { zookeeperDocument } from "./documents/catalog";
 import { SessionService } from "./sessions/service";
+import { createWeKnoraService } from "./weknora/client";
 
 import { WorkspaceService } from "./workspaces/service";
 
@@ -16,6 +17,8 @@ afterEach(() => {
   if (path) rmSync(path, { force: true });
   delete process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_MODEL;
+  delete process.env.WEKNORA_BASE_URL;
+  delete process.env.WEKNORA_API_KEY;
 });
 const useDatabase = (): void => {
   path = `/tmp/sjtu-${crypto.randomUUID()}.db`;
@@ -27,6 +30,116 @@ const useDatabase = (): void => {
 };
 
 describe("server domain", () => {
+  it("requires configured Weknora credentials", () => {
+    delete process.env.WEKNORA_BASE_URL;
+    delete process.env.WEKNORA_API_KEY;
+    expect(() => createWeKnoraService()).toThrow(
+      "WEKNORA_BASE_URL and WEKNORA_API_KEY must be configured",
+    );
+  });
+  it("enumerates file knowledge records in knowledge-base and page order", async () => {
+    const knowledgeBases = vi.fn().mockResolvedValue([{ id: "kb-a" }, { id: "kb-b" }]);
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: [
+          {
+            id: "file-a",
+            type: "file",
+            title: "A",
+            file_name: "a.pdf",
+            file_type: "PDF",
+            file_size: 1,
+            knowledge_base_id: "kb-a",
+            parse_status: "completed",
+            enable_status: "enabled",
+            file_path: "local://a",
+          },
+          { id: "url", type: "url" },
+        ],
+        total: 101,
+        page: 1,
+        pageSize: 100,
+      })
+      .mockResolvedValueOnce({
+        data: [{ id: "file-a", type: "file", title: "Duplicate" }],
+        total: 101,
+        page: 2,
+        pageSize: 100,
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            id: "file-b",
+            type: "file",
+            title: "",
+            file_name: "b.md",
+            file_type: "Markdown",
+            file_size: 2,
+            knowledge_base_id: "kb-b",
+            parse_status: "processing",
+            enable_status: "disabled",
+            file_path: "s3://b",
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 100,
+      });
+    const service = createWeKnoraService({
+      knowledgeBases: { list: knowledgeBases },
+      knowledge: { list },
+    } as never);
+
+    await expect(service.listKnowledgeFiles()).resolves.toEqual([
+      {
+        id: "file-a",
+        name: "A",
+        fileType: "PDF",
+        sizeBytes: 1,
+        knowledgeBaseId: "kb-a",
+        parseStatus: "completed",
+        enableStatus: "enabled",
+        filePath: "local://a",
+      },
+      {
+        id: "file-b",
+        name: "b.md",
+        fileType: "Markdown",
+        sizeBytes: 2,
+        knowledgeBaseId: "kb-b",
+        parseStatus: "processing",
+        enableStatus: "disabled",
+        filePath: "s3://b",
+      },
+    ]);
+    expect(knowledgeBases).toHaveBeenCalledOnce();
+    expect(list).toHaveBeenNthCalledWith(1, "kb-a", { page: 1, pageSize: 100 });
+    expect(list).toHaveBeenNthCalledWith(2, "kb-a", { page: 2, pageSize: 100 });
+    expect(list).toHaveBeenNthCalledWith(3, "kb-b", { page: 1, pageSize: 100 });
+  });
+  it("returns no files for an empty knowledge-base catalog", async () => {
+    const knowledgeBases = vi.fn().mockResolvedValue([]);
+    const list = vi.fn();
+    const service = createWeKnoraService({
+      knowledgeBases: { list: knowledgeBases },
+      knowledge: { list },
+    } as never);
+
+    await expect(service.listKnowledgeFiles()).resolves.toEqual([]);
+    expect(list).not.toHaveBeenCalled();
+  });
+  it("rejects knowledge pagination that makes no progress", async () => {
+    const list = vi.fn().mockResolvedValue({ data: [], total: 101, page: 1, pageSize: 100 });
+    const service = createWeKnoraService({
+      knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb" }]) },
+      knowledge: { list },
+    } as never);
+
+    await expect(service.listKnowledgeFiles()).rejects.toThrow(
+      "Weknora knowledge pagination made no progress",
+    );
+  });
   it("preserves document ordering and retrieval spans", () => {
     expect(
       zookeeperDocument.sections.findIndex((item) => item.id === "zookeeper-abstract"),
