@@ -81,6 +81,15 @@ describe("KnowledgeBasesApi", () => {
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 409, code: "conflict" });
     });
+
+    it("handles a raw object response (no envelope)", async () => {
+      const kb = { id: "kb-direct", name: "noenv" };
+      const { client } = mockClient(() => json(kb));
+
+      const result = await client.knowledgeBases.create({ name: "noenv" });
+
+      expect(result).toEqual(kb);
+    });
   });
 
   describe("list", () => {
@@ -104,6 +113,15 @@ describe("KnowledgeBasesApi", () => {
       const result = await client.knowledgeBases.list();
 
       expect(result).toEqual([]);
+    });
+
+    it("handles a raw array response (no envelope)", async () => {
+      const list = [{ id: "a", name: "one" }];
+      const { client } = mockClient(() => json(list));
+
+      const result = await client.knowledgeBases.list();
+
+      expect(result).toEqual(list);
     });
   });
 
@@ -176,6 +194,18 @@ describe("KnowledgeBasesApi", () => {
       });
     });
 
+    it("encodes special characters in the knowledge base ID", async () => {
+      const { client, requests } = mockClient(() =>
+        json({ success: true, data: { id: "kb/team" } }),
+      );
+
+      await client.knowledgeBases.update("kb/team", { name: "x" });
+
+      expect(requests[0]!.url).toBe(
+        "https://weknora.test/api/v1/knowledge-bases/kb%2Fteam",
+      );
+    });
+
     it("throws on update error", async () => {
       const { client } = mockClient(() =>
         json({ success: false, error: "forbidden" }, { status: 403 }),
@@ -242,6 +272,16 @@ describe("KnowledgeBasesApi", () => {
 
       expect(result.is_pinned).toBe(false);
       expect(result.pinned_at).toBeNull();
+    });
+    it("encodes the knowledge base ID in the pin path", async () => {
+      const kb = { id: "kb/nested", is_pinned: true };
+      const { client, requests } = mockClient(() => json({ success: true, data: kb }));
+
+      await client.knowledgeBases.togglePin("kb/nested");
+
+      expect(requests[0]!.url).toBe(
+        "https://weknora.test/api/v1/knowledge-bases/kb%2Fnested/pin",
+      );
     });
   });
 
@@ -401,25 +441,15 @@ describe("KnowledgeBasesApi", () => {
 
       expect(result).toEqual([]);
     });
-  });
 
-  describe("edge cases", () => {
-    it("handles non-envelope response for create", async () => {
-      const kb = { id: "kb-direct", name: "noenv" };
-      const { client } = mockClient(() => json(kb));
+    it("encodes the knowledge base ID in the move-targets URL", async () => {
+      const { client, requests } = mockClient(() => json({ success: true, data: [] }));
 
-      const result = await client.knowledgeBases.create({ name: "noenv" });
+      await client.knowledgeBases.moveTargets("kb/src");
 
-      expect(result).toEqual(kb);
-    });
-
-    it("handles non-envelope response for list (raw array)", async () => {
-      const list = [{ id: "a", name: "one" }];
-      const { client } = mockClient(() => json(list));
-
-      const result = await client.knowledgeBases.list();
-
-      expect(result).toEqual(list);
+      expect(requests[0]!.url).toBe(
+        "https://weknora.test/api/v1/knowledge-bases/kb%2Fsrc/move-targets",
+      );
     });
   });
 });
