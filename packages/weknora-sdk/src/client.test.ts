@@ -248,5 +248,7 @@ describe("WeKnoraClient", () => {
       query: "find me",
       knowledge_base_id: "only-kb",
     });
+    expect(requests[0]?.method).toBe("POST");
+    expect(requests[0]?.url).toBe("https://weknora.test/api/v1/knowledge-search");
   });
 });
