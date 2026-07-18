@@ -408,6 +408,378 @@ describe("KnowledgeApi", () => {
   });
 });
 
+
+describe("KnowledgeApi — tags", () => {
+  it("lists tags with pagination for a knowledge base", async () => {
+    const tags = [
+      { id: "t-1", name: "urgent", color: "#f00", knowledge_base_id: "kb-1" },
+      { id: "t-2", name: "draft", color: "#ccc", knowledge_base_id: "kb-1" },
+    ];
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: { data: tags, total: 2, page: 1, page_size: 20 } }),
+    );
+
+    const result = await client.knowledge.listTags("kb-1", {
+      page: 1,
+      pageSize: 20,
+      keyword: "ur",
+    });
+
+    expect(result).toEqual({ data: tags, total: 2, page: 1, pageSize: 20 });
+    const url = new URL(requests[0]!.url);
+    expect(url.pathname).toBe("/api/v1/knowledge-bases/kb-1/tags");
+    expect(url.searchParams.get("page")).toBe("1");
+    expect(url.searchParams.get("page_size")).toBe("20");
+    expect(url.searchParams.get("keyword")).toBe("ur");
+  });
+
+  it("lists tags with defaults when input is omitted", async () => {
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: { data: [], total: 0, page: 1, page_size: 20 } }),
+    );
+
+    await client.knowledge.listTags("kb-1");
+
+    expect(new URL(requests[0]!.url).searchParams.toString()).toBe("");
+  });
+
+  it("creates a tag in a knowledge base", async () => {
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: { id: "t-new", name: "review", color: "#0f0" } }),
+    );
+
+    const result = await client.knowledge.createTag("kb-1", {
+      name: "review",
+      color: "#0f0",
+      sort_order: 3,
+    });
+
+    expect(result).toMatchObject({ id: "t-new", name: "review" });
+    const req = requests[0]!;
+    expect(req.method).toBe("POST");
+    expect(req.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb-1/tags");
+    await expect(req.json()).resolves.toEqual({
+      name: "review",
+      color: "#0f0",
+      sort_order: 3,
+    });
+  });
+
+  it("updates a tag name, color, and order", async () => {
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: { id: "t-1", name: "updated", color: "#00f", sort_order: 5 } }),
+    );
+
+    const result = await client.knowledge.updateTag("kb-1", "t-1", {
+      name: "updated",
+      color: "#00f",
+    });
+
+    expect(result).toMatchObject({ id: "t-1", name: "updated" });
+    const req = requests[0]!;
+    expect(req.method).toBe("PUT");
+    expect(req.url).toBe(
+      "https://weknora.test/api/v1/knowledge-bases/kb-1/tags/t-1",
+    );
+    await expect(req.json()).resolves.toEqual({ name: "updated", color: "#00f" });
+  });
+
+  it("encodes the tag ID in the update URL", async () => {
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: { id: "t/a" } }),
+    );
+
+    await client.knowledge.updateTag("kb-1", "t/a", { name: "x" });
+
+    expect(requests[0]!.url).toBe(
+      "https://weknora.test/api/v1/knowledge-bases/kb-1/tags/t%2Fa",
+    );
+  });
+
+  it("deletes a tag without force by default", async () => {
+    const { client, requests } = mockClient(() => json({ success: true }));
+
+    await expect(client.knowledge.deleteTag("kb-1", "t-del")).resolves.toBeUndefined();
+
+    const req = requests[0]!;
+    expect(req.method).toBe("DELETE");
+    expect(req.url).toBe(
+      "https://weknora.test/api/v1/knowledge-bases/kb-1/tags/t-del",
+    );
+  });
+
+  it("deletes a tag with force flag", async () => {
+    const { client, requests } = mockClient(() => json({ success: true }));
+
+    await client.knowledge.deleteTag("kb-1", "t-inuse", true);
+
+    const url = new URL(requests[0]!.url);
+    expect(url.searchParams.get("force")).toBe("true");
+  });
+
+  it("omits the force query param when force is false", async () => {
+    const { client, requests } = mockClient(() => json({ success: true }));
+
+    await client.knowledge.deleteTag("kb-1", "t-1", false);
+
+    const url = new URL(requests[0]!.url);
+    expect(url.searchParams.has("force")).toBe(false);
+  });
+
+  it("throws on tag operation error", async () => {
+    const { client } = mockClient(() =>
+      json({ success: false, error: "tag in use" }, { status: 409 }),
+    );
+
+    const err = await client.knowledge
+      .deleteTag("kb-1", "t-locked")
+      .catch((caught: unknown) => caught);
+
+    expect(err).toBeInstanceOf(WeKnoraApiError);
+    expect(err.status).toBe(409);
+  });
+
+  it("updates tags for multiple knowledge records", async () => {
+    const { client, requests } = mockClient(() => json({ success: true }));
+
+    await expect(
+      client.knowledge.updateTags({ "k-a": "t-1", "k-b": null }, "kb-1"),
+    ).resolves.toBeUndefined();
+
+    const req = requests[0]!;
+    expect(req.method).toBe("PUT");
+    expect(req.url).toBe("https://weknora.test/api/v1/knowledge/tags");
+    await expect(req.json()).resolves.toEqual({
+      updates: { "k-a": "t-1", "k-b": null },
+      kb_id: "kb-1",
+    });
+  });
+
+  it("updates tags without optional kbId", async () => {
+    const { client, requests } = mockClient(() => json({ success: true }));
+
+    await client.knowledge.updateTags({ "k-solo": "t-99" });
+
+    await expect(requests[0]!.json()).resolves.toEqual({
+      updates: { "k-solo": "t-99" },
+    });
+  });
+});
+
+describe("KnowledgeApi — chunks", () => {
+  it("lists chunks for a knowledge record with pagination", async () => {
+    const chunks = [
+      { id: "c-1", content: "chunk one", chunk_index: 0 },
+      { id: "c-2", content: "chunk two", chunk_index: 1 },
+    ];
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: chunks, total: 2, page: 1, page_size: 10 }),
+    );
+
+    const result = await client.knowledge.listChunks("k-1", {
+      page: 1,
+      pageSize: 10,
+      chunkTypes: ["text", "table"],
+    });
+
+    expect(result).toEqual({
+      data: chunks,
+      total: 2,
+      page: 1,
+      pageSize: 10,
+    });
+    const url = new URL(requests[0]!.url);
+    expect(url.pathname).toBe("/api/v1/chunks/k-1");
+    expect(url.searchParams.getAll("chunk_type")).toEqual(["text", "table"]);
+  });
+
+  it("lists chunks with defaults when input is omitted", async () => {
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: [], total: 0, page: 1, page_size: 10 }),
+    );
+
+    await client.knowledge.listChunks("k-1");
+
+    expect(new URL(requests[0]!.url).searchParams.toString()).toBe("");
+  });
+
+  it("gets a single chunk by ID", async () => {
+    const chunk = { id: "c-get", content: "found", chunk_index: 5 };
+    const { client, requests } = mockClient(() => json({ success: true, data: chunk }));
+
+    const result = await client.knowledge.getChunk("c-get");
+
+    expect(result).toEqual(chunk);
+    expect(requests[0]!.url).toBe("https://weknora.test/api/v1/chunks/by-id/c-get");
+  });
+
+  it("encodes the chunk ID in get URL", async () => {
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: { id: "c/a" } }),
+    );
+
+    await client.knowledge.getChunk("c/a");
+
+    expect(requests[0]!.url).toBe("https://weknora.test/api/v1/chunks/by-id/c%2Fa");
+  });
+
+  it("updates chunk content and offsets", async () => {
+    const updated = { id: "c-u", content: "revised", start_at: 100, end_at: 200 };
+    const { client, requests } = mockClient(() => json({ success: true, data: updated }));
+
+    const result = await client.knowledge.updateChunk("k-1", "c-u", {
+      content: "revised",
+      chunk_index: 3,
+      is_enabled: true,
+      start_at: 100,
+      end_at: 200,
+    });
+
+    expect(result).toMatchObject({ id: "c-u", content: "revised" });
+    const req = requests[0]!;
+    expect(req.method).toBe("PUT");
+    expect(req.url).toBe("https://weknora.test/api/v1/chunks/k-1/c-u");
+    await expect(req.json()).resolves.toEqual({
+      content: "revised",
+      chunk_index: 3,
+      is_enabled: true,
+      start_at: 100,
+      end_at: 200,
+    });
+  });
+
+  it("encodes knowledge and chunk IDs in update URL", async () => {
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: { id: "ch/x" } }),
+    );
+
+    await client.knowledge.updateChunk("k/a", "ch/x", { content: "x" });
+
+    expect(requests[0]!.url).toBe("https://weknora.test/api/v1/chunks/k%2Fa/ch%2Fx");
+  });
+
+  it("deletes a single chunk", async () => {
+    const { client, requests } = mockClient(() => json({ success: true }));
+
+    await expect(client.knowledge.deleteChunk("k-1", "c-del")).resolves.toBeUndefined();
+
+    const req = requests[0]!;
+    expect(req.method).toBe("DELETE");
+    expect(req.url).toBe("https://weknora.test/api/v1/chunks/k-1/c-del");
+  });
+
+  it("deletes all chunks for a knowledge record", async () => {
+    const { client, requests } = mockClient(() => json({ success: true }));
+
+    await expect(client.knowledge.deleteAllChunks("k-1")).resolves.toBeUndefined();
+
+    const req = requests[0]!;
+    expect(req.method).toBe("DELETE");
+    expect(req.url).toBe("https://weknora.test/api/v1/chunks/k-1");
+  });
+
+  it("throws on chunk operation error", async () => {
+    const { client } = mockClient(() =>
+      json({ success: false, error: "chunk not found" }, { status: 404 }),
+    );
+
+    const err = await client.knowledge.getChunk("ghost").catch((caught: unknown) => caught);
+
+    expect(err).toBeInstanceOf(WeKnoraApiError);
+    expect(err.status).toBe(404);
+  });
+});
+
+describe("KnowledgeApi — move", () => {
+  it("submits an asynchronous knowledge move task", async () => {
+    const moveResult = {
+      task_id: "move-task-1",
+      source_kb_id: "src-kb",
+      target_kb_id: "tgt-kb",
+      knowledge_count: 3,
+      message: "move started",
+    };
+    const { client, requests } = mockClient(() => json({ success: true, data: moveResult }));
+
+    const result = await client.knowledge.move({
+      knowledge_ids: ["k-1", "k-2", "k-3"],
+      source_kb_id: "src-kb",
+      target_kb_id: "tgt-kb",
+      mode: "reuse_vectors",
+    });
+
+    expect(result).toEqual(moveResult);
+    const req = requests[0]!;
+    expect(req.method).toBe("POST");
+    expect(req.url).toBe("https://weknora.test/api/v1/knowledge/move");
+    await expect(req.json()).resolves.toEqual({
+      knowledge_ids: ["k-1", "k-2", "k-3"],
+      source_kb_id: "src-kb",
+      target_kb_id: "tgt-kb",
+      mode: "reuse_vectors",
+    });
+  });
+
+  it("accepts reparse mode for migration", async () => {
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: { task_id: "t", source_kb_id: "a", target_kb_id: "b", knowledge_count: 1, message: "ok" } }),
+    );
+
+    await client.knowledge.move({
+      knowledge_ids: ["k-1"],
+      source_kb_id: "a",
+      target_kb_id: "b",
+      mode: "reparse",
+    });
+
+    await expect(requests[0]!.json()).resolves.toMatchObject({ mode: "reparse" });
+  });
+
+  it("throws on move error", async () => {
+    const { client } = mockClient(() =>
+      json({ success: false, error: "incompatible target" }, { status: 400 }),
+    );
+
+    const err = await client.knowledge
+      .move({ knowledge_ids: ["k-1"], source_kb_id: "a", target_kb_id: "b", mode: "reparse" })
+      .catch((caught: unknown) => caught);
+
+    expect(err).toBeInstanceOf(WeKnoraApiError);
+    expect(err.status).toBe(400);
+  });
+
+  it("polls move task progress", async () => {
+    const progress = {
+      task_id: "move-task-1",
+      status: "processing",
+      progress: 30,
+      total: 3,
+      processed: 1,
+      message: "in progress",
+    };
+    const { client, requests } = mockClient(() => json({ success: true, data: progress }));
+
+    const result = await client.knowledge.moveProgress("move-task-1");
+
+    expect(result).toMatchObject({ task_id: "move-task-1", status: "processing" });
+    expect(requests[0]!.url).toBe(
+      "https://weknora.test/api/v1/knowledge/move/progress/move-task-1",
+    );
+  });
+
+  it("encodes the move task ID in the progress URL", async () => {
+    const { client, requests } = mockClient(() =>
+      json({ success: true, data: { task_id: "m/a", status: "completed", progress: 100, total: 1, processed: 1, message: "done" } }),
+    );
+
+    await client.knowledge.moveProgress("m/a");
+
+    expect(requests[0]!.url).toBe(
+      "https://weknora.test/api/v1/knowledge/move/progress/m%2Fa",
+    );
+  });
+});
+
 describe("KnowledgeApi — edge cases", () => {
   it("handles non-envelope response for get", async () => {
     const knowledge = { id: "direct", title: "no envelope" };
