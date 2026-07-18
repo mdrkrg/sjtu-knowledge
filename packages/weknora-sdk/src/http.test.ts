@@ -451,15 +451,6 @@ describe("HttpClient", () => {
 });
 
 describe("token auth", () => {
-  it("sends Bearer header when configured with a token", async () => {
-    const { requests } = mockHttp(
-      () => json({ success: true, data: [] }),
-      { apiKey: undefined, token: "user-token" },
-    );
-
-    await expect(requests.length).toBeGreaterThanOrEqual(0);
-  });
-
   it("includes Authorization header and omits X-API-Key when using token", async () => {
     const { client, requests } = mockHttp(
       () => json({ success: true, data: [] }),
@@ -492,11 +483,12 @@ describe("configuration", () => {
   it("strips trailing slashes from baseUrl and apiPrefix", async () => {
     const { client, requests } = mockHttp(
       () => json({ success: true, data: [] }),
+      { apiPrefix: "/custom/" },
     );
 
     await client.data("items");
-    const url1 = new URL(requests[0]!.url).pathname;
-    expect(url1).not.toContain("//");
-    expect(url1.startsWith("/api/v1/")).toBe(true);
+    const path = new URL(requests[0]!.url).pathname;
+    expect(path).not.toContain("//");
+    expect(path.startsWith("/custom/")).toBe(true);
   });
 });
