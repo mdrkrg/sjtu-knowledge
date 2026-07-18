@@ -145,20 +145,17 @@ describe("WeKnoraClient", () => {
     };
     const { client, requests } = mockClient((request) => {
       if (request.url.includes("/artifacts")) {
-        return json({
-          success: true,
-          data: [
-            {
-              artifact_type: "markdown",
-              format: "markdown",
-              sha256: "artifact-hash",
-              size: 10_311,
-              created_at: "2026-07-17T11:39:57+08:00",
-            },
-          ],
-        });
+        return json([
+          {
+            artifact_type: "markdown",
+            format: "markdown",
+            sha256: "artifact-hash",
+            size: 10_311,
+            created_at: "2026-07-17T11:39:57+08:00",
+          },
+        ]);
       }
-      return json({ success: true, data: artifact });
+      return json(artifact);
     });
 
     const artifacts = await client.knowledge.listArtifacts("knowledge/1");

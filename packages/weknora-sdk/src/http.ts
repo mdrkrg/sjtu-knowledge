@@ -34,6 +34,14 @@ interface ApiEnvelope<T> {
   code?: string;
 }
 
+function isEnvelope(value: unknown): value is ApiEnvelope<unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (Object.hasOwn(value, "data") || Object.hasOwn(value, "success"))
+  );
+}
+
 /** Error returned for a failed HTTP response or a WeKnora `success: false` envelope. */
 export class WeKnoraApiError extends Error {
   readonly status: number;
@@ -105,28 +113,31 @@ export class HttpClient {
   private async envelope<T>(path: string, options: Options): Promise<ApiEnvelope<T>> {
     const response = await this.ky(path, options);
     const body = await this.parseBody(response);
-    if (!response.ok || body.success === false) {
+    if (!response.ok || (isEnvelope(body) && body.success === false)) {
+      const envelope: ApiEnvelope<unknown> = isEnvelope(body) ? body : { success: false };
       throw new WeKnoraApiError(
-        body.error ?? body.message ?? response.statusText ?? "WeKnora request failed",
+        envelope.error ?? envelope.message ?? response.statusText ?? "WeKnora request failed",
         response.status,
-        body.code,
+        envelope.code,
         body,
       );
     }
-    return body as ApiEnvelope<T>;
+    if (isEnvelope(body)) return body as ApiEnvelope<T>;
+    return { success: true, data: body as T };
   }
 
   private async throwResponseError(response: Response): Promise<never> {
     const body = await this.parseBody(response);
+    const envelope: ApiEnvelope<unknown> = isEnvelope(body) ? body : { success: false };
     throw new WeKnoraApiError(
-      body.error ?? body.message ?? response.statusText ?? "WeKnora request failed",
+      envelope.error ?? envelope.message ?? response.statusText ?? "WeKnora request failed",
       response.status,
-      body.code,
+      envelope.code,
       body,
     );
   }
 
-  private async parseBody(response: Response): Promise<ApiEnvelope<unknown>> {
+  private async parseBody(response: Response): Promise<unknown> {
     const text = await response.text();
     if (!text) return { success: response.ok };
     try {
