@@ -195,4 +195,58 @@ describe("WeKnoraClient", () => {
     expect(error).toBeInstanceOf(WeKnoraApiError);
     expect(error).toMatchObject({ status: 403, code: "forbidden", message: "no access" });
   });
+
+  it("pre-selects a workspace when organizationId is passed to the constructor", async () => {
+    const { client, requests } = mockClient((request) => {
+      if (request.method === "POST") return json({ success: true, data: { id: "share-1" } });
+      return json({ success: true, data: [] });
+    });
+    const preSelected = client.withWorkspace("org-pre");
+
+    // Workspace views should not throw when initialized via constructor
+    await preSelected.workspaces.knowledgeBases();
+    await preSelected.workspaces.agents();
+    // selected() returns the organization details
+    const sel = await preSelected.workspaces.selected();
+
+    expect(preSelected.workspaces.selectedId).toBe("org-pre");
+    expect(sel).toBeDefined();
+    expect(requests.map((r) => r.url)).toEqual([
+      "https://weknora.test/api/v1/organizations/org-pre/shared-knowledge-bases",
+      "https://weknora.test/api/v1/organizations/org-pre/shared-agents",
+      "https://weknora.test/api/v1/organizations/org-pre",
+    ]);
+  });
+
+  it("sends a simplified cross-knowledge-base search", async () => {
+    const { client, requests } = mockClient(() => json({ success: true, data: [] }));
+
+    await client.search.knowledge({
+      query: "what is RAG",
+      knowledge_base_ids: ["kb-1", "kb-2"],
+      knowledge_ids: ["k-1"],
+    });
+
+    expect(requests[0]?.method).toBe("POST");
+    expect(requests[0]?.url).toBe("https://weknora.test/api/v1/knowledge-search");
+    await expect(requests[0]?.json()).resolves.toEqual({
+      query: "what is RAG",
+      knowledge_base_ids: ["kb-1", "kb-2"],
+      knowledge_ids: ["k-1"],
+    });
+  });
+
+  it("runs knowledge search with a single knowledge_base_id", async () => {
+    const { client, requests } = mockClient(() => json({ success: true, data: [] }));
+
+    await client.search.knowledge({
+      query: "find me",
+      knowledge_base_id: "only-kb",
+    });
+
+    await expect(requests[0]?.json()).resolves.toMatchObject({
+      query: "find me",
+      knowledge_base_id: "only-kb",
+    });
+  });
 });
