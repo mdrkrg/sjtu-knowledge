@@ -401,6 +401,59 @@ describe("ChatApi", () => {
     });
   });
 
+  describe("stateless() — SSE line endings", () => {
+    it("parses CRLF (\\r\\n) line endings", async () => {
+      const body = `${RAG_EVENTS.map((e) => `event: ${e.event}\r\ndata: ${JSON.stringify(e.data)}`).join("\r\n\r\n")}\r\n\r\n`;
+      const { client } = mockClient(
+        () => new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } }),
+      );
+      const stream = await client.chat.stateless({ query: "what is RAG?" });
+      const events = await collect(stream);
+      expect(events.map((e) => e.type)).toEqual([
+        "agent_query",
+        "tool_call",
+        "tool_result",
+        "answer",
+        "answer",
+        "answer",
+        "final_answer",
+        "complete",
+      ]);
+    });
+
+    it("parses mixed LF and CRLF line endings", async () => {
+      const events: Array<{ event: string; data: unknown }> = [
+        { event: "agent_query", data: { request_id: "req-mix", query: "test" } },
+        { event: "answer", data: { delta: "hi" } },
+        { event: "final_answer", data: { content: "hi", done: true, references: [] } },
+        {
+          event: "complete",
+          data: {
+            request_id: "req-mix",
+            model_id: "m",
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+            elapsed_ms: 10,
+          },
+        },
+      ];
+      const sep = (i: number): string => (i % 2 === 0 ? "\n" : "\r\n");
+      const body = events
+        .map((e, i) => `event: ${e.event}${sep(i)}data: ${JSON.stringify(e.data)}`)
+        .join(sep(0) + sep(0));
+      const { client } = mockClient(
+        () => new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } }),
+      );
+      const stream = await client.chat.stateless({ query: "test" });
+      const collected = await collect(stream);
+      expect(collected.map((e) => e.type)).toEqual([
+        "agent_query",
+        "answer",
+        "final_answer",
+        "complete",
+      ]);
+    });
+  });
+
   describe("stateless() — in-stream error", () => {
     it("yields error event with code, message, and request_id", async () => {
       const events: Array<{ event: string; data: unknown }> = [

@@ -132,7 +132,7 @@ function parseSseEvent(raw: string): ParsedSseEvent | null {
   let eventType = "";
   const dataLines: string[] = [];
 
-  for (const line of raw.split("\n")) {
+  for (const line of raw.split(/\r?\n/)) {
     if (line.startsWith("event:")) {
       eventType = line.slice("event:".length).trim();
     } else if (line.startsWith("data:")) {
@@ -160,24 +160,28 @@ async function* parseSseStream(body: ReadableStream<Uint8Array>): AsyncGenerator
   const decoder = new TextDecoder();
   let buffer = "";
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
 
-    let separatorIndex = buffer.indexOf("\n\n");
-    while (separatorIndex !== -1) {
-      const rawEvent = buffer.slice(0, separatorIndex);
-      buffer = buffer.slice(separatorIndex + 2);
-      const parsed = parseSseEvent(rawEvent);
-      if (parsed) yield parsed;
-      separatorIndex = buffer.indexOf("\n\n");
+      let boundary = buffer.search(/\r?\n\r?\n/);
+      while (boundary !== -1) {
+        const rawEvent = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary).replace(/^\r?\n\r?\n/, "");
+        const parsed = parseSseEvent(rawEvent);
+        if (parsed) yield parsed;
+        boundary = buffer.search(/\r?\n\r?\n/);
+      }
     }
-  }
 
-  if (buffer.trim()) {
-    const parsed = parseSseEvent(buffer);
-    if (parsed) yield parsed;
+    if (buffer.trim()) {
+      const parsed = parseSseEvent(buffer);
+      if (parsed) yield parsed;
+    }
+  } finally {
+    reader.releaseLock();
   }
 }
 
