@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WeKnoraApiError, WeKnoraClient } from "./index.js";
+import { type StatelessChatEvent, WeKnoraApiError, WeKnoraClient } from "./index.js";
 
 function json(data: unknown, init?: ResponseInit): Response {
   return new Response(JSON.stringify(data), {
@@ -218,14 +218,27 @@ describe("ChatApi", () => {
     });
 
     it("forwards AbortSignal via RequestOptions", async () => {
-      const { client, requests } = mockClient(() => sse(PURE_CHAT_EVENTS));
       const controller = new AbortController();
       controller.abort();
-      await client.chat
+      const fetch: typeof globalThis.fetch = async (input, init) => {
+        const request = new Request(input, init);
+        if (request.signal.aborted) {
+          throw new DOMException("The operation was aborted.", "AbortError");
+        }
+        return sse(PURE_CHAT_EVENTS);
+      };
+      const client = new WeKnoraClient({
+        baseUrl: "https://weknora.test/",
+        apiKey: "test-key",
+        fetch,
+      });
+
+      const err = await client.chat
         .stateless({ query: "hi" }, { signal: controller.signal })
-        .then((stream) => collect(stream))
-        .catch(() => {});
-      expect(requests[0]?.signal?.aborted).toBe(true);
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).name).toBe("AbortError");
     });
   });
 
@@ -511,6 +524,44 @@ describe("ChatApi", () => {
       expect(stopReq?.method).toBe("POST");
       expect(stopReq?.url).toBe("https://weknora.test/api/v1/knowledge-chat-stateless/stop");
       await expect(stopReq?.json()).resolves.toEqual({ request_id: "req-1" });
+    });
+
+    it("delivers final_answer and complete after stop() without break (spec §6.3)", async () => {
+      const events: Array<{ event: string; data: unknown }> = [
+        { event: "agent_query", data: { request_id: "req-stop", query: "test" } },
+        { event: "answer", data: { delta: "partial" } },
+        { event: "final_answer", data: { content: "partial", done: true, references: [] } },
+        {
+          event: "complete",
+          data: {
+            request_id: "req-stop",
+            model_id: "gpt-4o",
+            usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
+            elapsed_ms: 50,
+          },
+        },
+      ];
+      const { client, requests } = mockClient((req) => {
+        if (req.url.endsWith("/stop")) return json({ success: true });
+        return sse(events);
+      });
+      const stream = await client.chat.stateless({ query: "test" });
+
+      const received: StatelessChatEvent[] = [];
+      for await (const event of stream) {
+        received.push(event);
+        if (event.type === "answer") {
+          await stream.stop();
+        }
+      }
+
+      expect(received.map((e) => e.type)).toEqual([
+        "agent_query",
+        "answer",
+        "final_answer",
+        "complete",
+      ]);
+      expect(requests.some((r) => r.url.endsWith("/stop"))).toBe(true);
     });
   });
 
