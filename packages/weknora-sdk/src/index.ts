@@ -1,3 +1,4 @@
+import { ChatApi } from "./chat.js";
 import { HttpClient, type WeKnoraAuth, type WeKnoraClientConfig } from "./http.js";
 import { KnowledgeApi } from "./knowledge.js";
 import { KnowledgeBasesApi } from "./knowledge-bases.js";
@@ -5,6 +6,7 @@ import type { OrganizationsApi } from "./organizations.js";
 import { SearchApi } from "./search.js";
 import { WorkspacesApi } from "./workspaces.js";
 
+export * from "./chat.js";
 export * from "./http.js";
 export * from "./knowledge.js";
 export * from "./knowledge-bases.js";
@@ -24,6 +26,7 @@ export class WeKnoraClient {
   readonly knowledgeBases: KnowledgeBasesApi;
   readonly knowledge: KnowledgeApi;
   readonly organizations: OrganizationsApi;
+  readonly chat: ChatApi;
 
   private readonly config: WeKnoraClientConfig;
 
@@ -35,6 +38,7 @@ export class WeKnoraClient {
     this.knowledgeBases = new KnowledgeBasesApi(http);
     this.knowledge = new KnowledgeApi(http);
     this.organizations = this.workspaces;
+    this.chat = new ChatApi(http);
   }
 
   /**
