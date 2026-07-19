@@ -1,4 +1,4 @@
-import type { HttpClient, RequestOptions } from "./http.js";
+import { type HttpClient, type RequestOptions, WeKnoraApiError } from "./http.js";
 import type { SearchResult } from "./search.js";
 import type { JsonObject } from "./types.js";
 
@@ -123,6 +123,85 @@ export interface StatelessChatStopInput {
   request_id: string;
 }
 
+interface ParsedSseEvent {
+  event: string;
+  data: unknown;
+}
+
+function parseSseEvent(raw: string): ParsedSseEvent | null {
+  let eventType = "";
+  const dataLines: string[] = [];
+
+  for (const line of raw.split("\n")) {
+    if (line.startsWith("event:")) {
+      eventType = line.slice("event:".length).trim();
+    } else if (line.startsWith("data:")) {
+      dataLines.push(line.slice("data:".length).trimStart());
+    }
+  }
+
+  if (!eventType) return null;
+
+  const dataStr = dataLines.join("\n");
+  let data: unknown;
+  if (dataStr) {
+    try {
+      data = JSON.parse(dataStr);
+    } catch {
+      data = dataStr;
+    }
+  }
+
+  return { event: eventType, data };
+}
+
+async function* parseSseStream(body: ReadableStream<Uint8Array>): AsyncGenerator<ParsedSseEvent> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let separatorIndex = buffer.indexOf("\n\n");
+    while (separatorIndex !== -1) {
+      const rawEvent = buffer.slice(0, separatorIndex);
+      buffer = buffer.slice(separatorIndex + 2);
+      const parsed = parseSseEvent(rawEvent);
+      if (parsed) yield parsed;
+      separatorIndex = buffer.indexOf("\n\n");
+    }
+  }
+
+  if (buffer.trim()) {
+    const parsed = parseSseEvent(buffer);
+    if (parsed) yield parsed;
+  }
+}
+
+function mapSseEvent(event: string, data: unknown): StatelessChatEvent | null {
+  switch (event) {
+    case "agent_query":
+      return { type: "agent_query", data: data as AgentQueryEvent };
+    case "tool_call":
+      return { type: "tool_call", data: data as ToolCallEvent };
+    case "tool_result":
+      return { type: "tool_result", data: data as ToolResultEvent };
+    case "answer":
+      return { type: "answer", data: data as AnswerEvent };
+    case "final_answer":
+      return { type: "final_answer", data: data as FinalAnswerEvent };
+    case "complete":
+      return { type: "complete", data: data as CompleteEvent };
+    case "error":
+      return { type: "error", data: data as ChatErrorEvent };
+    default:
+      return null;
+  }
+}
+
 /**
  * Stateful RAG chat APIs. The stateless endpoint provides full retrieval and streaming generation
  * without server-side session persistence; the caller manages history and storage.
@@ -130,19 +209,67 @@ export interface StatelessChatStopInput {
  * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/knowledge-chat-stateless.md
  */
 export class ChatApi {
-  constructor(readonly http: HttpClient) {}
+  constructor(private readonly http: HttpClient) {}
 
   /**
    * Start a stateless RAG chat. Returns a handle that can be iterated for SSE events.
    * HTTP-level errors (400/401/403/413/429) throw `WeKnoraApiError`; in-stream errors
    * arrive as an `error` event before the stream closes.
    */
-  stateless(_input: StatelessChatInput, _options?: RequestOptions): Promise<StatelessChatResult> {
-    throw new Error("ChatApi.stateless not implemented");
+  async stateless(
+    input: StatelessChatInput,
+    options?: RequestOptions,
+  ): Promise<StatelessChatResult> {
+    const headers = new Headers(options?.headers);
+    headers.set("Accept", "text/event-stream");
+
+    const response = await this.http.response("knowledge-chat-stateless", {
+      method: "post",
+      json: input,
+      headers,
+      signal: options?.signal,
+    });
+
+    if (!response.body) {
+      throw new WeKnoraApiError("Stateless chat response has no stream body", response.status);
+    }
+
+    let requestId: string | null = null;
+    const eventStream = parseSseStream(response.body);
+
+    const iterator: AsyncIterator<StatelessChatEvent> = (async function* () {
+      for await (const { event, data } of eventStream) {
+        const typedEvent = mapSseEvent(event, data);
+        if (!typedEvent) continue;
+        if (typedEvent.type === "agent_query") {
+          requestId = typedEvent.data.request_id;
+        }
+        yield typedEvent;
+      }
+    })();
+
+    return {
+      get requestId() {
+        return requestId;
+      },
+      [Symbol.asyncIterator]() {
+        return iterator;
+      },
+      stop: async (stopOptions?: RequestOptions): Promise<void> => {
+        if (requestId === null) {
+          throw new Error("Cannot stop stateless chat: agent_query event has not been consumed");
+        }
+        await this.stopStateless({ request_id: requestId }, stopOptions);
+      },
+    };
   }
 
   /** Stop an in-flight stateless chat by `request_id`. Idempotent: returns 200 even for unknown ids. */
-  stopStateless(_input: StatelessChatStopInput, _options?: RequestOptions): Promise<void> {
-    throw new Error("ChatApi.stopStateless not implemented");
+  async stopStateless(input: StatelessChatStopInput, options?: RequestOptions): Promise<void> {
+    await this.http.void("knowledge-chat-stateless/stop", {
+      method: "post",
+      json: input,
+      ...options,
+    });
   }
 }

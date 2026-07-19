@@ -12,6 +12,7 @@ export interface SearchResult {
   end_at: number;
   seq?: number;
   score: number;
+  match_type?: string;
   chunk_type?: string;
   image_info?: string;
   metadata?: JsonObject | null;
@@ -19,6 +20,7 @@ export interface SearchResult {
   knowledge_title: string;
   knowledge_filename: string;
   knowledge_source: string;
+  knowledge_description?: string;
   knowledge_channel?: string;
   matched_content?: string;
   parent_chunk_id?: string;

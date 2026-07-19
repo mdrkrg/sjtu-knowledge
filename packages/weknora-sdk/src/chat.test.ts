@@ -220,9 +220,12 @@ describe("ChatApi", () => {
     it("forwards AbortSignal via RequestOptions", async () => {
       const { client, requests } = mockClient(() => sse(PURE_CHAT_EVENTS));
       const controller = new AbortController();
-      const stream = await client.chat.stateless({ query: "hi" }, { signal: controller.signal });
-      await collect(stream);
-      expect(requests[0]?.signal).toBe(controller.signal);
+      controller.abort();
+      await client.chat
+        .stateless({ query: "hi" }, { signal: controller.signal })
+        .then((stream) => collect(stream))
+        .catch(() => {});
+      expect(requests[0]?.signal?.aborted).toBe(true);
     });
   });
 
@@ -234,6 +237,15 @@ describe("ChatApi", () => {
       const err = await client.chat.stateless({ query: "" }).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 400, code: "bad_request" });
+    });
+
+    it("throws WeKnoraApiError on 401 (unauthenticated)", async () => {
+      const { client } = mockClient(() =>
+        json({ success: false, code: "unauthorized", error: "missing token" }, { status: 401 }),
+      );
+      const err = await client.chat.stateless({ query: "hi" }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(WeKnoraApiError);
+      expect(err).toMatchObject({ status: 401, code: "unauthorized" });
     });
 
     it("throws WeKnoraApiError on 403 (nonexistent model)", async () => {
