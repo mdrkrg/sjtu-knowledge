@@ -16,6 +16,10 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: () => false,
   }),
 });
+Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+  configurable: true,
+  value: vi.fn(),
+});
 
 afterEach(() => {
   cleanup();
@@ -174,6 +178,7 @@ describe("WorkspacePage", () => {
         <Route path="/" component={WorkspacePage} />
       </Router>
     ));
+    await screen.findByText("显示 1 个文件");
     const composer = await screen.findByRole("textbox", { name: "消息内容" });
     fireEvent.input(composer, { target: { value: "What is ZooKeeper?" } });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
@@ -190,6 +195,11 @@ describe("WorkspacePage", () => {
     expect(messageCall).toBeDefined();
     const init = messageCall?.[1] as RequestInit | undefined;
     expect(init?.body).toBe(JSON.stringify({ message: "What is ZooKeeper?" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "查看引用 1：ZooKeeper coordinates systems." }),
+    );
+    await waitFor(() => expect(screen.getAllByText("Abstract").length).toBeGreaterThan(0));
+    expect(screen.getByText("ZooKeeper coordinates systems.", { selector: "mark" })).toBeTruthy();
   });
   it("opens owner collaboration controls and assigns read-only access", async () => {
     const requests: { method: string; url: string; body: unknown }[] = [];
