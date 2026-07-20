@@ -7,9 +7,17 @@ import { type RetrievedChunk, resolveRetrievedChunks } from "./retrieval";
 const citationPattern = /<cite\s+id="([1-9]\d*)"\s*\/>/g;
 const citationTagPattern = /<\/?cite\b[^>]*>/g;
 const sentencePattern =
-  /.*?(?:[.!?](?:\s*<cite\s+id="[1-9]\d*"\s*\/>)*(?=\s|$)|[。！？](?:\s*<cite\s+id="[1-9]\d*"\s*\/>)*(?=\s|$|[\p{L}\p{N}\p{Script=Han}])|$)/gsu;
+  /.*?(?:(?:(?<!\b[A-Za-z])\.|[!?])(?:\s*<cite\s+id="[1-9]\d*"\s*\/>)*(?=\s|$)|[。！？](?:\s*<cite\s+id="[1-9]\d*"\s*\/>)*(?=\s|$|[\p{L}\p{N}\p{Script=Han}])|$)/gsu;
 const citationSystemPrompt =
   'Every factual sentence must end with one or more exact <cite id="N"/> tags. N is the 1-based position in final_answer.references. No other cite syntax is allowed. When retrieval is insufficient, say so without inventing a citation.';
+const markdownListPattern = /(?:^|\n)\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)/u;
+const normalizeEvidenceText = (value: string): string =>
+  value
+    .normalize("NFKC")
+    .replace(/[`*_~#[\]()>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleLowerCase();
 const isAbortError = (error: unknown, signal?: AbortSignal): boolean =>
   Boolean(signal?.aborted) || (error instanceof DOMException && error.name === "AbortError");
 const isConfigurationError = (error: unknown): boolean =>
@@ -19,7 +27,6 @@ export interface ChatEvent {
   name: "start" | "title" | "delta" | "complete" | "error";
   data: Record<string, unknown>;
 }
-export class InvalidCitationError extends Error {}
 export class NoRetrievalResultsError extends Error {}
 export class EmptyAnswerError extends Error {}
 
@@ -122,11 +129,15 @@ export class ChatService {
           } else if (event.type === "answer") {
             if (event.data.delta) yield { name: "delta", data: { text: event.data.delta } };
           } else if (event.type === "final_answer" && event.data.done && !terminal) {
-            if (!Array.isArray(event.data.references))
+            const references = event.data.references;
+            if (references !== undefined && !Array.isArray(references))
               throw new Error("Stateless chat final answer references are invalid");
             if (typeof event.data.content !== "string" || !event.data.content.trim())
               throw new EmptyAnswerError("回答服务未返回内容，请重试。");
-            terminal = { content: event.data.content, references: event.data.references };
+            terminal = {
+              content: event.data.content,
+              references: Array.isArray(references) ? references : [],
+            };
           } else if (event.type === "error") {
             throw new Error(`Weknora stateless chat failed: ${event.data.message}`);
           }
@@ -140,8 +151,6 @@ export class ChatService {
       }
       if (signal?.aborted) return;
       if (!terminal) throw new Error("Stateless chat ended without a terminal final answer");
-      if (!terminal.references.length)
-        throw new NoRetrievalResultsError("未检索到可引用的相关资料。");
       const chunks = await resolveRetrievedChunks(
         terminal.references,
         allowedKnowledgeIds,
@@ -161,11 +170,9 @@ export class ChatService {
           ? "no_retrieval_results"
           : error instanceof EmptyAnswerError
             ? "empty_answer"
-            : error instanceof InvalidCitationError
-              ? "invalid_citation"
-              : isConfigurationError(error)
-                ? "configuration_error"
-                : "provider_error";
+            : isConfigurationError(error)
+              ? "configuration_error"
+              : "provider_error";
       yield {
         name: "error",
         data: { code, detail: error instanceof Error ? error.message : String(error) },
@@ -177,19 +184,20 @@ export class ChatService {
     output: string,
     chunks: Array<RetrievedChunk | undefined>,
   ): { parts: AnswerPart[]; references: SourceReference[] } {
-    const citationTags = output.match(citationTagPattern) ?? [];
-    const malformed = citationTags.find((tag) => !/^<cite\s+id="[1-9]\d*"\s*\/>$/.test(tag));
-    if (malformed) throw new InvalidCitationError(`Malformed citation tag: ${malformed}`);
-
     const parts: AnswerPart[] = [];
     const references: SourceReference[] = [];
     const ids = new Map<number, string>();
-    const addReference = (index: number): string => {
-      if (index > chunks.length)
-        throw new InvalidCitationError(`Citation id ${index} is outside retrieved context`);
+    const source = output;
+    const displaySource = output.replace(citationTagPattern, "");
+    const appendText = (text: string): void => {
+      if (!text) return;
+      const previous = parts.at(-1);
+      if (previous?.type === "text") previous.text += text;
+      else parts.push({ type: "text", text });
+    };
+    const addReference = (index: number): string | undefined => {
       const chunk = chunks[index - 1];
-      if (!chunk)
-        throw new InvalidCitationError(`Citation id ${index} is outside retrieved context`);
+      if (!chunk) return undefined;
       let id = ids.get(index);
       if (!id) {
         id = crypto.randomUUID();
@@ -205,34 +213,47 @@ export class ChatService {
       return id;
     };
 
-    if (!citationTags.length) {
-      const available = chunks
-        .map((chunk, index) => (chunk ? index + 1 : undefined))
-        .filter((index): index is number => index !== undefined);
-      if (!available.length) return { parts: [{ type: "text", text: output }], references };
-      // Some deployed stateless agents ignore the citation prompt. Preserve the ordered terminal
-      // references as one claim instead of silently dropping all source metadata.
-      const referenceIds = available.map(addReference);
-      return {
-        parts: [{ type: "claim", text: output, reference_ids: referenceIds }],
-        references: references.sort((left, right) => left.ordinal - right.ordinal),
-      };
-    }
+    const sentences = (source.match(sentencePattern) ?? []).filter((sentence) => sentence.trim());
+    const hasCitationTags = citationTagPattern.test(source);
+    citationTagPattern.lastIndex = 0;
+    const singleSentenceFallback =
+      !hasCitationTags && sentences.length === 1 && !markdownListPattern.test(displaySource);
 
-    for (const sentence of output.match(sentencePattern) ?? []) {
-      if (!sentence.trim()) continue;
-      const cited = [...sentence.matchAll(citationPattern)].map((match) => Number(match[1]));
-      const clean = sentence.replace(citationPattern, "").trim();
-      if (!cited.length) {
-        parts.push({ type: "text", text: sentence });
+    for (const sentence of sentences) {
+      const cited = new Set(
+        [...sentence.matchAll(citationPattern)].map((match) => Number(match[1])),
+      );
+      const clean = sentence.replace(citationTagPattern, "");
+      const leading = clean.match(/^\s+/u)?.[0] ?? "";
+      const trailing = clean.match(/\s+$/u)?.[0] ?? "";
+      const text = clean.slice(leading.length, trailing ? -trailing.length : undefined);
+      if (!text.trim()) {
+        appendText(clean);
         continue;
       }
-      parts.push({
-        type: "claim",
-        text: clean,
-        reference_ids: cited.map(addReference),
-      });
+
+      const normalizedSentence = normalizeEvidenceText(text);
+      const inferred = singleSentenceFallback
+        ? chunks.map((_, index) => index + 1)
+        : chunks.flatMap((chunk, index) => {
+            if (!chunk || normalizedSentence.length < 12) return [];
+            const evidence = normalizeEvidenceText(chunk.text);
+            return evidence.includes(normalizedSentence) || normalizedSentence.includes(evidence)
+              ? [index + 1]
+              : [];
+          });
+      const referenceIds = [...(cited.size ? cited : inferred)]
+        .map(addReference)
+        .filter((id): id is string => id !== undefined);
+      if (!referenceIds.length) {
+        appendText(clean);
+        continue;
+      }
+      appendText(leading);
+      parts.push({ type: "claim", text, reference_ids: referenceIds });
+      appendText(trailing);
     }
+    if (!parts.length) parts.push({ type: "text", text: displaySource });
     references.sort((left, right) => left.ordinal - right.ordinal);
     return { parts, references };
   }

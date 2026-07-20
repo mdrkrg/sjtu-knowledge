@@ -492,7 +492,57 @@ describe("server domain", () => {
     });
     expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
   });
-  it("parses legal citations and rejects invalid ids", () => {
+  it("persists a citation-free final answer when references are omitted", async () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const session = sessions.create(10000, "A", "blank");
+    const service = {
+      listKnowledgeFiles: vi
+        .fn()
+        .mockResolvedValue([
+          { id: "zookeeper", parseStatus: "completed", enableStatus: "enabled" },
+        ]),
+      client: {
+        knowledge: {
+          get: vi.fn(),
+          getArtifact: vi.fn(),
+          getChunk: vi.fn(),
+        },
+        chat: {
+          stateless: vi.fn().mockResolvedValue({
+            requestId: "req",
+            async *[Symbol.asyncIterator]() {
+              yield { type: "agent_query", data: { request_id: "req", query: "ZooKeeper" } };
+              yield {
+                type: "final_answer",
+                data: { content: "No relevant evidence was found.", done: true },
+              };
+            },
+            stop: vi.fn().mockResolvedValue(undefined),
+          }),
+        },
+      },
+    };
+    const events = [];
+    for await (const event of new ChatService(sessions, service as never).streamAnswer(
+      session.id,
+      "ZooKeeper",
+    ))
+      events.push(event);
+    expect(events.at(-1)).toMatchObject({
+      name: "complete",
+      data: {
+        parts: [{ type: "text", text: "No relevant evidence was found." }],
+        references: [],
+      },
+    });
+    expect(sessions.get(session.id).messages.at(-1)).toMatchObject({
+      role: "assistant",
+      parts: [{ type: "text", text: "No relevant evidence was found." }],
+      references: [],
+    });
+  });
+  it("keeps only citations that resolve to a specific sentence", () => {
     const chunks = [
       {
         documentId: "zookeeper",
@@ -507,15 +557,40 @@ describe("server domain", () => {
       'The literal text [1] is not a citation. ZooKeeper coordinates systems.<cite id="1"/>',
       chunks,
     );
-    expect(parsed.parts[0]).toEqual({
-      type: "text",
-      text: "The literal text [1] is not a citation.",
+    expect(parsed.parts).toEqual([
+      { type: "text", text: "The literal text [1] is not a citation. " },
+      {
+        type: "claim",
+        text: "ZooKeeper coordinates systems.",
+        reference_ids: [parsed.references[0]?.id],
+      },
+    ]);
+    const mixed = new ChatService().parseAnswer(
+      'ZooKeeper coordinates systems.<cite id="1"/><cite id="2"/>',
+      chunks,
+    );
+    expect(mixed.parts).toEqual([
+      {
+        type: "claim",
+        text: "ZooKeeper coordinates systems.",
+        reference_ids: [mixed.references[0]?.id],
+      },
+    ]);
+    expect(mixed.references).toHaveLength(1);
+    expect(new ChatService().parseAnswer('Wrong<cite id="0"/>', chunks)).toEqual({
+      parts: [{ type: "text", text: "Wrong" }],
+      references: [],
     });
-    expect(() => new ChatService().parseAnswer('Wrong<cite id="0"/>', chunks)).toThrow();
-    expect(() => new ChatService().parseAnswer('Wrong<cite id="2"/>', chunks)).toThrow();
-    expect(() => new ChatService().parseAnswer('Wrong<cite id="1">', chunks)).toThrow();
+    expect(new ChatService().parseAnswer('Wrong<cite id="2"/>', chunks)).toEqual({
+      parts: [{ type: "text", text: "Wrong" }],
+      references: [],
+    });
+    expect(new ChatService().parseAnswer('Wrong<cite id="1">', chunks)).toEqual({
+      parts: [{ type: "text", text: "Wrong" }],
+      references: [],
+    });
   });
-  it("preserves resolved terminal evidence when the answer omits citation tags", () => {
+  it("splits cited answers by sentence and retains every citation on its claim", () => {
     const chunks = [
       {
         documentId: "zookeeper",
@@ -525,29 +600,71 @@ describe("server domain", () => {
         end: 25,
         score: 1,
       },
+      {
+        documentId: "zookeeper",
+        sectionId: "zookeeper-results",
+        text: "Second evidence.",
+        start: 30,
+        end: 46,
+        score: 0.9,
+      },
+    ];
+    const parsed = new ChatService().parseAnswer(
+      'Context only. Supported sentence.<cite id="1"/><cite id="2"/>',
+      chunks,
+    );
+    expect(parsed.parts).toEqual([
+      { type: "text", text: "Context only. " },
+      {
+        type: "claim",
+        text: "Supported sentence.",
+        reference_ids: parsed.references.map((reference) => reference.id),
+      },
+    ]);
+    expect(parsed.references.map((reference) => reference.ordinal)).toEqual([1, 2]);
+  });
+  it("restores terminal references only when they map to an unambiguous sentence", () => {
+    const chunks = [
+      {
+        documentId: "zookeeper",
+        sectionId: "zookeeper-abstract",
+        text: "First evidence with OCR noise.",
+        start: 10,
+        end: 40,
+        score: 1,
+      },
       undefined,
       {
         documentId: "zookeeper",
         sectionId: "zookeeper-results",
-        text: "Third evidence.",
-        start: 30,
-        end: 45,
+        text: "Third evidence with OCR noise.",
+        start: 45,
+        end: 75,
         score: 0.8,
       },
     ];
-    const parsed = new ChatService().parseAnswer("Answer without citation tags.", chunks);
-    expect(parsed.references.map((reference) => reference.ordinal)).toEqual([1, 3]);
-    expect(parsed.parts).toEqual([
+    const author = new ChatService().parseAnswer(
+      "根据检索到的信息，ZooKeeper 的作者是 Patrick Hunt、Mahadev Konar、Flavio P. Junqueira 和 Benjamin Reed。",
+      chunks,
+    );
+    expect(author.parts).toEqual([
       {
         type: "claim",
-        text: "Answer without citation tags.",
-        reference_ids: parsed.references.map((reference) => reference.id),
+        text: "根据检索到的信息，ZooKeeper 的作者是 Patrick Hunt、Mahadev Konar、Flavio P. Junqueira 和 Benjamin Reed。",
+        reference_ids: author.references.map((reference) => reference.id),
       },
     ]);
-    expect(parsed.references.map((reference) => reference.evidence.text)).toEqual([
-      "First evidence.",
-      "Third evidence.",
-    ]);
+    expect(author.references.map((reference) => reference.ordinal)).toEqual([1, 3]);
+
+    expect(
+      new ChatService().parseAnswer(
+        "First unsupported sentence. Second unsupported sentence.",
+        chunks,
+      ),
+    ).toEqual({
+      parts: [{ type: "text", text: "First unsupported sentence. Second unsupported sentence." }],
+      references: [],
+    });
   });
   it("streams stateless deltas and maps terminal references positionally", async () => {
     useDatabase();

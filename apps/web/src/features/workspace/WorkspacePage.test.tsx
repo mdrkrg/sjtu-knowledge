@@ -74,8 +74,21 @@ const answer = {
       section_id: "zookeeper-abstract",
       evidence: { start: 12, end: 42, text: "ZooKeeper coordinates systems." },
     },
+    {
+      id: "ref-2",
+      ordinal: 2,
+      document_id: "zookeeper",
+      section_id: "zookeeper-abstract",
+      evidence: { start: 12, end: 42, text: "ZooKeeper coordinates systems." },
+    },
   ],
-  parts: [{ type: "claim", text: "ZooKeeper coordinates systems.", reference_ids: ["ref-1"] }],
+  parts: [
+    {
+      type: "claim",
+      text: "ZooKeeper coordinates systems.",
+      reference_ids: ["ref-1", "ref-2"],
+    },
+  ],
 };
 
 function json(data: unknown, init?: ResponseInit) {
@@ -195,9 +208,16 @@ describe("WorkspacePage", () => {
     expect(messageCall).toBeDefined();
     const init = messageCall?.[1] as RequestInit | undefined;
     expect(init?.body).toBe(JSON.stringify({ message: "What is ZooKeeper?" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "查看引用 1：ZooKeeper coordinates systems." }),
-    );
+    const secondReference = await screen.findByRole("button", {
+      name: "查看引用 2：ZooKeeper coordinates systems.",
+    });
+    fireEvent.click(secondReference);
+    await waitFor(() => expect(secondReference.getAttribute("aria-pressed")).toBe("true"));
+    const firstReference = screen.getByRole("button", {
+      name: "查看引用 1：ZooKeeper coordinates systems.",
+    });
+    fireEvent.click(firstReference);
+    await waitFor(() => expect(firstReference.getAttribute("aria-pressed")).toBe("true"));
     await waitFor(() => expect(screen.getAllByText("Abstract").length).toBeGreaterThan(0));
     expect(screen.getByText("ZooKeeper coordinates systems.", { selector: "mark" })).toBeTruthy();
   });
