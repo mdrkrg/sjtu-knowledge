@@ -90,7 +90,7 @@ describe("HttpClient", () => {
         json({ success: false, code: "not_found", error: "resource missing" }, { status: 404 }),
       );
 
-      const err = await client.data("items").catch((caught: unknown) => caught);
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({
@@ -105,7 +105,7 @@ describe("HttpClient", () => {
         json({ success: false, code: "validation", message: "invalid field" }, { status: 200 }),
       );
 
-      const err = await client.data("items").catch((caught: unknown) => caught);
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 200, code: "validation", message: "invalid field" });
@@ -114,11 +114,11 @@ describe("HttpClient", () => {
     it("throws for non-OK response with a plain text body", async () => {
       const { client } = mockHttp(() => text("Service Unavailable", { status: 503 }));
 
-      const err = await client.data("items").catch((caught: unknown) => caught);
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(503);
-      expect(err.details).toBe("Service Unavailable");
+      expect((err as WeKnoraApiError).status).toBe(503);
+      expect((err as WeKnoraApiError).details).toBe("Service Unavailable");
     });
 
     it("throws for non-OK response with HTML body (proxy/gateway error)", async () => {
@@ -126,57 +126,58 @@ describe("HttpClient", () => {
         html("<html><body>502 Bad Gateway</body></html>", { status: 502 }),
       );
 
-      const err = await client.data("items").catch((caught: unknown) => caught);
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(502);
-      expect(err.details).toContain("502");
+      expect((err as WeKnoraApiError).status).toBe(502);
+      expect((err as WeKnoraApiError).details).toContain("502");
     });
 
     it("throws on invalid JSON body with 200 OK", async () => {
       const { client } = mockHttp(() => text("not { json", { status: 200 }));
 
-      const err = await client.data("items").catch((caught: unknown) => caught);
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.message).toContain("invalid JSON");
+      expect((err as WeKnoraApiError).message).toContain("invalid JSON");
     });
 
     it("throws on invalid JSON body with 500 status", async () => {
       const { client } = mockHttp(() => text("crash", { status: 500 }));
 
-      const err = await client.data("items").catch((caught: unknown) => caught);
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(500);
-      expect(err.message).toContain("invalid JSON");
+      expect((err as WeKnoraApiError).status).toBe(500);
+      expect((err as WeKnoraApiError).message).toContain("invalid JSON");
     });
 
     it("falls back to statusText when error message is missing from a 500 envelope", async () => {
       const { client } = mockHttp(() =>
-        json({ success: false, code: undefined, error: undefined }, {
-          status: 500,
-          statusText: "Internal Server Error",
-        }),
+        json(
+          { success: false, code: undefined, error: undefined },
+          {
+            status: 500,
+            statusText: "Internal Server Error",
+          },
+        ),
       );
 
-      const err = await client.data("items").catch((caught: unknown) => caught);
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(500);
-      expect(err.message).toBe("Internal Server Error");
+      expect((err as WeKnoraApiError).status).toBe(500);
+      expect((err as WeKnoraApiError).message).toBe("Internal Server Error");
     });
 
     it("falls back to statusText when non-OK has empty text body", async () => {
-      const { client } = mockHttp(() =>
-        raw(500, "", { statusText: "Internal Server Error" }),
-      );
+      const { client } = mockHttp(() => raw(500, "", { statusText: "Internal Server Error" }));
 
-      const err = await client.data("items").catch((caught: unknown) => caught);
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(500);
-      expect(err.message).toBe("Internal Server Error");
+      expect((err as WeKnoraApiError).status).toBe(500);
+      expect((err as WeKnoraApiError).message).toBe("Internal Server Error");
     });
   });
 
@@ -206,23 +207,21 @@ describe("HttpClient", () => {
 
       const err = await client
         .void("items/1", { method: "delete" })
-        .catch((caught: unknown) => caught);
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 403, code: "forbidden", message: "no access" });
     });
 
     it("throws on a non-OK empty body", async () => {
-      const { client } = mockHttp(() =>
-        raw(500, "", { statusText: "Internal Server Error" }),
-      );
+      const { client } = mockHttp(() => raw(500, "", { statusText: "Internal Server Error" }));
 
       const err = await client
         .void("items/1", { method: "delete" })
-        .catch((caught: unknown) => caught);
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(500);
+      expect((err as WeKnoraApiError).status).toBe(500);
     });
 
     it("throws on non-OK with non-envelope plain text body", async () => {
@@ -230,21 +229,27 @@ describe("HttpClient", () => {
 
       const err = await client
         .void("items/1", { method: "delete" })
-        .catch((caught: unknown) => caught);
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(403);
-      expect(err.details).toBe("forbidden");
+      expect((err as WeKnoraApiError).status).toBe(403);
+      expect((err as WeKnoraApiError).details).toBe("forbidden");
     });
   });
 
   describe("response()", () => {
     it("returns the raw Response on success", async () => {
       const blob = new Blob(["pdf content"], { type: "application/pdf" });
-      const { client } = mockHttp(() => new Response(blob, {
-        status: 200,
-        headers: { "Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="doc.pdf"' },
-      }));
+      const { client } = mockHttp(
+        () =>
+          new Response(blob, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/pdf",
+              "Content-Disposition": 'attachment; filename="doc.pdf"',
+            },
+          }),
+      );
 
       const res = await client.response("items/1/download");
 
@@ -268,7 +273,9 @@ describe("HttpClient", () => {
         json({ success: false, code: "not_found", error: "missing file" }, { status: 404 }),
       );
 
-      const err = await client.response("items/1/download").catch((caught: unknown) => caught);
+      const err = await client
+        .response("items/1/download")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 404, code: "not_found", message: "missing file" });
@@ -277,7 +284,9 @@ describe("HttpClient", () => {
     it("throws WeKnoraApiError on non-OK with non-JSON body", async () => {
       const { client } = mockHttp(() => text("Not Found", { status: 404 }));
 
-      const err = await client.response("items/1/download").catch((caught: unknown) => caught);
+      const err = await client
+        .response("items/1/download")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err.status).toBe(404);
@@ -452,10 +461,10 @@ describe("HttpClient", () => {
 
 describe("token auth", () => {
   it("includes Authorization header and omits X-API-Key when using token", async () => {
-    const { client, requests } = mockHttp(
-      () => json({ success: true, data: [] }),
-      { apiKey: undefined, token: "user-token" },
-    );
+    const { client, requests } = mockHttp(() => json({ success: true, data: [] }), {
+      apiKey: undefined,
+      token: "user-token",
+    });
 
     await client.data("items");
 
@@ -481,10 +490,9 @@ describe("configuration", () => {
   });
 
   it("strips trailing slashes from baseUrl and apiPrefix", async () => {
-    const { client, requests } = mockHttp(
-      () => json({ success: true, data: [] }),
-      { apiPrefix: "/custom/" },
-    );
+    const { client, requests } = mockHttp(() => json({ success: true, data: [] }), {
+      apiPrefix: "/custom/",
+    });
 
     await client.data("items");
     const path = new URL(requests[0]!.url).pathname;

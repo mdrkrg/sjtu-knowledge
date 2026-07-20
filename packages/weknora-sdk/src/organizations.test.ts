@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  WeKnoraApiError,
-  WeKnoraClient,
-  WorkspaceNotSelectedError,
-} from "./index.js";
+import { WeKnoraApiError, WeKnoraClient, WorkspaceNotSelectedError } from "./index.js";
 
 function json(data: unknown, init?: ResponseInit): Response {
   return new Response(JSON.stringify(data), {
@@ -77,10 +73,10 @@ describe("OrganizationsApi", () => {
 
       const err = await client.organizations
         .create({ name: "dup" })
-        .catch((caught: unknown) => caught);
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(409);
+      expect((err as WeKnoraApiError).status).toBe(409);
     });
   });
 
@@ -101,9 +97,7 @@ describe("OrganizationsApi", () => {
     });
 
     it("returns an empty list when no organizations exist", async () => {
-      const { client } = mockClient(() =>
-        json({ success: true, data: { organizations: [] } }),
-      );
+      const { client } = mockClient(() => json({ success: true, data: { organizations: [] } }));
 
       const result = await client.organizations.list();
 
@@ -123,9 +117,7 @@ describe("OrganizationsApi", () => {
     });
 
     it("encodes organization ID with special characters", async () => {
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { id: "org/a" } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { id: "org/a" } }));
 
       await client.organizations.get("org/a");
 
@@ -137,10 +129,12 @@ describe("OrganizationsApi", () => {
         json({ success: false, error: "not found" }, { status: 404 }),
       );
 
-      const err = await client.organizations.get("ghost").catch((caught: unknown) => caught);
+      const err = await client.organizations
+        .get("ghost")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(404);
+      expect((err as WeKnoraApiError).status).toBe(404);
     });
   });
 
@@ -170,9 +164,7 @@ describe("OrganizationsApi", () => {
     });
 
     it("encodes the organization ID in the update URL", async () => {
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { id: "org/x" } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { id: "org/x" } }));
 
       await client.organizations.update("org/x", { name: "x" });
 
@@ -186,10 +178,10 @@ describe("OrganizationsApi", () => {
 
       const err = await client.organizations
         .update("org-1", { name: "nope" })
-        .catch((caught: unknown) => caught);
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(403);
+      expect((err as WeKnoraApiError).status).toBe(403);
     });
   });
 
@@ -217,10 +209,12 @@ describe("OrganizationsApi", () => {
         json({ success: false, error: "not found" }, { status: 404 }),
       );
 
-      const err = await client.organizations.delete("ghost").catch((caught: unknown) => caught);
+      const err = await client.organizations
+        .delete("ghost")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(404);
+      expect((err as WeKnoraApiError).status).toBe(404);
     });
   });
 
@@ -230,25 +224,19 @@ describe("OrganizationsApi", () => {
         { id: "m-1", user_id: "u-1", username: "alice", role: "owner" },
         { id: "m-2", user_id: "u-2", username: "bob", role: "editor" },
       ];
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { members } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { members } }));
 
       const result = await client.organizations.members("org-1");
 
       expect(result).toEqual(members);
-      expect(requests[0]!.url).toBe(
-        "https://weknora.test/api/v1/organizations/org-1/members",
-      );
+      expect(requests[0]!.url).toBe("https://weknora.test/api/v1/organizations/org-1/members");
     });
   });
 
   describe("searchUsers", () => {
     it("searches users for invitation", async () => {
       const users = [{ id: "u-1", username: "charlie", email: "c@test.com", avatar: "" }];
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: users }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: users }));
 
       const result = await client.organizations.searchUsers("org-1", "char");
 
@@ -260,9 +248,7 @@ describe("OrganizationsApi", () => {
     });
 
     it("honours the optional limit parameter", async () => {
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: [] }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: [] }));
 
       await client.organizations.searchUsers("org-1", "x", 5);
 
@@ -274,9 +260,7 @@ describe("OrganizationsApi", () => {
     it("invites a user to an organization", async () => {
       const { client, requests } = mockClient(() => json({ success: true }));
 
-      await expect(
-        client.organizations.invite("org-1", "u-99", "editor"),
-      ).resolves.toBeUndefined();
+      await expect(client.organizations.invite("org-1", "u-99", "editor")).resolves.toBeUndefined();
 
       const req = requests[0]!;
       expect(req.method).toBe("POST");
@@ -291,10 +275,10 @@ describe("OrganizationsApi", () => {
 
       const err = await client.organizations
         .invite("org-1", "ghost", "viewer")
-        .catch((caught: unknown) => caught);
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(404);
+      expect((err as WeKnoraApiError).status).toBe(404);
     });
   });
 
@@ -327,9 +311,7 @@ describe("OrganizationsApi", () => {
     it("removes a member from an organization", async () => {
       const { client, requests } = mockClient(() => json({ success: true }));
 
-      await expect(
-        client.organizations.removeMember("org-1", "u-rm"),
-      ).resolves.toBeUndefined();
+      await expect(client.organizations.removeMember("org-1", "u-rm")).resolves.toBeUndefined();
 
       const req = requests[0]!;
       expect(req.method).toBe("DELETE");
@@ -343,10 +325,10 @@ describe("OrganizationsApi", () => {
 
       const err = await client.organizations
         .removeMember("org-1", "owner-id")
-        .catch((caught: unknown) => caught);
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(403);
+      expect((err as WeKnoraApiError).status).toBe(403);
     });
   });
 
@@ -355,11 +337,7 @@ describe("OrganizationsApi", () => {
       const share = { id: "s-1", knowledge_base_id: "kb-1", permission: "viewer" };
       const { client, requests } = mockClient(() => json({ success: true, data: share }));
 
-      const result = await client.organizations.shareKnowledgeBase(
-        "kb-1",
-        "org-5",
-        "viewer",
-      );
+      const result = await client.organizations.shareKnowledgeBase("kb-1", "org-5", "viewer");
 
       expect(result).toMatchObject({ id: "s-1", permission: "viewer" });
       const req = requests[0]!;
@@ -373,9 +351,7 @@ describe("OrganizationsApi", () => {
 
     it("lists shares for a knowledge base", async () => {
       const shares = [{ id: "s-1" }, { id: "s-2" }];
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { shares } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { shares } }));
 
       const result = await client.organizations.knowledgeBaseShares("kb-1");
 
@@ -392,9 +368,7 @@ describe("OrganizationsApi", () => {
 
       const req = requests[0]!;
       expect(req.method).toBe("PUT");
-      expect(req.url).toBe(
-        "https://weknora.test/api/v1/knowledge-bases/kb-1/shares/s-1",
-      );
+      expect(req.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb-1/shares/s-1");
       await expect(req.json()).resolves.toEqual({ permission: "editor" });
     });
 
@@ -407,23 +381,17 @@ describe("OrganizationsApi", () => {
 
       const req = requests[0]!;
       expect(req.method).toBe("DELETE");
-      expect(req.url).toBe(
-        "https://weknora.test/api/v1/knowledge-bases/kb-1/shares/s-rm",
-      );
+      expect(req.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb-1/shares/s-rm");
     });
 
     it("lists share records received by an organization", async () => {
       const shares = [{ id: "s-1", knowledge_base_id: "kb-1" }];
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { shares } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { shares } }));
 
       const result = await client.organizations.organizationKnowledgeBaseShares("org-1");
 
       expect(result).toEqual(shares);
-      expect(requests[0]!.url).toBe(
-        "https://weknora.test/api/v1/organizations/org-1/shares",
-      );
+      expect(requests[0]!.url).toBe("https://weknora.test/api/v1/organizations/org-1/shares");
     });
 
     it("lists shared knowledge bases for a specific org", async () => {
@@ -441,15 +409,11 @@ describe("OrganizationsApi", () => {
     });
 
     it("lists shared knowledge bases without an org ID (all shares)", async () => {
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: [] }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: [] }));
 
       await client.organizations.sharedKnowledgeBases();
 
-      expect(requests[0]!.url).toBe(
-        "https://weknora.test/api/v1/shared-knowledge-bases",
-      );
+      expect(requests[0]!.url).toBe("https://weknora.test/api/v1/shared-knowledge-bases");
     });
 
     it("throws on share error", async () => {
@@ -459,10 +423,10 @@ describe("OrganizationsApi", () => {
 
       const err = await client.organizations
         .shareKnowledgeBase("kb-1", "org-1", "viewer")
-        .catch((caught: unknown) => caught);
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(409);
+      expect((err as WeKnoraApiError).status).toBe(409);
     });
   });
 
@@ -485,9 +449,7 @@ describe("OrganizationsApi", () => {
 
     it("lists shares for an agent", async () => {
       const shares = [{ id: "as-1" }];
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { shares } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { shares } }));
 
       const result = await client.organizations.agentShares("a-1");
 
@@ -498,9 +460,7 @@ describe("OrganizationsApi", () => {
     it("removes an agent share", async () => {
       const { client, requests } = mockClient(() => json({ success: true }));
 
-      await expect(
-        client.organizations.removeAgentShare("a-1", "as-rm"),
-      ).resolves.toBeUndefined();
+      await expect(client.organizations.removeAgentShare("a-1", "as-rm")).resolves.toBeUndefined();
 
       const req = requests[0]!;
       expect(req.method).toBe("DELETE");
@@ -509,16 +469,12 @@ describe("OrganizationsApi", () => {
 
     it("lists agent share records received by an organization", async () => {
       const shares = [{ id: "as-1", agent_id: "a-1" }];
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { shares } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { shares } }));
 
       const result = await client.organizations.organizationAgentShares("org-1");
 
       expect(result).toEqual(shares);
-      expect(requests[0]!.url).toBe(
-        "https://weknora.test/api/v1/organizations/org-1/agent-shares",
-      );
+      expect(requests[0]!.url).toBe("https://weknora.test/api/v1/organizations/org-1/agent-shares");
     });
 
     it("lists shared agents for a specific org", async () => {
@@ -536,9 +492,7 @@ describe("OrganizationsApi", () => {
     });
 
     it("lists shared agents without an org ID (all shares)", async () => {
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: [] }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: [] }));
 
       await client.organizations.sharedAgents();
 
@@ -590,40 +544,34 @@ describe("WorkspacesApi", () => {
       workspace.workspaces.updateKnowledgeBasePermission("kb-1", "s-1", "viewer"),
     ).resolves.toBeUndefined();
 
-    expect(requests[0]!.url).toBe(
-      "https://weknora.test/api/v1/knowledge-bases/kb-1/shares/s-1",
-    );
+    expect(requests[0]!.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb-1/shares/s-1");
     await expect(requests[0]!.json()).resolves.toEqual({ permission: "viewer" });
   });
 
   it("throws WorkspaceNotSelectedError when updating KB permission without workspace", () => {
     const { client } = mockClient(() => json({ success: true }));
 
-    expect(() =>
-      client.workspaces.updateKnowledgeBasePermission("kb-1", "s-1", "viewer"),
-    ).toThrow(WorkspaceNotSelectedError);
+    expect(() => client.workspaces.updateKnowledgeBasePermission("kb-1", "s-1", "viewer")).toThrow(
+      WorkspaceNotSelectedError,
+    );
   });
 
   it("removes a knowledge base share from the selected workspace", async () => {
     const { client, requests } = mockClient(() => json({ success: true }));
     const workspace = client.withWorkspace("org-1");
 
-    await expect(
-      workspace.workspaces.removeKnowledgeBase("kb-1", "s-rm"),
-    ).resolves.toBeUndefined();
+    await expect(workspace.workspaces.removeKnowledgeBase("kb-1", "s-rm")).resolves.toBeUndefined();
 
     expect(requests[0]!.method).toBe("DELETE");
-    expect(requests[0]!.url).toBe(
-      "https://weknora.test/api/v1/knowledge-bases/kb-1/shares/s-rm",
-    );
+    expect(requests[0]!.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb-1/shares/s-rm");
   });
 
   it("throws WorkspaceNotSelectedError when removing KB without workspace", () => {
     const { client } = mockClient(() => json({ success: true }));
 
-    expect(() =>
-      client.workspaces.removeKnowledgeBase("kb-1", "s-1"),
-    ).toThrow(WorkspaceNotSelectedError);
+    expect(() => client.workspaces.removeKnowledgeBase("kb-1", "s-1")).toThrow(
+      WorkspaceNotSelectedError,
+    );
   });
 
   it("adds an agent to the selected workspace", async () => {
@@ -650,9 +598,7 @@ describe("WorkspacesApi", () => {
     const result = await workspace.workspaces.agents();
 
     expect(result).toEqual(agents);
-    expect(requests[0]!.url).toBe(
-      "https://weknora.test/api/v1/organizations/org-1/shared-agents",
-    );
+    expect(requests[0]!.url).toBe("https://weknora.test/api/v1/organizations/org-1/shared-agents");
   });
 
   it("throws WorkspaceNotSelectedError when listing agents without workspace", () => {
@@ -665,9 +611,7 @@ describe("WorkspacesApi", () => {
     const { client, requests } = mockClient(() => json({ success: true }));
     const workspace = client.withWorkspace("org-1");
 
-    await expect(
-      workspace.workspaces.removeAgent("a-1", "as-rm"),
-    ).resolves.toBeUndefined();
+    await expect(workspace.workspaces.removeAgent("a-1", "as-rm")).resolves.toBeUndefined();
 
     expect(requests[0]!.method).toBe("DELETE");
     expect(requests[0]!.url).toBe("https://weknora.test/api/v1/agents/a-1/shares/as-rm");
@@ -676,9 +620,7 @@ describe("WorkspacesApi", () => {
   it("throws WorkspaceNotSelectedError when removing agent without workspace", () => {
     const { client } = mockClient(() => json({ success: true }));
 
-    expect(() => client.workspaces.removeAgent("a-1", "as-1")).toThrow(
-      WorkspaceNotSelectedError,
-    );
+    expect(() => client.workspaces.removeAgent("a-1", "as-1")).toThrow(WorkspaceNotSelectedError);
   });
 
   it("workspaces and organizations are the same instance", () => {

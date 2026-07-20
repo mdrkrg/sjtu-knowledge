@@ -40,9 +40,7 @@ describe("KnowledgeApi", () => {
     });
 
     it("encodes knowledge ID path segments", async () => {
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { id: "k/a" } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { id: "k/a" } }));
 
       await client.knowledge.get("k/a");
 
@@ -54,7 +52,9 @@ describe("KnowledgeApi", () => {
         json({ success: false, code: "not_found", error: "not found" }, { status: 404 }),
       );
 
-      const err = await client.knowledge.get("missing").catch((caught: unknown) => caught);
+      const err = await client.knowledge
+        .get("missing")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 404, code: "not_found" });
@@ -86,9 +86,7 @@ describe("KnowledgeApi", () => {
     });
 
     it("sends optional title and tag_id fields", async () => {
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { id: "u-2" } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { id: "u-2" } }));
 
       await client.knowledge.createFromUrl("kb-1", {
         url: "https://example.com",
@@ -168,7 +166,9 @@ describe("KnowledgeApi", () => {
         json({ success: false, code: "forbidden", error: "no access" }, { status: 403 }),
       );
 
-      const err = await client.knowledge.update("k-1", { title: "nope" }).catch((caught: unknown) => caught);
+      const err = await client.knowledge
+        .update("k-1", { title: "nope" })
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 403, code: "forbidden" });
@@ -194,9 +194,7 @@ describe("KnowledgeApi", () => {
     });
 
     it("encodes the manual knowledge ID in the URL", async () => {
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { id: "m/a" } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { id: "m/a" } }));
 
       await client.knowledge.updateManual("m/a", { title: "x" });
 
@@ -220,7 +218,9 @@ describe("KnowledgeApi", () => {
         json({ success: false, code: "forbidden", error: "cannot delete" }, { status: 403 }),
       );
 
-      const err = await client.knowledge.delete("k-1").catch((caught: unknown) => caught);
+      const err = await client.knowledge
+        .delete("k-1")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 403 });
@@ -246,10 +246,12 @@ describe("KnowledgeApi", () => {
         json({ success: false, error: "kb not empty" }, { status: 409 }),
       );
 
-      const err = await client.knowledge.clear("kb-1").catch((caught: unknown) => caught);
+      const err = await client.knowledge
+        .clear("kb-1")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(409);
+      expect((err as WeKnoraApiError).status).toBe(409);
     });
   });
 
@@ -285,11 +287,12 @@ describe("KnowledgeApi", () => {
   describe("download", () => {
     it("returns a raw Response for file download", async () => {
       const blob = new Blob(["binary data"], { type: "application/octet-stream" });
-      const { client, requests } = mockClient(() =>
-        new Response(blob, {
-          status: 200,
-          headers: { "Content-Type": "application/pdf", "Content-Length": "11" },
-        }),
+      const { client, requests } = mockClient(
+        () =>
+          new Response(blob, {
+            status: 200,
+            headers: { "Content-Type": "application/pdf", "Content-Length": "11" },
+          }),
       );
 
       const res = await client.knowledge.download("k-file");
@@ -306,7 +309,9 @@ describe("KnowledgeApi", () => {
         json({ success: false, error: "file not found" }, { status: 404 }),
       );
 
-      const err = await client.knowledge.download("missing").catch((caught: unknown) => caught);
+      const err = await client.knowledge
+        .download("missing")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err.status).toBe(404);
@@ -316,8 +321,8 @@ describe("KnowledgeApi", () => {
   describe("preview", () => {
     it("returns a raw Response for inline preview", async () => {
       const html = "<html><body>preview</body></html>";
-      const { client, requests } = mockClient(() =>
-        new Response(html, { status: 200, headers: { "Content-Type": "text/html" } }),
+      const { client, requests } = mockClient(
+        () => new Response(html, { status: 200, headers: { "Content-Type": "text/html" } }),
       );
 
       const res = await client.knowledge.preview("k-pv");
@@ -332,7 +337,9 @@ describe("KnowledgeApi", () => {
         json({ success: false, error: "cannot preview" }, { status: 500 }),
       );
 
-      const err = await client.knowledge.preview("k-err").catch((caught: unknown) => caught);
+      const err = await client.knowledge
+        .preview("k-err")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err.status).toBe(500);
@@ -371,10 +378,12 @@ describe("KnowledgeApi", () => {
         json({ success: false, error: "already parsing" }, { status: 409 }),
       );
 
-      const err = await client.knowledge.reparse("k-1").catch((caught: unknown) => caught);
+      const err = await client.knowledge
+        .reparse("k-1")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(409);
+      expect((err as WeKnoraApiError).status).toBe(409);
     });
   });
 
@@ -400,14 +409,15 @@ describe("KnowledgeApi", () => {
         json({ success: false, error: "cannot cancel completed parse" }, { status: 400 }),
       );
 
-      const err = await client.knowledge.cancelParse("k-done").catch((caught: unknown) => caught);
+      const err = await client.knowledge
+        .cancelParse("k-done")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(400);
+      expect((err as WeKnoraApiError).status).toBe(400);
     });
   });
 });
-
 
 describe("KnowledgeApi — tags", () => {
   it("lists tags with pagination for a knowledge base", async () => {
@@ -478,22 +488,16 @@ describe("KnowledgeApi — tags", () => {
     expect(result).toMatchObject({ id: "t-1", name: "updated" });
     const req = requests[0]!;
     expect(req.method).toBe("PUT");
-    expect(req.url).toBe(
-      "https://weknora.test/api/v1/knowledge-bases/kb-1/tags/t-1",
-    );
+    expect(req.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb-1/tags/t-1");
     await expect(req.json()).resolves.toEqual({ name: "updated", color: "#00f" });
   });
 
   it("encodes the tag ID in the update URL", async () => {
-    const { client, requests } = mockClient(() =>
-      json({ success: true, data: { id: "t/a" } }),
-    );
+    const { client, requests } = mockClient(() => json({ success: true, data: { id: "t/a" } }));
 
     await client.knowledge.updateTag("kb-1", "t/a", { name: "x" });
 
-    expect(requests[0]!.url).toBe(
-      "https://weknora.test/api/v1/knowledge-bases/kb-1/tags/t%2Fa",
-    );
+    expect(requests[0]!.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb-1/tags/t%2Fa");
   });
 
   it("deletes a tag without force by default", async () => {
@@ -503,9 +507,7 @@ describe("KnowledgeApi — tags", () => {
 
     const req = requests[0]!;
     expect(req.method).toBe("DELETE");
-    expect(req.url).toBe(
-      "https://weknora.test/api/v1/knowledge-bases/kb-1/tags/t-del",
-    );
+    expect(req.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb-1/tags/t-del");
   });
 
   it("deletes a tag with force flag", async () => {
@@ -533,10 +535,10 @@ describe("KnowledgeApi — tags", () => {
 
     const err = await client.knowledge
       .deleteTag("kb-1", "t-locked")
-      .catch((caught: unknown) => caught);
+      .catch((caught: unknown) => caught as WeKnoraApiError);
 
     expect(err).toBeInstanceOf(WeKnoraApiError);
-    expect(err.status).toBe(409);
+    expect((err as WeKnoraApiError).status).toBe(409);
   });
 
   it("updates tags for multiple knowledge records", async () => {
@@ -614,9 +616,7 @@ describe("KnowledgeApi — chunks", () => {
   });
 
   it("encodes the chunk ID in get URL", async () => {
-    const { client, requests } = mockClient(() =>
-      json({ success: true, data: { id: "c/a" } }),
-    );
+    const { client, requests } = mockClient(() => json({ success: true, data: { id: "c/a" } }));
 
     await client.knowledge.getChunk("c/a");
 
@@ -649,9 +649,7 @@ describe("KnowledgeApi — chunks", () => {
   });
 
   it("encodes knowledge and chunk IDs in update URL", async () => {
-    const { client, requests } = mockClient(() =>
-      json({ success: true, data: { id: "ch/x" } }),
-    );
+    const { client, requests } = mockClient(() => json({ success: true, data: { id: "ch/x" } }));
 
     await client.knowledge.updateChunk("k/a", "ch/x", { content: "x" });
 
@@ -683,7 +681,9 @@ describe("KnowledgeApi — chunks", () => {
       json({ success: false, error: "chunk not found" }, { status: 404 }),
     );
 
-    const err = await client.knowledge.getChunk("ghost").catch((caught: unknown) => caught);
+    const err = await client.knowledge
+      .getChunk("ghost")
+      .catch((caught: unknown) => caught as WeKnoraApiError);
 
     expect(err).toBeInstanceOf(WeKnoraApiError);
     expect(err.status).toBe(404);
@@ -722,7 +722,16 @@ describe("KnowledgeApi — move", () => {
 
   it("accepts reparse mode for migration", async () => {
     const { client, requests } = mockClient(() =>
-      json({ success: true, data: { task_id: "t", source_kb_id: "a", target_kb_id: "b", knowledge_count: 1, message: "ok" } }),
+      json({
+        success: true,
+        data: {
+          task_id: "t",
+          source_kb_id: "a",
+          target_kb_id: "b",
+          knowledge_count: 1,
+          message: "ok",
+        },
+      }),
     );
 
     await client.knowledge.move({
@@ -742,10 +751,10 @@ describe("KnowledgeApi — move", () => {
 
     const err = await client.knowledge
       .move({ knowledge_ids: ["k-1"], source_kb_id: "a", target_kb_id: "b", mode: "reparse" })
-      .catch((caught: unknown) => caught);
+      .catch((caught: unknown) => caught as WeKnoraApiError);
 
     expect(err).toBeInstanceOf(WeKnoraApiError);
-    expect(err.status).toBe(400);
+    expect((err as WeKnoraApiError).status).toBe(400);
   });
 
   it("polls move task progress", async () => {
@@ -769,14 +778,22 @@ describe("KnowledgeApi — move", () => {
 
   it("encodes the move task ID in the progress URL", async () => {
     const { client, requests } = mockClient(() =>
-      json({ success: true, data: { task_id: "m/a", status: "completed", progress: 100, total: 1, processed: 1, message: "done" } }),
+      json({
+        success: true,
+        data: {
+          task_id: "m/a",
+          status: "completed",
+          progress: 100,
+          total: 1,
+          processed: 1,
+          message: "done",
+        },
+      }),
     );
 
     await client.knowledge.moveProgress("m/a");
 
-    expect(requests[0]!.url).toBe(
-      "https://weknora.test/api/v1/knowledge/move/progress/m%2Fa",
-    );
+    expect(requests[0]!.url).toBe("https://weknora.test/api/v1/knowledge/move/progress/m%2Fa");
   });
 });
 

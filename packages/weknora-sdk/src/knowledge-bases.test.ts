@@ -42,9 +42,7 @@ describe("KnowledgeBasesApi", () => {
     });
 
     it("sends optional chunking and model configuration", async () => {
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { id: "cfg" } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { id: "cfg" } }));
 
       await client.knowledgeBases.create({
         name: "faq-kb",
@@ -76,7 +74,7 @@ describe("KnowledgeBasesApi", () => {
 
       const err = await client.knowledgeBases
         .create({ name: "existing" })
-        .catch((caught: unknown) => caught);
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 409, code: "conflict" });
@@ -151,7 +149,9 @@ describe("KnowledgeBasesApi", () => {
         json({ success: false, code: "not_found", error: "kb not found" }, { status: 404 }),
       );
 
-      const err = await client.knowledgeBases.get("ghost").catch((caught: unknown) => caught);
+      const err = await client.knowledgeBases
+        .get("ghost")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 404, code: "not_found" });
@@ -179,9 +179,7 @@ describe("KnowledgeBasesApi", () => {
     });
 
     it("allows updating chunking config", async () => {
-      const { client, requests } = mockClient(() =>
-        json({ success: true, data: { id: "kb-1" } }),
-      );
+      const { client, requests } = mockClient(() => json({ success: true, data: { id: "kb-1" } }));
 
       await client.knowledgeBases.update("kb-1", {
         chunking_config: { chunk_size: 1000 },
@@ -201,9 +199,7 @@ describe("KnowledgeBasesApi", () => {
 
       await client.knowledgeBases.update("kb/team", { name: "x" });
 
-      expect(requests[0]!.url).toBe(
-        "https://weknora.test/api/v1/knowledge-bases/kb%2Fteam",
-      );
+      expect(requests[0]!.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb%2Fteam");
     });
 
     it("throws on update error", async () => {
@@ -213,10 +209,10 @@ describe("KnowledgeBasesApi", () => {
 
       const err = await client.knowledgeBases
         .update("kb-1", { name: "nope" })
-        .catch((caught: unknown) => caught);
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(403);
+      expect((err as WeKnoraApiError).status).toBe(403);
     });
   });
 
@@ -244,10 +240,12 @@ describe("KnowledgeBasesApi", () => {
         json({ success: false, error: "not found" }, { status: 404 }),
       );
 
-      const err = await client.knowledgeBases.delete("ghost").catch((caught: unknown) => caught);
+      const err = await client.knowledgeBases
+        .delete("ghost")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
-      expect(err.status).toBe(404);
+      expect((err as WeKnoraApiError).status).toBe(404);
     });
   });
 
@@ -279,9 +277,7 @@ describe("KnowledgeBasesApi", () => {
 
       await client.knowledgeBases.togglePin("kb/nested");
 
-      expect(requests[0]!.url).toBe(
-        "https://weknora.test/api/v1/knowledge-bases/kb%2Fnested/pin",
-      );
+      expect(requests[0]!.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb%2Fnested/pin");
     });
   });
 
@@ -301,9 +297,7 @@ describe("KnowledgeBasesApi", () => {
       expect(result.knowledge_base).toBeDefined();
       const req = requests[0]!;
       expect(req.method).toBe("POST");
-      expect(req.url).toBe(
-        "https://weknora.test/api/v1/knowledge-bases/kb-src/duplicate",
-      );
+      expect(req.url).toBe("https://weknora.test/api/v1/knowledge-bases/kb-src/duplicate");
     });
 
     it("encodes the source knowledge base ID", async () => {
@@ -354,7 +348,10 @@ describe("KnowledgeBasesApi", () => {
 
     it("includes an optional task_id in the copy request", async () => {
       const { client, requests } = mockClient(() =>
-        json({ success: true, data: { task_id: "resume-1", source_id: "src", target_id: "tgt", message: "resumed" } }),
+        json({
+          success: true,
+          data: { task_id: "resume-1", source_id: "src", target_id: "tgt", message: "resumed" },
+        }),
       );
 
       await client.knowledgeBases.copy({
@@ -389,7 +386,17 @@ describe("KnowledgeBasesApi", () => {
 
     it("encodes the task ID in the progress URL", async () => {
       const { client, requests } = mockClient(() =>
-        json({ success: true, data: { task_id: "t/a", status: "completed", progress: 100, total: 1, processed: 1, message: "done" } }),
+        json({
+          success: true,
+          data: {
+            task_id: "t/a",
+            status: "completed",
+            progress: 100,
+            total: 1,
+            processed: 1,
+            message: "done",
+          },
+        }),
       );
 
       await client.knowledgeBases.copyProgress("t/a");
