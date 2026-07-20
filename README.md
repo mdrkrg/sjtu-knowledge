@@ -26,6 +26,6 @@ just fix
 ```sh
 just migrate
 # Optional: Create and update apps/web/.env
-# Configure `DATABASE_PATH` (defaults to `./data/sjtu-knowledge.db`), `OPENAI_API_KEY`, and `OPENAI_MODEL`. `OPENAI_BASE_URL` is optional.
+# Configure `DATABASE_PATH` (defaults to `./data/sjtu-knowledge.db`), `WEKNORA_BASE_URL`, and `WEKNORA_API_KEY`.
 pnpm dev
 ```
