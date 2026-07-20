@@ -104,27 +104,33 @@ export function ConversationPanel(props: ConversationPanelProps) {
                             <span>{part.text}</span>
                           ) : (
                             (() => {
-                              const reference = part.referenceIds
-                                .map((id) => message.references?.find((item) => item.id === id))
-                                .find(Boolean);
-                              return reference ? (
+                              const references = part.referenceIds.flatMap((id) => {
+                                const reference = message.references?.find(
+                                  (item) => item.id === id,
+                                );
+                                return reference ? [reference] : [];
+                              });
+                              return (
                                 <>
                                   <span>{part.text}</span>
-                                  <button
-                                    ref={(element) => props.claimRef(reference.id, element)}
-                                    type="button"
-                                    class={`workspace-citation select-none ${part.referenceIds.includes(props.controller.state.activeReference?.referenceId ?? "") ? "workspace-citation-active" : ""}`}
-                                    aria-label={`查看引用 ${reference.ordinal}：${part.text}`}
-                                    aria-pressed={part.referenceIds.includes(
-                                      props.controller.state.activeReference?.referenceId ?? "",
+                                  <For each={references}>
+                                    {(reference) => (
+                                      <button
+                                        ref={(element) => props.claimRef(reference.id, element)}
+                                        type="button"
+                                        class={`workspace-citation select-none ${reference.id === props.controller.state.activeReference?.referenceId ? "workspace-citation-active" : ""}`}
+                                        aria-label={`查看引用 ${reference.ordinal}：${part.text}`}
+                                        aria-pressed={
+                                          reference.id ===
+                                          props.controller.state.activeReference?.referenceId
+                                        }
+                                        onClick={() => props.onClaim(message.id, reference.id)}
+                                      >
+                                        {reference.ordinal}
+                                      </button>
                                     )}
-                                    onClick={() => props.onClaim(message.id, reference.id)}
-                                  >
-                                    {reference.ordinal}
-                                  </button>
+                                  </For>
                                 </>
-                              ) : (
-                                part.text
                               );
                             })()
                           )
