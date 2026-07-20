@@ -2,6 +2,7 @@ sync:
     pnpm install
 
 build: migrate
+    pnpm --filter @sjtu-knowledge/weknora-sdk build
     pnpm build
 
 dev: build
