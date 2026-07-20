@@ -5,7 +5,7 @@ export type { KnowledgeFileSummary } from "@/shared/contracts";
 export type { WeKnoraApiError };
 
 export interface WeKnoraService {
-  client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search">;
+  client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search" | "chat">;
   listKnowledgeFiles(): Promise<KnowledgeFileSummary[]>;
 }
 
@@ -30,7 +30,10 @@ function toSummary(knowledge: Knowledge): KnowledgeFileSummary {
 }
 
 export function createWeKnoraService(
-  client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search"> = configuredClient(),
+  client: Pick<
+    WeKnoraClient,
+    "knowledgeBases" | "knowledge" | "search" | "chat"
+  > = configuredClient(),
 ): WeKnoraService {
   return {
     client,

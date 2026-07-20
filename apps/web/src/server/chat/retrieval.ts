@@ -45,6 +45,39 @@ function locateEvidence(
   }
   return undefined;
 }
+export async function resolveRetrievedChunks(
+  results: readonly SearchResult[],
+  allowedKnowledgeIds: ReadonlySet<string>,
+  service: WeKnoraService,
+  signal?: AbortSignal,
+): Promise<Array<RetrievedChunk | undefined>> {
+  const documents = new Map<string, Promise<DocumentArtifact>>();
+  const loadDocument = (knowledgeId: string) => {
+    let document = documents.get(knowledgeId);
+    if (!document) {
+      document = getDocumentArtifact(knowledgeId, service, signal);
+      documents.set(knowledgeId, document);
+    }
+    return document;
+  };
+  return Promise.all(
+    results.map(async (result) => {
+      if (!allowedKnowledgeIds.has(result.knowledge_id)) return undefined;
+      try {
+        const [source, chunk] = await Promise.all([
+          loadDocument(result.knowledge_id),
+          signal
+            ? service.client.knowledge.getChunk(result.id, { signal })
+            : service.client.knowledge.getChunk(result.id),
+        ]);
+        return locateEvidence(source.document, source.markdown, chunk, result);
+      } catch {
+        // A single unavailable or non-citable result must not discard later evidence.
+        return undefined;
+      }
+    }),
+  );
+}
 
 export async function retrieve(
   query: string,
@@ -61,31 +94,6 @@ export async function retrieve(
   const results = await (signal
     ? service.client.search.knowledge({ query, knowledge_ids: knowledgeIds }, { signal })
     : service.client.search.knowledge({ query, knowledge_ids: knowledgeIds }));
-  const documents = new Map<string, Promise<DocumentArtifact>>();
-  const loadDocument = (knowledgeId: string) => {
-    let document = documents.get(knowledgeId);
-    if (!document) {
-      document = getDocumentArtifact(knowledgeId, service, signal);
-      documents.set(knowledgeId, document);
-    }
-    return document;
-  };
-  const chunks: RetrievedChunk[] = [];
-  for (const result of results) {
-    if (!allowedIds.has(result.knowledge_id)) continue;
-    try {
-      const [source, chunk] = await Promise.all([
-        loadDocument(result.knowledge_id),
-        signal
-          ? service.client.knowledge.getChunk(result.id, { signal })
-          : service.client.knowledge.getChunk(result.id),
-      ]);
-      const evidence = locateEvidence(source.document, source.markdown, chunk, result);
-      if (evidence) chunks.push(evidence);
-    } catch {
-      // A single unavailable or non-citable result must not discard later evidence.
-    }
-    if (chunks.length === limit) break;
-  }
-  return chunks;
+  const chunks = await resolveRetrievedChunks(results, allowedIds, service, signal);
+  return chunks.filter((chunk): chunk is RetrievedChunk => chunk !== undefined).slice(0, limit);
 }

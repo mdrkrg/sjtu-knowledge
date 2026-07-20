@@ -1,9 +1,14 @@
 import { readFileSync, rmSync } from "node:fs";
+import type {
+  SearchResult,
+  StatelessChatEvent,
+  StatelessChatInput,
+} from "@sjtu-knowledge/weknora-sdk";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CardService } from "./cards/service";
-import { retrieve } from "./chat/retrieval";
-import { type ChatProvider, ChatService } from "./chat/service";
+import { resolveRetrievedChunks, retrieve } from "./chat/retrieval";
+import { ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
 import { getDocument } from "./documents/catalog";
 import { SessionService } from "./sessions/service";
@@ -15,8 +20,6 @@ let path = "";
 afterEach(() => {
   closeDatabase();
   if (path) rmSync(path, { force: true });
-  delete process.env.OPENAI_API_KEY;
-  delete process.env.OPENAI_MODEL;
   delete process.env.WEKNORA_BASE_URL;
   delete process.env.WEKNORA_API_KEY;
 });
@@ -348,6 +351,59 @@ describe("server domain", () => {
     ]);
     expect(search).toHaveBeenCalledWith({ query: "question", knowledge_ids: ["knowledge-1"] });
   });
+  it("preserves positional holes while resolving stateless references", async () => {
+    const markdown = "# Heading\nUnique evidence.\nRepeated\n# Other\nRepeated";
+    const service = {
+      client: {
+        knowledge: {
+          get: vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" }),
+          getArtifact: vi.fn((_: string, type: string) =>
+            Promise.resolve({
+              knowledge_id: "knowledge-1",
+              content: type === "markdown" ? markdown : "{}",
+            }),
+          ),
+          getChunk: vi.fn((id: string) => {
+            if (id === "missing") return Promise.reject(new Error("missing chunk"));
+            return Promise.resolve(
+              id === "chunk-1"
+                ? { content: "Unique evidence.", start_at: 10, end_at: 26 }
+                : { content: "Repeated", start_at: 27, end_at: 35 },
+            );
+          }),
+        },
+      },
+    };
+    const results = [
+      { id: "outside", knowledge_id: "other", score: 1 },
+      { id: "chunk-2", knowledge_id: "knowledge-1", score: 0.9 },
+      { id: "missing", knowledge_id: "knowledge-1", score: 0.8 },
+      { id: "chunk-1", knowledge_id: "knowledge-1", score: 0.7 },
+    ] as never;
+
+    await expect(
+      resolveRetrievedChunks(results, new Set(["knowledge-1"]), service as never),
+    ).resolves.toEqual([
+      undefined,
+      {
+        documentId: "knowledge-1",
+        sectionId: "knowledge-1-0",
+        text: "Repeated",
+        start: 27,
+        end: 35,
+        score: 0.9,
+      },
+      undefined,
+      {
+        documentId: "knowledge-1",
+        sectionId: "knowledge-1-0",
+        text: "Unique evidence.",
+        start: 10,
+        end: 26,
+        score: 0.7,
+      },
+    ]);
+  });
   it("persists session lifecycle and cascades messages", () => {
     useDatabase();
     const service = new SessionService();
@@ -371,19 +427,20 @@ describe("server domain", () => {
     expect(events[1].data.code).toBe("configuration_error");
     expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
   });
-  it("does not call the provider when no citable evidence exists", async () => {
+  it("does not call stateless chat when no enabled knowledge exists", async () => {
     useDatabase();
-    process.env.OPENAI_API_KEY = "fake";
-    process.env.OPENAI_MODEL = "fake";
     const sessions = new SessionService();
     const session = sessions.create(10000, "A", "blank");
-    const create = vi.fn();
+    const stateless = vi.fn();
+    const service = {
+      listKnowledgeFiles: vi.fn().mockResolvedValue([]),
+      client: { chat: { stateless } },
+    };
     const events = [];
-    for await (const event of new ChatService(
-      sessions,
-      { chat: { completions: { create } } } as never,
-      async () => [],
-    ).streamAnswer(session.id, "unknown"))
+    for await (const event of new ChatService(sessions, service as never).streamAnswer(
+      session.id,
+      "unknown",
+    ))
       events.push(event);
     expect(events).toMatchObject([
       { name: "start" },
@@ -392,43 +449,47 @@ describe("server domain", () => {
         data: { code: "no_retrieval_results", detail: "未检索到可引用的相关资料。" },
       },
     ]);
-    expect(create).not.toHaveBeenCalled();
+    expect(stateless).not.toHaveBeenCalled();
     expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
   });
-  it("rejects an empty provider stream without persisting an assistant", async () => {
+  it("rejects an empty stateless final answer without persisting an assistant", async () => {
     useDatabase();
-    process.env.OPENAI_API_KEY = "fake";
-    process.env.OPENAI_MODEL = "fake";
     const sessions = new SessionService();
     const session = sessions.create(10000, "A", "blank");
-    const provider: ChatProvider = {
-      chat: {
-        completions: {
-          create: (async (options: { stream: boolean }) => {
-            if (!options.stream) return { choices: [{ message: { content: null } }] };
-            return {
-              async *[Symbol.asyncIterator]() {},
-            };
-          }) as ChatProvider["chat"]["completions"]["create"],
+    const service = {
+      listKnowledgeFiles: vi
+        .fn()
+        .mockResolvedValue([
+          { id: "zookeeper", parseStatus: "completed", enableStatus: "enabled" },
+        ]),
+      client: {
+        knowledge: {
+          get: vi.fn().mockResolvedValue({ id: "zookeeper", title: "ZooKeeper" }),
+          getArtifact: vi.fn().mockResolvedValue(undefined),
+          getChunk: vi.fn(),
+        },
+        chat: {
+          stateless: vi.fn().mockResolvedValue({
+            requestId: "req",
+            async *[Symbol.asyncIterator]() {
+              yield { type: "agent_query", data: { request_id: "req", query: "ZooKeeper" } };
+              yield { type: "final_answer", data: { content: "", done: true, references: [] } };
+            },
+            stop: vi.fn().mockResolvedValue(undefined),
+          }),
         },
       },
     };
     const events = [];
-    for await (const event of new ChatService(sessions, provider, async () => [
-      {
-        documentId: "zookeeper",
-        sectionId: "zookeeper-0",
-        text: "ZooKeeper coordinates systems.",
-        start: 0,
-        end: 31,
-        score: 1,
-      },
-    ]).streamAnswer(session.id, "ZooKeeper"))
+    for await (const event of new ChatService(sessions, service as never).streamAnswer(
+      session.id,
+      "ZooKeeper",
+    ))
       events.push(event);
-    expect(events).toMatchObject([
-      { name: "start" },
-      { name: "error", data: { code: "empty_answer", detail: "回答服务未返回内容，请重试。" } },
-    ]);
+    expect(events.at(-1)).toMatchObject({
+      name: "error",
+      data: { code: "empty_answer", detail: "回答服务未返回内容，请重试。" },
+    });
     expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
   });
   it("parses legal citations and rejects invalid ids", () => {
@@ -452,43 +513,243 @@ describe("server domain", () => {
     });
     expect(() => new ChatService().parseAnswer('Wrong<cite id="0"/>', chunks)).toThrow();
     expect(() => new ChatService().parseAnswer('Wrong<cite id="2"/>', chunks)).toThrow();
+    expect(() => new ChatService().parseAnswer('Wrong<cite id="1">', chunks)).toThrow();
   });
-  it("streams a fake provider response", async () => {
-    useDatabase();
-    process.env.OPENAI_API_KEY = "fake";
-    process.env.OPENAI_MODEL = "fake";
-    const sessions = new SessionService();
-    const session = sessions.create(10000, "A", "blank");
-    const provider: ChatProvider = {
-      chat: {
-        completions: {
-          create: (async (options: { stream: boolean }) => {
-            if (!options.stream)
-              return { choices: [{ message: { content: "ZooKeeper 协调机制" } }] };
-            return {
-              async *[Symbol.asyncIterator]() {
-                yield {
-                  choices: [{ delta: { content: 'ZooKeeper coordinates systems.<cite id="1"/>' } }],
-                };
-              },
-            };
-          }) as ChatProvider["chat"]["completions"]["create"],
-        },
-      },
-    };
-    const events = [];
-    for await (const event of new ChatService(sessions, provider, async () => [
+  it("preserves resolved terminal evidence when the answer omits citation tags", () => {
+    const chunks = [
       {
         documentId: "zookeeper",
         sectionId: "zookeeper-abstract",
-        text: "ZooKeeper coordinates systems.",
-        start: 0,
-        end: 31,
+        text: "First evidence.",
+        start: 10,
+        end: 25,
         score: 1,
       },
-    ]).streamAnswer(session.id, "ZooKeeper"))
-      events.push(event);
-    expect(events.map((event) => event.name)).toEqual(["start", "title", "delta", "complete"]);
+      undefined,
+      {
+        documentId: "zookeeper",
+        sectionId: "zookeeper-results",
+        text: "Third evidence.",
+        start: 30,
+        end: 45,
+        score: 0.8,
+      },
+    ];
+    const parsed = new ChatService().parseAnswer("Answer without citation tags.", chunks);
+    expect(parsed.references.map((reference) => reference.ordinal)).toEqual([1, 3]);
+    expect(parsed.parts).toEqual([
+      {
+        type: "claim",
+        text: "Answer without citation tags.",
+        reference_ids: parsed.references.map((reference) => reference.id),
+      },
+    ]);
+    expect(parsed.references.map((reference) => reference.evidence.text)).toEqual([
+      "First evidence.",
+      "Third evidence.",
+    ]);
+  });
+  it("streams stateless deltas and maps terminal references positionally", async () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const session = sessions.create(10000, "A", "blank");
+    sessions.addMessage(session.id, "assistant", [{ type: "text", text: "Earlier answer" }], []);
+    const markdown = "# Abstract\nZooKeeper coordinates systems.";
+    const sourceContent = "ZooKeeper coordinates systems.";
+    const sourceStart = markdown.indexOf(sourceContent);
+    const reference = (id: string): SearchResult =>
+      ({
+        id,
+        content: sourceContent,
+        knowledge_id: "zookeeper",
+        score: 1,
+      }) as SearchResult;
+    const events: StatelessChatEvent[] = [
+      { type: "agent_query", data: { request_id: "req-1", query: "ZooKeeper" } },
+      { type: "answer", data: { delta: "ZooKeeper coordinates systems." } },
+      {
+        type: "final_answer",
+        data: {
+          content: 'ZooKeeper coordinates systems.<cite id="2"/>',
+          done: true,
+          references: [reference("missing"), reference("chunk-1")],
+        },
+      },
+      {
+        type: "complete",
+        data: {
+          request_id: "req-1",
+          model_id: "model",
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          elapsed_ms: 1,
+        },
+      },
+    ];
+    let capturedInput: StatelessChatInput | undefined;
+    const stop = vi.fn().mockResolvedValue(undefined);
+    const service = {
+      listKnowledgeFiles: vi.fn().mockResolvedValue([
+        {
+          id: "zookeeper",
+          knowledgeBaseId: "kb-zookeeper",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+        },
+        {
+          id: "disabled",
+          knowledgeBaseId: "kb-zookeeper",
+          parseStatus: "completed",
+          enableStatus: "disabled",
+        },
+      ]),
+      client: {
+        knowledge: {
+          get: vi.fn().mockResolvedValue({ id: "zookeeper", title: "ZooKeeper" }),
+          getArtifact: vi.fn((_: string, type: string) =>
+            Promise.resolve(
+              type === "markdown" ? { knowledge_id: "zookeeper", content: markdown } : undefined,
+            ),
+          ),
+          getChunk: vi.fn((id: string) =>
+            id === "missing"
+              ? Promise.reject(new Error("chunk unavailable"))
+              : Promise.resolve({
+                  content: sourceContent,
+                  start_at: sourceStart,
+                  end_at: sourceStart + sourceContent.length,
+                }),
+          ),
+        },
+        chat: {
+          stateless: vi.fn(
+            async (input: StatelessChatInput, options?: { signal?: AbortSignal }) => {
+              capturedInput = input;
+              expect(options?.signal).toBeUndefined();
+              return {
+                requestId: "req-1",
+                async *[Symbol.asyncIterator]() {
+                  yield* events;
+                },
+                stop,
+              };
+            },
+          ),
+        },
+      },
+    };
+    const output = [];
+    for await (const event of new ChatService(sessions, service as never).streamAnswer(
+      session.id,
+      "ZooKeeper",
+    ))
+      output.push(event);
+    expect(capturedInput).toEqual({
+      query: "ZooKeeper",
+      knowledge_base_ids: ["kb-zookeeper"],
+      knowledge_ids: ["zookeeper"],
+      history: [{ role: "assistant", content: "Earlier answer" }],
+      system_prompt:
+        'Every factual sentence must end with one or more exact <cite id="N"/> tags. N is the 1-based position in final_answer.references. No other cite syntax is allowed. When retrieval is insufficient, say so without inventing a citation.',
+    });
+    expect(output.map((event) => event.name)).toEqual(["start", "title", "delta", "complete"]);
+    expect(output.find((event) => event.name === "title")?.data.title).toBe("ZooKeeper");
+    expect(output.find((event) => event.name === "delta")?.data.text).toBe(
+      "ZooKeeper coordinates systems.",
+    );
+    const saved = sessions.get(session.id).messages.at(-1);
+    expect(saved?.role).toBe("assistant");
+    expect(saved?.parts).toEqual([
+      {
+        type: "claim",
+        text: "ZooKeeper coordinates systems.",
+        reference_ids: [expect.any(String)],
+      },
+    ]);
+    expect(saved?.references[0]).toMatchObject({
+      ordinal: 2,
+      document_id: "zookeeper",
+      section_id: "zookeeper-0",
+      evidence: { start: 11, end: 41, text: sourceContent },
+    });
+    expect(
+      markdown.slice(saved?.references[0]?.evidence.start, saved?.references[0]?.evidence.end),
+    ).toBe(sourceContent);
+    expect(stop).not.toHaveBeenCalled();
+  });
+  it("maps stateless in-stream failures to provider errors", async () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const session = sessions.create(10000, "A", "blank");
+    const service = {
+      listKnowledgeFiles: vi
+        .fn()
+        .mockResolvedValue([
+          { id: "zookeeper", parseStatus: "completed", enableStatus: "enabled" },
+        ]),
+      client: {
+        chat: {
+          stateless: vi.fn().mockResolvedValue({
+            requestId: "req",
+            async *[Symbol.asyncIterator]() {
+              yield { type: "agent_query", data: { request_id: "req", query: "ZooKeeper" } };
+              yield {
+                type: "error",
+                data: { code: "upstream", message: "upstream failed", request_id: "req" },
+              };
+            },
+            stop: vi.fn().mockResolvedValue(undefined),
+          }),
+        },
+      },
+    };
+    const output = [];
+    for await (const event of new ChatService(sessions, service as never).streamAnswer(
+      session.id,
+      "ZooKeeper",
+    ))
+      output.push(event);
+    expect(output.at(-1)).toMatchObject({
+      name: "error",
+      data: { code: "provider_error", detail: "Weknora stateless chat failed: upstream failed" },
+    });
+    expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
+  });
+  it("stops a stateless request once after aborting after agent_query", async () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const session = sessions.create(10000, "A", "blank");
+    const controller = new AbortController();
+    const stop = vi.fn().mockRejectedValue(new Error("stop unavailable"));
+    const service = {
+      listKnowledgeFiles: vi
+        .fn()
+        .mockResolvedValue([
+          { id: "zookeeper", parseStatus: "completed", enableStatus: "enabled" },
+        ]),
+      client: {
+        chat: {
+          stateless: vi.fn().mockResolvedValue({
+            requestId: "req",
+            async *[Symbol.asyncIterator]() {
+              yield { type: "agent_query", data: { request_id: "req", query: "ZooKeeper" } };
+              controller.abort();
+              yield { type: "answer", data: { delta: "ignored" } };
+            },
+            stop,
+          }),
+        },
+      },
+    };
+    const output = [];
+    for await (const event of new ChatService(sessions, service as never).streamAnswer(
+      session.id,
+      "ZooKeeper",
+      controller.signal,
+    ))
+      output.push(event);
+    expect(stop).toHaveBeenCalledOnce();
+    expect(output.map((event) => event.name)).toEqual(["start", "title"]);
+    expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
   });
   it("migrates legacy sessions and messages with enforced foreign keys", () => {
     path = `/tmp/sjtu-migration-${crypto.randomUUID()}.db`;
