@@ -440,6 +440,13 @@ export class WeKnoraSession {
 
 > **原因**：这些端点本身用于鉴权状态管理或凭据变更。若它们的 401 触发刷新 + 重放，会导致语义矛盾（如 `/auth/validate` 401 表示 token 已失效，但刷新后重放会掩盖该结果；`/auth/switch-tenant` 401 后刷新可能使 `tenant_id` 回退至 `last_active_tenant_id`，见 §3.2 注）。
 
+### 6.2 `login` / `logout` 状态管理
+
+`WeKnoraSession` 的 `login` 与 `logout` 方法在调用 `AuthApi` 之后负责更新本地 `tokenStore` 与 `tenantStore`：
+
+- **`login(input)`**：成功时 `tokenStore.setTokens(token, refresh_token)`。**不写 `tenantStore`**——新 JWT 的 `tenant_id` claim 已是权威值，`tenantStore` 返回 `null` 时后端按 §5 回退到该 claim（见 §5 `tenantProvider.getTenantId()` 说明）。
+- **`logout()`**：`tokenStore.clear()` **且** `tenantStore.setTenantId(null)`。后端撤销该用户所有会话（§3.4），本地需同时清除租户选择，防止跨用户复用同一 `tenantStore` 实例时残留的 `X-Tenant-ID` 覆盖下一个登录用户的 JWT `tenant_id`。
+
 ## 7. 租户上下文
 
 `tenantProvider` 独立建模，不复用 `organizationId`：
