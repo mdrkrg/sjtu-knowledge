@@ -130,6 +130,7 @@ export function createWorkspaceController(
 ): WorkspaceController {
   const [state, setState] = createStore(seed);
   const requests = new Map<string, Promise<boolean>>();
+  let streamingMessageSequence = 0;
   const index = (id: string) => state.workspaces.findIndex((workspace) => workspace.id === id);
   const activeWorkspace = createMemo(() =>
     state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId),
@@ -505,6 +506,7 @@ export function createWorkspaceController(
         );
       };
       let started = false;
+      const streamingMessageId = `streaming-${sessionId}-${++streamingMessageSequence}`;
       let completed = false;
       updateSession((item) => ({
         ...item,
@@ -536,17 +538,56 @@ export function createWorkspaceController(
               );
             },
             title: ({ title }) => updateSession((item) => ({ ...item, title })),
-            delta: () => undefined,
+            delta: ({ text }) => {
+              updateSession((item) => {
+                const streamingMessage = item.messages.find(
+                  (message) => message.id === streamingMessageId,
+                );
+                if (!streamingMessage) {
+                  return {
+                    ...item,
+                    messages: [
+                      ...item.messages,
+                      {
+                        id: streamingMessageId,
+                        role: "assistant" as const,
+                        content: [{ type: "text" as const, text }],
+                      },
+                    ],
+                  };
+                }
+                return {
+                  ...item,
+                  messages: item.messages.map((message) =>
+                    message.id === streamingMessageId
+                      ? {
+                          ...message,
+                          content: [
+                            {
+                              type: "text" as const,
+                              text: message.content.map((part) => part.text).join("") + text,
+                            },
+                          ],
+                        }
+                      : message,
+                  ),
+                };
+              });
+            },
             complete: (response) => {
               completed = true;
-              updateSession((item) =>
-                item.messages.some((message) => message.id === response.id)
-                  ? item
-                  : {
-                      ...item,
-                      messages: [...item.messages, mapMessage(workspaceId, response)],
-                    },
-              );
+              updateSession((item) => {
+                const hasResponse = item.messages.some((message) => message.id === response.id);
+                const messages = item.messages.filter(
+                  (message) => message.id !== streamingMessageId,
+                );
+                return {
+                  ...item,
+                  messages: hasResponse
+                    ? messages
+                    : [...messages, mapMessage(workspaceId, response)],
+                };
+              });
             },
             error: ({ detail }) => {
               throw new Error(detail);

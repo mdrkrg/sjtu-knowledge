@@ -226,6 +226,7 @@ describe("WorkspacePage", () => {
   });
   it("renders streamed messages and title without switching sessions", async () => {
     const fetchMock = mockFetch();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const request =
         input instanceof Request
@@ -247,19 +248,18 @@ describe("WorkspacePage", () => {
           },
         ]);
       if (url.pathname === "/api/sessions/session/messages") {
-        const stream = new ReadableStream({
+        const stream = new ReadableStream<Uint8Array>({
           start(controller) {
+            streamController = controller;
             controller.enqueue(
               new TextEncoder().encode(
                 [
                   'event: start\ndata: {"message_id":"user-message"}\n\n',
                   'event: title\ndata: {"title":"Generated title"}\n\n',
                   'event: delta\ndata: {"text":"partial"}\n\n',
-                  'event: complete\ndata: {"id":"assistant-message","role":"assistant","parts":[{"type":"text","text":"Terminal answer"}],"references":[]}\n\n',
                 ].join(""),
               ),
             );
-            controller.close();
           },
         });
         return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
@@ -308,6 +308,15 @@ describe("WorkspacePage", () => {
       )
       .find((request) => request.url.includes("/api/sessions/session/messages"));
     await expect(streamRequest?.clone().json()).resolves.toEqual({ message: "ZooKeeper?" });
+
+    await screen.findByText("partial");
+    expect(screen.queryByText("Terminal answer")).toBeNull();
+    streamController?.enqueue(
+      new TextEncoder().encode(
+        'event: complete\ndata: {"id":"assistant-message","role":"assistant","parts":[{"type":"text","text":"Terminal answer"}],"references":[]}\n\n',
+      ),
+    );
+    streamController?.close();
 
     await screen.findByText("ZooKeeper?");
     await screen.findByText("Terminal answer");

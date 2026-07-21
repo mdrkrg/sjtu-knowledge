@@ -242,6 +242,18 @@ describe("workspace controller", () => {
 
     handlers?.start({ message_id: "user-message" });
     handlers?.title({ title: "Generated title" });
+    handlers?.delta({ text: "Par" });
+    expect(controller.activeSession()?.messages).toContainEqual({
+      id: "streaming-session-1",
+      role: "assistant",
+      content: [{ type: "text", text: "Par" }],
+    });
+    handlers?.delta({ text: "tial" });
+    expect(controller.activeSession()?.messages).toContainEqual({
+      id: "streaming-session-1",
+      role: "assistant",
+      content: [{ type: "text", text: "Partial" }],
+    });
     handlers?.complete({
       id: "assistant-message",
       role: "assistant",
