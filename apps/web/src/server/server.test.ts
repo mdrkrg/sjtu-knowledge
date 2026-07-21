@@ -1,4 +1,4 @@
-import { readFileSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import type {
   SearchResult,
   StatelessChatEvent,
@@ -14,8 +14,6 @@ import { getDocument } from "./documents/catalog";
 import { SessionService } from "./sessions/service";
 import { createWeKnoraService, getConfiguredWeKnoraService } from "./weknora/client";
 
-import { WorkspaceService } from "./workspaces/service";
-
 let path = "";
 afterEach(() => {
   closeDatabase();
@@ -29,7 +27,7 @@ const useDatabase = (): void => {
   process.env.DATABASE_PATH = path;
   const { sqlite } = getDatabase();
   sqlite.exec(
-    "CREATE TABLE workspaces (id integer primary key, name text not null, description text not null default '', status text not null default 'active', created_at text not null, updated_at text not null); CREATE TABLE mock_users (id text primary key, username text not null unique, email text not null unique, avatar text, home_tenant_id integer not null); CREATE TABLE organizations (id text primary key, tenant_id integer not null unique references workspaces(id) on delete cascade, name text not null, description text not null default '', owner_id text not null references mock_users(id), created_at text not null, updated_at text not null); CREATE TABLE organization_members (id text primary key, organization_id text not null references organizations(id) on delete cascade, user_id text not null references mock_users(id), role text not null, joined_at text not null, unique(organization_id,user_id)); CREATE TABLE workspace_knowledge_bases (id text primary key, tenant_id integer not null references workspaces(id) on delete cascade, name text not null, created_at text not null, updated_at text not null); CREATE TABLE knowledge_base_shares (id text primary key, knowledge_base_id text not null references workspace_knowledge_bases(id) on delete cascade, organization_id text not null references organizations(id) on delete cascade, permission text not null, created_at text not null, unique(knowledge_base_id,organization_id)); CREATE TABLE chat_sessions (id text primary key, workspace_id integer not null references workspaces(id) on delete cascade, title text not null, workflow_id text not null, auto_title_pending integer not null default false, created_at text not null, updated_at text not null); CREATE TABLE chat_messages (id text primary key, session_id text not null references chat_sessions(id) on delete cascade, role text not null, parts_json text not null, references_json text not null, created_at text not null); CREATE INDEX ix_chat_messages_session_created ON chat_messages(session_id, created_at); CREATE TABLE workspace_cards (id text primary key, workspace_id integer not null references workspaces(id) on delete cascade, content text not null, position integer not null, created_at text not null, updated_at text not null); CREATE UNIQUE INDEX ux_workspace_cards_workspace_position ON workspace_cards(workspace_id, position); INSERT INTO workspaces VALUES (10000, 'Test', '', 'active', 'now', 'now'); INSERT INTO mock_users VALUES ('mock-user-owner', 'owner', 'owner@example.com', NULL, 10000); INSERT INTO mock_users VALUES ('mock-user-alice', 'alice', 'alice@example.com', NULL, 20001); INSERT INTO mock_users VALUES ('mock-user-bob', 'bob', 'bob@example.com', NULL, 20002); INSERT INTO organizations VALUES ('org-10000', 10000, 'Test', '', 'mock-user-owner', 'now', 'now'); INSERT INTO organization_members VALUES ('owner-member', 'org-10000', 'mock-user-owner', 'owner', 'now'); INSERT INTO workspace_knowledge_bases VALUES ('kb-10000', 10000, 'Test', 'now', 'now');",
+    "CREATE TABLE chat_sessions (id text primary key, workspace_id integer not null, title text not null, workflow_id text not null, auto_title_pending integer not null default false, created_at text not null, updated_at text not null); CREATE INDEX ix_chat_sessions_workspace_updated ON chat_sessions(workspace_id, updated_at); CREATE TABLE chat_messages (id text primary key, session_id text not null references chat_sessions(id) on delete cascade, role text not null, parts_json text not null, references_json text not null, created_at text not null); CREATE INDEX ix_chat_messages_session_created ON chat_messages(session_id, created_at); CREATE TABLE workspace_cards (id text primary key, workspace_id integer not null, content text not null, position integer not null, created_at text not null, updated_at text not null); CREATE UNIQUE INDEX ux_workspace_cards_workspace_position ON workspace_cards(workspace_id, position);",
   );
 };
 
@@ -953,48 +951,56 @@ describe("server domain", () => {
     expect(output.map((event) => event.name)).toEqual(["start", "title"]);
     expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
   });
-  it("migrates legacy sessions and messages with enforced foreign keys", () => {
+  it("initializes the clean three-table migration baseline", () => {
     path = `/tmp/sjtu-migration-${crypto.randomUUID()}.db`;
     const sqlite = new Database(path);
     sqlite.pragma("foreign_keys = ON");
-    sqlite.exec(readFileSync("drizzle/0000_young_donald_blake.sql", "utf8"));
-    sqlite.exec(
-      "INSERT INTO chat_sessions VALUES ('legacy-session', 'Legacy', 'blank', '2025-01-01T00:00:00.000Z', '2025-01-02T00:00:00.000Z'); INSERT INTO chat_messages VALUES ('legacy-message', 'legacy-session', 'user', '[{\"type\":\"text\",\"text\":\"preserved\"}]', '[]', '2025-01-01T00:01:00.000Z');",
-    );
-    for (const migration of [
-      "0001_motionless_red_hulk.sql",
-      "0002_awesome_captain_cross.sql",
-      "0003_workspace_tenant_mock.sql",
-    ])
-      for (const statement of readFileSync(`drizzle/${migration}`, "utf8").split(
-        "--> statement-breakpoint",
-      ))
-        sqlite.exec(statement);
+    const migrations = readdirSync("drizzle").filter((file) => /^\d{4}_.+\.sql$/.test(file));
+    expect(migrations).toHaveLength(1);
+    sqlite.exec(readFileSync(`drizzle/${migrations[0]}`, "utf8"));
     expect(
-      sqlite.prepare("SELECT * FROM chat_sessions WHERE id = 'legacy-session'").get(),
-    ).toMatchObject({
-      id: "legacy-session",
-      workspace_id: 10000,
-      created_at: "2025-01-01T00:00:00.000Z",
-      updated_at: "2025-01-02T00:00:00.000Z",
+      sqlite
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '__drizzle%' ORDER BY name",
+        )
+        .all(),
+    ).toEqual([{ name: "chat_messages" }, { name: "chat_sessions" }, { name: "workspace_cards" }]);
+    expect(sqlite.prepare("PRAGMA foreign_key_list(chat_sessions)").all()).toEqual([]);
+    expect(sqlite.prepare("PRAGMA foreign_key_list(workspace_cards)").all()).toEqual([]);
+    expect(sqlite.prepare("PRAGMA foreign_key_list(chat_messages)").all()).toMatchObject([
+      { table: "chat_sessions", from: "session_id", to: "id", on_delete: "CASCADE" },
+    ]);
+    sqlite.exec(
+      "INSERT INTO chat_sessions VALUES ('one', 10000, 'One', 'blank', 0, 'now', 'now'); INSERT INTO chat_sessions VALUES ('two', 10001, 'Two', 'blank', 0, 'now', 'now'); INSERT INTO chat_messages VALUES ('message', 'one', 'user', '[]', '[]', 'now'); INSERT INTO workspace_cards VALUES ('card-one', 10000, 'One', 0, 'now', 'now'); INSERT INTO workspace_cards VALUES ('card-two', 10001, 'Two', 0, 'now', 'now');",
+    );
+    expect(() =>
+      sqlite.exec(
+        "INSERT INTO workspace_cards VALUES ('duplicate', 10000, 'Duplicate', 0, 'now', 'now')",
+      ),
+    ).toThrow();
+    sqlite.exec("DELETE FROM chat_sessions WHERE id = 'one'");
+    expect(sqlite.prepare("SELECT count(*) AS count FROM chat_messages").get()).toEqual({
+      count: 0,
     });
     expect(
       sqlite
-        .prepare("SELECT auto_title_pending FROM chat_sessions WHERE id = 'legacy-session'")
+        .prepare("SELECT count(*) AS count FROM workspace_cards WHERE workspace_id = 10001")
         .get(),
-    ).toEqual({ auto_title_pending: 0 });
-    expect(
-      sqlite.prepare("SELECT * FROM chat_messages WHERE id = 'legacy-message'").get(),
-    ).toMatchObject({
-      id: "legacy-message",
-      session_id: "legacy-session",
-      parts_json: '[{"type":"text","text":"preserved"}]',
-    });
+    ).toEqual({ count: 1 });
     expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-    expect(sqlite.prepare("SELECT id, tenant_id FROM organizations").get()).toEqual({
-      id: "org-10000",
-      tenant_id: 10000,
-    });
+    const snapshot = JSON.parse(readFileSync("drizzle/meta/0000_snapshot.json", "utf8")) as {
+      tables: object;
+    };
+    const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
+      entries: { idx: number; tag: string }[];
+    };
+    expect(Object.keys(snapshot.tables).sort()).toEqual([
+      "chat_messages",
+      "chat_sessions",
+      "workspace_cards",
+    ]);
+    expect(journal.entries).toHaveLength(1);
+    expect(journal.entries[0]).toMatchObject({ idx: 0, tag: migrations[0]?.replace(/\.sql$/, "") });
     sqlite.close();
   });
   it("forks ordered messages independently and rolls back a failed copy", () => {
@@ -1024,58 +1030,21 @@ describe("server domain", () => {
     expect(() => sessions.fork(source.id)).toThrow("copy failed");
     expect(sessions.list(Number(source.workspace_id))).toHaveLength(2);
   });
-  it("isolates cards, validates complete reorderings, and cascades workspace deletion", () => {
+  it("isolates cards and validates complete reorderings by external tenant ID", () => {
     useDatabase();
-    const workspaces = new WorkspaceService();
     const cards = new CardService();
     const sessions = new SessionService();
     const first = 10000;
-    const second = workspaces.create("Second").id;
+    const second = 10001;
     const a = cards.create(first, "A");
     const b = cards.create(first, "B");
     const foreign = cards.create(second, "Foreign");
     expect(cards.list(second).map((item) => item.id)).toEqual([foreign.id]);
     expect(() => cards.reorder(first, [b.id])).toThrow("Invalid card order");
     expect(() => cards.reorder(first, [a.id, foreign.id])).toThrow("Invalid card order");
-    expect(cards.list(first).map((item) => item.id)).toEqual([a.id, b.id]);
     expect(cards.reorder(first, [b.id, a.id]).map((item) => item.id)).toEqual([b.id, a.id]);
-    sessions.create(first, "Cascade", "blank");
-    workspaces.delete(first);
-    const { sqlite } = getDatabase();
-    expect(sqlite.prepare("SELECT count(*) AS count FROM chat_sessions").get()).toEqual({
-      count: 0,
-    });
-    expect(sqlite.prepare("SELECT count(*) AS count FROM workspace_cards").get()).toEqual({
-      count: 1,
-    });
-    expect(() => workspaces.delete(second)).toThrow("Cannot delete the last workspace");
-  });
-  it("creates tenant collaboration data and cascades every dependent record", () => {
-    useDatabase();
-    const workspaces = new WorkspaceService();
-    const tenant = workspaces.create("Tenant", "Description", "mock-user-owner");
-    expect(tenant).toMatchObject({
-      id: expect.any(Number),
-      status: "active",
-      description: "Description",
-    });
-    const { sqlite } = getDatabase();
-    expect(
-      sqlite.prepare("SELECT id FROM organizations WHERE tenant_id = ?").get(tenant.id),
-    ).toEqual({ id: `org-${tenant.id}` });
-    expect(
-      sqlite.prepare("SELECT id FROM workspace_knowledge_bases WHERE tenant_id = ?").get(tenant.id),
-    ).toEqual({ id: `kb-${tenant.id}` });
-    workspaces.delete(tenant.id, "mock-user-owner");
-    expect(
-      sqlite
-        .prepare("SELECT count(*) AS count FROM organizations WHERE tenant_id = ?")
-        .get(tenant.id),
-    ).toEqual({ count: 0 });
-    expect(
-      sqlite
-        .prepare("SELECT count(*) AS count FROM workspace_knowledge_bases WHERE tenant_id = ?")
-        .get(tenant.id),
-    ).toEqual({ count: 0 });
+    const session = sessions.create(first, "Isolated", "blank");
+    expect(sessions.list(second)).toEqual([]);
+    expect(sessions.get(session.id).workspace_id).toBe(String(first));
   });
 });

@@ -5,29 +5,8 @@
     {
       "idx": 0,
       "version": "6",
-      "when": 1784000231770,
-      "tag": "0000_young_donald_blake",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "6",
-      "when": 1784103961122,
-      "tag": "0001_motionless_red_hulk",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1784168851884,
-      "tag": "0002_awesome_captain_cross",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "6",
-      "when": 1784250220266,
-      "tag": "0003_workspace_tenant_mock",
+      "when": 1784629700274,
+      "tag": "0000_productive_silk_fever",
       "breakpoints": true
     }
   ]
