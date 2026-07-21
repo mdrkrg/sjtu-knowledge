@@ -1,6 +1,8 @@
 import { BookOpen, RefreshCw } from "lucide-solid";
 import type { JSX } from "solid-js";
+import { Show } from "solid-js";
 import { Button } from "@/components/ui";
+import type { WorkspaceUser } from "@/shared/contracts";
 
 interface WorkspaceShellProps {
   header: JSX.Element;
@@ -10,6 +12,8 @@ interface WorkspaceShellProps {
   syncStatus: "idle" | "syncing";
   syncLabel: string;
   onSync(): void;
+  user: WorkspaceUser | null;
+  canCreateWorkspace: boolean;
 }
 
 export function WorkspaceShell(props: WorkspaceShellProps) {
@@ -25,6 +29,35 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
           </div>
         </div>
         <div class="workspace-topbar-actions">
+          <Show when={props.user}>
+            {(user) => (
+              <div class="workspace-account-summary">
+                <Show
+                  when={user().avatar}
+                  fallback={
+                    <span class="workspace-avatar">
+                      {user().username.slice(0, 2).toUpperCase()}
+                    </span>
+                  }
+                >
+                  <img class="workspace-avatar" src={user().avatar} alt="" />
+                </Show>
+                <span>
+                  {user().username}
+                  <small>{user().email}</small>
+                </span>
+                <Show when={user().isSystemAdmin}>
+                  <span class="workspace-status">系统管理员</span>
+                </Show>
+                <Show when={user().canAccessAllWorkspaces}>
+                  <span class="workspace-status">可访问全部工作区</span>
+                </Show>
+                <Show when={props.canCreateWorkspace}>
+                  <span class="workspace-status">可创建工作区</span>
+                </Show>
+              </div>
+            )}
+          </Show>
           <span class="workspace-connection-status">{props.syncLabel}</span>
           <Button
             variant="outline"

@@ -1,10 +1,11 @@
+import type { KnowledgeBaseSummary, WorkspaceUser } from "@/shared/contracts";
+
 export type WorkspaceId = string;
 export type SessionId = string;
 export type MessageId = string;
 export type ReferenceId = string;
 export type FileId = string;
 export type UploadId = string;
-
 export type SidebarView = "files" | "sessions";
 export type RightPaneView = "evidence" | "board";
 export type WorkflowId = "blank" | "quiz" | "cheatsheet" | "crash-course";
@@ -16,7 +17,6 @@ export interface EvidenceSpan {
   end: number;
   text: string;
 }
-
 export interface ChatReference {
   id: ReferenceId;
   ordinal: number;
@@ -24,18 +24,15 @@ export interface ChatReference {
   sectionId: string;
   evidence: EvidenceSpan;
 }
-
 export type MessagePart =
   | { type: "text"; text: string }
   | { type: "claim"; text: string; referenceIds: ReferenceId[] };
-
 export interface ChatMessage {
   id: MessageId;
   role: "user" | "assistant";
   content: MessagePart[];
   references?: ChatReference[];
 }
-
 export interface Session {
   id: SessionId;
   workspaceId: WorkspaceId;
@@ -46,9 +43,6 @@ export interface Session {
   responseStatus: "idle" | "responding";
   responseError: string | null;
 }
-
-import type { KnowledgeBaseSummary } from "@/shared/contracts";
-
 export interface FileAsset {
   id: FileId;
   name: string;
@@ -62,11 +56,8 @@ export interface FileAsset {
   knowledgeBaseId: string;
   backendDocumentId?: string;
   documentLoadStatus?: "loading" | "loaded" | "failed";
-  document?: {
-    sections: { id: string; heading: string; level: number; markdown: string }[];
-  };
+  document?: { sections: { id: string; heading: string; level: number; markdown: string }[] };
 }
-
 export interface UploadItem {
   id: UploadId;
   workspaceId: WorkspaceId;
@@ -77,27 +68,24 @@ export interface UploadItem {
   progress: number;
   metadata: { title: string; summary: string; tags: string[]; category: string; path: string };
 }
-
 export type UploadMetadataPatch = Partial<UploadItem["metadata"]>;
-
 export interface WorkspaceCard {
   id: string;
   workspaceId: WorkspaceId;
   content: string;
   position: number;
 }
-
 export interface Workspace {
   id: WorkspaceId;
   name: string;
-  description?: string;
-  status?: "active";
-  organizationId?: string;
-  myRole?: "owner" | "editor" | "viewer";
-  defaultKnowledgeBaseId?: string;
-  members?: import("@/shared/contracts").OrganizationMember[];
-  memberStatus?: "idle" | "loading" | "error";
-  memberError?: string | null;
+  description: string;
+  status: string;
+  role: string;
+  business: string;
+  storageQuota: number;
+  storageUsed: number;
+  createdAt: string;
+  updatedAt: string;
   files: FileAsset[];
   knowledgeBases: KnowledgeBaseSummary[];
   fileStatus: "loading" | "idle" | "error";
@@ -113,10 +101,14 @@ export interface Workspace {
   syncStatus: "idle" | "syncing";
   lastSyncedLabel: string;
 }
-
 export interface WorkspaceState {
+  user: WorkspaceUser | null;
+  tenantRequired: boolean;
+  canCreateWorkspace: boolean;
+  workspaceStatus: "loading" | "idle" | "switching" | "error";
+  workspaceError: string | null;
   workspaces: Workspace[];
-  activeWorkspaceId: WorkspaceId;
+  activeWorkspaceId: WorkspaceId | null;
   sidebarView: SidebarView;
   rightPaneView: RightPaneView;
   selectedFileId: FileId | null;

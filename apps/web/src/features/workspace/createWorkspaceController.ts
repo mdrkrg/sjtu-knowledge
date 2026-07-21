@@ -1,34 +1,14 @@
 import { createMemo } from "solid-js";
 import { createStore } from "solid-js/store";
+import type { KnowledgeCatalog, WorkspaceBootstrap, WorkspaceRecord } from "@/shared/contracts";
 import type {
-  KnowledgeCatalog,
-  MockUserSummary,
-  SharePermission,
-  WorkspaceRecord,
-} from "@/shared/contracts";
-import type {
-  ChatResponse,
   DocumentResponse,
   SessionDetail,
   SessionSummary,
   StreamHandlers,
   WorkspaceCard as WorkspaceCardContract,
 } from "./api";
-import {
-  createSession as createBackendSession,
-  createCard,
-  deleteSession as deleteBackendSession,
-  fetchDocument,
-  fetchSession,
-  forkSession as forkBackendSession,
-  listCards,
-  listDocuments,
-  listSessions,
-  renameSession as renameBackendSession,
-  reorderCards as reorderBackendCards,
-  streamChat,
-} from "./api";
-import { createMockWorkspaceState } from "./mock-data";
+import * as backend from "./api";
 import type {
   FileId,
   RightPaneView,
@@ -37,73 +17,60 @@ import type {
   UploadId,
   UploadMetadataPatch,
   WorkflowId,
+  Workspace,
   WorkspaceId,
   WorkspaceState,
 } from "./model";
-import { createMockWorkspaceGateway, type WorkspaceGateway } from "./tenantGateway";
+
 export interface WorkspaceApiClient {
-  fetchDocument(documentId: string): Promise<DocumentResponse>;
-  listDocuments?(): Promise<KnowledgeCatalog>;
-  listSessions?(workspaceId: string): Promise<SessionSummary[]>;
-  createSession?(request: {
+  fetchWorkspaceBootstrap(): Promise<WorkspaceBootstrap>;
+  switchWorkspace(workspaceId: string): Promise<WorkspaceRecord>;
+  fetchDocument(workspaceId: string, documentId: string): Promise<DocumentResponse>;
+  listDocuments(workspaceId: string): Promise<KnowledgeCatalog>;
+  listSessions(workspaceId: string): Promise<SessionSummary[]>;
+  createSession(request: {
     workspace_id: string;
     title?: string;
     workflow_id?: WorkflowId;
   }): Promise<SessionDetail>;
-  forkSession?(sessionId: string): Promise<SessionDetail>;
-  fetchSession?(sessionId: string): Promise<SessionDetail>;
-  renameSession?(sessionId: string, title: string): Promise<SessionSummary>;
-  deleteSession?(sessionId: string): Promise<void>;
-  listCards?(workspaceId: string): Promise<WorkspaceCardContract[]>;
-  createCard?(workspaceId: string, content: string): Promise<WorkspaceCardContract>;
-  reorderCards?(workspaceId: string, cardIds: string[]): Promise<WorkspaceCardContract[]>;
-  streamChat?(
+  forkSession(sessionId: string): Promise<SessionDetail>;
+  fetchSession(sessionId: string): Promise<SessionDetail>;
+  renameSession(sessionId: string, title: string): Promise<SessionSummary>;
+  deleteSession(sessionId: string): Promise<void>;
+  listCards(workspaceId: string): Promise<WorkspaceCardContract[]>;
+  createCard(workspaceId: string, content: string): Promise<WorkspaceCardContract>;
+  reorderCards(workspaceId: string, cardIds: string[]): Promise<WorkspaceCardContract[]>;
+  streamChat(
     sessionId: string,
     request: { message: string },
     handlers: StreamHandlers,
     signal?: AbortSignal,
   ): Promise<void>;
 }
-
-type TimerHandle = number | NodeJS.Timeout;
-
 export interface WorkspaceController {
   readonly state: WorkspaceState;
-  readonly activeWorkspace: () => WorkspaceState["workspaces"][number] | undefined;
-  readonly activeSession: () =>
-    | WorkspaceState["workspaces"][number]["sessions"][number]
-    | undefined;
-  selectWorkspace(id: WorkspaceId): boolean;
-  createWorkspace(
-    name: string,
-  ): Promise<
-    | { status: "created"; id: WorkspaceId }
-    | { status: "empty-name" | "duplicate-name" | "name-too-long" }
-  >;
-  renameWorkspace(
-    id: WorkspaceId,
-    name: string,
-  ): Promise<"renamed" | "empty-name" | "duplicate-name" | "name-too-long" | "not-found">;
-  deleteWorkspace(id: WorkspaceId): Promise<"deleted" | "last-workspace" | "not-found">;
-  selectSession(id: SessionId): Promise<boolean>;
+  readonly activeWorkspace: () => Workspace | undefined;
+  readonly activeSession: () => Workspace["sessions"][number] | undefined;
   initializeSessions(): Promise<void>;
+  selectWorkspace(id: WorkspaceId): Promise<boolean>;
   refreshFiles(): Promise<boolean>;
   loadCards(workspaceId?: WorkspaceId): Promise<boolean>;
+  selectSession(id: SessionId): Promise<boolean>;
   createSession(workflowId: WorkflowId): Promise<SessionId | null>;
   forkSession(id: SessionId): Promise<SessionId | null>;
-  createCardFromSelection(content: string): Promise<string | null>;
-  reorderCards(cardIds: string[]): Promise<boolean>;
   renameSession(
     id: SessionId,
     title: string,
   ): Promise<"renamed" | "empty-name" | "name-too-long" | "not-found">;
   deleteSession(id: SessionId): Promise<boolean>;
+  createCardFromSelection(content: string): Promise<string | null>;
+  reorderCards(cardIds: string[]): Promise<boolean>;
   setSidebarView(view: SidebarView): void;
   setRightPaneView(view: RightPaneView): void;
   setDraft(text: string): void;
   selectFile(fileId: FileId): Promise<boolean>;
-  documentStatus(fileId: FileId): "idle" | "loading" | "loaded" | "failed";
   loadDocument(fileId: FileId): Promise<boolean>;
+  documentStatus(fileId: FileId): "idle" | "loading" | "loaded" | "failed";
   sendMessage(): Promise<boolean>;
   activateReference(messageId: string, referenceId: string): boolean;
   clearActiveReference(): void;
@@ -116,91 +83,63 @@ export interface WorkspaceController {
   approveUpload(id: UploadId): FileId | null;
   retryFile(fileId: FileId): boolean;
   syncWorkspace(): boolean;
-  dispose(): void;
-  searchWorkspaceUsers(query: string): Promise<MockUserSummary[]>;
-  loadWorkspaceMembers(): Promise<boolean>;
-  grantWorkspaceAccess(userId: string, permission: SharePermission): Promise<boolean>;
-  updateWorkspaceAccess(userId: string, permission: SharePermission): Promise<boolean>;
-  removeWorkspaceAccess(userId: string): Promise<boolean>;
   canManageWorkspace(): boolean;
   canWriteWorkspace(): boolean;
+  dispose(): void;
 }
-
-const supportedExtensions = new Set(["pdf", "ppt", "pptx", "doc", "docx", "md"]);
 const labels: Record<WorkflowId, string> = {
   blank: "新对话",
   quiz: "Quiz 生成",
   cheatsheet: "Cheatsheet",
   "crash-course": "速通计划",
 };
-
+const emptyWorkspace = (record: WorkspaceRecord): Workspace => ({
+  ...record,
+  files: [],
+  knowledgeBases: [],
+  fileStatus: "loading",
+  fileError: null,
+  sessions: [],
+  activeSessionId: null,
+  sessionStatus: "loading",
+  sessionError: null,
+  cards: [],
+  cardStatus: "idle",
+  cardError: null,
+  uploads: [],
+  syncStatus: "idle",
+  lastSyncedLabel: "未同步",
+});
+const initialState = (): WorkspaceState => ({
+  user: null,
+  tenantRequired: false,
+  canCreateWorkspace: false,
+  workspaceStatus: "loading",
+  workspaceError: null,
+  workspaces: [],
+  activeWorkspaceId: "",
+  sidebarView: "files",
+  rightPaneView: "evidence",
+  selectedFileId: null,
+  activeReference: null,
+});
 export function createWorkspaceController(
-  seed = createMockWorkspaceState(),
-  client: WorkspaceApiClient = {
-    fetchDocument,
-    listDocuments,
-    listSessions,
-    createSession: createBackendSession,
-    forkSession: forkBackendSession,
-    fetchSession,
-    renameSession: renameBackendSession,
-    deleteSession: deleteBackendSession,
-    listCards,
-    createCard,
-    reorderCards: reorderBackendCards,
-    streamChat,
-  },
-  workspaceGateway: WorkspaceGateway = createMockWorkspaceGateway(),
+  seed = initialState(),
+  client: WorkspaceApiClient = backend,
 ): WorkspaceController {
   const [state, setState] = createStore(seed);
-  let messageCounter =
-    state.workspaces
-      .flatMap((workspace) => workspace.sessions)
-      .flatMap((session) => session.messages).length + 1;
-  let uploadCounter = 1;
-  let fileCounter = state.workspaces.flatMap((workspace) => workspace.files).length + 1;
-  const documentRequests = new Map<FileId, Promise<boolean>>();
-  const documentStatus = (fileId: FileId) => {
-    const file = activeWorkspace()?.files.find((item) => item.id === fileId);
-    if (file?.document?.sections.length) return "loaded";
-    return file?.documentLoadStatus ?? "idle";
-  };
-  const mapResponse = (response: ChatResponse, workspaceId: string) => {
-    const workspace = state.workspaces.find((item) => item.id === workspaceId);
-    if (!workspace || response.role !== "assistant") return undefined;
-    const references = response.references.map((reference) => {
-      if (!workspace.files.some((item) => item.backendDocumentId === reference.document_id))
-        return undefined;
-      const file = workspace.files.find((item) => item.backendDocumentId === reference.document_id);
-      return file
-        ? {
-            id: reference.id,
-            ordinal: reference.ordinal,
-            fileId: file.id,
-            sectionId: reference.section_id,
-            evidence: reference.evidence,
-          }
-        : undefined;
-    });
-    if (references.some((reference) => !reference)) return undefined;
-    const knownReferenceIds = new Set(references.map((reference) => reference?.id));
-    if (
-      response.parts.some(
-        (part) =>
-          part.type === "claim" && part.reference_ids.some((id) => !knownReferenceIds.has(id)),
-      )
-    )
-      return undefined;
-    return {
-      references: references as NonNullable<(typeof references)[number]>[],
-      content: response.parts.map((part) =>
-        part.type === "text"
-          ? { type: "text" as const, text: part.text }
-          : { type: "claim" as const, text: part.text, referenceIds: part.reference_ids },
-      ),
-    };
-  };
-  const mapSession = (detail: SessionDetail, workspace: WorkspaceState["workspaces"][number]) => ({
+  const requests = new Map<string, Promise<boolean>>();
+  const index = (id: string) => state.workspaces.findIndex((workspace) => workspace.id === id);
+  const activeWorkspace = createMemo(() =>
+    state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId),
+  );
+  const activeSession = createMemo(() =>
+    activeWorkspace()?.sessions.find(
+      (session) => session.id === activeWorkspace()?.activeSessionId,
+    ),
+  );
+  const canWrite = () => ["owner", "editor"].includes(activeWorkspace()?.role ?? "");
+  const mapSession = (detail: SessionDetail) => ({
     id: detail.id,
     workspaceId: detail.workspace_id,
     title: detail.title,
@@ -208,915 +147,69 @@ export function createWorkspaceController(
     draft: "",
     responseStatus: "idle" as const,
     responseError: null,
-    messages: detail.messages.map((message) => {
-      const mapped = mapResponse(
-        { id: message.id, role: "assistant", parts: message.parts, references: message.references },
-        workspace.id,
-      );
-      return message.role === "user"
-        ? {
-            id: message.id,
-            role: "user" as const,
-            content: message.parts.map((part) => ({ type: "text" as const, text: part.text })),
-          }
-        : {
-            id: message.id,
-            role: "assistant" as const,
-            content: mapped?.content ?? [],
-            references: mapped?.references,
-          };
-    }),
-  });
-  const mapCard = (item: WorkspaceCardContract) => ({
-    id: item.id,
-    workspaceId: item.workspace_id,
-    content: item.content,
-    position: item.position,
-  });
-  const timers = new Map<string, TimerHandle>();
-  const activeWorkspace = createMemo(() =>
-    state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId),
-  );
-  const activeSession = createMemo(() => {
-    const workspace = activeWorkspace();
-    return workspace?.sessions.find((session) => session.id === workspace.activeSessionId);
-  });
-  const key = (...parts: string[]) => parts.join(":");
-  const clearTimer = (...parts: string[]) => {
-    const timerKey = key(...parts);
-    const timer = timers.get(timerKey);
-    if (timer) clearTimeout(timer);
-    timers.delete(timerKey);
-  };
-  const workspaceIndex = (id: WorkspaceId) =>
-    state.workspaces.findIndex((workspace) => workspace.id === id);
-  const activeIndexes = () => {
-    const wi = workspaceIndex(state.activeWorkspaceId);
-    if (wi < 0) return undefined;
-    const si = state.workspaces[wi].sessions.findIndex(
-      (session) => session.id === state.workspaces[wi].activeSessionId,
-    );
-    return si < 0 ? undefined : { wi, si };
-  };
-  const normalized = (value: string) => value.trim();
-  const validName = (value: string, max: number) =>
-    Array.from(normalized(value)).length <= max ? normalized(value) : undefined;
-  const workspaceRecord = (workspace: WorkspaceState["workspaces"][number]): WorkspaceRecord => ({
-    id: workspace.id,
-    name: workspace.name,
-    description: workspace.description ?? "",
-    status: workspace.status ?? "active",
-    created_at: "",
-    updated_at: "",
-    organizationId: `org-${workspace.id}`,
-    myRole: workspace.myRole ?? "owner",
-    defaultKnowledgeBaseId: `kb-${workspace.id}`,
-  });
-  const emptyWorkspace = (
-    remote: WorkspaceRecord,
-    lastSyncedLabel: string,
-    template = state.workspaces[0],
-  ) => ({
-    id: remote.id,
-    name: remote.name,
-    description: remote.description,
-    status: remote.status,
-    organizationId: remote.organizationId,
-    myRole: remote.myRole,
-    defaultKnowledgeBaseId: remote.defaultKnowledgeBaseId,
-    members: [],
-    memberStatus: "idle" as const,
-    memberError: null,
-    files: template.files,
-    knowledgeBases: template.knowledgeBases,
-    fileStatus: "loading" as const,
-    fileError: null,
-    sessions: [],
-    activeSessionId: null,
-    sessionStatus: "loading" as const,
-    sessionError: null,
-    cards: [],
-    cardStatus: "idle" as const,
-    cardError: null,
-    uploads: [],
-    syncStatus: "idle" as const,
-    lastSyncedLabel,
-  });
-
-  const controller: WorkspaceController = {
-    get state() {
-      return state;
-    },
-    activeWorkspace,
-    initializeSessions,
-    refreshFiles,
-    loadCards,
-    activeSession,
-    selectWorkspace(id) {
-      if (workspaceIndex(id) < 0) return false;
-      setState("activeWorkspaceId", id);
-      setState("activeReference", null);
-      void loadCards(id);
-      if (!state.selectedFileId) {
-        const first = activeWorkspace()?.files.find((file) => file.status === "ready");
-        if (first) void controller.selectFile(first.id);
-      }
-      return true;
-    },
-    async createWorkspace(name) {
-      const value = validName(name, 60);
-      if (value === "") return { status: "empty-name" as const };
-      if (!value) return { status: "name-too-long" as const };
-      try {
-        const remote = await workspaceGateway.create({ name: value });
-        setState("workspaces", state.workspaces.length, emptyWorkspace(remote, "刚刚创建"));
-        setState("activeWorkspaceId", remote.id);
-        return { status: "created" as const, id: remote.id };
-      } catch (error) {
-        return {
-          status:
-            error instanceof Error && error.message.includes("exists")
-              ? ("duplicate-name" as const)
-              : ("name-too-long" as const),
-        };
-      }
-    },
-    async renameWorkspace(id, name) {
-      const wi = workspaceIndex(id);
-      const value = validName(name, 60);
-      if (wi < 0 || !controller.canManageWorkspace()) return "not-found";
-      if (value === "") return "empty-name";
-      if (!value) return "name-too-long";
-      try {
-        const remote = await workspaceGateway.update(id, { name: value });
-        setState("workspaces", wi, "name", remote.name);
-        setState("workspaces", wi, "description", remote.description);
-        return "renamed";
-      } catch {
-        return "not-found";
-      }
-    },
-    async deleteWorkspace(id) {
-      const wi = workspaceIndex(id);
-      if (wi < 0 || !controller.canManageWorkspace()) return "not-found";
-      try {
-        await workspaceGateway.delete(id);
-        setState("workspaces", (items) => items.filter((item) => item.id !== id));
-        if (state.activeWorkspaceId === id)
-          setState("activeWorkspaceId", state.workspaces[0]?.id ?? "");
-        return "deleted";
-      } catch (error) {
-        return error instanceof Error && error.message.includes("last workspace")
-          ? "last-workspace"
-          : "not-found";
-      }
-    },
-    async selectSession(id) {
-      const wi = workspaceIndex(state.activeWorkspaceId);
-      const si =
-        wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((session) => session.id === id);
-      if (si < 0 || !client.fetchSession) return false;
-      const previous = state.workspaces[wi].activeSessionId;
-      setState("workspaces", wi, "activeSessionId", id);
-      setState("workspaces", wi, "sessionStatus", "loading");
-      setState("workspaces", wi, "sessionError", null);
-      setState("activeReference", null);
-      try {
-        const detail = await client.fetchSession(id);
-        if (state.workspaces[wi]?.activeSessionId !== id) return false;
-        setState("workspaces", wi, "sessions", si, (session) => ({
-          ...session,
-          ...mapSession(detail, state.workspaces[wi]),
-        }));
-        setState("workspaces", wi, "sessionStatus", "idle");
-        return true;
-      } catch (error) {
-        setState("workspaces", wi, "activeSessionId", previous);
-        setState("workspaces", wi, "sessionStatus", "error");
-        setState(
-          "workspaces",
-          wi,
-          "sessionError",
-          error instanceof Error ? error.message : "加载会话失败。",
-        );
-        return false;
-      }
-    },
-    async createSession(workflowId) {
-      const workspace = activeWorkspace();
-      if (!workspace || !controller.canWriteWorkspace() || !client.createSession) return null;
-      try {
-        const detail = await client.createSession({
-          workspace_id: workspace.id,
-          title: labels[workflowId],
-          workflow_id: workflowId,
-        });
-        const wi = workspaceIndex(workspace.id);
-        if (wi < 0) return null;
-        setState("workspaces", wi, "sessions", (items) => [
-          ...items,
-          mapSession(detail, state.workspaces[wi]),
-        ]);
-        setState("workspaces", wi, "activeSessionId", detail.id);
-        setState("activeReference", null);
-        return detail.id;
-      } catch (error) {
-        const wi = workspaceIndex(workspace.id);
-        if (wi >= 0)
-          setState(
-            "workspaces",
-            wi,
-            "sessionError",
-            error instanceof Error ? error.message : "创建会话失败。",
-          );
-        return null;
-      }
-    },
-    async forkSession(id) {
-      const workspace = activeWorkspace();
-      const session = workspace?.sessions.find((item) => item.id === id);
-      if (!controller.canWriteWorkspace()) return null;
-      if (
-        !workspace ||
-        !session ||
-        workspace.sessionStatus === "loading" ||
-        session.responseStatus === "responding" ||
-        !client.forkSession
-      )
-        return null;
-      try {
-        const detail = await client.forkSession(id);
-        const wi = workspaceIndex(workspace.id);
-        if (wi < 0 || detail.workspace_id !== workspace.id) return null;
-        setState("workspaces", wi, "sessions", (items) => [
-          ...items,
-          mapSession(detail, state.workspaces[wi]),
-        ]);
-        setState("workspaces", wi, "activeSessionId", detail.id);
-        setState("activeReference", null);
-        return detail.id;
-      } catch (error) {
-        const wi = workspaceIndex(workspace.id);
-        if (wi >= 0)
-          setState(
-            "workspaces",
-            wi,
-            "sessionError",
-            error instanceof Error ? error.message : "Fork 会话失败。",
-          );
-        return null;
-      }
-    },
-    async createCardFromSelection(content) {
-      const workspace = activeWorkspace();
-      const value = content.trim();
-      if (
-        !workspace ||
-        !controller.canWriteWorkspace() ||
-        !value ||
-        Array.from(value).length > 5000 ||
-        !client.createCard
-      )
-        return null;
-      try {
-        const card = await client.createCard(workspace.id, value);
-        const wi = workspaceIndex(workspace.id);
-        if (wi < 0 || card.workspace_id !== workspace.id) return null;
-        setState("workspaces", wi, "cards", (items) => [...items, mapCard(card)]);
-        setState("rightPaneView", "board");
-        return card.id;
-      } catch {
-        return null;
-      }
-    },
-    async reorderCards(cardIds) {
-      const workspace = activeWorkspace();
-      if (
-        !workspace ||
-        !controller.canWriteWorkspace() ||
-        !client.reorderCards ||
-        workspace.cardStatus === "saving"
-      )
-        return false;
-      const known = new Set(workspace.cards.map((card) => card.id));
-      if (
-        cardIds.length !== workspace.cards.length ||
-        new Set(cardIds).size !== cardIds.length ||
-        cardIds.some((id) => !known.has(id))
-      )
-        return false;
-      const wi = workspaceIndex(workspace.id);
-      const original = [...workspace.cards];
-      const cardsById = new Map(original.map((card) => [card.id, card]));
-      const optimistic = cardIds.flatMap((id) => {
-        const card = cardsById.get(id);
-        return card ? [card] : [];
-      });
-      setState("workspaces", wi, "cards", optimistic);
-      setState("workspaces", wi, "cardStatus", "saving");
-      setState("workspaces", wi, "cardError", null);
-      try {
-        const cards = await client.reorderCards(workspace.id, cardIds);
-        if (
-          cards.length !== cardIds.length ||
-          new Set(cards.map((card) => card.id)).size !== cardIds.length ||
-          cards.some((card) => card.workspace_id !== workspace.id || !known.has(card.id))
-        )
-          throw new Error("Invalid card order response");
-        if (workspaceIndex(workspace.id) >= 0) {
-          setState("workspaces", wi, "cards", cards.map(mapCard));
-          setState("workspaces", wi, "cardStatus", "idle");
-        }
-        return true;
-      } catch (error) {
-        if (workspaceIndex(workspace.id) >= 0) {
-          setState("workspaces", wi, "cards", original);
-          setState("workspaces", wi, "cardStatus", "error");
-          setState(
-            "workspaces",
-            wi,
-            "cardError",
-            error instanceof Error ? error.message : "排序卡片失败。",
-          );
-        }
-        return false;
-      }
-    },
-    async renameSession(id, title) {
-      const value = validName(title, 80);
-      if (value === "") return "empty-name";
-      if (!value) return "name-too-long";
-      const wi = workspaceIndex(state.activeWorkspaceId);
-      const si =
-        wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((session) => session.id === id);
-      if (si < 0 || !controller.canWriteWorkspace() || !client.renameSession) return "not-found";
-      try {
-        const summary = await client.renameSession(id, value);
-        setState("workspaces", wi, "sessions", si, "title", summary.title);
-        return "renamed";
-      } catch {
-        return "not-found";
-      }
-    },
-    async deleteSession(id) {
-      const wi = workspaceIndex(state.activeWorkspaceId);
-      const si =
-        wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((session) => session.id === id);
-      if (si < 0 || !controller.canWriteWorkspace() || !client.deleteSession) return false;
-      const workspace = state.workspaces[wi];
-      try {
-        await client.deleteSession(id);
-        const next = workspace.sessions[si + 1] ?? workspace.sessions[si - 1];
-        setState("workspaces", wi, "sessions", (items) =>
-          items.filter((session) => session.id !== id),
-        );
-        if (workspace.activeSessionId === id) {
-          if (next) await controller.selectSession(next.id);
-          else await controller.createSession("blank");
-        }
-        if (state.activeReference?.sessionId === id) setState("activeReference", null);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    setSidebarView(view) {
-      setState("sidebarView", view);
-    },
-    setRightPaneView(view) {
-      setState("rightPaneView", view);
-    },
-    setDraft(text) {
-      const indexes = activeIndexes();
-      if (indexes) setState("workspaces", indexes.wi, "sessions", indexes.si, "draft", text);
-    },
-    documentStatus,
-    async selectFile(fileId) {
-      const workspace = activeWorkspace();
-      const file = workspace?.files.find((item) => item.id === fileId);
-      if (!file?.backendDocumentId) return false;
-      setState("activeReference", null);
-      setState("selectedFileId", fileId);
-      setState("rightPaneView", "evidence");
-      return controller.loadDocument(fileId);
-    },
-    loadDocument(fileId) {
-      const existing = documentRequests.get(fileId);
-      if (existing) return existing;
-      const workspace = activeWorkspace();
-      const wi = workspace ? workspaceIndex(workspace.id) : -1;
-      const file =
-        wi < 0 ? undefined : state.workspaces[wi].files.find((item) => item.id === fileId);
-      if (!file?.backendDocumentId) return Promise.resolve(false);
-      if (file.document?.sections.length) return Promise.resolve(true);
-      setState(
-        "workspaces",
-        wi,
-        "files",
-        (item) => item.id === fileId,
-        "documentLoadStatus",
-        "loading",
-      );
-      const request = client
-        .fetchDocument(file.backendDocumentId)
-        .then((document: DocumentResponse) => {
-          const currentWi = workspaceIndex(workspace?.id ?? "");
-          const currentFi =
-            currentWi < 0
-              ? -1
-              : state.workspaces[currentWi].files.findIndex((item) => item.id === fileId);
-          if (currentFi < 0) return false;
-          setState("workspaces", currentWi, "files", currentFi, {
-            document: { sections: document.sections },
-            documentLoadStatus: "loaded",
-          });
-          return true;
+    messages: detail.messages.map((message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.parts.map((part) =>
+        part.type === "text"
+          ? { type: "text" as const, text: part.text }
+          : { type: "claim" as const, text: part.text, referenceIds: part.reference_ids },
+      ),
+      references: message.references
+        .map((reference) => {
+          const fileId = state.workspaces
+            .find((workspace) => workspace.id === detail.workspace_id)
+            ?.files.find((file) => file.backendDocumentId === reference.document_id)?.id;
+          return fileId
+            ? {
+                id: reference.id,
+                ordinal: reference.ordinal,
+                fileId,
+                sectionId: reference.section_id,
+                evidence: reference.evidence,
+              }
+            : undefined;
         })
-        .catch(() => {
-          const currentWi = workspaceIndex(workspace?.id ?? "");
-          const currentFi =
-            currentWi < 0
-              ? -1
-              : state.workspaces[currentWi].files.findIndex((item) => item.id === fileId);
-          if (currentFi >= 0)
-            setState("workspaces", currentWi, "files", currentFi, "documentLoadStatus", "failed");
-          return false;
-        })
-        .finally(() => documentRequests.delete(fileId));
-      documentRequests.set(fileId, request);
-      return request;
-    },
-    async sendMessage() {
-      const indexes = activeIndexes();
-      if (!indexes || !controller.canWriteWorkspace() || !client.streamChat) return false;
-      const session = state.workspaces[indexes.wi].sessions[indexes.si];
-      const prompt = session.draft.trim();
-      if (!prompt || session.responseStatus === "responding") return false;
-      const workspaceId = state.workspaces[indexes.wi].id;
-      const sessionId = session.id;
-      const temporaryId = `stream-${messageCounter++}`;
-      setState("workspaces", indexes.wi, "sessions", indexes.si, "messages", (messages) => [
-        ...messages,
-        {
-          id: `message-${messageCounter++}`,
-          role: "user" as const,
-          content: [{ type: "text" as const, text: prompt }],
-        },
-        {
-          id: temporaryId,
-          role: "assistant" as const,
-          content: [{ type: "text" as const, text: "" }],
-        },
-      ]);
-      setState("workspaces", indexes.wi, "sessions", indexes.si, "draft", "");
-      setState("workspaces", indexes.wi, "sessions", indexes.si, "responseStatus", "responding");
-      setState("workspaces", indexes.wi, "sessions", indexes.si, "responseError", null);
-      let completed = false;
-      const current = () => {
-        const wi = workspaceIndex(workspaceId);
-        const si =
-          wi < 0 ? -1 : state.workspaces[wi].sessions.findIndex((item) => item.id === sessionId);
-        return wi >= 0 && si >= 0 ? { wi, si } : undefined;
-      };
-      try {
-        await client.streamChat(
-          sessionId,
-          { message: prompt },
-          {
-            start: () => undefined,
-            title: ({ title }) => {
-              const active = current();
-              if (active) setState("workspaces", active.wi, "sessions", active.si, "title", title);
-            },
-            delta: ({ text }) => {
-              const active = current();
-              if (!active) return;
-              setState("workspaces", active.wi, "sessions", active.si, "messages", (messages) =>
-                messages.map((message) =>
-                  message.id === temporaryId
-                    ? {
-                        ...message,
-                        content: [{ type: "text" as const, text: message.content[0]?.text + text }],
-                      }
-                    : message,
-                ),
-              );
-            },
-            complete: (response) => {
-              const active = current();
-              if (!active || response.parts.length === 0) throw new Error("回答数据无效，请重试。");
-              const mapped = mapResponse(response, workspaceId);
-              if (!mapped) throw new Error("回答数据无效，请重试。");
-              completed = true;
-              setState("workspaces", active.wi, "sessions", active.si, "messages", (messages) =>
-                messages.map((message) =>
-                  message.id === temporaryId
-                    ? {
-                        id: response.id,
-                        role: "assistant" as const,
-                        content: mapped.content,
-                        references: mapped.references,
-                      }
-                    : message,
-                ),
-              );
-            },
-            error: ({ detail }) => {
-              throw new Error(detail);
-            },
-          },
-        );
-        const active = current();
-        if (!completed) throw new Error("回答数据无效，请重试。");
-        if (active)
-          setState("workspaces", active.wi, "sessions", active.si, "responseStatus", "idle");
-        return true;
-      } catch (error) {
-        const active = current();
-        if (active) {
-          setState("workspaces", active.wi, "sessions", active.si, "messages", (messages) =>
-            messages.filter((message) => message.id !== temporaryId),
-          );
-          setState("workspaces", active.wi, "sessions", active.si, "responseStatus", "idle");
-          setState(
-            "workspaces",
-            active.wi,
-            "sessions",
-            active.si,
-            "responseError",
-            error instanceof Error ? error.message : "回答生成失败，请重试。",
-          );
-        }
-        return false;
-      }
-    },
-    activateReference(messageId, referenceId) {
-      const workspace = activeWorkspace();
-      const session = activeSession();
-      const message = session?.messages.find(
-        (item) => item.id === messageId && item.role === "assistant",
-      );
-      const reference = message?.references?.find((item) => item.id === referenceId);
-      const valid = reference && workspace?.files.some((file) => file.id === reference.fileId);
-      if (!workspace || !session || !valid) return false;
-      setState("selectedFileId", reference.fileId);
-      setState("rightPaneView", "evidence");
-      setState("activeReference", {
-        workspaceId: workspace.id,
-        sessionId: session.id,
-        messageId,
-        referenceId,
-      });
-      return true;
-    },
-    clearActiveReference() {
-      setState("activeReference", null);
-    },
-    addUploads(files) {
-      const workspace = controller.canWriteWorkspace() ? activeWorkspace() : undefined;
-      if (!workspace)
-        return {
-          accepted: [],
-          rejected: files.map((file) => ({ name: file.name, reason: "unsupported-type" as const })),
-        };
-      const accepted: UploadId[] = [];
-      const rejected: { name: string; reason: "unsupported-type" | "duplicate" }[] = [];
-      const wi = workspaceIndex(workspace.id);
-      for (const file of files) {
-        const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-        if (!supportedExtensions.has(extension)) {
-          rejected.push({ name: file.name, reason: "unsupported-type" });
-          continue;
-        }
-        if (
-          state.workspaces[wi].uploads.some(
-            (upload) =>
-              upload.name === file.name &&
-              upload.sizeBytes === file.size &&
-              upload.status !== "indexed",
-          )
-        ) {
-          rejected.push({ name: file.name, reason: "duplicate" });
-          continue;
-        }
-        const id = `upload-${uploadCounter++}`;
-        const nameWithoutExtension = file.name.replace(/\.[^.]+$/, "");
-        setState("workspaces", wi, "uploads", state.workspaces[wi].uploads.length, {
-          id,
-          workspaceId: workspace.id,
+        .filter((reference): reference is NonNullable<typeof reference> => Boolean(reference)),
+    })),
+  });
+  const loadWorkspaceData = async (workspaceId: string) => {
+    await Promise.all([loadFiles(workspaceId), loadSessions(workspaceId), loadCards(workspaceId)]);
+  };
+  const loadFiles = async (workspaceId: string): Promise<boolean> => {
+    const wi = index(workspaceId);
+    if (wi < 0) return false;
+    setState("workspaces", wi, "fileStatus", "loading");
+    try {
+      const catalog = await client.listDocuments(workspaceId);
+      if (state.activeWorkspaceId !== workspaceId) return false;
+      const kbIds = new Set(catalog.knowledgeBases.map((kb) => kb.id));
+      const files = catalog.files
+        .filter((file) => kbIds.has(file.knowledgeBaseId))
+        .map((file) => ({
+          id: file.id,
+          backendDocumentId: file.id,
           name: file.name,
-          sizeBytes: file.size,
-          mimeType: file.type,
-          status: "processing",
-          progress: 12,
-          metadata: {
-            title: nameWithoutExtension,
-            summary: "",
-            tags: [],
-            category: "Lecture",
-            path: "/SE2303/Week04",
-          },
-        });
-        accepted.push(id);
-        const advance = setTimeout(
-          () =>
-            setState("workspaces", wi, "uploads", (uploads) =>
-              uploads.map((upload) =>
-                upload.id === id && upload.status === "processing"
-                  ? { ...upload, progress: 68 }
-                  : upload,
-              ),
-            ),
-          450,
-        );
-        const complete = setTimeout(() => {
-          timers.delete(key("upload", workspace.id, id));
-          setState("workspaces", wi, "uploads", (uploads) =>
-            uploads.map((upload) =>
-              upload.id === id && upload.status === "processing"
-                ? { ...upload, progress: 100, status: "review" }
-                : upload,
-            ),
-          );
-        }, 900);
-        timers.set(key("upload", workspace.id, id), complete);
-        timers.set(key("upload-step", workspace.id, id), advance);
-      }
-      return { accepted, rejected };
-    },
-    removeUpload(id) {
-      const workspace = activeWorkspace();
-      const upload = workspace?.uploads.find((item) => item.id === id);
-      if (!workspace || !controller.canWriteWorkspace() || !upload || upload.status === "indexed")
-        return false;
-      clearTimer("upload", workspace.id, id);
-      clearTimer("upload-step", workspace.id, id);
-      const wi = workspaceIndex(workspace.id);
-      setState("workspaces", wi, "uploads", (uploads) => uploads.filter((item) => item.id !== id));
-      return true;
-    },
-    updateUploadMetadata(id, patch) {
-      const workspace = activeWorkspace();
-      const wi = workspace && controller.canWriteWorkspace() ? workspaceIndex(workspace.id) : -1;
-      const ui =
-        wi < 0
-          ? -1
-          : state.workspaces[wi].uploads.findIndex(
-              (item) => item.id === id && item.status === "review",
-            );
-      if (ui < 0) return false;
-      setState("workspaces", wi, "uploads", ui, "metadata", (metadata) => ({
-        ...metadata,
-        ...patch,
-      }));
-      return true;
-    },
-    approveUpload(id) {
-      const workspace = activeWorkspace();
-      const wi = workspace && controller.canWriteWorkspace() ? workspaceIndex(workspace.id) : -1;
-      const ui = wi < 0 ? -1 : state.workspaces[wi].uploads.findIndex((item) => item.id === id);
-      const upload = ui >= 0 ? state.workspaces[wi].uploads[ui] : undefined;
-      if (upload?.status !== "review" || !upload.metadata.title.trim()) return null;
-      const fileId = `file-${fileCounter++}`;
-      setState("workspaces", wi, "uploads", ui, "status", "indexed");
-      setState("workspaces", wi, "files", state.workspaces[wi].files.length, {
-        id: fileId,
-        name: upload.name,
-        kind: upload.name.split(".").pop()?.toUpperCase() ?? "FILE",
-        sizeBytes: upload.sizeBytes,
-        category: upload.metadata.category,
-        path: upload.metadata.path,
-        document: { sections: [] },
-        status: "ready",
-        statusDetail: upload.metadata.summary || "已建立索引",
-      });
-      setState("sidebarView", "files");
-      return fileId;
-    },
-    retryFile(fileId) {
-      const workspace = activeWorkspace();
-      const wi = workspace ? workspaceIndex(workspace.id) : -1;
-      const fi =
-        wi < 0
-          ? -1
-          : state.workspaces[wi].files.findIndex(
-              (file) => file.id === fileId && file.status === "failed",
-            );
-      if (fi < 0 || !workspace || !controller.canWriteWorkspace()) return false;
-      setState("workspaces", wi, "files", fi, "status", "processing");
-      const timerKey = key("retry", workspace.id, fileId);
-      timers.set(
-        timerKey,
-        setTimeout(() => {
-          timers.delete(timerKey);
-          const currentWi = workspaceIndex(workspace.id);
-          const currentFi =
-            currentWi < 0
-              ? -1
-              : state.workspaces[currentWi].files.findIndex((file) => file.id === fileId);
-          if (currentFi >= 0) {
-            setState("workspaces", currentWi, "files", currentFi, "status", "ready");
-            setState("workspaces", currentWi, "files", currentFi, "statusDetail", "解析完成");
-          }
-        }, 700),
-      );
-      return true;
-    },
-    syncWorkspace() {
-      const workspace = activeWorkspace();
-      if (!workspace || workspace.syncStatus === "syncing") return false;
-      const wi = workspaceIndex(workspace.id);
-      setState("workspaces", wi, "syncStatus", "syncing");
-      setState("workspaces", wi, "lastSyncedLabel", "正在同步元数据…");
-      const timerKey = key("sync", workspace.id);
-      timers.set(
-        timerKey,
-        setTimeout(() => {
-          timers.delete(timerKey);
-          const current = workspaceIndex(workspace.id);
-          if (current >= 0) {
-            setState("workspaces", current, "syncStatus", "idle");
-            setState("workspaces", current, "lastSyncedLabel", "刚刚同步");
-          }
-        }, 700),
-      );
-      return true;
-    },
-    canManageWorkspace() {
-      return activeWorkspace()?.myRole === "owner";
-    },
-    canWriteWorkspace() {
-      const role = activeWorkspace()?.myRole;
-      return role === "owner" || role === "editor";
-    },
-    async loadWorkspaceMembers() {
-      const workspace = activeWorkspace();
-      if (!workspace) return false;
-      const wi = workspaceIndex(workspace.id);
-      setState("workspaces", wi, "memberStatus", "loading");
-      try {
-        const members = await workspaceGateway.members(workspaceRecord(workspace));
-        setState("workspaces", wi, "members", members);
-        setState("workspaces", wi, "memberStatus", "idle");
-        return true;
-      } catch (error) {
-        setState("workspaces", wi, "memberStatus", "error");
-        setState(
-          "workspaces",
-          wi,
-          "memberError",
-          error instanceof Error ? error.message : "加载成员失败。",
-        );
-        return false;
-      }
-    },
-    async searchWorkspaceUsers(query) {
-      const workspace = activeWorkspace();
-      return workspace && query.trim()
-        ? workspaceGateway.searchUsers(workspaceRecord(workspace), query)
-        : [];
-    },
-    async grantWorkspaceAccess(userId, permission) {
-      const workspace = activeWorkspace();
-      if (workspace?.myRole !== "owner") return false;
-      try {
-        await workspaceGateway.grant(workspaceRecord(workspace), userId, permission);
-        return controller.loadWorkspaceMembers();
-      } catch {
-        return false;
-      }
-    },
-    async updateWorkspaceAccess(userId, permission) {
-      const workspace = activeWorkspace();
-      if (workspace?.myRole !== "owner") return false;
-      try {
-        await workspaceGateway.updateAccess(workspaceRecord(workspace), userId, permission);
-        return controller.loadWorkspaceMembers();
-      } catch {
-        return false;
-      }
-    },
-    async removeWorkspaceAccess(userId) {
-      const workspace = activeWorkspace();
-      if (workspace?.myRole !== "owner") return false;
-      try {
-        await workspaceGateway.remove(workspaceRecord(workspace), userId);
-        return controller.loadWorkspaceMembers();
-      } catch {
-        return false;
-      }
-    },
-    dispose() {
-      for (const timer of timers.values()) clearTimeout(timer);
-      timers.clear();
-      documentRequests.clear();
-    },
-  };
-  async function loadCards(workspaceId = state.activeWorkspaceId): Promise<boolean> {
-    const wi = workspaceIndex(workspaceId);
-    if (wi < 0 || !client.listCards) return false;
-    setState("workspaces", wi, "cardStatus", "loading");
-    try {
-      const cards = await client.listCards(workspaceId);
-      setState("workspaces", wi, "cards", cards.map(mapCard));
-      setState("workspaces", wi, "cardStatus", "idle");
+          kind: file.fileType || "File",
+          sizeBytes: file.sizeBytes,
+          category: "",
+          path: file.filePath,
+          tags: [],
+          status:
+            file.parseStatus === "completed" && file.enableStatus === "enabled"
+              ? ("ready" as const)
+              : file.parseStatus === "failed" || file.parseStatus === "cancelled"
+                ? ("failed" as const)
+                : ("processing" as const),
+          statusDetail: `${file.parseStatus} · ${file.enableStatus}`,
+          knowledgeBaseId: file.knowledgeBaseId,
+        }));
+      setState("workspaces", wi, "knowledgeBases", catalog.knowledgeBases);
+      setState("workspaces", wi, "files", files);
+      setState("workspaces", wi, "fileStatus", "idle");
       return true;
     } catch (error) {
-      setState("workspaces", wi, "cardStatus", "error");
-      setState(
-        "workspaces",
-        wi,
-        "cardError",
-        error instanceof Error ? error.message : "加载卡片失败。",
-      );
-      return false;
-    }
-  }
-  async function initializeSessions(): Promise<void> {
-    try {
-      let remotes = await workspaceGateway.list();
-      if (!remotes.length)
-        remotes = [await workspaceGateway.create({ name: "SE2303-01 软件工程" })];
-      const template = state.workspaces[0];
-      setState(
-        "workspaces",
-        remotes.map((item) => emptyWorkspace(item, "刚刚同步", template)),
-      );
-      const active = remotes.some((item) => item.id === state.activeWorkspaceId)
-        ? state.activeWorkspaceId
-        : remotes[0].id;
-      setState("activeWorkspaceId", active);
-      for (const remote of remotes) {
-        const wi = workspaceIndex(remote.id);
-        const summaries = (await client.listSessions?.(remote.id)) ?? [];
-        const details = await Promise.all(summaries.map((item) => client.fetchSession?.(item.id)));
-        const sessions = details.filter(
-          (item): item is SessionDetail => item !== undefined && item.workspace_id === remote.id,
-        );
-        if (!sessions.length && remote.id === active && client.createSession)
-          sessions.push(
-            await client.createSession({ workspace_id: remote.id, workflow_id: "blank" }),
-          );
-        setState(
-          "workspaces",
-          wi,
-          "sessions",
-          sessions.map((item) => mapSession(item, state.workspaces[wi])),
-        );
-        setState("workspaces", wi, "activeSessionId", sessions[0]?.id ?? null);
-        setState("workspaces", wi, "sessionStatus", "idle");
-        await loadCards(remote.id);
-      }
-      await refreshFiles();
-    } catch (error) {
-      const wi = workspaceIndex(state.activeWorkspaceId);
-      if (wi >= 0) {
-        setState("workspaces", wi, "sessionStatus", "error");
-        setState(
-          "workspaces",
-          wi,
-          "sessionError",
-          error instanceof Error ? error.message : "加载工作区失败。",
-        );
-      }
-    }
-  }
-  async function refreshFiles(): Promise<boolean> {
-    if (!client.listDocuments) return false;
-    for (let wi = 0; wi < state.workspaces.length; wi++)
-      setState("workspaces", wi, "fileStatus", "loading");
-    try {
-      const catalog = await client.listDocuments();
-      const files = catalog.files.map((item) => ({
-        id: item.id,
-        backendDocumentId: item.id,
-        name: item.name,
-        kind: item.fileType || "File",
-        sizeBytes: item.sizeBytes,
-        category: "",
-        path: item.filePath,
-        tags: [],
-        status:
-          item.parseStatus === "completed" && item.enableStatus === "enabled"
-            ? ("ready" as const)
-            : item.parseStatus === "failed" || item.parseStatus === "cancelled"
-              ? ("failed" as const)
-              : ("processing" as const),
-        statusDetail: `${item.parseStatus} · ${item.enableStatus}`,
-        knowledgeBaseId: item.knowledgeBaseId,
-      }));
-      for (let wi = 0; wi < state.workspaces.length; wi++) {
-        setState("workspaces", wi, "knowledgeBases", catalog.knowledgeBases);
-        setState("workspaces", wi, "files", files);
-        setState("workspaces", wi, "fileStatus", "idle");
-      }
-      if (!state.selectedFileId) {
-        const first = files.find((file) => file.status === "ready");
-        if (first) await controller.selectFile(first.id);
-      }
-      return true;
-    } catch (error) {
-      for (let wi = 0; wi < state.workspaces.length; wi++) {
+      if (state.activeWorkspaceId === workspaceId) {
         setState("workspaces", wi, "fileStatus", "error");
         setState(
           "workspaces",
@@ -1127,6 +220,323 @@ export function createWorkspaceController(
       }
       return false;
     }
-  }
+  };
+  const loadSessions = async (workspaceId: string): Promise<boolean> => {
+    const wi = index(workspaceId);
+    if (wi < 0) return false;
+    try {
+      const summaries = await client.listSessions(workspaceId);
+      const details = await Promise.all(summaries.map((item) => client.fetchSession(item.id)));
+      if (state.activeWorkspaceId !== workspaceId) return false;
+      const sessions = details.filter((item) => item.workspace_id === workspaceId).map(mapSession);
+      setState("workspaces", wi, "sessions", sessions);
+      setState("workspaces", wi, "activeSessionId", sessions[0]?.id ?? null);
+      setState("workspaces", wi, "sessionStatus", "idle");
+      return true;
+    } catch (error) {
+      setState("workspaces", wi, "sessionStatus", "error");
+      setState(
+        "workspaces",
+        wi,
+        "sessionError",
+        error instanceof Error ? error.message : "加载会话失败。",
+      );
+      return false;
+    }
+  };
+  const loadCards = async (workspaceId = state.activeWorkspaceId ?? ""): Promise<boolean> => {
+    const wi = index(workspaceId);
+    if (wi < 0) return false;
+    try {
+      const cards = await client.listCards(workspaceId);
+      if (
+        state.activeWorkspaceId === workspaceId &&
+        cards.every((card) => card.workspace_id === workspaceId)
+      ) {
+        setState(
+          "workspaces",
+          wi,
+          "cards",
+          cards.map((card) => ({
+            id: card.id,
+            workspaceId: card.workspace_id,
+            content: card.content,
+            position: card.position,
+          })),
+        );
+        setState("workspaces", wi, "cardStatus", "idle");
+        return true;
+      }
+      return false;
+    } catch {
+      setState("workspaces", wi, "cardStatus", "error");
+      return false;
+    }
+  };
+  const controller: WorkspaceController = {
+    get state() {
+      return state;
+    },
+    activeWorkspace,
+    activeSession,
+    async initializeSessions() {
+      setState("workspaceStatus", "loading");
+      try {
+        const bootstrap = await client.fetchWorkspaceBootstrap();
+        setState("user", bootstrap.user);
+        setState("tenantRequired", bootstrap.tenantRequired);
+        setState("canCreateWorkspace", bootstrap.canCreateWorkspace);
+        setState("workspaces", bootstrap.workspaces.map(emptyWorkspace));
+        const active =
+          bootstrap.activeWorkspaceId && index(bootstrap.activeWorkspaceId) >= 0
+            ? bootstrap.activeWorkspaceId
+            : (bootstrap.workspaces[0]?.id ?? "");
+        setState("activeWorkspaceId", active);
+        setState("workspaceStatus", "idle");
+        if (active) await loadWorkspaceData(active);
+      } catch (error) {
+        setState("workspaceStatus", "error");
+        setState("workspaceError", error instanceof Error ? error.message : "加载工作区失败。");
+      }
+    },
+    async selectWorkspace(id) {
+      if (id === state.activeWorkspaceId || state.workspaceStatus === "switching" || index(id) < 0)
+        return false;
+      setState("workspaceStatus", "switching");
+      setState("workspaceError", null);
+      try {
+        await client.switchWorkspace(id);
+        setState("activeWorkspaceId", id);
+        setState("selectedFileId", null);
+        setState("activeReference", null);
+        const wi = index(id);
+        setState("workspaces", wi, "files", []);
+        setState("workspaces", wi, "knowledgeBases", []);
+        setState("workspaces", wi, "sessions", []);
+        setState("workspaces", wi, "cards", []);
+        setState("workspaceStatus", "idle");
+        await loadWorkspaceData(id);
+        return true;
+      } catch (error) {
+        setState("workspaceStatus", "error");
+        setState("workspaceError", error instanceof Error ? error.message : "切换工作区失败。");
+        return false;
+      }
+    },
+    refreshFiles: () =>
+      state.activeWorkspaceId ? loadFiles(state.activeWorkspaceId) : Promise.resolve(false),
+    loadCards,
+    async selectSession(id) {
+      const workspace = activeWorkspace();
+      const session = workspace?.sessions.find((item) => item.id === id);
+      if (!workspace || !session) return false;
+      const detail = await client.fetchSession(id);
+      if (detail.workspace_id !== workspace.id) return false;
+      setState("workspaces", index(workspace.id), "sessions", (items) =>
+        items.map((item) => (item.id === id ? mapSession(detail) : item)),
+      );
+      setState("workspaces", index(workspace.id), "activeSessionId", id);
+      return true;
+    },
+    async createSession(workflowId) {
+      const workspace = activeWorkspace();
+      if (!workspace || !canWrite()) return null;
+      const detail = await client.createSession({
+        workspace_id: workspace.id,
+        title: labels[workflowId],
+        workflow_id: workflowId,
+      });
+      if (detail.workspace_id !== workspace.id) return null;
+      setState("workspaces", index(workspace.id), "sessions", (items) => [
+        ...items,
+        mapSession(detail),
+      ]);
+      setState("workspaces", index(workspace.id), "activeSessionId", detail.id);
+      return detail.id;
+    },
+    async forkSession(id) {
+      const detail = await client.forkSession(id);
+      if (detail.workspace_id !== state.activeWorkspaceId) return null;
+      setState("workspaces", index(detail.workspace_id), "sessions", (items) => [
+        ...items,
+        mapSession(detail),
+      ]);
+      return detail.id;
+    },
+    async renameSession(id, title) {
+      const workspaceId = state.activeWorkspaceId;
+      if (!workspaceId) return "not-found";
+      if (!title.trim()) return "empty-name";
+      if (title.length > 80) return "name-too-long";
+      try {
+        const result = await client.renameSession(id, title.trim());
+        setState("workspaces", index(workspaceId), "sessions", (items) =>
+          items.map((item) => (item.id === id ? { ...item, title: result.title } : item)),
+        );
+        return "renamed";
+      } catch {
+        return "not-found";
+      }
+    },
+    async deleteSession(id) {
+      const workspaceId = state.activeWorkspaceId;
+      if (!workspaceId) return false;
+      try {
+        await client.deleteSession(id);
+        setState("workspaces", index(workspaceId), "sessions", (items) =>
+          items.filter((item) => item.id !== id),
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async createCardFromSelection(content) {
+      const workspace = activeWorkspace();
+      if (!workspace || !canWrite() || !content.trim()) return null;
+      const card = await client.createCard(workspace.id, content.trim());
+      if (card.workspace_id !== workspace.id) return null;
+      setState("workspaces", index(workspace.id), "cards", (cards) => [
+        ...cards,
+        {
+          id: card.id,
+          workspaceId: card.workspace_id,
+          content: card.content,
+          position: card.position,
+        },
+      ]);
+      return card.id;
+    },
+    async reorderCards(cardIds) {
+      const workspace = activeWorkspace();
+      if (!workspace || !canWrite()) return false;
+      const cards = await client.reorderCards(workspace.id, cardIds);
+      if (cards.some((card) => card.workspace_id !== workspace.id)) return false;
+      setState(
+        "workspaces",
+        index(workspace.id),
+        "cards",
+        cards.map((card) => ({
+          id: card.id,
+          workspaceId: card.workspace_id,
+          content: card.content,
+          position: card.position,
+        })),
+      );
+      return true;
+    },
+    setSidebarView: (view) => setState("sidebarView", view),
+    setRightPaneView: (view) => setState("rightPaneView", view),
+    setDraft: (text) => {
+      const workspace = activeWorkspace();
+      const session = activeSession();
+      if (workspace && session)
+        setState("workspaces", index(workspace.id), "sessions", (items) =>
+          items.map((item) => (item.id === session.id ? { ...item, draft: text } : item)),
+        );
+    },
+    async selectFile(fileId) {
+      setState("selectedFileId", fileId);
+      setState("activeReference", null);
+      return controller.loadDocument(fileId);
+    },
+    documentStatus: (fileId) => {
+      const file = activeWorkspace()?.files.find((item) => item.id === fileId);
+      return file?.document?.sections.length ? "loaded" : (file?.documentLoadStatus ?? "idle");
+    },
+    loadDocument(fileId) {
+      const workspace = activeWorkspace();
+      const file = workspace?.files.find((item) => item.id === fileId);
+      if (!workspace || !file?.backendDocumentId) return Promise.resolve(false);
+      const requestKey = `${workspace.id}:${fileId}`;
+      const existing = requests.get(requestKey);
+      if (existing) return existing;
+      setState("workspaces", index(workspace.id), "files", (items) =>
+        items.map((item) =>
+          item.id === fileId ? { ...item, documentLoadStatus: "loading" as const } : item,
+        ),
+      );
+      const request = client
+        .fetchDocument(workspace.id, file.backendDocumentId)
+        .then(
+          (document) => {
+            if (state.activeWorkspaceId !== workspace.id) return false;
+            setState("workspaces", index(workspace.id), "files", (items) =>
+              items.map((item) =>
+                item.id === fileId
+                  ? {
+                      ...item,
+                      document: { sections: document.sections },
+                      documentLoadStatus: "loaded" as const,
+                    }
+                  : item,
+              ),
+            );
+            return true;
+          },
+          () => false,
+        )
+        .finally(() => requests.delete(requestKey));
+      requests.set(requestKey, request);
+      return request;
+    },
+    async sendMessage() {
+      const session = activeSession();
+      if (!session || !canWrite() || !session.draft.trim()) return false;
+      try {
+        await client.streamChat(
+          session.id,
+          { message: session.draft },
+          {
+            start: () => undefined,
+            title: () => undefined,
+            delta: () => undefined,
+            complete: () => undefined,
+            error: ({ detail }) => {
+              throw new Error(detail);
+            },
+          },
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    activateReference(messageId, referenceId) {
+      const workspace = activeWorkspace();
+      const session = activeSession();
+      const reference = session?.messages
+        .find((message) => message.id === messageId)
+        ?.references?.find((item) => item.id === referenceId);
+      if (
+        !workspace ||
+        !session ||
+        !reference ||
+        !workspace.files.some((file) => file.id === reference.fileId)
+      )
+        return false;
+      setState("selectedFileId", reference.fileId);
+      setState("activeReference", {
+        workspaceId: workspace.id,
+        sessionId: session.id,
+        messageId,
+        referenceId,
+      });
+      return true;
+    },
+    clearActiveReference: () => setState("activeReference", null),
+    addUploads: (files) => ({
+      accepted: [],
+      rejected: files.map((file) => ({ name: file.name, reason: "unsupported-type" as const })),
+    }),
+    removeUpload: () => false,
+    updateUploadMetadata: () => false,
+    approveUpload: () => null,
+    retryFile: () => false,
+    syncWorkspace: () => false,
+    canManageWorkspace: () => activeWorkspace()?.role === "owner",
+    canWriteWorkspace: canWrite,
+    dispose: () => requests.clear(),
+  };
   return controller;
 }

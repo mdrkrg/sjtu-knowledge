@@ -6,7 +6,6 @@ import { ConversationPanel } from "./components/ConversationPanel";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { ManagementDialogs } from "./components/ManagementDialogs";
 import { RightPanel } from "./components/RightPanel";
-import { WorkspaceAccessDialog } from "./components/WorkspaceAccessDialog";
 import { WorkspaceShell } from "./components/WorkspaceShell";
 import { createWorkspaceController } from "./createWorkspaceController";
 import "./workspace.css";
@@ -22,10 +21,6 @@ export function WorkspacePage() {
   const [uploadErrors, setUploadErrors] = createSignal<
     { name: string; reason: "unsupported-type" | "duplicate" }[]
   >([]);
-  const [workspaceAction, setWorkspaceAction] = createSignal<"create" | "rename" | "delete" | null>(
-    null,
-  );
-  const [accessOpen, setAccessOpen] = createSignal(false);
   const [sessionAction, setSessionAction] = createSignal<{
     action: "rename" | "delete";
     id: string;
@@ -77,12 +72,6 @@ export function WorkspacePage() {
       uploadErrors={uploadErrors()}
       setFileSearch={setFileSearch}
       setUploadErrors={setUploadErrors}
-      onManage={(action) => {
-        if (action === "access") {
-          setAccessOpen(true);
-          void controller.loadWorkspaceMembers();
-        } else setWorkspaceAction(action);
-      }}
       onSessionManage={(action, id) => setSessionAction({ action, id })}
     />
   );
@@ -180,24 +169,17 @@ export function WorkspacePage() {
         syncStatus={controller.activeWorkspace()?.syncStatus ?? "idle"}
         syncLabel={controller.activeWorkspace()?.lastSyncedLabel ?? "未同步"}
         onSync={() => controller.syncWorkspace()}
+        user={controller.state.user}
+        canCreateWorkspace={controller.state.canCreateWorkspace}
       />
       <Show when={hydrated() && !isDesktop()}>
         {drawer("left", libraryOpen(), setLibraryOpen, "资料与会话", library())}
         {drawer("right", evidenceOpen(), setEvidenceOpen, "原文与看板", rightPanel())}
       </Show>
-      <WorkspaceAccessDialog
-        controller={controller}
-        open={accessOpen()}
-        close={() => setAccessOpen(false)}
-      />
       <ManagementDialogs
         controller={controller}
-        workspaceAction={workspaceAction()}
         sessionAction={sessionAction()}
-        close={() => {
-          setWorkspaceAction(null);
-          setSessionAction(null);
-        }}
+        close={() => setSessionAction(null)}
       />
     </>
   );

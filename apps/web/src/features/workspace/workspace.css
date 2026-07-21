@@ -88,6 +88,46 @@
   background: #eef2f7;
   color: #475467;
 }
+.workspace-account-summary,
+.workspace-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--workspace-muted);
+  font-size: 11px;
+}
+
+.workspace-account-summary > span:not(.workspace-status):not(.workspace-avatar) {
+  display: grid;
+}
+
+.workspace-account-summary small {
+  font-size: 10px;
+}
+.workspace-avatar {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: #e2e8f0;
+  font-size: 10px;
+  object-fit: cover;
+}
+.workspace-metadata {
+  margin-top: 10px;
+  align-items: baseline;
+}
+.workspace-metadata p {
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .workspace-account-summary {
+    display: none;
+  }
+}
 
 .workspace-library-header,
 .workspace-upload-panel {
