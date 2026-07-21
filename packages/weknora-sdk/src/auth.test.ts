@@ -411,5 +411,19 @@ describe("WeKnoraSession + AuthApi", () => {
       expect(tenantStore.tenantId).toBe(7);
       expect(requests.some((r) => r.url.endsWith("/auth/switch-tenant"))).toBe(true);
     });
+
+    // Scenario 16 (spec section 6.2) - logout clears tenantStore to prevent
+    // stale X-Tenant-ID from one user bleeding into the next.
+    it("logout clears tenantStore so a stale tenant selection does not persist", async () => {
+      const { session, tenantStore } = mockSession(() =>
+        json({ success: true, message: "Logout successful" }),
+      );
+
+      await session.setTenant(5);
+      expect(tenantStore.tenantId).toBe(5);
+
+      await session.logout();
+      expect(tenantStore.tenantId).toBeNull();
+    });
   });
 });
