@@ -338,6 +338,8 @@ describe("WorkspacePage", () => {
     await screen.findByText("ZooKeeper?");
     await screen.findByText("Terminal answer");
     await screen.findAllByText("Generated title");
+    const messageList = document.querySelector(".workspace-message-list");
+    expect(messageList?.querySelectorAll("article")).toHaveLength(2);
     expect(screen.getByLabelText("消息内容")).toHaveProperty("value", "");
   });
 });

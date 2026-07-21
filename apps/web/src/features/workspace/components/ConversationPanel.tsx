@@ -84,62 +84,64 @@ export function ConversationPanel(props: ConversationPanelProps) {
         <Show when={session()}>
           {(current) => (
             <>
-              <For each={current().messages}>
-                {(message) => (
-                  <article
-                    ref={(element) => props.messageRef(message.id, element)}
-                    class={`flex ${message.role === "user" ? "justify-end" : "gap-3"}`}
-                  >
-                    <Show when={message.role === "assistant"}>
-                      <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-xs font-semibold text-white">
-                        A
-                      </div>
-                    </Show>
-                    <div
-                      class={`workspace-bubble ${message.role === "user" ? "workspace-user-bubble" : "workspace-assistant-bubble"}`}
+              <div class="workspace-message-list">
+                <For each={current().messages}>
+                  {(message) => (
+                    <article
+                      ref={(element) => props.messageRef(message.id, element)}
+                      class={`flex ${message.role === "user" ? "justify-end" : "gap-3"}`}
                     >
-                      <For each={message.content}>
-                        {(part) =>
-                          part.type === "text" ? (
-                            <span>{part.text}</span>
-                          ) : (
-                            (() => {
-                              const references = part.referenceIds.flatMap((id) => {
-                                const reference = message.references?.find(
-                                  (item) => item.id === id,
+                      <Show when={message.role === "assistant"}>
+                        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-xs font-semibold text-white">
+                          A
+                        </div>
+                      </Show>
+                      <div
+                        class={`workspace-bubble ${message.role === "user" ? "workspace-user-bubble" : "workspace-assistant-bubble"}`}
+                      >
+                        <For each={message.content}>
+                          {(part) =>
+                            part.type === "text" ? (
+                              <span>{part.text}</span>
+                            ) : (
+                              (() => {
+                                const references = part.referenceIds.flatMap((id) => {
+                                  const reference = message.references?.find(
+                                    (item) => item.id === id,
+                                  );
+                                  return reference ? [reference] : [];
+                                });
+                                return (
+                                  <>
+                                    <span>{part.text}</span>
+                                    <For each={references}>
+                                      {(reference) => (
+                                        <button
+                                          ref={(element) => props.claimRef(reference.id, element)}
+                                          type="button"
+                                          class={`workspace-citation select-none ${reference.id === props.controller.state.activeReference?.referenceId ? "workspace-citation-active" : ""}`}
+                                          aria-label={`查看引用 ${reference.ordinal}：${part.text}`}
+                                          aria-pressed={
+                                            reference.id ===
+                                            props.controller.state.activeReference?.referenceId
+                                          }
+                                          onClick={() => props.onClaim(message.id, reference.id)}
+                                        >
+                                          {reference.ordinal}
+                                        </button>
+                                      )}
+                                    </For>
+                                  </>
                                 );
-                                return reference ? [reference] : [];
-                              });
-                              return (
-                                <>
-                                  <span>{part.text}</span>
-                                  <For each={references}>
-                                    {(reference) => (
-                                      <button
-                                        ref={(element) => props.claimRef(reference.id, element)}
-                                        type="button"
-                                        class={`workspace-citation select-none ${reference.id === props.controller.state.activeReference?.referenceId ? "workspace-citation-active" : ""}`}
-                                        aria-label={`查看引用 ${reference.ordinal}：${part.text}`}
-                                        aria-pressed={
-                                          reference.id ===
-                                          props.controller.state.activeReference?.referenceId
-                                        }
-                                        onClick={() => props.onClaim(message.id, reference.id)}
-                                      >
-                                        {reference.ordinal}
-                                      </button>
-                                    )}
-                                  </For>
-                                </>
-                              );
-                            })()
-                          )
-                        }
-                      </For>
-                    </div>
-                  </article>
-                )}
-              </For>
+                              })()
+                            )
+                          }
+                        </For>
+                      </div>
+                    </article>
+                  )}
+                </For>
+              </div>
               <Show when={current().responseError}>
                 <p class="text-sm text-red-600">{current().responseError}</p>
               </Show>

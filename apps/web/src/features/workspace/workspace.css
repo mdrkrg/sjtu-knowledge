@@ -602,6 +602,12 @@
   color: #1d4ed8;
 }
 
+.workspace-message-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .workspace-bubble {
   max-width: min(720px, 86%);
   border: 1px solid var(--workspace-line);
