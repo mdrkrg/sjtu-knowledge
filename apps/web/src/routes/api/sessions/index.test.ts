@@ -28,7 +28,7 @@ function useDatabase(): void {
   path = `/tmp/sjtu-sessions-${crypto.randomUUID()}.db`;
   process.env.DATABASE_PATH = path;
   getDatabase().sqlite.exec(
-    "CREATE TABLE workspaces (id integer primary key, name text not null, description text not null default '', status text not null default 'active', created_at text not null, updated_at text not null); CREATE TABLE chat_sessions (id text primary key, workspace_id integer not null references workspaces(id), title text not null, workflow_id text not null, auto_title_pending integer not null default false, created_at text not null, updated_at text not null); CREATE TABLE chat_messages (id text primary key, session_id text not null references chat_sessions(id), role text not null, parts_json text not null, references_json text not null, created_at text not null);",
+    "CREATE TABLE chat_sessions (id text primary key, workspace_id integer not null, title text not null, workflow_id text not null, auto_title_pending integer not null default false, created_at text not null, updated_at text not null); CREATE INDEX ix_chat_sessions_workspace_updated ON chat_sessions(workspace_id, updated_at); CREATE TABLE chat_messages (id text primary key, session_id text not null references chat_sessions(id) on delete cascade, role text not null, parts_json text not null, references_json text not null, created_at text not null); CREATE INDEX ix_chat_messages_session_created ON chat_messages(session_id, created_at);",
   );
 }
 afterEach(() => {
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 describe("session collection route", () => {
-  it("registers an SDK workspace before listing and creating sessions", async () => {
+  it("authorizes SDK membership before listing and creating sessions", async () => {
     useDatabase();
     const list = await GET({
       request: new Request("http://localhost/api/sessions?workspace_id=10001"),
@@ -67,7 +67,9 @@ describe("session collection route", () => {
       (await GET({ request: new Request("http://localhost/api/sessions?workspace_id=10001") }))
         .status,
     ).toBe(404);
-    expect(getDatabase().sqlite.prepare("SELECT count(*) AS count FROM workspaces").get()).toEqual({
+    expect(
+      getDatabase().sqlite.prepare("SELECT count(*) AS count FROM chat_sessions").get(),
+    ).toEqual({
       count: 0,
     });
   });

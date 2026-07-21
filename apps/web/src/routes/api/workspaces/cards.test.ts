@@ -6,7 +6,7 @@ const fixture = vi.hoisted(() => ({
   create: vi.fn(),
   reorder: vi.fn(),
 }));
-vi.mock("@/server/workspaces/persistence", () => ({ ensureLocalWorkspace: fixture.authorize }));
+vi.mock("@/server/weknora/client", () => ({ getWorkspaceService: fixture.authorize }));
 vi.mock("@/server/cards/service", () => ({
   CardService: class {
     list = fixture.list;
@@ -56,7 +56,7 @@ describe("workspace card routes", () => {
     expect(fixture.reorder).toHaveBeenCalledAfter(fixture.authorize);
   });
 
-  it("does not access cards when authorization fails", async () => {
+  it("does not access cards when SDK membership fails", async () => {
     fixture.authorize.mockRejectedValue(new Error("Workspace not found: 10001"));
     expect((await GET({ params: { workspaceId: "10001" } })).status).toBe(404);
     expect(fixture.list).not.toHaveBeenCalled();

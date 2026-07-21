@@ -1,7 +1,7 @@
 import { asc, eq, sql } from "drizzle-orm";
 import type { WorkspaceCard } from "@/shared/contracts";
 import { getDatabase } from "../db/client";
-import { workspaceCards, workspaces } from "../db/schema";
+import { workspaceCards } from "../db/schema";
 
 const now = (): string => new Date().toISOString();
 const codePoints = (value: string) => Array.from(value).length;
@@ -15,16 +15,7 @@ const card = (row: typeof workspaceCards.$inferSelect): WorkspaceCard => ({
 });
 
 export class CardService {
-  private requireWorkspace(workspaceId: number): void {
-    const { db } = getDatabase();
-    if (
-      !db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspaceId)).get()
-    )
-      throw new Error(`Workspace not found: ${workspaceId}`);
-  }
-
   list(workspaceId: number): WorkspaceCard[] {
-    this.requireWorkspace(workspaceId);
     const { db } = getDatabase();
     return db
       .select()
@@ -40,7 +31,6 @@ export class CardService {
     if (!value || codePoints(value) > 5000) throw new Error("Invalid card content");
     const { db } = getDatabase();
     return db.transaction(() => {
-      this.requireWorkspace(workspaceId);
       const position =
         (db
           .select({ position: sql<number>`coalesce(max(${workspaceCards.position}), -1)` })
@@ -73,7 +63,6 @@ export class CardService {
   reorder(workspaceId: number, cardIds: string[]): WorkspaceCard[] {
     const { db } = getDatabase();
     return db.transaction(() => {
-      this.requireWorkspace(workspaceId);
       const rows = db
         .select()
         .from(workspaceCards)

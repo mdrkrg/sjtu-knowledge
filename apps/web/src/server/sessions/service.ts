@@ -7,7 +7,7 @@ import type {
   SourceReference,
 } from "@/shared/contracts";
 import { getDatabase } from "../db/client";
-import { chatMessages, chatSessions, workspaces } from "../db/schema";
+import { chatMessages, chatSessions } from "../db/schema";
 
 const now = (): string => new Date().toISOString();
 const truncate = (value: string, length: number) => Array.from(value).slice(0, length).join("");
@@ -28,15 +28,7 @@ const message = (row: typeof chatMessages.$inferSelect): ChatMessage => ({
 });
 
 export class SessionService {
-  private requireWorkspace(workspaceId: number): void {
-    const { db } = getDatabase();
-    if (
-      !db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, workspaceId)).get()
-    )
-      throw new Error(`Workspace not found: ${workspaceId}`);
-  }
   list(workspaceId: number): SessionSummary[] {
-    this.requireWorkspace(workspaceId);
     const { db } = getDatabase();
     return db
       .select({ session: chatSessions, messageCount: count(chatMessages.id) })
@@ -53,7 +45,6 @@ export class SessionService {
     title: string,
     workflowId: SessionSummary["workflow_id"],
   ): SessionDetail {
-    this.requireWorkspace(workspaceId);
     const { db } = getDatabase();
     const timestamp = now();
     const id = crypto.randomUUID();
