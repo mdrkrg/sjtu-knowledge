@@ -1,3 +1,4 @@
+import type { AfterResponseState } from "ky";
 import type { HttpClient } from "./http.js";
 import { WeKnoraClient } from "./index.js";
 
@@ -208,17 +209,48 @@ export class AuthApi {
 }
 
 /**
+ * Paths whose 401 must not trigger refresh. Substring match on request.url.
+ * See docs/auth-spec.md section 6.1 for the base skip-list (public endpoints +
+ * refresh + logout). Section 4 extends this to all AuthApi methods, which are
+ * added here so their 401s do not trigger recursive refresh/replay.
+ */
+const REFRESH_SKIP_LIST = [
+  "/auth/auto-setup",
+  "/auth/login",
+  "/auth/register",
+  "/auth/oidc/",
+  "/auth/invitations/lookup",
+  "/api/v1/embed/",
+  "/auth/refresh",
+  "/auth/logout",
+  // Section 4 extension: AuthApi methods that are authenticated but must not refresh.
+  "/auth/me",
+  "/auth/switch-tenant",
+  "/auth/validate",
+  "/auth/change-password",
+];
+
+/**
  * WeKnoraSession wraps WeKnoraClient with single-flight refresh + one retry.
- * Stub: constructor wires the client; refresh/retry behavior not implemented yet.
+ * See docs/auth-spec.md section 6.
  */
 export class WeKnoraSession {
   readonly client: WeKnoraClient;
   private readonly tokenStore: TokenProvider;
   private readonly tenantStore?: TenantProvider;
+  private readonly fetchFn: typeof globalThis.fetch;
+  private readonly refreshEndpoint: string;
+  private refreshPromise: Promise<void> | null = null;
 
   constructor(config: SessionConfig) {
     this.tokenStore = config.tokenStore;
     this.tenantStore = config.tenantStore;
+    this.fetchFn = config.fetch ?? globalThis.fetch.bind(globalThis);
+
+    const base = config.baseUrl.replace(/\/+$/, "");
+    const prefix = (config.apiPrefix ?? "api/v1").replace(/^\/+|\/+$/g, "");
+    this.refreshEndpoint = `${base}/${prefix}/auth/refresh`;
+
     this.client = new WeKnoraClient({
       baseUrl: config.baseUrl,
       apiPrefix: config.apiPrefix,
@@ -226,24 +258,131 @@ export class WeKnoraSession {
       tenantProvider: this.tenantStore,
       fetch: config.fetch,
       timeout: config.timeout,
+      afterResponse: [this.handle401State],
     });
-    // Cycle 2: register afterResponse hook on this.client.http for 401 refresh.
   }
 
-  async login(_input: LoginInput): Promise<LoginResult> {
-    throw new Error("not implemented");
+  /**
+   * afterResponse hook: detects 401 on business requests, single-flights a
+   * refresh, then retries the original request once with the new token.
+   */
+  private handle401State = async (state: AfterResponseState): Promise<Response | undefined> => {
+    const { request, options, response } = state;
+
+    // Section 6, behavior 1: only first 401 on business requests triggers refresh
+    if (response.status !== 401) return;
+
+    // Section 6.1: skip-list (substring match on request.url)
+    if (REFRESH_SKIP_LIST.some((p) => request.url.includes(p))) return;
+
+    // Section 6, behavior 2: single-flight refresh
+    if (!this.refreshPromise) {
+      this.refreshPromise = this.doRefresh();
+    }
+    const promise = this.refreshPromise;
+
+    try {
+      await promise;
+    } catch (error) {
+      if (this.refreshPromise === promise) this.refreshPromise = null;
+      throw error;
+    }
+    if (this.refreshPromise === promise) this.refreshPromise = null;
+
+    // Section 6, behavior 4: one retry only.
+    // Retry goes through fetchFn directly (not ky), so it does NOT re-enter
+    // afterResponse hooks — preventing recursive refresh on second 401.
+    const newToken = await this.tokenStore.getAccessToken();
+    const headers = new Headers(request.headers);
+    if (newToken) {
+      headers.set("Authorization", `Bearer ${newToken}`);
+    }
+
+    // Section 6, behavior 7: rebuild from options.body, not request.clone()
+    return this.fetchFn(request.url, {
+      ...options,
+      headers,
+    } as RequestInit);
+  }
+
+  /**
+   * Calls /auth/refresh, atomically updates tokenStore, or clears + throws on failure.
+   * Section 6, behaviors 3 + 5.
+   */
+  private async doRefresh(): Promise<void> {
+    const refreshToken = await this.tokenStore.getRefreshToken?.();
+    if (!refreshToken) {
+      await this.tokenStore.clear();
+      throw new WeKnoraAuthError("No refresh token available");
+    }
+
+    try {
+      const refreshResponse = await this.fetchFn(this.refreshEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken }),
+      });
+
+      if (!refreshResponse.ok) {
+        await this.tokenStore.clear();
+        throw new WeKnoraAuthError(`Token refresh failed: HTTP ${refreshResponse.status}`);
+      }
+
+      const result = (await refreshResponse.json()) as RefreshResult;
+      if (!result.success || !result.access_token || !result.refresh_token) {
+        await this.tokenStore.clear();
+        throw new WeKnoraAuthError(result.message ?? "Token refresh returned success:false");
+      }
+
+      // Section 6, behavior 3: atomic update of both tokens
+      await this.tokenStore.setTokens(result.access_token, result.refresh_token);
+    } catch (error) {
+      if (error instanceof WeKnoraAuthError) throw error;
+      await this.tokenStore.clear();
+      throw new WeKnoraAuthError(
+        `Token refresh failed: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
+    }
+  }
+
+  async login(input: LoginInput): Promise<LoginResult> {
+    const result = await this.client.auth.login(input);
+    if (result.token && result.refresh_token) {
+      await this.tokenStore.setTokens(result.token, result.refresh_token);
+    }
+    return result;
   }
 
   async logout(): Promise<void> {
-    throw new Error("not implemented");
+    await this.client.auth.logout();
+    await this.tokenStore.clear();
   }
 
-  async setTenant(_id: number | null): Promise<void> {
-    throw new Error("not implemented");
+  /** id must be > 0; pass null to clear X-Tenant-ID. */
+  async setTenant(id: number | null): Promise<void> {
+    if (id !== null && id <= 0) {
+      throw new Error("tenant id must be a positive number or null");
+    }
+    await this.tenantStore?.setTenantId(id);
   }
 
-  /** Orchestrates §7 switchTenant flow atomically. */
-  async switchTenant(_tenantId: number, _refreshToken?: string): Promise<LoginResult> {
-    throw new Error("not implemented");
+  /**
+   * Orchestrates section 7 switchTenant flow atomically (serial, not parallel):
+   * 1. client.auth.switchTenant → new JWT
+   * 2. tokenStore.setTokens
+   * 3. tenantStore.setTenantId
+   *
+   * Caveat (spec section 3.2 note): switchTenant does not update the backend's
+   * `last_active_tenant_id` preference. If a business request later 401s and
+   * triggers auto-refresh, the new access token's `tenant_id` may revert to
+   * that preference. Callers may need to re-invoke switchTenant after a refresh.
+   */
+  async switchTenant(tenantId: number, refreshToken?: string): Promise<LoginResult> {
+    const result = await this.client.auth.switchTenant(tenantId, refreshToken);
+    if (result.token && result.refresh_token) {
+      await this.tokenStore.setTokens(result.token, result.refresh_token);
+    }
+    await this.tenantStore?.setTenantId(tenantId);
+    return result;
   }
 }
