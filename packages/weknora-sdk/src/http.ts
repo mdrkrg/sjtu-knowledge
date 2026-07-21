@@ -1,9 +1,11 @@
 import ky, { type KyInstance, type Options } from "ky";
+import type { TenantProvider, TokenProvider } from "./auth.js";
 
 /** Exactly one supported WeKnora credential, or no credential for public endpoints. */
 export type WeKnoraAuth =
   | { apiKey: string; token?: never }
   | { apiKey?: never; token: string }
+  | { apiKey?: never; token?: never; tokenProvider: TokenProvider; tenantProvider?: TenantProvider }
   | { apiKey?: undefined; token?: undefined };
 
 interface WeKnoraClientBaseConfig {

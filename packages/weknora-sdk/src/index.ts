@@ -1,3 +1,4 @@
+import { AuthApi } from "./auth.js";
 import { ChatApi } from "./chat.js";
 import { HttpClient, type WeKnoraAuth, type WeKnoraClientConfig } from "./http.js";
 import { KnowledgeApi } from "./knowledge.js";
@@ -6,6 +7,7 @@ import type { OrganizationsApi } from "./organizations.js";
 import { SearchApi } from "./search.js";
 import { WorkspacesApi } from "./workspaces.js";
 
+export * from "./auth.js";
 export * from "./chat.js";
 export * from "./http.js";
 export * from "./knowledge.js";
@@ -21,6 +23,7 @@ export * from "./workspaces.js";
  * @see https://github.com/Tencent/WeKnora/tree/main/docs/api
  */
 export class WeKnoraClient {
+  readonly auth: AuthApi;
   readonly workspaces: WorkspacesApi;
   readonly search: SearchApi;
   readonly knowledgeBases: KnowledgeBasesApi;
@@ -33,6 +36,7 @@ export class WeKnoraClient {
   constructor(config: WeKnoraClientConfig) {
     this.config = config;
     const http = new HttpClient(config);
+    this.auth = new AuthApi(http);
     this.workspaces = new WorkspacesApi(http, config.organizationId);
     this.search = new SearchApi(http);
     this.knowledgeBases = new KnowledgeBasesApi(http);
