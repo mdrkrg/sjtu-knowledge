@@ -19,6 +19,14 @@ export interface KnowledgeFileSummary {
   enableStatus: string;
   filePath: string;
 }
+export interface KnowledgeBaseSummary {
+  id: string;
+  name: string;
+}
+export interface KnowledgeCatalog {
+  knowledgeBases: KnowledgeBaseSummary[];
+  files: KnowledgeFileSummary[];
+}
 export interface EvidenceSpan {
   start: number;
   end: number;

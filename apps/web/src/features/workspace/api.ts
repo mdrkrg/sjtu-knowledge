@@ -2,7 +2,7 @@ import { api, apiUrl } from "@/lib/http";
 import type {
   ChatRequest,
   DocumentResponse,
-  KnowledgeFileSummary,
+  KnowledgeCatalog,
   SessionDetail,
   SessionSummary,
   StreamHandlers,
@@ -24,8 +24,8 @@ export type {
   WorkspaceCard,
 } from "@/shared/contracts";
 
-export function listDocuments(): Promise<KnowledgeFileSummary[]> {
-  return api.get("api/documents").json<KnowledgeFileSummary[]>();
+export function listDocuments(): Promise<KnowledgeCatalog> {
+  return api.get("api/documents").json<KnowledgeCatalog>();
 }
 
 export function fetchDocument(documentId: string): Promise<DocumentResponse> {

@@ -1,7 +1,10 @@
 import { FileUpload, Menu, Tabs } from "@ark-ui/solid";
 import {
+  ChevronDown,
+  ChevronRight,
   FileText,
   FileUp,
+  Folder,
   FolderPlus,
   GitFork,
   ListChecks,
@@ -29,14 +32,36 @@ interface LibraryPanelProps {
 
 export function LibraryPanel(props: LibraryPanelProps) {
   const [uploadOpen, setUploadOpen] = createSignal(false);
+  const [expandedKnowledgeBases, setExpandedKnowledgeBases] = createSignal<ReadonlySet<string>>(
+    new Set(),
+  );
   const workspace = () => props.controller.activeWorkspace();
-  const files = () =>
-    workspace()?.files.filter((file) =>
-      [file.name, file.kind, ...file.tags]
-        .join(" ")
-        .toLowerCase()
-        .includes(props.fileSearch.toLowerCase()),
-    ) ?? [];
+  const normalizedSearch = () => props.fileSearch.trim().toLowerCase();
+  const files = () => {
+    const search = normalizedSearch();
+    return (
+      workspace()?.files.filter((file) =>
+        [file.name, file.kind, ...file.tags].join(" ").toLowerCase().includes(search),
+      ) ?? []
+    );
+  };
+  const groups = () => {
+    const searchActive = Boolean(normalizedSearch());
+    const matchingFiles = files();
+    return (workspace()?.knowledgeBases ?? [])
+      .map((directory) => ({
+        directory,
+        files: matchingFiles.filter((file) => file.knowledgeBaseId === directory.id),
+      }))
+      .filter((group) => !searchActive || group.files.length > 0);
+  };
+  const toggleKnowledgeBase = (id: string) =>
+    setExpandedKnowledgeBases((expanded) => {
+      const next = new Set(expanded);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const updateMetadata = (id: string, patch: UploadMetadataPatch) =>
     props.controller.updateUploadMetadata(id, patch);
 
@@ -305,24 +330,67 @@ export function LibraryPanel(props: LibraryPanelProps) {
                 </article>
               )}
             </For>
-            <Show when={files().length} fallback={<p class="workspace-empty">没有匹配的文件</p>}>
-              <For each={files()}>
-                {(file) => (
-                  <article
-                    class={`workspace-row ${file.status === "soft-deleted" ? "opacity-50" : ""}`}
-                  >
-                    <button
-                      class="min-w-0 text-left"
-                      type="button"
-                      onClick={() => void props.controller.selectFile(file.id)}
-                    >
-                      <p class="truncate font-medium">{file.name}</p>
-                      <p class="mt-1 text-xs text-slate-500">
-                        {file.kind} · {file.statusDetail}
-                      </p>
-                    </button>
-                  </article>
-                )}
+            <Show
+              when={groups().length > 0}
+              fallback={<p class="workspace-empty">没有匹配的文件</p>}
+            >
+              <For each={groups()}>
+                {({ directory, files: directoryFiles }) => {
+                  const searchActive = () => Boolean(normalizedSearch());
+                  const expanded = () =>
+                    searchActive() || expandedKnowledgeBases().has(directory.id);
+                  return (
+                    <section class="workspace-knowledge-base">
+                      <button
+                        class="workspace-knowledge-base-header"
+                        type="button"
+                        disabled={searchActive()}
+                        aria-label={
+                          searchActive()
+                            ? `搜索期间展开知识库 ${directory.name}`
+                            : `${expanded() ? "收起" : "展开"}知识库 ${directory.name}`
+                        }
+                        aria-expanded={expanded()}
+                        onClick={() => toggleKnowledgeBase(directory.id)}
+                      >
+                        <Show when={expanded()} fallback={<ChevronRight size={16} />}>
+                          <ChevronDown size={16} />
+                        </Show>
+                        <Folder size={16} />
+                        <span class="workspace-knowledge-base-name">{directory.name}</span>
+                      </button>
+                      <Show when={expanded()}>
+                        <div class="workspace-knowledge-base-content">
+                          <Show
+                            when={directoryFiles.length > 0}
+                            fallback={
+                              <p class="workspace-knowledge-base-empty">该知识库暂无文件</p>
+                            }
+                          >
+                            <For each={directoryFiles}>
+                              {(file) => (
+                                <article
+                                  class={`workspace-row ${file.status === "soft-deleted" ? "opacity-50" : ""}`}
+                                >
+                                  <button
+                                    class="min-w-0 text-left"
+                                    type="button"
+                                    onClick={() => void props.controller.selectFile(file.id)}
+                                  >
+                                    <p class="workspace-file-name font-medium">{file.name}</p>
+                                    <p class="mt-1 text-xs text-slate-500">
+                                      {file.kind} · {file.statusDetail}
+                                    </p>
+                                  </button>
+                                </article>
+                              )}
+                            </For>
+                          </Show>
+                        </div>
+                      </Show>
+                    </section>
+                  );
+                }}
               </For>
             </Show>
           </Tabs.Content>

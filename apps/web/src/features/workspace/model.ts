@@ -47,6 +47,8 @@ export interface Session {
   responseError: string | null;
 }
 
+import type { KnowledgeBaseSummary } from "@/shared/contracts";
+
 export interface FileAsset {
   id: FileId;
   name: string;
@@ -57,6 +59,7 @@ export interface FileAsset {
   tags: string[];
   status: FileStatus;
   statusDetail: string;
+  knowledgeBaseId: string;
   backendDocumentId?: string;
   documentLoadStatus?: "loading" | "loaded" | "failed";
   document?: {
@@ -96,6 +99,7 @@ export interface Workspace {
   memberStatus?: "idle" | "loading" | "error";
   memberError?: string | null;
   files: FileAsset[];
+  knowledgeBases: KnowledgeBaseSummary[];
   fileStatus: "loading" | "idle" | "error";
   fileError: string | null;
   sessions: Session[];

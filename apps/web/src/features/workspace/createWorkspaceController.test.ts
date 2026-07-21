@@ -94,7 +94,7 @@ function createController(
 ) {
   const client: WorkspaceApiClient = {
     fetchDocument: async () => document,
-    listDocuments: async () => [],
+    listDocuments: async () => ({ knowledgeBases: [], files: [] }),
     listSessions: async () => [{ ...detail }],
     createSession: async () => detail,
     fetchSession: async () => detail,
@@ -121,6 +121,7 @@ function createController(
       tags: [],
       status: "ready",
       statusDetail: "completed · enabled",
+      knowledgeBaseId: "kb-workspace-1",
     },
   ];
   seed.workspaces[0].sessions = [
@@ -173,24 +174,39 @@ describe("createWorkspaceController", () => {
   });
   it("installs configured catalog files into every workspace and removes stale references", async () => {
     const controller = createController({
-      listDocuments: async () => [
-        {
-          id: "knowledge-1",
-          name: "Server file",
-          fileType: "PDF",
-          sizeBytes: 42,
-          knowledgeBaseId: "kb",
-          parseStatus: "completed",
-          enableStatus: "enabled",
-          filePath: "s3://server",
-        },
-      ],
+      listDocuments: async () => ({
+        knowledgeBases: [
+          { id: "kb", name: "Server files" },
+          { id: "kb-empty", name: "Empty" },
+        ],
+        files: [
+          {
+            id: "knowledge-1",
+            name: "Server file",
+            fileType: "PDF",
+            sizeBytes: 42,
+            knowledgeBaseId: "kb",
+            parseStatus: "completed",
+            enableStatus: "enabled",
+            filePath: "s3://server",
+          },
+        ],
+      }),
     });
     await controller.refreshFiles();
     await controller.initializeSessions();
     const active = controller.activeWorkspace();
+    expect(active?.knowledgeBases).toEqual([
+      { id: "kb", name: "Server files" },
+      { id: "kb-empty", name: "Empty" },
+    ]);
     expect(active?.files).toMatchObject([
-      { id: "knowledge-1", backendDocumentId: "knowledge-1", status: "ready" },
+      {
+        id: "knowledge-1",
+        backendDocumentId: "knowledge-1",
+        knowledgeBaseId: "kb",
+        status: "ready",
+      },
     ]);
     expect(active?.fileStatus).toBe("idle");
   });
@@ -314,6 +330,7 @@ describe("createWorkspaceController", () => {
           tags: [],
           status: "ready",
           statusDetail: "completed · enabled",
+          knowledgeBaseId: "kb-workspace-1",
         });
         workspace.sessions[0].messages = [
           {

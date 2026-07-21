@@ -1,7 +1,7 @@
 import { createMemo } from "solid-js";
 import { createStore } from "solid-js/store";
 import type {
-  KnowledgeFileSummary,
+  KnowledgeCatalog,
   MockUserSummary,
   SharePermission,
   WorkspaceRecord,
@@ -43,7 +43,7 @@ import type {
 import { createMockWorkspaceGateway, type WorkspaceGateway } from "./tenantGateway";
 export interface WorkspaceApiClient {
   fetchDocument(documentId: string): Promise<DocumentResponse>;
-  listDocuments?(): Promise<KnowledgeFileSummary[]>;
+  listDocuments?(): Promise<KnowledgeCatalog>;
   listSessions?(workspaceId: string): Promise<SessionSummary[]>;
   createSession?(request: {
     workspace_id: string;
@@ -288,6 +288,7 @@ export function createWorkspaceController(
     memberStatus: "idle" as const,
     memberError: null,
     files: template.files,
+    knowledgeBases: template.knowledgeBases,
     fileStatus: "loading" as const,
     fileError: null,
     sessions: [],
@@ -1086,7 +1087,7 @@ export function createWorkspaceController(
       setState("workspaces", wi, "fileStatus", "loading");
     try {
       const catalog = await client.listDocuments();
-      const files = catalog.map((item) => ({
+      const files = catalog.files.map((item) => ({
         id: item.id,
         backendDocumentId: item.id,
         name: item.name,
@@ -1102,8 +1103,10 @@ export function createWorkspaceController(
               ? ("failed" as const)
               : ("processing" as const),
         statusDetail: `${item.parseStatus} · ${item.enableStatus}`,
+        knowledgeBaseId: item.knowledgeBaseId,
       }));
       for (let wi = 0; wi < state.workspaces.length; wi++) {
+        setState("workspaces", wi, "knowledgeBases", catalog.knowledgeBases);
         setState("workspaces", wi, "files", files);
         setState("workspaces", wi, "fileStatus", "idle");
       }

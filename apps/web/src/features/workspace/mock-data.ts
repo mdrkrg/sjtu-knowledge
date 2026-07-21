@@ -23,6 +23,7 @@ export function createMockWorkspaceState(): WorkspaceState {
         fileStatus: "idle",
         fileError: null,
         files: [],
+        knowledgeBases: [],
         sessions: [],
         activeSessionId: null,
         sessionStatus: "loading",

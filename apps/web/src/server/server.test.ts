@@ -41,7 +41,10 @@ describe("server domain", () => {
     );
   });
   it("enumerates file knowledge records in knowledge-base and page order", async () => {
-    const knowledgeBases = vi.fn().mockResolvedValue([{ id: "kb-a" }, { id: "kb-b" }]);
+    const knowledgeBases = vi.fn().mockResolvedValue([
+      { id: "kb-a", name: "Alpha" },
+      { id: "kb-b", name: "Beta" },
+    ]);
     const list = vi
       .fn()
       .mockResolvedValueOnce({
@@ -89,11 +92,84 @@ describe("server domain", () => {
         page: 1,
         pageSize: 100,
       });
+    list.mockResolvedValueOnce({
+      data: [
+        {
+          id: "file-a",
+          type: "file",
+          title: "A",
+          file_name: "a.pdf",
+          file_type: "PDF",
+          file_size: 1,
+          knowledge_base_id: "kb-a",
+          parse_status: "completed",
+          enable_status: "enabled",
+          file_path: "local://a",
+        },
+        { id: "url", type: "url" },
+      ],
+      total: 101,
+      page: 1,
+      pageSize: 100,
+    });
+    list.mockResolvedValueOnce({
+      data: [{ id: "file-a", type: "file", title: "Duplicate" }],
+      total: 101,
+      page: 2,
+      pageSize: 100,
+    });
+    list.mockResolvedValueOnce({
+      data: [
+        {
+          id: "file-b",
+          type: "file",
+          title: "",
+          file_name: "b.md",
+          file_type: "Markdown",
+          file_size: 2,
+          knowledge_base_id: "kb-b",
+          parse_status: "processing",
+          enable_status: "disabled",
+          file_path: "s3://b",
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 100,
+    });
     const service = createWeKnoraService({
       knowledgeBases: { list: knowledgeBases },
       knowledge: { list },
     } as never);
 
+    await expect(service.listKnowledgeCatalog()).resolves.toEqual({
+      knowledgeBases: [
+        { id: "kb-a", name: "Alpha" },
+        { id: "kb-b", name: "Beta" },
+      ],
+      files: [
+        {
+          id: "file-a",
+          name: "A",
+          fileType: "PDF",
+          sizeBytes: 1,
+          knowledgeBaseId: "kb-a",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+          filePath: "local://a",
+        },
+        {
+          id: "file-b",
+          name: "b.md",
+          fileType: "Markdown",
+          sizeBytes: 2,
+          knowledgeBaseId: "kb-b",
+          parseStatus: "processing",
+          enableStatus: "disabled",
+          filePath: "s3://b",
+        },
+      ],
+    });
     await expect(service.listKnowledgeFiles()).resolves.toEqual([
       {
         id: "file-a",
@@ -116,10 +192,13 @@ describe("server domain", () => {
         filePath: "s3://b",
       },
     ]);
-    expect(knowledgeBases).toHaveBeenCalledOnce();
+    expect(knowledgeBases).toHaveBeenCalledTimes(2);
     expect(list).toHaveBeenNthCalledWith(1, "kb-a", { page: 1, pageSize: 100 });
     expect(list).toHaveBeenNthCalledWith(2, "kb-a", { page: 2, pageSize: 100 });
     expect(list).toHaveBeenNthCalledWith(3, "kb-b", { page: 1, pageSize: 100 });
+    expect(list).toHaveBeenNthCalledWith(4, "kb-a", { page: 1, pageSize: 100 });
+    expect(list).toHaveBeenNthCalledWith(5, "kb-a", { page: 2, pageSize: 100 });
+    expect(list).toHaveBeenNthCalledWith(6, "kb-b", { page: 1, pageSize: 100 });
   });
   it("returns no files for an empty knowledge-base catalog", async () => {
     const knowledgeBases = vi.fn().mockResolvedValue([]);
@@ -130,12 +209,16 @@ describe("server domain", () => {
     } as never);
 
     await expect(service.listKnowledgeFiles()).resolves.toEqual([]);
+    await expect(service.listKnowledgeCatalog()).resolves.toEqual({
+      knowledgeBases: [],
+      files: [],
+    });
     expect(list).not.toHaveBeenCalled();
   });
   it("rejects knowledge pagination that makes no progress", async () => {
     const list = vi.fn().mockResolvedValue({ data: [], total: 101, page: 1, pageSize: 100 });
     const service = createWeKnoraService({
-      knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb" }]) },
+      knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb", name: "Knowledge Base" }]) },
       knowledge: { list },
     } as never);
 

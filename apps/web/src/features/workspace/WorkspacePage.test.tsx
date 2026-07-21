@@ -116,28 +116,35 @@ async function requestDetails(input: RequestInfo | URL, init?: RequestInit) {
   return { url, method, body };
 }
 
-const catalogResponse = [
-  {
-    id: "etcd",
-    name: "etcd",
-    fileType: "Markdown",
-    sizeBytes: 1,
-    knowledgeBaseId: "kb",
-    parseStatus: "completed",
-    enableStatus: "disabled",
-    filePath: "local://etcd",
-  },
-  {
-    id: "zookeeper",
-    name: "ZooKeeper",
-    fileType: "Markdown",
-    sizeBytes: 1,
-    knowledgeBaseId: "kb",
-    parseStatus: "completed",
-    enableStatus: "enabled",
-    filePath: "local://zookeeper",
-  },
-];
+const catalogResponse = {
+  knowledgeBases: [
+    { id: "kb-alpha", name: "Alpha" },
+    { id: "kb-beta", name: "Beta" },
+    { id: "kb-empty", name: "Empty" },
+  ],
+  files: [
+    {
+      id: "etcd",
+      name: "etcd",
+      fileType: "Markdown",
+      sizeBytes: 1,
+      knowledgeBaseId: "kb-alpha",
+      parseStatus: "completed",
+      enableStatus: "disabled",
+      filePath: "local://etcd",
+    },
+    {
+      id: "zookeeper",
+      name: "ZooKeeper",
+      fileType: "Markdown",
+      sizeBytes: 1,
+      knowledgeBaseId: "kb-beta",
+      parseStatus: "completed",
+      enableStatus: "enabled",
+      filePath: "local://zookeeper",
+    },
+  ],
+};
 
 function responseFor(url: string) {
   if (url.includes("/api/documents") && !url.includes("/api/documents/"))
@@ -212,15 +219,40 @@ describe("WorkspacePage", () => {
       </Router>
     ));
     await screen.findByText("显示 2 个文件");
+    const alpha = screen.getByRole("button", { name: "展开知识库 Alpha" });
+    const beta = screen.getByRole("button", { name: "展开知识库 Beta" });
+    const empty = screen.getByRole("button", { name: "展开知识库 Empty" });
+    expect(alpha.getAttribute("aria-expanded")).toBe("false");
+    expect(beta.getAttribute("aria-expanded")).toBe("false");
+    expect(empty.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: /etcd/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /ZooKeeper/ })).toBeNull();
+
+    fireEvent.click(alpha);
     fireEvent.click(screen.getByRole("button", { name: /etcd/ }));
     await screen.findByRole("heading", { name: "Configuration", level: 3 });
     expect(screen.queryByRole("heading", { name: "Abstract", level: 3 })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "收起知识库 Alpha" }));
+    expect(document.querySelector(".workspace-knowledge-base-content button")).toBeNull();
+
+    fireEvent.input(screen.getByRole("textbox", { name: "搜索文件" }), {
+      target: { value: "ZooKeeper" },
+    });
+    const searchingBeta = screen.getByRole("button", { name: "搜索期间展开知识库 Beta" });
+    expect(searchingBeta.hasAttribute("disabled")).toBe(true);
+    expect(searchingBeta.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: /ZooKeeper/ }));
     await screen.findByRole("heading", { name: "Abstract", level: 3 });
-    expect(screen.queryByRole("heading", { name: "Configuration", level: 3 })).toBeNull();
+    fireEvent.input(screen.getByRole("textbox", { name: "搜索文件" }), { target: { value: "" } });
+    expect(
+      screen.getByRole("button", { name: "展开知识库 Beta" }).getAttribute("aria-expanded"),
+    ).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: "展开知识库 Empty" }));
+    await screen.findByText("该知识库暂无文件");
+    fireEvent.click(screen.getByRole("button", { name: "展开知识库 Alpha" }));
     fireEvent.click(screen.getByRole("button", { name: /etcd/ }));
     await screen.findByRole("heading", { name: "Configuration", level: 3 });
-    expect(screen.queryByRole("heading", { name: "Abstract", level: 3 })).toBeNull();
     const composer = await screen.findByRole("textbox", { name: "消息内容" });
     fireEvent.input(composer, { target: { value: "What is ZooKeeper?" } });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
