@@ -15,6 +15,10 @@
   color: var(--workspace-text);
 }
 
+.workspace-page button {
+  border-radius: 8px;
+}
+
 .workspace-topbar {
   display: flex;
   align-items: center;
@@ -728,9 +732,6 @@
   padding: 14px 12px;
 }
 
-.workspace-page button {
-  border-radius: 8px;
-}
 @media (min-width: 1536px) {
   .workspace-grid {
     grid-template-columns: 360px minmax(0, 1fr) 420px;
