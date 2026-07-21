@@ -1,10 +1,9 @@
-import { errorResponse, parseTenantId } from "@/server/validation";
-import { getWorkspaceService } from "@/server/weknora/client";
+import { errorResponse } from "@/server/validation";
+import { getConfiguredWeKnoraService } from "@/server/weknora/client";
 
-export async function GET({ request }: { request: Request }): Promise<Response> {
+export async function GET(): Promise<Response> {
   try {
-    const workspaceId = parseTenantId(new URL(request.url).searchParams.get("workspace_id") ?? "");
-    const service = await getWorkspaceService(workspaceId);
+    const service = await getConfiguredWeKnoraService();
     return Response.json(await service.listKnowledgeCatalog());
   } catch (error) {
     return errorResponse(error);

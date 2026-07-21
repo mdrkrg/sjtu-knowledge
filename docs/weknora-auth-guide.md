@@ -19,7 +19,7 @@ pnpm add @sjtu-knowledge/weknora-sdk
 
 ### 1.1 静态 API Key 客户端（无登录态）
 
-适用于服务端脚本、CLI、或 `apps/web` 当前的共享 key 模式：
+适用于服务端脚本或 CLI：
 
 ```ts
 import { WeKnoraClient } from "@sjtu-knowledge/weknora-sdk";
@@ -313,6 +313,8 @@ WEKNORA_PASSWORD=replace-with-a-secret
 ```
 
 真实密码不得提交，也不会发送到浏览器。进程重启会重新登录；此临时服务账号模式不适用于按终端用户隔离身份的应用。
+
+Web 服务仅创建一个 `WeKnoraSession`；文档、聊天和图片请求都复用其 `client`，不读取 `WEKNORA_API_KEY`，也不在路由中重新登录。
 
 服务端渲染中如需按终端用户隔离身份，应由 BFF 从 HttpOnly Cookie 读取 token 后注入请求级 session store。这是不同的身份边界改造，不能复用 `apps/web` 的进程级服务账号会话。
 

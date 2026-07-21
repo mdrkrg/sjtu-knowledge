@@ -1,7 +1,7 @@
 import type { SearchResult } from "@sjtu-knowledge/weknora-sdk";
 import type { AnswerPart, ChatResponse, SourceReference } from "@/shared/contracts";
 import { SessionService } from "../sessions/service";
-import { getWorkspaceService, type WeKnoraService } from "../weknora/client";
+import { getConfiguredWeKnoraService, type WeKnoraService } from "../weknora/client";
 import { type RetrievedChunk, resolveRetrievedChunks } from "./retrieval";
 
 const citationPattern = /<cite\s+id="([1-9]\d*)"\s*\/>/g;
@@ -63,7 +63,7 @@ export class ChatService {
     yield { name: "start", data: { message_id: userMessage.id } };
 
     try {
-      const service = this.service ?? (await getWorkspaceService(workspaceId));
+      const service = this.service ?? (await getConfiguredWeKnoraService());
       const enabledFiles = (await service.listKnowledgeFiles()).filter(
         (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
       );
