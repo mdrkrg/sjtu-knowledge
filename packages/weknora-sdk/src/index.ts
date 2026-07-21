@@ -52,9 +52,12 @@ export class WeKnoraClient {
       apiKey: undefined,
       token: undefined,
       tokenProvider: undefined,
-      workspaceProvider: undefined,
       ...auth,
     });
+  }
+
+  withWorkspace(workspaceId: number): WeKnoraClient {
+    return new WeKnoraClient({ ...this.config, workspaceId });
   }
 
   /**

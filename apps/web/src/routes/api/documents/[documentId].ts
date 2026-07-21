@@ -13,9 +13,8 @@ export async function GET({
     const workspaceId = parseWorkspaceId(
       new URL(request.url).searchParams.get("workspace_id") ?? "",
     );
-    return Response.json(
-      await getDocument(params.documentId, workspaceId, await getWorkspaceService(workspaceId)),
-    );
+    const service = await getWorkspaceService(workspaceId);
+    return Response.json(await getDocument(params.documentId, service));
   } catch (error) {
     return errorResponse(error);
   }

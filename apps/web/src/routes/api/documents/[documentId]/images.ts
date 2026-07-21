@@ -2,8 +2,6 @@ import { getDocumentImage } from "@/server/documents/image-proxy";
 import { errorResponse, parseWorkspaceId } from "@/server/validation";
 import { getWorkspaceService } from "@/server/weknora/client";
 
-export { getDocumentImage } from "@/server/documents/image-proxy";
-
 export async function GET({
   params,
   request,
@@ -19,7 +17,6 @@ export async function GET({
     return await getDocumentImage(
       params.documentId,
       filePath,
-      workspaceId,
       await getWorkspaceService(workspaceId),
     );
   } catch (error) {

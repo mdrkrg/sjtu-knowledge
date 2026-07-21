@@ -5,7 +5,6 @@ import {
   type WeKnoraApiError,
   type WeKnoraClient,
   WeKnoraSession,
-  type WorkspaceProvider,
 } from "@sjtu-knowledge/weknora-sdk";
 import type {
   KnowledgeCatalog,
@@ -52,18 +51,6 @@ class MemoryTokenStore implements TokenProvider {
   }
 }
 
-class WorkspaceContext implements WorkspaceProvider {
-  constructor(private workspaceId: number | null = null) {}
-
-  async getWorkspaceId(): Promise<number | null> {
-    return this.workspaceId;
-  }
-
-  async setWorkspaceId(workspaceId: number | null): Promise<void> {
-    this.workspaceId = workspaceId;
-  }
-}
-
 let configuredManager: Promise<WeKnoraManager> | null = null;
 
 function toSummary(knowledge: Knowledge): KnowledgeFileSummary {
@@ -86,7 +73,7 @@ async function loadKnowledgeCatalog(
   const files: KnowledgeFileSummary[] = [];
   const ids = new Set<string>();
   const knowledgeBases = (await client.knowledgeBases.list()).filter(
-    (knowledgeBase) => workspaceId === 0 || knowledgeBase.tenant_id === workspaceId,
+    (knowledgeBase) => knowledgeBase.tenant_id === workspaceId,
   );
 
   for (const knowledgeBase of knowledgeBases) {
@@ -100,7 +87,7 @@ async function loadKnowledgeCatalog(
       }
       for (const knowledge of result.data) {
         if (
-          (workspaceId === 0 || knowledge.tenant_id === workspaceId) &&
+          knowledge.tenant_id === workspaceId &&
           knowledge.knowledge_base_id === knowledgeBase.id &&
           knowledge.type === "file" &&
           !ids.has(knowledge.id)
@@ -120,11 +107,13 @@ async function loadKnowledgeCatalog(
   };
 }
 
-function createService(
+export function createService(
   client: WeKnoraService["client"],
   workspaceId: number,
   authMe: () => Promise<CurrentUserData>,
 ): WeKnoraService {
+  if (!Number.isSafeInteger(workspaceId) || workspaceId <= 0)
+    throw new Error("workspaceId must be a positive safe integer");
   return {
     client,
     workspaceId,
@@ -134,14 +123,6 @@ function createService(
       return (await loadKnowledgeCatalog(client, workspaceId)).files;
     },
   };
-}
-
-export function createWeKnoraService(
-  client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search" | "chat">,
-): WeKnoraService {
-  return createService(client, 0, async () => {
-    throw new Error("Workspace session metadata is unavailable");
-  });
 }
 
 const workspaceRecord = (
@@ -163,9 +144,7 @@ const workspaceRecord = (
 class WeKnoraManager {
   private readonly identity: WeKnoraSession;
   private readonly services = new Map<number, Promise<WeKnoraService>>();
-  private legacyService: Promise<WeKnoraService> | null = null;
   private identityReady: Promise<void> | null = null;
-
   constructor(private readonly config: { baseUrl: string; email: string; password: string }) {
     this.identity = new WeKnoraSession({
       baseUrl: config.baseUrl,
@@ -190,19 +169,6 @@ class WeKnoraManager {
   async getCurrentUser(): Promise<CurrentUserData> {
     await this.ensureIdentity();
     return this.identity.client.auth.me();
-  }
-
-  async getLegacyService(): Promise<WeKnoraService> {
-    if (!this.legacyService) {
-      this.legacyService = this.ensureIdentity().then(
-        () => createService(this.identity.client, 0, () => this.identity.client.auth.me()),
-        (error) => {
-          this.legacyService = null;
-          throw error;
-        },
-      );
-    }
-    return this.legacyService;
   }
 
   async getWorkspaceService(workspaceId: number): Promise<WeKnoraService> {
@@ -256,17 +222,15 @@ class WeKnoraManager {
   }
 
   private async createWorkspaceService(workspaceId: number): Promise<WeKnoraService> {
-    const workspaceStore = new WorkspaceContext();
     const session = new WeKnoraSession({
       baseUrl: this.config.baseUrl,
       tokenStore: new MemoryTokenStore(),
-      workspaceStore,
     });
     await session.login({ email: this.config.email, password: this.config.password });
-    await session.switchWorkspace(workspaceId);
-    const scoped = await session.client.auth.me();
+    const client = await session.switchWorkspace(workspaceId);
+    const scoped = await client.auth.me();
     if (scoped.tenant?.id !== workspaceId) throw new Error(`Workspace not found: ${workspaceId}`);
-    return createService(session.client, workspaceId, () => session.client.auth.me());
+    return createService(client, workspaceId, () => client.auth.me());
   }
 }
 
@@ -299,8 +263,4 @@ export async function getWorkspaceService(workspaceId: number): Promise<WeKnoraS
 
 export async function getWorkspaceDirectory(): Promise<WorkspaceBootstrap> {
   return (await getWeKnoraManager()).getWorkspaceDirectory();
-}
-
-export async function getConfiguredWeKnoraService(): Promise<WeKnoraService> {
-  return (await getWeKnoraManager()).getLegacyService();
 }

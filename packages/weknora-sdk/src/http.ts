@@ -1,27 +1,19 @@
 import ky, { type AfterResponseHook, type KyInstance, type Options } from "ky";
-import type { TokenProvider, WorkspaceProvider } from "./auth.js";
+import type { TokenProvider } from "./auth.js";
 
 /** Exactly one supported WeKnora credential, or no credential for public endpoints. */
 export type WeKnoraAuth =
-  | { apiKey: string; token?: never; tokenProvider?: never; workspaceProvider?: never }
-  | { apiKey?: never; token: string; tokenProvider?: never; workspaceProvider?: never }
-  | {
-      apiKey?: never;
-      token?: never;
-      tokenProvider: TokenProvider;
-      workspaceProvider?: WorkspaceProvider;
-    }
-  | {
-      apiKey?: undefined;
-      token?: undefined;
-      tokenProvider?: undefined;
-      workspaceProvider?: undefined;
-    };
+  | { apiKey: string; token?: never; tokenProvider?: never }
+  | { apiKey?: never; token: string; tokenProvider?: never }
+  | { apiKey?: never; token?: never; tokenProvider: TokenProvider }
+  | { apiKey?: undefined; token?: undefined; tokenProvider?: undefined };
 
 interface WeKnoraClientBaseConfig {
   baseUrl: string;
   /** Optional Organization-backed Shared Space selection; independent from authenticated Workspace. */
   sharedSpaceId?: string;
+  /** Immutable Workspace request context for business API calls. */
+  workspaceId?: number;
   apiPrefix?: string;
   headers?: HeadersInit;
   fetch?: typeof globalThis.fetch;
@@ -90,12 +82,16 @@ function createHeaders(config: WeKnoraClientConfig): Headers {
 export class HttpClient {
   private readonly ky: KyInstance;
   private readonly tokenProvider?: TokenProvider;
-  private readonly workspaceProvider?: WorkspaceProvider;
+  private readonly workspaceId?: number;
 
   constructor(config: WeKnoraClientConfig) {
+    if (
+      config.workspaceId !== undefined &&
+      (!Number.isSafeInteger(config.workspaceId) || config.workspaceId <= 0)
+    )
+      throw new Error("workspaceId must be a positive safe integer");
     this.tokenProvider = config.tokenProvider;
-    this.workspaceProvider = config.workspaceProvider;
-
+    this.workspaceId = config.workspaceId;
     this.ky = ky.create({
       baseUrl: createPrefixUrl(config.baseUrl, config.apiPrefix ?? "api/v1"),
       headers: createHeaders(config),
@@ -110,10 +106,8 @@ export class HttpClient {
               const token = await this.tokenProvider.getAccessToken();
               if (token) request.headers.set("Authorization", `Bearer ${token}`);
             }
-            if (this.workspaceProvider) {
-              const workspaceId = await this.workspaceProvider.getWorkspaceId();
-              if (workspaceId !== null) request.headers.set("X-Tenant-ID", String(workspaceId));
-            }
+            if (this.workspaceId !== undefined)
+              request.headers.set("X-Tenant-ID", String(this.workspaceId));
           },
         ],
         afterResponse: config.afterResponse ?? [],

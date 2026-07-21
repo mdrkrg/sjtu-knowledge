@@ -5,7 +5,6 @@ import {
   WeKnoraAuthError,
   WeKnoraClient,
   WeKnoraSession,
-  type WorkspaceProvider,
 } from "./index.js";
 
 function json(data: unknown, init?: ResponseInit): Response {
@@ -20,10 +19,6 @@ interface MockTokenStore extends TokenProvider {
   access: string;
   refresh: string;
   cleared: boolean;
-}
-
-interface MockWorkspaceStore extends WorkspaceProvider {
-  workspaceId: number | null;
 }
 
 function mockSession(responder: (request: Request) => Response | Promise<Response>) {
@@ -54,22 +49,12 @@ function mockSession(responder: (request: Request) => Response | Promise<Respons
       this.cleared = true;
     },
   };
-  const workspaceStore: MockWorkspaceStore = {
-    workspaceId: null,
-    async getWorkspaceId() {
-      return this.workspaceId;
-    },
-    async setWorkspaceId(id: number | null) {
-      this.workspaceId = id;
-    },
-  };
   const session = new WeKnoraSession({
     baseUrl: "https://weknora.test/",
     tokenStore,
-    workspaceStore,
     fetch,
   });
-  return { requests, session, tokenStore, workspaceStore };
+  return { requests, session, tokenStore };
 }
 
 const LOGIN_RESPONSE = {
@@ -372,53 +357,49 @@ describe("WeKnoraSession + AuthApi", () => {
   });
 
   describe("WeKnoraSession Workspace context", () => {
-    it("setWorkspace(id) sets X-Tenant-ID on subsequent requests", async () => {
-      const { requests, session } = mockSession(() => json({ success: true, data: [] }));
-
-      await session.setWorkspace(5);
-      await session.client.knowledgeBases.list();
-
-      expect(requests[0]?.headers.get("X-Tenant-ID")).toBe("5");
-    });
-
-    it("setWorkspace(null) removes X-Tenant-ID on subsequent requests", async () => {
-      const { requests, session } = mockSession(() => json({ success: true, data: [] }));
-
-      await session.setWorkspace(5);
-      await session.setWorkspace(null);
-      await session.client.knowledgeBases.list();
-
-      expect(requests[0]?.headers.get("X-Tenant-ID")).toBeNull();
-    });
-
-    it("switchWorkspace rotates tokens, stores Workspace, and sends X-Tenant-ID", async () => {
-      const { requests, session, tokenStore, workspaceStore } = mockSession((request) => {
+    it("switches to a distinct verified client with immutable workspace context", async () => {
+      const { requests, session, tokenStore } = mockSession((request) => {
         if (request.url.endsWith("/auth/switch-tenant")) return json(LOGIN_RESPONSE);
+        if (request.url.endsWith("/auth/me"))
+          return json({
+            success: true,
+            data: { tenant: { id: 7 }, memberships: [{ tenant_id: 7, role: "owner" }] },
+          });
         return json({ success: true, data: [] });
       });
 
-      await session.switchWorkspace(7, "refresh-1");
-      await session.client.knowledgeBases.list();
+      const scoped = await session.switchWorkspace(7, "refresh-1");
+      await scoped.knowledgeBases.list();
 
+      expect(scoped).not.toBe(session.client);
       expect(tokenStore.access).toBe("access-2");
       expect(tokenStore.refresh).toBe("refresh-2");
-      expect(workspaceStore.workspaceId).toBe(7);
       expect(requests[0]?.url).toBe("https://weknora.test/api/v1/auth/switch-tenant");
-      expect(requests[1]?.headers.get("X-Tenant-ID")).toBe("7");
+      expect(requests[2]?.headers.get("X-Tenant-ID")).toBe("7");
     });
 
-    // Scenario 16 (spec section 6.2) - logout clears workspaceStore to prevent
-    // stale X-Tenant-ID from one user bleeding into the next.
-    it("logout clears workspaceStore so a stale workspace selection does not persist", async () => {
-      const { session, workspaceStore } = mockSession(() =>
-        json({ success: true, message: "Logout successful" }),
+    it("clears tokens when switch response lacks tokens or identity verification fails", async () => {
+      const missingTokens = mockSession((request) =>
+        request.url.endsWith("/auth/switch-tenant")
+          ? json({ success: true })
+          : json({ success: true }),
       );
+      await expect(missingTokens.session.switchWorkspace(7)).rejects.toEqual(
+        new WeKnoraAuthError("Workspace switch did not return tokens"),
+      );
+      expect(missingTokens.tokenStore.cleared).toBe(true);
 
-      await session.setWorkspace(5);
-      expect(workspaceStore.workspaceId).toBe(5);
-
-      await session.logout();
-      expect(workspaceStore.workspaceId).toBeNull();
+      const mismatch = mockSession((request) => {
+        if (request.url.endsWith("/auth/switch-tenant")) return json(LOGIN_RESPONSE);
+        return json({
+          success: true,
+          data: { tenant: { id: 8 }, memberships: [{ tenant_id: 8 }] },
+        });
+      });
+      await expect(mismatch.session.switchWorkspace(7)).rejects.toEqual(
+        new WeKnoraAuthError("Workspace switch verification failed: 7"),
+      );
+      expect(mismatch.tokenStore.cleared).toBe(true);
     });
   });
 });

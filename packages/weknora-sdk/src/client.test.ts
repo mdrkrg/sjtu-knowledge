@@ -50,14 +50,8 @@ describe("WeKnoraClient", () => {
     expect(authorization).toEqual(["Bearer workspace-token", null]);
   });
 
-  it("selects a Shared Space without altering the Workspace header", async () => {
+  it("scopes a distinct immutable client and preserves scope across client views", async () => {
     const requests: Request[] = [];
-    const workspaceProvider = {
-      async getWorkspaceId() {
-        return 7;
-      },
-      async setWorkspaceId() {},
-    };
     const client = new WeKnoraClient({
       baseUrl: "https://weknora.test/",
       tokenProvider: {
@@ -67,30 +61,27 @@ describe("WeKnoraClient", () => {
         async setTokens() {},
         async clear() {},
       },
-      workspaceProvider,
       fetch: async (input, init) => {
         const request = new Request(input, init);
         requests.push(request);
         return json({ success: true, data: [] });
       },
     });
-    const sharedSpaceClient = client.withSharedSpace("org/a");
+    const scoped = client.withWorkspace(7);
+    const sharedSpaceClient = scoped.withSharedSpace("org/a");
 
+    await client.knowledgeBases.list();
+    await scoped.knowledgeBases.list({ headers: { "X-Tenant-ID": "8" } });
     await sharedSpaceClient.sharedSpaces.knowledgeBases();
-    await sharedSpaceClient.sharedSpaces.agents();
-    await sharedSpaceClient.sharedSpaces.addKnowledgeBase("kb-1", "editor");
+    await scoped.withAuth({ token: "other" }).knowledgeBases.list();
 
-    expect(sharedSpaceClient.sharedSpaces.selectedId).toBe("org/a");
-    expect(requests.map((request) => request.url)).toEqual([
-      "https://weknora.test/api/v1/organizations/org%2Fa/shared-knowledge-bases",
-      "https://weknora.test/api/v1/organizations/org%2Fa/shared-agents",
-      "https://weknora.test/api/v1/knowledge-bases/kb-1/shares",
+    expect(requests.map((request) => request.headers.get("X-Tenant-ID"))).toEqual([
+      null,
+      "7",
+      "7",
+      "7",
     ]);
-    expect(requests.map((request) => request.headers.get("X-Tenant-ID"))).toEqual(["7", "7", "7"]);
-    await expect(requests[2]?.json()).resolves.toEqual({
-      organization_id: "org/a",
-      permission: "editor",
-    });
+    expect(() => client.withWorkspace(0)).toThrow("workspaceId must be a positive safe integer");
   });
 
   it("requires selecting a Shared Space before using selected-context methods", () => {

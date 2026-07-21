@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getDocumentImage } from "./images";
+import { getDocumentImage } from "@/server/documents/image-proxy";
 
 afterEach(() => {
   delete process.env.WEKNORA_BASE_URL;
@@ -28,10 +28,18 @@ const manifest = () =>
   });
 
 const serviceFor = (markdown = "![image](images/image.png)", downloadFile = vi.fn()) => ({
+  workspaceId: 1,
   client: {
-    knowledgeBases: { downloadFile },
+    knowledgeBases: {
+      list: vi.fn().mockResolvedValue([{ id: "knowledge-base/1", tenant_id: 1 }]),
+      downloadFile,
+    },
     knowledge: {
-      get: vi.fn().mockResolvedValue({ knowledge_base_id: "knowledge-base/1" }),
+      get: vi.fn().mockResolvedValue({
+        id: "knowledge-1",
+        tenant_id: 1,
+        knowledge_base_id: "knowledge-base/1",
+      }),
       getArtifact: vi.fn((_: string, type: string) =>
         Promise.resolve(
           type === "markdown"

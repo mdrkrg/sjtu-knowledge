@@ -55,7 +55,7 @@ export async function resolveRetrievedChunks(
   const loadDocument = (knowledgeId: string) => {
     let document = documents.get(knowledgeId);
     if (!document) {
-      document = getDocumentArtifact(knowledgeId, service.workspaceId ?? 0, service, signal);
+      document = getDocumentArtifact(knowledgeId, service, signal);
       documents.set(knowledgeId, document);
     }
     return document;

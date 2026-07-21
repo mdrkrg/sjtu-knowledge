@@ -12,7 +12,7 @@ import { ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
 import { getDocument } from "./documents/catalog";
 import { SessionService } from "./sessions/service";
-import { createWeKnoraService, getConfiguredWeKnoraService } from "./weknora/client";
+import { createService, getWorkspaceService } from "./weknora/client";
 
 let path = "";
 afterEach(() => {
@@ -36,14 +36,14 @@ describe("server domain", () => {
     delete process.env.WEKNORA_BASE_URL;
     delete process.env.WEKNORA_EMAIL;
     delete process.env.WEKNORA_PASSWORD;
-    await expect(getConfiguredWeKnoraService()).rejects.toThrow(
+    await expect(getWorkspaceService(1)).rejects.toThrow(
       "WEKNORA_BASE_URL, WEKNORA_EMAIL, and WEKNORA_PASSWORD must be configured",
     );
   });
   it("enumerates file knowledge records in knowledge-base and page order", async () => {
     const knowledgeBases = vi.fn().mockResolvedValue([
-      { id: "kb-a", name: "Alpha" },
-      { id: "kb-b", name: "Beta" },
+      { id: "kb-a", name: "Alpha", tenant_id: 1 },
+      { id: "kb-b", name: "Beta", tenant_id: 1 },
     ]);
     const list = vi
       .fn()
@@ -51,6 +51,7 @@ describe("server domain", () => {
         data: [
           {
             id: "file-a",
+            tenant_id: 1,
             type: "file",
             title: "A",
             file_name: "a.pdf",
@@ -68,7 +69,7 @@ describe("server domain", () => {
         pageSize: 100,
       })
       .mockResolvedValueOnce({
-        data: [{ id: "file-a", type: "file", title: "Duplicate" }],
+        data: [{ id: "file-a", tenant_id: 1, type: "file", title: "Duplicate" }],
         total: 101,
         page: 2,
         pageSize: 100,
@@ -77,6 +78,7 @@ describe("server domain", () => {
         data: [
           {
             id: "file-b",
+            tenant_id: 1,
             type: "file",
             title: "",
             file_name: "b.md",
@@ -96,6 +98,7 @@ describe("server domain", () => {
       data: [
         {
           id: "file-a",
+          tenant_id: 1,
           type: "file",
           title: "A",
           file_name: "a.pdf",
@@ -113,7 +116,7 @@ describe("server domain", () => {
       pageSize: 100,
     });
     list.mockResolvedValueOnce({
-      data: [{ id: "file-a", type: "file", title: "Duplicate" }],
+      data: [{ id: "file-a", tenant_id: 1, type: "file", title: "Duplicate" }],
       total: 101,
       page: 2,
       pageSize: 100,
@@ -122,6 +125,7 @@ describe("server domain", () => {
       data: [
         {
           id: "file-b",
+          tenant_id: 1,
           type: "file",
           title: "",
           file_name: "b.md",
@@ -137,10 +141,13 @@ describe("server domain", () => {
       page: 1,
       pageSize: 100,
     });
-    const service = createWeKnoraService({
-      knowledgeBases: { list: knowledgeBases },
-      knowledge: { list },
-    } as never);
+    const service = createService(
+      { knowledgeBases: { list: knowledgeBases }, knowledge: { list } } as never,
+      1,
+      async () => {
+        throw new Error("unused");
+      },
+    );
 
     await expect(service.listKnowledgeCatalog()).resolves.toEqual({
       knowledgeBases: [
@@ -203,10 +210,13 @@ describe("server domain", () => {
   it("returns no files for an empty knowledge-base catalog", async () => {
     const knowledgeBases = vi.fn().mockResolvedValue([]);
     const list = vi.fn();
-    const service = createWeKnoraService({
-      knowledgeBases: { list: knowledgeBases },
-      knowledge: { list },
-    } as never);
+    const service = createService(
+      { knowledgeBases: { list: knowledgeBases }, knowledge: { list } } as never,
+      1,
+      async () => {
+        throw new Error("unused");
+      },
+    );
 
     await expect(service.listKnowledgeFiles()).resolves.toEqual([]);
     await expect(service.listKnowledgeCatalog()).resolves.toEqual({
@@ -217,10 +227,18 @@ describe("server domain", () => {
   });
   it("rejects knowledge pagination that makes no progress", async () => {
     const list = vi.fn().mockResolvedValue({ data: [], total: 101, page: 1, pageSize: 100 });
-    const service = createWeKnoraService({
-      knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb", name: "Knowledge Base" }]) },
-      knowledge: { list },
-    } as never);
+    const service = createService(
+      {
+        knowledgeBases: {
+          list: vi.fn().mockResolvedValue([{ id: "kb", name: "Knowledge Base", tenant_id: 1 }]),
+        },
+        knowledge: { list },
+      } as never,
+      1,
+      async () => {
+        throw new Error("unused");
+      },
+    );
 
     await expect(service.listKnowledgeFiles()).rejects.toThrow(
       "Weknora knowledge pagination made no progress",
@@ -261,11 +279,17 @@ describe("server domain", () => {
       ),
     );
     const service = {
+      workspaceId: 1,
       client: {
+        knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
         knowledge: {
-          get: vi
-            .fn()
-            .mockResolvedValue({ id: "knowledge-1", title: "Document", file_name: "doc.md" }),
+          get: vi.fn().mockResolvedValue({
+            id: "knowledge-1",
+            title: "Document",
+            file_name: "doc.md",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
           getArtifact,
         },
       },
@@ -279,7 +303,7 @@ describe("server domain", () => {
           heading: "",
           level: 0,
           markdown:
-            'Lead-in\n![complete](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fcomplete.png)\n![suffix](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fsuffix.png)\n![reference](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Freference.png "figure")\n\n',
+            'Lead-in\n![complete](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fcomplete.png&workspace_id=1)\n![suffix](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fsuffix.png&workspace_id=1)\n![reference](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Freference.png&workspace_id=1 "figure")\n\n',
         },
         { id: "knowledge-1-1", heading: "Repeated", level: 1, markdown: "# Repeated\nOne\n" },
         { id: "knowledge-1-2", heading: "Repeated", level: 1, markdown: "# Repeated\nTwo" },
@@ -324,9 +348,16 @@ describe("server domain", () => {
       ),
     );
     const service = {
+      workspaceId: 1,
       client: {
+        knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
         knowledge: {
-          get: vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" }),
+          get: vi.fn().mockResolvedValue({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
           getArtifact,
         },
       },
@@ -339,7 +370,12 @@ describe("server domain", () => {
     });
   });
   it("removes images when the manifest is invalid or belongs to another knowledge record", async () => {
-    const get = vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" });
+    const get = vi.fn().mockResolvedValue({
+      id: "knowledge-1",
+      title: "Document",
+      tenant_id: 1,
+      knowledge_base_id: "kb-1",
+    });
     for (const manifest of [
       { knowledge_id: "knowledge-1", content: "{" },
       { knowledge_id: "other", content: "{}" },
@@ -355,12 +391,23 @@ describe("server domain", () => {
         ),
       );
       await expect(
-        getDocument("knowledge-1", { client: { knowledge: { get, getArtifact } } } as never),
+        getDocument("knowledge-1", {
+          workspaceId: 1,
+          client: {
+            knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+            knowledge: { get, getArtifact },
+          },
+        } as never),
       ).resolves.toMatchObject({ sections: [{ markdown: "Text\n" }] });
     }
   });
   it("rejects missing, empty, and mismatched Markdown artifacts", async () => {
-    const get = vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" });
+    const get = vi.fn().mockResolvedValue({
+      id: "knowledge-1",
+      title: "Document",
+      tenant_id: 1,
+      knowledge_base_id: "kb-1",
+    });
     for (const artifact of [
       undefined,
       { knowledge_id: "other", content: "# text" },
@@ -372,7 +419,13 @@ describe("server domain", () => {
         ),
       );
       await expect(
-        getDocument("knowledge-1", { client: { knowledge: { get, getArtifact } } } as never),
+        getDocument("knowledge-1", {
+          workspaceId: 1,
+          client: {
+            knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+            knowledge: { get, getArtifact },
+          },
+        } as never),
       ).rejects.toThrow();
     }
   });
@@ -384,6 +437,7 @@ describe("server domain", () => {
       { id: "outside", knowledge_id: "other", score: 0.7 },
     ]);
     const service = {
+      workspaceId: 1,
       listKnowledgeFiles: vi.fn().mockResolvedValue([
         {
           id: "knowledge-1",
@@ -399,9 +453,15 @@ describe("server domain", () => {
         },
       ]),
       client: {
+        knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
         search: { knowledge: search },
         knowledge: {
-          get: vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" }),
+          get: vi.fn().mockResolvedValue({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
           getArtifact: vi.fn((_: string, type: string) =>
             Promise.resolve({
               knowledge_id: "knowledge-1",
@@ -437,9 +497,16 @@ describe("server domain", () => {
   it("preserves positional holes while resolving stateless references", async () => {
     const markdown = "# Heading\nUnique evidence.\nRepeated\n# Other\nRepeated";
     const service = {
+      workspaceId: 1,
       client: {
+        knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
         knowledge: {
-          get: vi.fn().mockResolvedValue({ id: "knowledge-1", title: "Document" }),
+          get: vi.fn().mockResolvedValue({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
           getArtifact: vi.fn((_: string, type: string) =>
             Promise.resolve({
               knowledge_id: "knowledge-1",
@@ -788,6 +855,7 @@ describe("server domain", () => {
     let capturedInput: StatelessChatInput | undefined;
     const stop = vi.fn().mockResolvedValue(undefined);
     const service = {
+      workspaceId: 10000,
       listKnowledgeFiles: vi.fn().mockResolvedValue([
         {
           id: "zookeeper",
@@ -803,8 +871,16 @@ describe("server domain", () => {
         },
       ]),
       client: {
+        knowledgeBases: {
+          list: vi.fn().mockResolvedValue([{ id: "kb-zookeeper", tenant_id: 10000 }]),
+        },
         knowledge: {
-          get: vi.fn().mockResolvedValue({ id: "zookeeper", title: "ZooKeeper" }),
+          get: vi.fn().mockResolvedValue({
+            id: "zookeeper",
+            title: "ZooKeeper",
+            tenant_id: 10000,
+            knowledge_base_id: "kb-zookeeper",
+          }),
           getArtifact: vi.fn((_: string, type: string) =>
             Promise.resolve(
               type === "markdown" ? { knowledge_id: "zookeeper", content: markdown } : undefined,

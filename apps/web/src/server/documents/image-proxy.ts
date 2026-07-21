@@ -6,24 +6,14 @@ const notFoundResponse = (): Response => new Response(null, { status: 404 });
 export async function getDocumentImage(
   documentId: string,
   filePath: string,
-  workspaceId: number | WeKnoraService,
-  service?: WeKnoraService,
+  service: WeKnoraService,
 ): Promise<Response> {
-  const resolvedService = (
-    typeof workspaceId === "number" ? service : workspaceId
-  ) as WeKnoraService;
-  const resolvedWorkspaceId =
-    typeof workspaceId === "number" ? workspaceId : (resolvedService.workspaceId ?? 0);
-  const knowledge = await requireWorkspaceDocument(
-    documentId,
-    resolvedWorkspaceId,
-    resolvedService,
-  );
-  const manifest = resolvedService.client.knowledge
+  const knowledge = await requireWorkspaceDocument(documentId, service);
+  const manifest = service.client.knowledge
     .getArtifact(documentId, "image_manifest")
     .catch(() => undefined);
   const [artifact, imageManifest] = await Promise.all([
-    resolvedService.client.knowledge.getArtifact(documentId, "markdown"),
+    service.client.knowledge.getArtifact(documentId, "markdown"),
     manifest,
   ]);
   if (
@@ -37,7 +27,7 @@ export async function getDocumentImage(
   if (![...images.values()].includes(filePath)) return notFoundResponse();
   let response: Response;
   try {
-    response = await resolvedService.client.knowledgeBases.downloadFile(
+    response = await service.client.knowledgeBases.downloadFile(
       knowledge.knowledge_base_id,
       filePath,
     );

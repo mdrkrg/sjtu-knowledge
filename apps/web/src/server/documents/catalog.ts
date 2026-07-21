@@ -128,55 +128,31 @@ export interface DocumentArtifact {
   document: DocumentResponse;
   markdown: string;
 }
-export async function requireWorkspaceDocument(
-  documentId: string,
-  workspaceId: number,
-  service: WeKnoraService,
-) {
+export async function requireWorkspaceDocument(documentId: string, service: WeKnoraService) {
   const knowledge = await service.client.knowledge.get(documentId);
-  if (workspaceId === 0) return knowledge;
   const bases = await service.client.knowledgeBases.list();
   if (
-    knowledge.tenant_id !== workspaceId ||
-    !bases.some((base) => base.id === knowledge.knowledge_base_id && base.tenant_id === workspaceId)
+    knowledge.tenant_id !== service.workspaceId ||
+    !bases.some(
+      (base) => base.id === knowledge.knowledge_base_id && base.tenant_id === service.workspaceId,
+    )
   )
     throw new Error(`Document not found: ${documentId}`);
   return knowledge;
 }
+
 export async function getDocumentArtifact(
   documentId: string,
-  workspaceId: number | WeKnoraService,
-  service?: WeKnoraService | AbortSignal,
+  service: WeKnoraService,
   signal?: AbortSignal,
 ): Promise<DocumentArtifact> {
-  const resolvedService = (
-    typeof workspaceId === "number" ? service : workspaceId
-  ) as WeKnoraService;
-  const resolvedWorkspaceId =
-    typeof workspaceId === "number" ? workspaceId : (resolvedService.workspaceId ?? 0);
-  const resolvedSignal = (typeof workspaceId === "number" ? signal : service) as
-    | AbortSignal
-    | undefined;
-  const knowledge = await requireWorkspaceDocument(
-    documentId,
-    resolvedWorkspaceId,
-    resolvedService,
-  );
-  const manifest = (
-    resolvedSignal
-      ? resolvedService.client.knowledge.getArtifact(documentId, "image_manifest", {
-          signal: resolvedSignal,
-        })
-      : resolvedService.client.knowledge.getArtifact(documentId, "image_manifest")
-  ).catch(() => undefined);
-  const [artifact, imageManifest] = await Promise.all([
-    resolvedSignal
-      ? resolvedService.client.knowledge.getArtifact(documentId, "markdown", {
-          signal: resolvedSignal,
-        })
-      : resolvedService.client.knowledge.getArtifact(documentId, "markdown"),
-    manifest,
-  ]);
+  const knowledge = await requireWorkspaceDocument(documentId, service);
+  const getArtifact = (type: "markdown" | "image_manifest") =>
+    signal
+      ? service.client.knowledge.getArtifact(documentId, type, { signal })
+      : service.client.knowledge.getArtifact(documentId, type);
+  const manifest = getArtifact("image_manifest").catch(() => undefined);
+  const [artifact, imageManifest] = await Promise.all([getArtifact("markdown"), manifest]);
   if (!artifact?.content || artifact.knowledge_id !== documentId)
     throw new Error(`Document not found: ${documentId}`);
   const images =
@@ -188,19 +164,14 @@ export async function getDocumentArtifact(
     document: {
       id: knowledge.id,
       name: knowledge.title || knowledge.file_name || knowledge.id,
-      sections: sectionsFromArtifact(documentId, resolvedWorkspaceId, artifact.content, images),
+      sections: sectionsFromArtifact(documentId, service.workspaceId, artifact.content, images),
     },
   };
 }
+
 export async function getDocument(
   documentId: string,
-  workspaceId: number | WeKnoraService,
-  service?: WeKnoraService,
+  service: WeKnoraService,
 ): Promise<DocumentResponse> {
-  const resolvedService = (
-    typeof workspaceId === "number" ? service : workspaceId
-  ) as WeKnoraService;
-  const resolvedWorkspaceId =
-    typeof workspaceId === "number" ? workspaceId : (resolvedService.workspaceId ?? 0);
-  return (await getDocumentArtifact(documentId, resolvedWorkspaceId, resolvedService)).document;
+  return (await getDocumentArtifact(documentId, service)).document;
 }

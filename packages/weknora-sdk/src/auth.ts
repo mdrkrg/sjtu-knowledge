@@ -109,15 +109,9 @@ export interface TokenProvider {
   clear(): Promise<void>;
 }
 
-export interface WorkspaceProvider {
-  getWorkspaceId(): Promise<number | null>;
-  setWorkspaceId(id: number | null): Promise<void>;
-}
-
 export interface SessionConfig {
   baseUrl: string;
   tokenStore: TokenProvider;
-  workspaceStore?: WorkspaceProvider;
   apiPrefix?: string;
   fetch?: typeof globalThis.fetch;
   timeout?: number | false;
@@ -237,14 +231,12 @@ const REFRESH_SKIP_LIST = [
 export class WeKnoraSession {
   readonly client: WeKnoraClient;
   private readonly tokenStore: TokenProvider;
-  private readonly workspaceStore?: WorkspaceProvider;
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly refreshEndpoint: string;
   private refreshPromise: Promise<void> | null = null;
 
   constructor(config: SessionConfig) {
     this.tokenStore = config.tokenStore;
-    this.workspaceStore = config.workspaceStore;
     this.fetchFn = config.fetch ?? globalThis.fetch.bind(globalThis);
 
     const base = config.baseUrl.replace(/\/+$/, "");
@@ -255,7 +247,6 @@ export class WeKnoraSession {
       baseUrl: config.baseUrl,
       apiPrefix: config.apiPrefix,
       tokenProvider: this.tokenStore,
-      workspaceProvider: this.workspaceStore,
       fetch: config.fetch,
       timeout: config.timeout,
       afterResponse: [this.handle401State],
@@ -356,27 +347,26 @@ export class WeKnoraSession {
   async logout(): Promise<void> {
     await this.client.auth.logout();
     await this.tokenStore.clear();
-    await this.workspaceStore?.setWorkspaceId(null);
   }
 
-  /** id must be > 0; pass null to clear X-Tenant-ID. */
-  async setWorkspace(id: number | null): Promise<void> {
-    if (id !== null && id <= 0) {
-      throw new Error("workspace id must be a positive number or null");
-    }
-    await this.workspaceStore?.setWorkspaceId(id);
-  }
-
-  /**
-   * Switch the authenticated Workspace atomically: re-sign the JWT, persist the
-   * rotated tokens, then update the Workspace context used for X-Tenant-ID.
-   */
-  async switchWorkspace(workspaceId: number, refreshToken?: string): Promise<LoginResult> {
+  async switchWorkspace(workspaceId: number, refreshToken?: string): Promise<WeKnoraClient> {
+    if (!Number.isSafeInteger(workspaceId) || workspaceId <= 0)
+      throw new WeKnoraAuthError("workspaceId must be a positive safe integer");
     const result = await this.client.auth.switchWorkspace(workspaceId, refreshToken);
-    if (result.token && result.refresh_token) {
-      await this.tokenStore.setTokens(result.token, result.refresh_token);
+    if (!result.token || !result.refresh_token) {
+      await this.tokenStore.clear();
+      throw new WeKnoraAuthError("Workspace switch did not return tokens");
     }
-    await this.workspaceStore?.setWorkspaceId(workspaceId);
-    return result;
+    await this.tokenStore.setTokens(result.token, result.refresh_token);
+    const scoped = this.client.withWorkspace(workspaceId);
+    const current = await scoped.auth.me();
+    if (
+      current.tenant?.id !== workspaceId ||
+      !current.memberships.some(({ tenant_id }) => tenant_id === workspaceId)
+    ) {
+      await this.tokenStore.clear();
+      throw new WeKnoraAuthError(`Workspace switch verification failed: ${workspaceId}`);
+    }
+    return scoped;
   }
 }
