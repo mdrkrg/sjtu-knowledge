@@ -597,6 +597,7 @@ export function createWorkspaceController(
       const workspace = activeWorkspace();
       const file = workspace?.files.find((item) => item.id === fileId);
       if (file?.status !== "ready") return false;
+      setState("activeReference", null);
       setState("selectedFileId", fileId);
       setState("rightPaneView", "evidence");
       return controller.loadDocument(fileId);
@@ -750,6 +751,8 @@ export function createWorkspaceController(
       const reference = message?.references?.find((item) => item.id === referenceId);
       const valid = reference && workspace?.files.some((file) => file.id === reference.fileId);
       if (!workspace || !session || !valid) return false;
+      setState("selectedFileId", reference.fileId);
+      setState("rightPaneView", "evidence");
       setState("activeReference", {
         workspaceId: workspace.id,
         sessionId: session.id,

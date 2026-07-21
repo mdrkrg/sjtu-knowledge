@@ -114,10 +114,8 @@ export function WorkspacePage() {
         else messageElements.delete(id);
       }}
       onClaim={(messageId, referenceId) => {
-        if (controller.activateReference(messageId, referenceId)) {
-          controller.setRightPaneView("evidence");
-          if (!isDesktop()) setEvidenceOpen(true);
-        }
+        if (controller.activateReference(messageId, referenceId) && !isDesktop())
+          setEvidenceOpen(true);
       }}
       onCardCreated={() => {
         if (!isDesktop()) setEvidenceOpen(true);

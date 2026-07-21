@@ -6,6 +6,7 @@ import {
   type WorkspaceController,
 } from "./createWorkspaceController";
 import { createMockWorkspaceState } from "./mock-data";
+import type { WorkspaceState } from "./model";
 import type { WorkspaceGateway } from "./tenantGateway";
 
 const controllers: WorkspaceController[] = [];
@@ -87,7 +88,10 @@ function createGateway(overrides: Partial<WorkspaceGateway> = {}): WorkspaceGate
   };
 }
 
-function createController(overrides: Partial<WorkspaceApiClient> = {}) {
+function createController(
+  overrides: Partial<WorkspaceApiClient> = {},
+  configure?: (seed: WorkspaceState) => void,
+) {
   const client: WorkspaceApiClient = {
     fetchDocument: async () => document,
     listDocuments: async () => [],
@@ -133,6 +137,7 @@ function createController(overrides: Partial<WorkspaceApiClient> = {}) {
   ];
   seed.workspaces[0].activeSessionId = detail.id;
   seed.workspaces[0].sessionStatus = "idle";
+  configure?.(seed);
   const controller = createWorkspaceController(seed, client, createGateway());
   controllers.push(controller);
   return controller;
@@ -261,6 +266,88 @@ describe("createWorkspaceController", () => {
       text: "ZooKeeper coordinates systems.",
       referenceIds: ["ref-1"],
     });
+  });
+  it("synchronizes selected files and citation activation", async () => {
+    const requested: string[] = [];
+    const controller = createController(
+      {
+        fetchDocument: async (id) => {
+          requested.push(id);
+          return id === "etcd"
+            ? {
+                id: "etcd",
+                name: "etcd",
+                sections: [
+                  { id: "etcd-overview", heading: "Overview", level: 2, markdown: "etcd" },
+                ],
+              }
+            : document;
+        },
+      },
+      (seed) => {
+        const workspace = seed.workspaces[0];
+        workspace.files.push({
+          id: "file-etcd",
+          backendDocumentId: "etcd",
+          name: "etcd",
+          kind: "Markdown",
+          sizeBytes: 1,
+          category: "",
+          path: "local://etcd",
+          tags: [],
+          status: "ready",
+          statusDetail: "completed · enabled",
+        });
+        workspace.sessions[0].messages = [
+          {
+            id: "answer",
+            role: "assistant",
+            content: [{ type: "claim", text: "etcd", referenceIds: ["ref-etcd"] }],
+            references: [
+              {
+                id: "ref-etcd",
+                ordinal: 1,
+                fileId: "file-etcd",
+                sectionId: "etcd-overview",
+                evidence: { start: 0, end: 4, text: "etcd" },
+              },
+            ],
+          },
+        ];
+      },
+    );
+
+    expect(controller.activateReference("answer", "ref-etcd")).toBe(true);
+    expect(controller.state).toMatchObject({
+      selectedFileId: "file-etcd",
+      rightPaneView: "evidence",
+      activeReference: { messageId: "answer", referenceId: "ref-etcd" },
+    });
+
+    controller.setRightPaneView("board");
+    await expect(controller.selectFile("file-zookeeper")).resolves.toBe(true);
+    expect(controller.state).toMatchObject({
+      selectedFileId: "file-zookeeper",
+      rightPaneView: "evidence",
+      activeReference: null,
+    });
+    expect(requested).toEqual(["zookeeper"]);
+
+    expect(controller.activateReference("answer", "ref-etcd")).toBe(true);
+    expect(controller.state).toMatchObject({
+      selectedFileId: "file-etcd",
+      rightPaneView: "evidence",
+      activeReference: { messageId: "answer", referenceId: "ref-etcd" },
+    });
+
+    const prior = {
+      selectedFileId: controller.state.selectedFileId,
+      rightPaneView: controller.state.rightPaneView,
+      activeReference: controller.state.activeReference,
+    };
+    expect(controller.activateReference("missing", "ref-etcd")).toBe(false);
+    expect(controller.activateReference("answer", "missing")).toBe(false);
+    expect(controller.state).toMatchObject(prior);
   });
 
   it("retains the user turn and drops provisional output after a stream error", async () => {

@@ -38,6 +38,18 @@ const documentResponse = {
     },
   ],
 };
+const etcdDocumentResponse = {
+  id: "etcd",
+  name: "etcd",
+  sections: [
+    {
+      id: "etcd-configuration",
+      heading: "Configuration",
+      level: 2,
+      markdown: "## Configuration\netcd stores cluster configuration.",
+    },
+  ],
+};
 const workspace = {
   id: 10000,
   name: "SE2303-01 软件工程",
@@ -106,6 +118,16 @@ async function requestDetails(input: RequestInfo | URL, init?: RequestInit) {
 
 const catalogResponse = [
   {
+    id: "etcd",
+    name: "etcd",
+    fileType: "Markdown",
+    sizeBytes: 1,
+    knowledgeBaseId: "kb",
+    parseStatus: "completed",
+    enableStatus: "enabled",
+    filePath: "local://etcd",
+  },
+  {
     id: "zookeeper",
     name: "ZooKeeper",
     fileType: "Markdown",
@@ -120,10 +142,8 @@ const catalogResponse = [
 function responseFor(url: string) {
   if (url.includes("/api/documents") && !url.includes("/api/documents/"))
     return json(catalogResponse);
-  if (url.includes("/documents/"))
-    return new Response(JSON.stringify(documentResponse), {
-      headers: { "Content-Type": "application/json" },
-    });
+  if (url.includes("/documents/zookeeper")) return json(documentResponse);
+  if (url.includes("/documents/etcd")) return json(etcdDocumentResponse);
   if (url.includes("/messages")) {
     const encoder = new TextEncoder();
     return new Response(
@@ -191,7 +211,16 @@ describe("WorkspacePage", () => {
         <Route path="/" component={WorkspacePage} />
       </Router>
     ));
-    await screen.findByText("显示 1 个文件");
+    await screen.findByText("显示 2 个文件");
+    fireEvent.click(screen.getByRole("button", { name: /etcd/ }));
+    await screen.findByRole("heading", { name: "Configuration", level: 3 });
+    expect(screen.queryByRole("heading", { name: "Abstract", level: 3 })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /ZooKeeper/ }));
+    await screen.findByRole("heading", { name: "Abstract", level: 3 });
+    expect(screen.queryByRole("heading", { name: "Configuration", level: 3 })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /etcd/ }));
+    await screen.findByRole("heading", { name: "Configuration", level: 3 });
+    expect(screen.queryByRole("heading", { name: "Abstract", level: 3 })).toBeNull();
     const composer = await screen.findByRole("textbox", { name: "消息内容" });
     fireEvent.input(composer, { target: { value: "What is ZooKeeper?" } });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
@@ -208,17 +237,13 @@ describe("WorkspacePage", () => {
     expect(messageCall).toBeDefined();
     const init = messageCall?.[1] as RequestInit | undefined;
     expect(init?.body).toBe(JSON.stringify({ message: "What is ZooKeeper?" }));
-    const secondReference = await screen.findByRole("button", {
-      name: "查看引用 2：ZooKeeper coordinates systems.",
-    });
-    fireEvent.click(secondReference);
-    await waitFor(() => expect(secondReference.getAttribute("aria-pressed")).toBe("true"));
-    const firstReference = screen.getByRole("button", {
+    const firstReference = await screen.findByRole("button", {
       name: "查看引用 1：ZooKeeper coordinates systems.",
     });
     fireEvent.click(firstReference);
     await waitFor(() => expect(firstReference.getAttribute("aria-pressed")).toBe("true"));
-    await waitFor(() => expect(screen.getAllByText("Abstract").length).toBeGreaterThan(0));
+    await screen.findByRole("heading", { name: "Abstract", level: 3 });
+    expect(screen.queryByRole("heading", { name: "Configuration", level: 3 })).toBeNull();
     expect(screen.getByText("ZooKeeper coordinates systems.", { selector: "mark" })).toBeTruthy();
   });
   it("opens owner collaboration controls and assigns read-only access", async () => {
