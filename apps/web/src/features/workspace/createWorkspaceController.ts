@@ -160,14 +160,11 @@ export function createWorkspaceController(
   let uploadCounter = 1;
   let fileCounter = state.workspaces.flatMap((workspace) => workspace.files).length + 1;
   const documentRequests = new Map<FileId, Promise<boolean>>();
-  const documentStates = new Map<FileId, "idle" | "loading" | "loaded" | "failed">();
-  const documentStatus = (fileId: FileId) =>
-    documentStates.get(fileId) ??
-    (state.workspaces.some((workspace) =>
-      workspace.files.some((file) => file.id === fileId && file.document?.sections.length),
-    )
-      ? "loaded"
-      : "idle");
+  const documentStatus = (fileId: FileId) => {
+    const file = activeWorkspace()?.files.find((item) => item.id === fileId);
+    if (file?.document?.sections.length) return "loaded";
+    return file?.documentLoadStatus ?? "idle";
+  };
   const mapResponse = (response: ChatResponse, workspaceId: string) => {
     const workspace = state.workspaces.find((item) => item.id === workspaceId);
     if (!workspace || response.role !== "assistant") return undefined;
@@ -610,11 +607,15 @@ export function createWorkspaceController(
       const file =
         wi < 0 ? undefined : state.workspaces[wi].files.find((item) => item.id === fileId);
       if (!file?.backendDocumentId) return Promise.resolve(false);
-      if (file.document?.sections.length) {
-        documentStates.set(fileId, "loaded");
-        return Promise.resolve(true);
-      }
-      documentStates.set(fileId, "loading");
+      if (file.document?.sections.length) return Promise.resolve(true);
+      setState(
+        "workspaces",
+        wi,
+        "files",
+        (item) => item.id === fileId,
+        "documentLoadStatus",
+        "loading",
+      );
       const request = client
         .fetchDocument(file.backendDocumentId)
         .then((document: DocumentResponse) => {
@@ -624,14 +625,20 @@ export function createWorkspaceController(
               ? -1
               : state.workspaces[currentWi].files.findIndex((item) => item.id === fileId);
           if (currentFi < 0) return false;
-          setState("workspaces", currentWi, "files", currentFi, "document", {
-            sections: document.sections,
+          setState("workspaces", currentWi, "files", currentFi, {
+            document: { sections: document.sections },
+            documentLoadStatus: "loaded",
           });
-          documentStates.set(fileId, "loaded");
           return true;
         })
         .catch(() => {
-          documentStates.set(fileId, "failed");
+          const currentWi = workspaceIndex(workspace?.id ?? "");
+          const currentFi =
+            currentWi < 0
+              ? -1
+              : state.workspaces[currentWi].files.findIndex((item) => item.id === fileId);
+          if (currentFi >= 0)
+            setState("workspaces", currentWi, "files", currentFi, "documentLoadStatus", "failed");
           return false;
         })
         .finally(() => documentRequests.delete(fileId));
@@ -1002,7 +1009,6 @@ export function createWorkspaceController(
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
       documentRequests.clear();
-      documentStates.clear();
     },
   };
   async function loadCards(workspaceId = state.activeWorkspaceId): Promise<boolean> {

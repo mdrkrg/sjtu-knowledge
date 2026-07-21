@@ -247,6 +247,23 @@ describe("createWorkspaceController", () => {
     expect(calls).toBe(1);
     expect(controller.activeWorkspace()?.files[0].document?.sections).toEqual(document.sections);
   });
+  it("replaces loading status with failure after a document request rejects", async () => {
+    let rejectDocument: (reason?: unknown) => void = () => undefined;
+    const controller = createController({
+      fetchDocument: () =>
+        new Promise<DocumentResponse>((_resolve, reject) => {
+          rejectDocument = reject;
+        }),
+    });
+
+    const selection = controller.selectFile("file-zookeeper");
+    expect(controller.documentStatus("file-zookeeper")).toBe("loading");
+    rejectDocument(new Error("document unavailable"));
+
+    await expect(selection).resolves.toBe(false);
+    expect(controller.documentStatus("file-zookeeper")).toBe("failed");
+    expect(controller.activeWorkspace()?.files[0].documentLoadStatus).toBe("failed");
+  });
 
   it("streams progressive text and replaces it with cited completion", async () => {
     let request: unknown;

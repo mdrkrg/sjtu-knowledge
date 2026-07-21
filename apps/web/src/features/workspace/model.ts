@@ -58,6 +58,7 @@ export interface FileAsset {
   status: FileStatus;
   statusDetail: string;
   backendDocumentId?: string;
+  documentLoadStatus?: "loading" | "loaded" | "failed";
   document?: {
     sections: { id: string; heading: string; level: number; markdown: string }[];
   };
