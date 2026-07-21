@@ -49,9 +49,16 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
     listDocuments: async (id) => catalog(id),
     fetchDocument: async (_workspace, id) => ({ id, name: id, sections: [] }),
     listSessions: async () => [],
-    createSession: async () => {
-      throw new Error("unused");
-    },
+    createSession: async (request) => ({
+      id: `created-${request.workspace_id}`,
+      workspace_id: request.workspace_id,
+      title: request.title ?? "新对话",
+      workflow_id: request.workflow_id ?? "blank",
+      message_count: 0,
+      messages: [],
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    }),
     forkSession: async () => {
       throw new Error("unused");
     },
@@ -165,20 +172,28 @@ describe("workspace controller", () => {
     expect(controller.state.workspaceError).toBe("denied");
   });
 
-  it("keeps successful empty sessions idle and isolates fetched session details", async () => {
-    const detail = {
-      id: "session-10001",
-      workspace_id: "10001",
-      title: "Matching",
-      workflow_id: "blank" as const,
-      message_count: 0,
-      messages: [],
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    };
+  it("creates and activates a blank session when a writable workspace has none", async () => {
+    const requests: Array<{
+      workspace_id: string;
+      title?: string;
+      workflow_id?: "blank" | "quiz" | "cheatsheet" | "crash-course";
+    }> = [];
     const controller = createWorkspaceController(
       undefined,
       client({
+        createSession: async (request) => {
+          requests.push(request);
+          return {
+            id: "blank-10001",
+            workspace_id: "10001",
+            title: "新对话",
+            workflow_id: "blank",
+            message_count: 0,
+            messages: [],
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          };
+        },
         fetchWorkspaceBootstrap: async () => ({
           user: {
             id: "u",
@@ -193,25 +208,53 @@ describe("workspace controller", () => {
           tenantRequired: false,
           canCreateWorkspace: false,
         }),
-        listSessions: async () => [
-          {
-            id: detail.id,
-            workspace_id: "10001",
-            title: detail.title,
-            workflow_id: "blank",
-            created_at: detail.created_at,
-            updated_at: detail.updated_at,
-            message_count: 0,
-          },
-        ],
-        fetchSession: async () => detail,
       }),
     );
     await controller.initializeSessions();
-    expect(controller.activeWorkspace()?.sessions.map((session) => session.id)).toEqual([
-      detail.id,
-    ]);
-    expect(controller.activeWorkspace()?.sessionStatus).toBe("idle");
+    expect(requests).toEqual([{ workspace_id: "10001", title: "新对话", workflow_id: "blank" }]);
+    expect(controller.activeWorkspace()).toMatchObject({
+      sessionStatus: "idle",
+      activeSessionId: "blank-10001",
+    });
+    expect(controller.activeSession()).toMatchObject({
+      id: "blank-10001",
+      title: "新对话",
+      messages: [],
+    });
+  });
+
+  it("does not create a session when a read-only workspace has none", async () => {
+    let createCalls = 0;
+    const controller = createWorkspaceController(
+      undefined,
+      client({
+        fetchWorkspaceBootstrap: async () => ({
+          user: {
+            id: "u",
+            username: "alice",
+            email: "a@example.com",
+            avatar: "",
+            canAccessAllWorkspaces: false,
+            isSystemAdmin: false,
+          },
+          activeWorkspaceId: "A",
+          workspaces: [record("A", "viewer")],
+          tenantRequired: false,
+          canCreateWorkspace: false,
+        }),
+        createSession: async () => {
+          createCalls += 1;
+          throw new Error("should not create");
+        },
+      }),
+    );
+    await controller.initializeSessions();
+    expect(createCalls).toBe(0);
+    expect(controller.activeWorkspace()).toMatchObject({
+      sessions: [],
+      activeSessionId: null,
+      sessionStatus: "idle",
+    });
   });
 
   it("keeps files available when session loading fails", async () => {

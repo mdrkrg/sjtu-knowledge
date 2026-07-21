@@ -238,11 +238,30 @@ export function createWorkspaceController(
     setState("workspaces", wi, "sessionError", null);
     try {
       const summaries = await client.listSessions(workspaceId);
-      const details = await Promise.all(summaries.map((item) => client.fetchSession(item.id)));
       if (!isCurrentLoad(workspaceId, generation)) return false;
-      const sessions = details.filter((item) => item.workspace_id === workspaceId).map(mapSession);
-      setState("workspaces", wi, "sessions", sessions);
-      setState("workspaces", wi, "activeSessionId", sessions[0]?.id ?? null);
+      if (
+        summaries.length === 0 &&
+        ["owner", "editor"].includes(state.workspaces[wi]?.role ?? "")
+      ) {
+        const detail = await client.createSession({
+          workspace_id: workspaceId,
+          title: labels.blank,
+          workflow_id: "blank",
+        });
+        if (!isCurrentLoad(workspaceId, generation) || detail.workspace_id !== workspaceId)
+          return false;
+        const session = mapSession(detail);
+        setState("workspaces", wi, "sessions", [session]);
+        setState("workspaces", wi, "activeSessionId", session.id);
+      } else {
+        const details = await Promise.all(summaries.map((item) => client.fetchSession(item.id)));
+        if (!isCurrentLoad(workspaceId, generation)) return false;
+        const sessions = details
+          .filter((item) => item.workspace_id === workspaceId)
+          .map(mapSession);
+        setState("workspaces", wi, "sessions", sessions);
+        setState("workspaces", wi, "activeSessionId", sessions[0]?.id ?? null);
+      }
       setState("workspaces", wi, "sessionStatus", "idle");
       return true;
     } catch (error) {

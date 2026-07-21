@@ -84,7 +84,24 @@ function mockFetch() {
     }
     if (url.pathname === "/api/documents")
       return json(catalog(url.searchParams.get("workspace_id") ?? ""));
-    if (url.pathname.startsWith("/api/sessions")) return json([]);
+    if (url.pathname === "/api/sessions" && request.method === "GET") return json([]);
+    if (url.pathname === "/api/sessions" && request.method === "POST") {
+      const body = JSON.parse(await request.clone().text()) as {
+        workspace_id: string;
+        title?: string;
+        workflow_id?: string;
+      };
+      return json({
+        id: `blank-${body.workspace_id}`,
+        workspace_id: body.workspace_id,
+        title: body.title ?? "新对话",
+        workflow_id: body.workflow_id ?? "blank",
+        message_count: 0,
+        messages: [],
+        created_at: "",
+        updated_at: "",
+      });
+    }
     if (url.pathname.includes("/cards")) return json([]);
     throw new Error(`Unexpected ${url}`);
   });
