@@ -70,6 +70,38 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
     ...overrides,
   };
 }
+const sessionDetail = (messages: import("@/shared/contracts").ChatMessage[] = []) => ({
+  id: "session",
+  workspace_id: "A",
+  title: "Original title",
+  workflow_id: "blank" as const,
+  message_count: messages.length,
+  messages,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+});
+async function loadedController(overrides: Partial<WorkspaceApiClient> = {}) {
+  const controller = createWorkspaceController(
+    undefined,
+    client({
+      listSessions: async () => [
+        {
+          id: "session",
+          workspace_id: "A",
+          title: "Original title",
+          workflow_id: "blank",
+          message_count: 0,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      fetchSession: async () => sessionDetail(),
+      ...overrides,
+    }),
+  );
+  await controller.initializeSessions();
+  return controller;
+}
 describe("workspace controller", () => {
   it("loads catalog only for the active SDK workspace and clears selection on switch", async () => {
     const controller = createWorkspaceController(undefined, client());
@@ -182,5 +214,118 @@ describe("workspace controller", () => {
     );
     await controller.initializeSessions();
     expect(controller.canWriteWorkspace()).toBe(false);
+  });
+
+  it("updates the active session from accepted stream events", async () => {
+    let handlers: import("@/shared/contracts").StreamHandlers | undefined;
+    let resolveStream: (() => void) | undefined;
+    const controller = await loadedController({
+      streamChat: async (sessionId, request, receivedHandlers) => {
+        expect(sessionId).toBe("session");
+        expect(request).toEqual({ message: "ZooKeeper?" });
+        handlers = receivedHandlers;
+        await new Promise<void>((resolve) => {
+          resolveStream = resolve;
+        });
+      },
+    });
+
+    controller.setDraft("  ZooKeeper?  ");
+    const sending = controller.sendMessage();
+    expect(controller.activeSession()).toMatchObject({
+      draft: "",
+      responseStatus: "responding",
+      responseError: null,
+      messages: [],
+    });
+    await expect(controller.sendMessage()).resolves.toBe(false);
+
+    handlers?.start({ message_id: "user-message" });
+    handlers?.title({ title: "Generated title" });
+    handlers?.complete({
+      id: "assistant-message",
+      role: "assistant",
+      parts: [{ type: "claim", text: "Answer", reference_ids: ["reference"] }],
+      references: [
+        {
+          id: "reference",
+          ordinal: 1,
+          document_id: "doc-A",
+          section_id: "section",
+          evidence: { start: 0, end: 6, text: "Answer" },
+        },
+      ],
+    });
+    resolveStream?.();
+
+    await expect(sending).resolves.toBe(true);
+    expect(controller.activeSession()).toMatchObject({
+      title: "Generated title",
+      draft: "",
+      responseStatus: "idle",
+      responseError: null,
+    });
+    expect(controller.activeSession()?.messages).toEqual([
+      {
+        id: "user-message",
+        role: "user",
+        content: [{ type: "text", text: "ZooKeeper?" }],
+      },
+      {
+        id: "assistant-message",
+        role: "assistant",
+        content: [{ type: "claim", text: "Answer", referenceIds: ["reference"] }],
+        references: [
+          {
+            id: "reference",
+            ordinal: 1,
+            fileId: "doc-A",
+            sectionId: "section",
+            evidence: { start: 0, end: 6, text: "Answer" },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("restores an unaccepted submission after a transport failure", async () => {
+    const controller = await loadedController({
+      streamChat: async () => {
+        throw new Error("Network failed");
+      },
+    });
+
+    controller.setDraft("Retry me");
+    await expect(controller.sendMessage()).resolves.toBe(false);
+    expect(controller.activeSession()).toMatchObject({
+      draft: "Retry me",
+      responseStatus: "idle",
+      responseError: "Network failed",
+      messages: [],
+    });
+  });
+
+  it("keeps an accepted user message after a terminal stream error", async () => {
+    const controller = await loadedController({
+      streamChat: async (_sessionId, _request, handlers) => {
+        handlers.start({ message_id: "user-message" });
+        handlers.error({ code: "provider_error", detail: "Provider failed" });
+      },
+    });
+
+    controller.setDraft("Accepted request");
+    await expect(controller.sendMessage()).resolves.toBe(false);
+    expect(controller.activeSession()).toMatchObject({
+      draft: "",
+      responseStatus: "idle",
+      responseError: "Provider failed",
+    });
+    expect(controller.activeSession()?.messages).toEqual([
+      {
+        id: "user-message",
+        role: "user",
+        content: [{ type: "text", text: "Accepted request" }],
+      },
+    ]);
   });
 });

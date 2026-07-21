@@ -12,6 +12,7 @@ import * as backend from "./api";
 import type {
   FileId,
   RightPaneView,
+  Session,
   SessionId,
   SidebarView,
   UploadId,
@@ -139,6 +140,31 @@ export function createWorkspaceController(
     ),
   );
   const canWrite = () => ["owner", "editor"].includes(activeWorkspace()?.role ?? "");
+  const mapMessage = (workspaceId: string, message: SessionDetail["messages"][number]) => ({
+    id: message.id,
+    role: message.role,
+    content: message.parts.map((part) =>
+      part.type === "text"
+        ? { type: "text" as const, text: part.text }
+        : { type: "claim" as const, text: part.text, referenceIds: part.reference_ids },
+    ),
+    references: message.references
+      .map((reference) => {
+        const fileId = state.workspaces
+          .find((workspace) => workspace.id === workspaceId)
+          ?.files.find((file) => file.backendDocumentId === reference.document_id)?.id;
+        return fileId
+          ? {
+              id: reference.id,
+              ordinal: reference.ordinal,
+              fileId,
+              sectionId: reference.section_id,
+              evidence: reference.evidence,
+            }
+          : undefined;
+      })
+      .filter((reference): reference is NonNullable<typeof reference> => Boolean(reference)),
+  });
   const mapSession = (detail: SessionDetail) => ({
     id: detail.id,
     workspaceId: detail.workspace_id,
@@ -147,31 +173,7 @@ export function createWorkspaceController(
     draft: "",
     responseStatus: "idle" as const,
     responseError: null,
-    messages: detail.messages.map((message) => ({
-      id: message.id,
-      role: message.role,
-      content: message.parts.map((part) =>
-        part.type === "text"
-          ? { type: "text" as const, text: part.text }
-          : { type: "claim" as const, text: part.text, referenceIds: part.reference_ids },
-      ),
-      references: message.references
-        .map((reference) => {
-          const fileId = state.workspaces
-            .find((workspace) => workspace.id === detail.workspace_id)
-            ?.files.find((file) => file.backendDocumentId === reference.document_id)?.id;
-          return fileId
-            ? {
-                id: reference.id,
-                ordinal: reference.ordinal,
-                fileId,
-                sectionId: reference.section_id,
-                evidence: reference.evidence,
-              }
-            : undefined;
-        })
-        .filter((reference): reference is NonNullable<typeof reference> => Boolean(reference)),
-    })),
+    messages: detail.messages.map((message) => mapMessage(detail.workspace_id, message)),
   });
   const loadWorkspaceData = async (workspaceId: string) => {
     await Promise.all([loadFiles(workspaceId), loadSessions(workspaceId), loadCards(workspaceId)]);
@@ -481,25 +483,87 @@ export function createWorkspaceController(
       return request;
     },
     async sendMessage() {
+      const workspace = activeWorkspace();
       const session = activeSession();
-      if (!session || !canWrite() || !session.draft.trim()) return false;
+      const submittedText = session?.draft.trim() ?? "";
+      if (
+        !workspace ||
+        !session ||
+        !canWrite() ||
+        !submittedText ||
+        session.responseStatus === "responding"
+      )
+        return false;
+
+      const workspaceId = workspace.id;
+      const sessionId = session.id;
+      const updateSession = (update: (item: Session) => Session) => {
+        const workspaceIndex = index(workspaceId);
+        if (workspaceIndex < 0) return;
+        setState("workspaces", workspaceIndex, "sessions", (sessions) =>
+          sessions.map((item) => (item.id === sessionId ? update(item) : item)),
+        );
+      };
+      let started = false;
+      let completed = false;
+      updateSession((item) => ({
+        ...item,
+        draft: "",
+        responseError: null,
+        responseStatus: "responding",
+      }));
       try {
         await client.streamChat(
-          session.id,
-          { message: session.draft },
+          sessionId,
+          { message: submittedText },
           {
-            start: () => undefined,
-            title: () => undefined,
+            start: ({ message_id }) => {
+              started = true;
+              updateSession((item) =>
+                item.messages.some((message) => message.id === message_id)
+                  ? item
+                  : {
+                      ...item,
+                      messages: [
+                        ...item.messages,
+                        {
+                          id: message_id,
+                          role: "user",
+                          content: [{ type: "text", text: submittedText }],
+                        },
+                      ],
+                    },
+              );
+            },
+            title: ({ title }) => updateSession((item) => ({ ...item, title })),
             delta: () => undefined,
-            complete: () => undefined,
+            complete: (response) => {
+              completed = true;
+              updateSession((item) =>
+                item.messages.some((message) => message.id === response.id)
+                  ? item
+                  : {
+                      ...item,
+                      messages: [...item.messages, mapMessage(workspaceId, response)],
+                    },
+              );
+            },
             error: ({ detail }) => {
               throw new Error(detail);
             },
           },
         );
+        if (!completed) throw new Error("聊天流在完成前中断。");
         return true;
-      } catch {
+      } catch (error) {
+        updateSession((item) => ({
+          ...item,
+          draft: !started && !item.draft ? submittedText : item.draft,
+          responseError: error instanceof Error ? error.message : "发送消息失败。",
+        }));
         return false;
+      } finally {
+        updateSession((item) => ({ ...item, responseStatus: "idle" }));
       }
     },
     activateReference(messageId, referenceId) {

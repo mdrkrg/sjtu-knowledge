@@ -224,4 +224,94 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(screen.getByText(/当前账号没有可用工作区/)).toBeTruthy());
     expect(screen.getByText(/请先在 WeKnora 中创建或加入工作区/)).toBeTruthy();
   });
+  it("renders streamed messages and title without switching sessions", async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request =
+        input instanceof Request
+          ? input
+          : new Request(new URL(String(input), "http://localhost"), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/workspaces") return json(bootstrap);
+      if (url.pathname === "/api/documents") return json(catalog("1"));
+      if (url.pathname === "/api/sessions")
+        return json([
+          {
+            id: "session",
+            workspace_id: "1",
+            title: "Original title",
+            workflow_id: "blank",
+            message_count: 0,
+            created_at: "",
+            updated_at: "",
+          },
+        ]);
+      if (url.pathname === "/api/sessions/session/messages") {
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              new TextEncoder().encode(
+                [
+                  'event: start\ndata: {"message_id":"user-message"}\n\n',
+                  'event: title\ndata: {"title":"Generated title"}\n\n',
+                  'event: delta\ndata: {"text":"partial"}\n\n',
+                  'event: complete\ndata: {"id":"assistant-message","role":"assistant","parts":[{"type":"text","text":"Terminal answer"}],"references":[]}\n\n',
+                ].join(""),
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+      }
+      if (url.pathname === "/api/sessions/session")
+        return json({
+          id: "session",
+          workspace_id: "1",
+          title: "Original title",
+          workflow_id: "blank",
+          messages: [],
+          created_at: "",
+          updated_at: "",
+        });
+      if (url.pathname.includes("/cards")) return json([]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    await screen.findAllByText("Original title");
+    const input = screen.getByLabelText("消息内容");
+    fireEvent.input(input, { target: { value: "ZooKeeper?" } });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "发送" })).toHaveProperty("disabled", false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([request]) =>
+          String(request instanceof Request ? request.url : request).includes(
+            "/api/sessions/session/messages",
+          ),
+        ),
+      ).toBe(true),
+    );
+    const streamRequest = fetchMock.mock.calls
+      .map(([request, init]) =>
+        request instanceof Request
+          ? request
+          : new Request(new URL(String(request), "http://localhost"), init),
+      )
+      .find((request) => request.url.includes("/api/sessions/session/messages"));
+    await expect(streamRequest?.clone().json()).resolves.toEqual({ message: "ZooKeeper?" });
+
+    await screen.findByText("ZooKeeper?");
+    await screen.findByText("Terminal answer");
+    await screen.findAllByText("Generated title");
+    expect(screen.getByLabelText("消息内容")).toHaveProperty("value", "");
+  });
 });
