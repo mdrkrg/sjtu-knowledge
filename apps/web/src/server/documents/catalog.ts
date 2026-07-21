@@ -1,5 +1,5 @@
 import type { DocumentResponse, DocumentSection } from "@/shared/contracts";
-import { createWeKnoraService, type WeKnoraService } from "../weknora/client";
+import type { WeKnoraService } from "../weknora/client";
 
 const headingPattern = /^(#{1,6})\s+(.+?)\s*$/gm;
 const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
@@ -157,7 +157,7 @@ export interface DocumentArtifact {
 
 export async function getDocumentArtifact(
   documentId: string,
-  service: WeKnoraService = createWeKnoraService(),
+  service: WeKnoraService,
   signal?: AbortSignal,
 ): Promise<DocumentArtifact> {
   const manifest = (
@@ -192,7 +192,7 @@ export async function getDocumentArtifact(
 
 export async function getDocument(
   documentId: string,
-  service: WeKnoraService = createWeKnoraService(),
+  service: WeKnoraService,
 ): Promise<DocumentResponse> {
   return (await getDocumentArtifact(documentId, service)).document;
 }

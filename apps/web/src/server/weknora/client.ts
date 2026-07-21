@@ -1,4 +1,10 @@
-import { type Knowledge, type WeKnoraApiError, WeKnoraClient } from "@sjtu-knowledge/weknora-sdk";
+import {
+  type Knowledge,
+  type TokenProvider,
+  type WeKnoraApiError,
+  type WeKnoraClient,
+  WeKnoraSession,
+} from "@sjtu-knowledge/weknora-sdk";
 import type { KnowledgeCatalog, KnowledgeFileSummary } from "@/shared/contracts";
 
 export type { KnowledgeCatalog, KnowledgeFileSummary } from "@/shared/contracts";
@@ -10,12 +16,33 @@ export interface WeKnoraService {
   listKnowledgeFiles(): Promise<KnowledgeFileSummary[]>;
 }
 
-function configuredClient(): WeKnoraClient {
-  const { WEKNORA_BASE_URL: baseUrl, WEKNORA_API_KEY: apiKey } = process.env;
-  if (!baseUrl || !apiKey)
-    throw new Error("WEKNORA_BASE_URL and WEKNORA_API_KEY must be configured");
-  return new WeKnoraClient({ baseUrl, apiKey });
+const configurationError =
+  "WEKNORA_BASE_URL, WEKNORA_EMAIL, and WEKNORA_PASSWORD must be configured";
+
+class MemoryTokenStore implements TokenProvider {
+  private accessToken: string | null = null;
+  private refreshToken: string | null = null;
+
+  async getAccessToken(): Promise<string | null> {
+    return this.accessToken;
+  }
+
+  async getRefreshToken(): Promise<string | null> {
+    return this.refreshToken;
+  }
+
+  async setTokens(accessToken: string, refreshToken: string): Promise<void> {
+    this.accessToken = accessToken;
+    this.refreshToken = refreshToken;
+  }
+
+  async clear(): Promise<void> {
+    this.accessToken = null;
+    this.refreshToken = null;
+  }
 }
+
+let configuredService: Promise<WeKnoraService> | null = null;
 
 function toSummary(knowledge: Knowledge): KnowledgeFileSummary {
   return {
@@ -62,10 +89,7 @@ async function loadKnowledgeCatalog(client: WeKnoraService["client"]): Promise<K
 }
 
 export function createWeKnoraService(
-  client: Pick<
-    WeKnoraClient,
-    "knowledgeBases" | "knowledge" | "search" | "chat"
-  > = configuredClient(),
+  client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search" | "chat">,
 ): WeKnoraService {
   return {
     client,
@@ -74,4 +98,28 @@ export function createWeKnoraService(
       return (await loadKnowledgeCatalog(client)).files;
     },
   };
+}
+
+export async function getConfiguredWeKnoraService(): Promise<WeKnoraService> {
+  if (configuredService) return configuredService;
+
+  const {
+    WEKNORA_BASE_URL: baseUrl,
+    WEKNORA_EMAIL: email,
+    WEKNORA_PASSWORD: password,
+  } = process.env;
+  if (!baseUrl || !email || !password) throw new Error(configurationError);
+
+  configuredService = (async () => {
+    const tokenStore = new MemoryTokenStore();
+    const session = new WeKnoraSession({ baseUrl, tokenStore });
+    await session.login({ email, password });
+    return createWeKnoraService(session.client);
+  })();
+  try {
+    return await configuredService;
+  } catch (error) {
+    configuredService = null;
+    throw error;
+  }
 }

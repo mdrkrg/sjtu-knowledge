@@ -1,7 +1,7 @@
 import type { Chunk, SearchResult } from "@sjtu-knowledge/weknora-sdk";
 import type { DocumentResponse } from "@/shared/contracts";
 import { type DocumentArtifact, getDocumentArtifact } from "../documents/catalog";
-import { createWeKnoraService, type WeKnoraService } from "../weknora/client";
+import type { WeKnoraService } from "../weknora/client";
 
 export interface RetrievedChunk {
   documentId: string;
@@ -82,7 +82,7 @@ export async function resolveRetrievedChunks(
 export async function retrieve(
   query: string,
   limit = 6,
-  service: WeKnoraService = createWeKnoraService(),
+  service: WeKnoraService,
   signal?: AbortSignal,
 ): Promise<RetrievedChunk[]> {
   const files = (await service.listKnowledgeFiles()).filter(

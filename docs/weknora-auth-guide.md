@@ -37,24 +37,24 @@ API Key 客户端不触发自动刷新，也不支持切换租户。
 
 ```ts
 import { WeKnoraSession } from "@sjtu-knowledge/weknora-sdk";
-import type { TenantProvider, TokenProvider } from "@sjtu-knowledge/weknora-sdk";
+import type { TokenProvider, WorkspaceProvider } from "@sjtu-knowledge/weknora-sdk";
 
 const baseUrl = "https://weknora.example.com";
 const tokenStore: TokenProvider = createTokenStore(); // 自行实现，见 §4
-const tenantStore: TenantProvider = createTenantStore(); // 自行实现，见 §4.2
+const workspaceStore: WorkspaceProvider = createWorkspaceStore(); // 自行实现，见 §4.2
 
-const session = new WeKnoraSession({ baseUrl, tokenStore, tenantStore });
+const session = new WeKnoraSession({ baseUrl, tokenStore, workspaceStore });
 
-// session.client 已注入 tokenProvider / tenantProvider，
+// session.client 已注入 tokenProvider / workspaceProvider，
 // 每个业务请求会自动带上 Authorization 与 X-Tenant-ID
 await session.client.knowledgeBases.list();
 ```
 
 `WeKnoraSession` 内部：
 
-- 构造一个 `WeKnoraClient`，其 `HttpClient` 通过 `beforeRequest` hook 每请求从 `tokenStore` 读 access token、从 `tenantStore` 读租户 ID。
+- 构造一个 `WeKnoraClient`，其 `HttpClient` 通过 `beforeRequest` hook 每请求从 `tokenStore` 读 access token、从 `workspaceStore` 读 Workspace ID。
 - 注册 `afterResponse` hook 处理 401：单飞刷新 + 一次重放（见 §6）。
-- 暴露 `login` / `logout` / `setTenant` 等会话级方法。
+- 暴露 `login` / `logout` / `setWorkspace` 等会话级方法。
 
 ## 2. 邮箱密码登录
 
@@ -72,7 +72,7 @@ console.log(result.user, result.active_tenant, result.memberships);
 2. 成功时 `tokenStore.setTokens(token, refresh_token)`。
 3. 返回原始 `LoginResult` 给调用方。
 
-`login` **不写 `tenantStore`**：新 JWT 的 `tenant_id` claim 已是权威租户标识，`tenantStore` 返回 `null` 时后端按 §5 回退到该 claim。应用层若需切换租户，用 `session.setTenant(id)` 或 `session.switchTenant(id)`（见 §7）。
+`login` **不写 `workspaceStore`**：新 JWT 的 `tenant_id` claim 已是权威租户标识，`workspaceStore` 返回 `null` 时后端按 §5 回退到该 claim。应用层若需切换 Workspace，用 `session.setWorkspace(id)` 或 `session.switchWorkspace(id)`（见 §7）。
 
 **失败处理**：邮箱/密码错误 → 后端返回 401，`AuthApi.login` 抛 `WeKnoraApiError`（登录路径不进入自动刷新，见 §6）。调用方用 `try/catch` 处理：
 
@@ -136,7 +136,7 @@ async function consumeOIDCCallback(session: WeKnoraSession, tokenStore: TokenPro
 
   // 回填 tokenStore（调用方持有引用，session.tokenStore 是 private）
   await tokenStore.setTokens(payload.token, payload.refresh_token);
-  if (payload.tenant) await session.setTenant(payload.tenant.id);
+  if (payload.tenant) await session.setWorkspace(payload.tenant.id);
 
   // 用 /auth/me 补全 user / tenant / memberships / capabilities
   const me = await session.client.auth.me();
@@ -198,18 +198,18 @@ class LocalStorageTokenStore implements TokenProvider {
 const tokenStore = new LocalStorageTokenStore();
 ```
 
-租户存储需自行实现（SDK 仅提供 `TenantProvider` 接口）：
+Workspace 存储需自行实现（SDK 仅提供 `WorkspaceProvider` 接口）：
 
 ```ts
-import type { TenantProvider } from "@sjtu-knowledge/weknora-sdk";
+import type { WorkspaceProvider } from "@sjtu-knowledge/weknora-sdk";
 
-class LocalStorageTenantStore implements TenantProvider {
-  constructor(private readonly key = "weknora_selected_tenant_id") {}
-  async getTenantId(): Promise<number | null> {
-    const v = localStorage.getItem(this.key);
-    return v ? Number(v) : null;
+class LocalStorageWorkspaceStore implements WorkspaceProvider {
+  constructor(private readonly key = "weknora_selected_workspace_id") {}
+  async getWorkspaceId(): Promise<number | null> {
+    const value = localStorage.getItem(this.key);
+    return value ? Number(value) : null;
   }
-  async setTenantId(id: number | null): Promise<void> {
+  async setWorkspaceId(id: number | null): Promise<void> {
     if (id === null) localStorage.removeItem(this.key);
     else localStorage.setItem(this.key, String(id));
   }
@@ -231,16 +231,16 @@ const me = await session.client.auth.me();
 每个请求会附加：
 
 - `Authorization: Bearer <access_token>`（必带，从 tokenStore 读）
-- `X-Tenant-ID: <tenantId>`（当 tenantStore 返回非 null 时带；返回 null 时不设，后端回退到 JWT claim）
+- `X-Tenant-ID: <workspaceId>`（当 workspaceStore 返回非 null 时带；返回 null 时不设，后端回退到 JWT claim）
 
 `X-Tenant-ID` 与 `organizationId` 是两个独立概念：
 
-| 概念             | 方法                       | 头部                           | 含义                |
-| ---------------- | -------------------------- | ------------------------------ | ------------------- |
-| `tenantId`       | `session.setTenant(id)`    | `X-Tenant-ID`                  | 服务端认证租户      |
-| `organizationId` | `client.withWorkspace(id)` | 路径参数 / `X-Organization-ID` | 产品 Workspace 选择 |
+| 概念             | 方法                           | 头部                           | 含义                |
+| ---------------- | ------------------------------ | ------------------------------ | ------------------- |
+| `workspaceId`    | `session.setWorkspace(id)`     | `X-Tenant-ID`                  | 服务端认证 Workspace |
+| `organizationId` | `client.withWorkspace(id)`     | 路径参数 / `X-Organization-ID` | 产品 Workspace 选择 |
 
-切换租户用 `session.setTenant` 或 `session.client.auth.switchTenant`（见 §7），**不要**用 `client.withWorkspace`。
+切换 Workspace 用 `session.setWorkspace` 或 `session.client.auth.switchWorkspace`（见 §7），**不要**用 `client.withWorkspace`。
 
 ## 6. 自动刷新与 401 重试
 
@@ -270,25 +270,25 @@ try {
 }
 ```
 
-## 7. 切换租户
+## 7. 切换 Workspace
 
 ```ts
-const result = await session.switchTenant(targetTenantId);
+const result = await session.switchWorkspace(targetWorkspaceId);
 // 内部流程：
 // 1. POST /auth/switch-tenant { tenant_id, refresh_token? }
-// 2. 后端重签 JWT（绑定目标租户），返回新 token / refresh_token / active_tenant / memberships
-// 3. session 原子更新 tokenStore + tenantStore
+// 2. 后端重签 JWT（绑定目标 Workspace），返回新 token / refresh_token / active_tenant / memberships
+// 3. session 原子更新 tokenStore + workspaceStore
 // 4. 返回 LoginResult
 ```
 
 `session` 会自动：
 
 - `tokenStore.setTokens(result.token, result.refresh_token)`。
-- `tenantStore.setTenantId(targetTenantId)`。
+- `workspaceStore.setWorkspaceId(targetWorkspaceId)`。
 
-要求用户在目标租户有 active membership，否则后端返回 403。
+要求用户在目标 Workspace 有 active membership，否则后端返回 403。
 
-若只想切换 `X-Tenant-ID` 而不重签 JWT（例如超管访问其他租户），用 `session.setTenant(id)` 即可——后端会校验 `IsTenantAccessible` 后接受 header 覆盖。
+若只想切换 `X-Tenant-ID` 而不重签 JWT（例如超管访问其他 Workspace），用 `session.setWorkspace(id)` 即可——后端会校验 `IsTenantAccessible` 后接受 header 覆盖。
 
 ## 8. 登出
 
@@ -297,37 +297,24 @@ await session.logout();
 // 内部：
 // 1. POST /auth/logout（带当前 Bearer token）
 // 2. 后端撤销该用户所有会话（不只当前 token）
-// 3. tokenStore.clear() + tenantStore.setTenantId(null)
+// 3. tokenStore.clear() + workspaceStore.setWorkspaceId(null)
 ```
 
 后端会撤销该用户的**所有** session，因此登出后 refresh token 也会失效。应用层应同时清除本地 UI 状态并跳转登录页。
 
 ## 9. 服务端集成（`apps/web`）
 
-当前 `apps/web/src/server/weknora/client.ts` 用共享 `WEKNORA_API_KEY` 的全局 `WeKnoraClient`。改为用户登录后：
+`apps/web` 使用进程级服务账号会话。仅在服务端模块中读取环境变量，登录得到的 access/refresh token 仅存于进程内存，并由 `WeKnoraSession` 自动刷新：
 
-**不能**把某个用户的 token 放进全局客户端（会串身份）。每个 HTTP 请求需构造**请求级**客户端：
-
-```ts
-// 伪代码：每个请求从 ctx 取用户 session
-async function handler(req: Request) {
-  const userToken = extractUserToken(req); // 从 HttpOnly Cookie 或 Authorization 头
-  if (!userToken) return new Response(null, { status: 401 });
-
-  const client = new WeKnoraClient({
-    baseUrl: process.env.WEKNORA_BASE_URL!,
-    token: userToken, // 静态 token；服务端无 refresh 需求时足够
-    // 或用 tokenProvider 包装内存 store 以支持刷新
-  });
-  const kbs = await client.knowledgeBases.list();
-  return Response.json(kbs);
-}
+```dotenv
+WEKNORA_BASE_URL=https://weknora.example.com
+WEKNORA_EMAIL=service-account@example.com
+WEKNORA_PASSWORD=replace-with-a-secret
 ```
 
-服务端渲染场景：token 不在 `localStorage`，应由 BFF 从 HttpOnly Cookie 读取后注入。这是**应用身份边界改造**，不只是配置替换，需单独评估：
+真实密码不得提交，也不会发送到浏览器。进程重启会重新登录；此临时服务账号模式不适用于按终端用户隔离身份的应用。
 
-- 全局共享 `WEKNORA_API_KEY` 客户端在用户登录场景下**必须**废弃，否则不同用户身份会串用。
-- 若服务端需支持 refresh，`TokenProvider` 实现需对接应用自己的 session store（Redis / DB），不能用 `MemoryTokenStore`（进程重启丢失）。
+服务端渲染中如需按终端用户隔离身份，应由 BFF 从 HttpOnly Cookie 读取 token 后注入请求级 session store。这是不同的身份边界改造，不能复用 `apps/web` 的进程级服务账号会话。
 
 ## 10. API Key 客户端共存
 
@@ -338,7 +325,7 @@ API Key 与 JWT 是两条独立路径，可在同一应用并存：
 const adminClient = new WeKnoraClient({ baseUrl, apiKey: ADMIN_KEY });
 
 // 用户前端用 JWT 会话
-const userSession = new WeKnoraSession({ baseUrl, tokenStore, tenantStore });
+const userSession = new WeKnoraSession({ baseUrl, tokenStore, workspaceStore });
 ```
 
 后端 `Auth` 中间件按顺序尝试 `Bearer JWT` → `X-API-Key`，两者权限模型不同：
@@ -355,9 +342,9 @@ const userSession = new WeKnoraSession({ baseUrl, tokenStore, tenantStore });
 ```
 session.login({ email, password })
   → POST /auth/login → tokenStore.setTokens
-  → session.client.* 业务调用（自动带 Bearer + X-Tenant-ID，后者由 tenantStore 决定）
+  → session.client.* 业务调用（自动带 Bearer + X-Tenant-ID，后者由 workspaceStore 决定）
   → 401 时自动 refresh + 重放（单飞）
-  → session.logout() → POST /auth/logout → tokenStore.clear() → tenantStore.setTenantId(null)
+  → session.logout() → POST /auth/logout → tokenStore.clear() → workspaceStore.setWorkspaceId(null)
 ```
 
 ### OIDC SSO

@@ -1,9 +1,10 @@
 import { errorResponse } from "@/server/validation";
-import { createWeKnoraService } from "@/server/weknora/client";
+import { getConfiguredWeKnoraService } from "@/server/weknora/client";
 
 export async function GET(): Promise<Response> {
   try {
-    return Response.json(await createWeKnoraService().listKnowledgeCatalog());
+    const service = await getConfiguredWeKnoraService();
+    return Response.json(await service.listKnowledgeCatalog());
   } catch (error) {
     return errorResponse(error);
   }

@@ -26,6 +26,6 @@ just fix
 ```sh
 just migrate
 # Optional: Create and update apps/web/.env
-# Configure `DATABASE_PATH` (defaults to `./data/sjtu-knowledge.db`), `WEKNORA_BASE_URL`, and `WEKNORA_API_KEY`.
+# Configure `DATABASE_PATH` (defaults to `./data/sjtu-knowledge.db`), `WEKNORA_BASE_URL`, `WEKNORA_EMAIL`, and `WEKNORA_PASSWORD`. Credentials are used only by the server-side SDK session; never commit a real password.
 pnpm dev
 ```

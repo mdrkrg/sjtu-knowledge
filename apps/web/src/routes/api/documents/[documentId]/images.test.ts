@@ -3,7 +3,8 @@ import { getDocumentImage } from "./images";
 
 afterEach(() => {
   delete process.env.WEKNORA_BASE_URL;
-  delete process.env.WEKNORA_API_KEY;
+  delete process.env.WEKNORA_EMAIL;
+  delete process.env.WEKNORA_PASSWORD;
 });
 
 const manifest = () =>
@@ -26,8 +27,9 @@ const manifest = () =>
     },
   });
 
-const serviceFor = (markdown = "![image](images/image.png)") => ({
+const serviceFor = (markdown = "![image](images/image.png)", downloadFile = vi.fn()) => ({
   client: {
+    knowledgeBases: { downloadFile },
     knowledge: {
       get: vi.fn().mockResolvedValue({ knowledge_base_id: "knowledge-base/1" }),
       getArtifact: vi.fn((_: string, type: string) =>
@@ -43,9 +45,7 @@ const serviceFor = (markdown = "![image](images/image.png)") => ({
 
 describe("document image proxy", () => {
   it("downloads only a manifest-mapped serving path through the document knowledge base", async () => {
-    process.env.WEKNORA_BASE_URL = "http://weknora.internal/";
-    process.env.WEKNORA_API_KEY = "secret";
-    const fetcher = vi
+    const downloadFile = vi
       .fn()
       .mockResolvedValue(
         new Response(new Uint8Array([1]), { headers: { "Content-Type": "image/png" } }),
@@ -54,24 +54,21 @@ describe("document image proxy", () => {
     const response = await getDocumentImage(
       "knowledge-1",
       "local://tenant/exports/image.png",
-      serviceFor() as never,
-      fetcher,
+      serviceFor(undefined, downloadFile) as never,
     );
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("image/png");
     expect(response.headers.get("Cache-Control")).toBe("private, max-age=300");
     await expect(response.arrayBuffer()).resolves.toHaveProperty("byteLength", 1);
-    expect(fetcher).toHaveBeenCalledWith(
-      "http://weknora.internal/api/v1/knowledge-bases/knowledge-base%2F1/files?file_path=local%3A%2F%2Ftenant%2Fexports%2Fimage.png",
-      { headers: { "X-API-Key": "secret" } },
+    expect(downloadFile).toHaveBeenCalledWith(
+      "knowledge-base/1",
+      "local://tenant/exports/image.png",
     );
   });
 
   it("does not request unmapped or conflicting serving paths", async () => {
-    process.env.WEKNORA_BASE_URL = "http://weknora.internal";
-    process.env.WEKNORA_API_KEY = "secret";
-    const fetcher = vi.fn();
+    const downloadFile = vi.fn();
     for (const filePath of [
       "local://tenant/exports/missing.png",
       "local://tenant/exports/conflict.png",
@@ -79,12 +76,11 @@ describe("document image proxy", () => {
       const response = await getDocumentImage(
         "knowledge-1",
         filePath,
-        serviceFor("![shared](images/shared.png)") as never,
-        fetcher,
+        serviceFor("![shared](images/shared.png)", downloadFile) as never,
       );
       expect(response.status).toBe(404);
     }
-    expect(fetcher).not.toHaveBeenCalled();
+    expect(downloadFile).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -92,15 +88,12 @@ describe("document image proxy", () => {
     new Response(new Uint8Array([1]), { headers: { "Content-Type": "text/plain" } }),
     new Response(new Uint8Array(), { headers: { "Content-Type": "image/png" } }),
   ])("returns 404 for unavailable upstream images", async (upstream) => {
-    process.env.WEKNORA_BASE_URL = "http://weknora.internal";
-    process.env.WEKNORA_API_KEY = "secret";
-    const fetcher = vi.fn().mockResolvedValue(upstream);
+    const downloadFile = vi.fn().mockResolvedValue(upstream);
 
     const response = await getDocumentImage(
       "knowledge-1",
       "local://tenant/exports/image.png",
-      serviceFor() as never,
-      fetcher,
+      serviceFor(undefined, downloadFile) as never,
     );
 
     expect(response.status).toBe(404);

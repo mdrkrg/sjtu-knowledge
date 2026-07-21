@@ -1,7 +1,7 @@
 import type { SearchResult } from "@sjtu-knowledge/weknora-sdk";
 import type { AnswerPart, ChatResponse, SourceReference } from "@/shared/contracts";
 import { SessionService } from "../sessions/service";
-import { createWeKnoraService, type WeKnoraService } from "../weknora/client";
+import { getConfiguredWeKnoraService, type WeKnoraService } from "../weknora/client";
 import { type RetrievedChunk, resolveRetrievedChunks } from "./retrieval";
 
 const citationPattern = /<cite\s+id="([1-9]\d*)"\s*\/>/g;
@@ -22,7 +22,7 @@ const isAbortError = (error: unknown, signal?: AbortSignal): boolean =>
   Boolean(signal?.aborted) || (error instanceof DOMException && error.name === "AbortError");
 const isConfigurationError = (error: unknown): boolean =>
   error instanceof Error &&
-  error.message === "WEKNORA_BASE_URL and WEKNORA_API_KEY must be configured";
+  error.message === "WEKNORA_BASE_URL, WEKNORA_EMAIL, and WEKNORA_PASSWORD must be configured";
 export interface ChatEvent {
   name: "start" | "title" | "delta" | "complete" | "error";
   data: Record<string, unknown>;
@@ -60,7 +60,7 @@ export class ChatService {
     yield { name: "start", data: { message_id: userMessage.id } };
 
     try {
-      const service = this.service ?? createWeKnoraService();
+      const service = this.service ?? (await getConfiguredWeKnoraService());
       const enabledFiles = (await service.listKnowledgeFiles()).filter(
         (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
       );

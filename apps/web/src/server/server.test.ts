@@ -12,7 +12,7 @@ import { ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
 import { getDocument } from "./documents/catalog";
 import { SessionService } from "./sessions/service";
-import { createWeKnoraService } from "./weknora/client";
+import { createWeKnoraService, getConfiguredWeKnoraService } from "./weknora/client";
 
 import { WorkspaceService } from "./workspaces/service";
 
@@ -21,7 +21,8 @@ afterEach(() => {
   closeDatabase();
   if (path) rmSync(path, { force: true });
   delete process.env.WEKNORA_BASE_URL;
-  delete process.env.WEKNORA_API_KEY;
+  delete process.env.WEKNORA_EMAIL;
+  delete process.env.WEKNORA_PASSWORD;
 });
 const useDatabase = (): void => {
   path = `/tmp/sjtu-${crypto.randomUUID()}.db`;
@@ -33,11 +34,12 @@ const useDatabase = (): void => {
 };
 
 describe("server domain", () => {
-  it("requires configured Weknora credentials", () => {
+  it("requires configured Weknora credentials", async () => {
     delete process.env.WEKNORA_BASE_URL;
-    delete process.env.WEKNORA_API_KEY;
-    expect(() => createWeKnoraService()).toThrow(
-      "WEKNORA_BASE_URL and WEKNORA_API_KEY must be configured",
+    delete process.env.WEKNORA_EMAIL;
+    delete process.env.WEKNORA_PASSWORD;
+    await expect(getConfiguredWeKnoraService()).rejects.toThrow(
+      "WEKNORA_BASE_URL, WEKNORA_EMAIL, and WEKNORA_PASSWORD must be configured",
     );
   });
   it("enumerates file knowledge records in knowledge-base and page order", async () => {

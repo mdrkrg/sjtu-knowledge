@@ -7,7 +7,6 @@ export async function getDocumentImage(
   documentId: string,
   filePath: string,
   service: WeKnoraService,
-  fetcher: typeof fetch = fetch,
 ): Promise<Response> {
   const manifest = service.client.knowledge
     .getArtifact(documentId, "image_manifest")
@@ -21,17 +20,20 @@ export async function getDocumentImage(
     artifact?.knowledge_id !== documentId ||
     typeof artifact?.content !== "string" ||
     imageManifest?.knowledge_id !== documentId ||
-    typeof imageManifest.content !== "string" ||
-    !process.env.WEKNORA_BASE_URL ||
-    !process.env.WEKNORA_API_KEY
+    typeof imageManifest.content !== "string"
   )
     return notFoundResponse();
   const images = resolveArtifactImages(artifact.content, imageManifest.content);
   if (![...images.values()].includes(filePath)) return notFoundResponse();
-  const response = await fetcher(
-    `${process.env.WEKNORA_BASE_URL.replace(/\/+$/, "")}/api/v1/knowledge-bases/${encodeURIComponent(knowledge.knowledge_base_id)}/files?file_path=${encodeURIComponent(filePath)}`,
-    { headers: { "X-API-Key": process.env.WEKNORA_API_KEY } },
-  );
+  let response: Response;
+  try {
+    response = await service.client.knowledgeBases.downloadFile(
+      knowledge.knowledge_base_id,
+      filePath,
+    );
+  } catch {
+    return notFoundResponse();
+  }
   const contentType = response.headers.get("Content-Type") ?? "";
   if (!response.ok || !contentType.startsWith("image/")) return notFoundResponse();
   const body = await response.arrayBuffer();
