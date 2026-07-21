@@ -400,16 +400,17 @@ export function createWorkspaceController(
     async createSession(workflowId) {
       const workspace = activeWorkspace();
       if (!workspace || !canWrite()) return null;
+      const workspaceId = workspace.id;
       const detail = await client.createSession({
-        workspace_id: workspace.id,
+        workspace_id: workspaceId,
         title: labels[workflowId],
         workflow_id: workflowId,
       });
-      if (detail.workspace_id !== workspace.id) return null;
-      setState("workspaces", index(workspace.id), "sessions", (items) => [
-        ...items,
-        mapSession(detail),
-      ]);
+      if (state.activeWorkspaceId !== workspaceId || detail.workspace_id !== workspaceId)
+        return null;
+      const wi = index(workspaceId);
+      setState("workspaces", wi, "sessions", (items) => [...items, mapSession(detail)]);
+      setState("workspaces", wi, "activeSessionId", detail.id);
       return detail.id;
     },
     async forkSession(id) {

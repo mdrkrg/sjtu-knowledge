@@ -294,6 +294,47 @@ describe("workspace controller", () => {
     expect(controller.canWriteWorkspace()).toBe(false);
   });
 
+  it("activates a newly created session in its active workspace", async () => {
+    const controller = await loadedController({
+      createSession: async () => ({
+        id: "B",
+        workspace_id: "A",
+        title: "Quiz 生成",
+        workflow_id: "quiz",
+        message_count: 0,
+        messages: [],
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      }),
+    });
+    await expect(controller.createSession("quiz")).resolves.toBe("B");
+    expect(controller.activeWorkspace()?.sessions.map((session) => session.id)).toEqual([
+      "session",
+      "B",
+    ]);
+    expect(controller.activeSession()?.id).toBe("B");
+  });
+
+  it("discards a created session returned for another workspace", async () => {
+    const controller = await loadedController({
+      createSession: async () => ({
+        id: "B",
+        workspace_id: "B",
+        title: "Quiz 生成",
+        workflow_id: "quiz",
+        message_count: 0,
+        messages: [],
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      }),
+    });
+    await expect(controller.createSession("quiz")).resolves.toBeNull();
+    expect(controller.activeWorkspace()?.sessions.map((session) => session.id)).toEqual([
+      "session",
+    ]);
+    expect(controller.activeSession()?.id).toBe("session");
+  });
+
   it("updates the active session from accepted stream events", async () => {
     let handlers: import("@/shared/contracts").StreamHandlers | undefined;
     let resolveStream: (() => void) | undefined;
