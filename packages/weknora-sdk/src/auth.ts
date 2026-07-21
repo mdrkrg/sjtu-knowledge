@@ -133,54 +133,77 @@ export class WeKnoraAuthError extends Error {
   }
 }
 
-/** AuthApi covers `/auth/*` endpoints. Stub: behavior not implemented yet. */
+/** AuthApi covers `/auth/*` endpoints. See docs/auth-spec.md section 4. */
 export class AuthApi {
-  // biome-ignore lint/complexity/noUselessConstructor: stub; Cycle 2 stores http for method impl
-  constructor(_http: HttpClient) {}
+  private readonly http: HttpClient;
 
-  /** POST /auth/login - 顶层响应，不能走 http.data() */
-  login(_input: LoginInput): Promise<LoginResult> {
-    throw new Error("not implemented");
+  constructor(http: HttpClient) {
+    this.http = http;
   }
 
-  /** POST /auth/refresh - 顶层响应，字段名 access_token/refresh_token */
-  refresh(_refreshToken: string): Promise<RefreshResult> {
-    throw new Error("not implemented");
+  /** POST /auth/login - top-level response, cannot use http.data() */
+  async login(input: LoginInput): Promise<LoginResult> {
+    const response = await this.http.response("auth/login", {
+      method: "post",
+      json: input,
+    });
+    return (await response.json()) as LoginResult;
   }
 
-  /** GET /auth/me - envelope 包装，可用 http.data() */
-  me(): Promise<CurrentUserData> {
-    throw new Error("not implemented");
+  /** POST /auth/refresh - top-level response, field names access_token/refresh_token */
+  async refresh(refreshToken: string): Promise<RefreshResult> {
+    const response = await this.http.response("auth/refresh", {
+      method: "post",
+      json: { refreshToken },
+    });
+    return (await response.json()) as RefreshResult;
   }
 
-  /** POST /auth/logout - 撤销该用户所有会话 */
-  logout(): Promise<void> {
-    throw new Error("not implemented");
+  /** GET /auth/me - envelope-wrapped, can use http.data() */
+  async me(): Promise<CurrentUserData> {
+    return this.http.data<CurrentUserData>("auth/me");
   }
 
-  /** POST /auth/switch-tenant - 同 LoginResult 形状，重签 JWT */
-  switchTenant(_tenantId: number, _refreshToken?: string): Promise<LoginResult> {
-    throw new Error("not implemented");
+  /** POST /auth/logout - revokes all sessions for the user */
+  async logout(): Promise<void> {
+    await this.http.response("auth/logout", { method: "post" });
   }
 
-  /** GET /auth/validate - 顶层返回 user */
-  validate(): Promise<{ success: boolean; user?: AuthUser }> {
-    throw new Error("not implemented");
+  /** POST /auth/switch-tenant - same shape as LoginResult, re-signs JWT */
+  async switchTenant(tenantId: number, refreshToken?: string): Promise<LoginResult> {
+    const response = await this.http.response("auth/switch-tenant", {
+      method: "post",
+      json: { tenant_id: tenantId, refresh_token: refreshToken },
+    });
+    return (await response.json()) as LoginResult;
+  }
+
+  /** GET /auth/validate - top-level response with user */
+  async validate(): Promise<{ success: boolean; user?: AuthUser }> {
+    const response = await this.http.response("auth/validate");
+    return (await response.json()) as { success: boolean; user?: AuthUser };
   }
 
   /** POST /auth/change-password - body: { old_password, new_password } */
-  changePassword(_oldPassword: string, _newPassword: string): Promise<void> {
-    throw new Error("not implemented");
+  async changePassword(oldPassword: string, newPassword: string): Promise<void> {
+    await this.http.response("auth/change-password", {
+      method: "post",
+      json: { old_password: oldPassword, new_password: newPassword },
+    });
   }
 
-  /** GET /auth/oidc/config - 公开 */
-  getOIDCConfig(): Promise<OIDCConfig> {
-    throw new Error("not implemented");
+  /** GET /auth/oidc/config - public endpoint */
+  async getOIDCConfig(): Promise<OIDCConfig> {
+    const response = await this.http.response("auth/oidc/config");
+    return (await response.json()) as OIDCConfig;
   }
 
-  /** GET /auth/oidc/url?redirect_uri=... - 公开；后端同时设 nonce Cookie */
-  getOIDCAuthorizationURL(_redirectUri: string): Promise<OIDCAuthorizationURL> {
-    throw new Error("not implemented");
+  /** GET /auth/oidc/url?redirect_uri=... - public; backend also sets nonce Cookie */
+  async getOIDCAuthorizationURL(redirectUri: string): Promise<OIDCAuthorizationURL> {
+    const response = await this.http.response("auth/oidc/url", {
+      searchParams: { redirect_uri: redirectUri },
+    });
+    return (await response.json()) as OIDCAuthorizationURL;
   }
 }
 
