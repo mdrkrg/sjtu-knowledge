@@ -1,4 +1,4 @@
-import ky, { type KyInstance, type Options } from "ky";
+import ky, { type AfterResponseHook, type KyInstance, type Options } from "ky";
 import type { TenantProvider, TokenProvider } from "./auth.js";
 
 /** Exactly one supported WeKnora credential, or no credential for public endpoints. */
@@ -22,6 +22,8 @@ interface WeKnoraClientBaseConfig {
   fetch?: typeof globalThis.fetch;
   timeout?: number | false;
   retry?: Options["retry"];
+  /** @internal After-response hooks; used by WeKnoraSession for 401 single-flight refresh. */
+  afterResponse?: AfterResponseHook[];
 }
 
 /** SDK transport, authentication, and optional Organization selection settings. */
@@ -82,8 +84,13 @@ function createHeaders(config: WeKnoraClientConfig): Headers {
  */
 export class HttpClient {
   private readonly ky: KyInstance;
+  private readonly tokenProvider?: TokenProvider;
+  private readonly tenantProvider?: TenantProvider;
 
   constructor(config: WeKnoraClientConfig) {
+    this.tokenProvider = config.tokenProvider;
+    this.tenantProvider = config.tenantProvider;
+
     this.ky = ky.create({
       baseUrl: createPrefixUrl(config.baseUrl, config.apiPrefix ?? "api/v1"),
       headers: createHeaders(config),
@@ -91,6 +98,21 @@ export class HttpClient {
       timeout: config.timeout ?? 30_000,
       retry: config.retry ?? 0,
       throwHttpErrors: false,
+      hooks: {
+        beforeRequest: [
+          async ({ request }) => {
+            if (this.tokenProvider) {
+              const token = await this.tokenProvider.getAccessToken();
+              if (token) request.headers.set("Authorization", `Bearer ${token}`);
+            }
+            if (this.tenantProvider) {
+              const tenantId = await this.tenantProvider.getTenantId();
+              if (tenantId !== null) request.headers.set("X-Tenant-ID", String(tenantId));
+            }
+          },
+        ],
+        afterResponse: config.afterResponse ?? [],
+      },
     });
   }
 
