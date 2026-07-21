@@ -51,7 +51,14 @@ export class WeKnoraClient {
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/auth.md
    */
   withAuth(auth: WeKnoraAuth): WeKnoraClient {
-    return new WeKnoraClient({ ...this.config, apiKey: undefined, token: undefined, ...auth });
+    return new WeKnoraClient({
+      ...this.config,
+      apiKey: undefined,
+      token: undefined,
+      tokenProvider: undefined,
+      tenantProvider: undefined,
+      ...auth,
+    });
   }
 
   /**
