@@ -1,5 +1,5 @@
 import { getDocumentImage } from "@/server/documents/image-proxy";
-import { errorResponse, parseTenantId } from "@/server/validation";
+import { errorResponse, parseWorkspaceId } from "@/server/validation";
 import { getWorkspaceService } from "@/server/weknora/client";
 
 export { getDocumentImage } from "@/server/documents/image-proxy";
@@ -15,7 +15,7 @@ export async function GET({
     const query = new URL(request.url).searchParams;
     const filePath = query.get("file_path");
     if (!filePath) return new Response(null, { status: 404 });
-    const workspaceId = parseTenantId(query.get("workspace_id") ?? "");
+    const workspaceId = parseWorkspaceId(query.get("workspace_id") ?? "");
     return await getDocumentImage(
       params.documentId,
       filePath,

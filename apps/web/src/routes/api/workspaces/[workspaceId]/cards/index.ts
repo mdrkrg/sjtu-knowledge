@@ -1,9 +1,9 @@
 import { CardService } from "@/server/cards/service";
-import { createCardSchema, errorResponse, parseJson, parseTenantId } from "@/server/validation";
+import { createCardSchema, errorResponse, parseJson, parseWorkspaceId } from "@/server/validation";
 import { getWorkspaceService } from "@/server/weknora/client";
 export async function GET({ params }: { params: { workspaceId: string } }): Promise<Response> {
   try {
-    const workspaceId = parseTenantId(params.workspaceId);
+    const workspaceId = parseWorkspaceId(params.workspaceId);
     await getWorkspaceService(workspaceId);
     return Response.json(new CardService().list(workspaceId));
   } catch (error) {
@@ -19,7 +19,7 @@ export async function POST({
 }): Promise<Response> {
   try {
     const input = await parseJson(request, createCardSchema);
-    const workspaceId = parseTenantId(params.workspaceId);
+    const workspaceId = parseWorkspaceId(params.workspaceId);
     await getWorkspaceService(workspaceId);
     return Response.json(new CardService().create(workspaceId, input.content), { status: 201 });
   } catch (error) {

@@ -1,5 +1,10 @@
 import { CardService } from "@/server/cards/service";
-import { errorResponse, parseJson, parseTenantId, reorderCardsSchema } from "@/server/validation";
+import {
+  errorResponse,
+  parseJson,
+  parseWorkspaceId,
+  reorderCardsSchema,
+} from "@/server/validation";
 import { getWorkspaceService } from "@/server/weknora/client";
 export async function PUT({
   params,
@@ -9,7 +14,7 @@ export async function PUT({
   request: Request;
 }): Promise<Response> {
   try {
-    const workspaceId = parseTenantId(params.workspaceId);
+    const workspaceId = parseWorkspaceId(params.workspaceId);
     const input = await parseJson(request, reorderCardsSchema);
     await getWorkspaceService(workspaceId);
     return Response.json(new CardService().reorder(workspaceId, input.card_ids));

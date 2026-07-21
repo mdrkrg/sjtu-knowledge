@@ -73,4 +73,42 @@ describe("session collection route", () => {
       count: 0,
     });
   });
+
+  it.each([
+    "01",
+    " 1",
+    "+1",
+    "1.0",
+    "1e3",
+    "0",
+    "9007199254740992",
+  ])("rejects malformed query workspace ID %j before authorization", async (workspaceId) => {
+    useDatabase();
+    expect(
+      (
+        await GET({
+          request: new Request(`http://localhost/api/sessions?workspace_id=${workspaceId}`),
+        })
+      ).status,
+    ).toBe(400);
+  });
+  it.each([
+    "01",
+    " 1",
+    "+1",
+    "1.0",
+    "1e3",
+    "0",
+    "9007199254740992",
+  ])("rejects malformed create workspace ID %j", async (workspace_id) => {
+    useDatabase();
+    const response = await POST({
+      request: new Request("http://localhost/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_id }),
+      }),
+    });
+    expect(response.status).toBe(400);
+  });
 });

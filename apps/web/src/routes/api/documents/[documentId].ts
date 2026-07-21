@@ -1,5 +1,5 @@
 import { getDocument } from "@/server/documents/catalog";
-import { errorResponse, parseTenantId } from "@/server/validation";
+import { errorResponse, parseWorkspaceId } from "@/server/validation";
 import { getWorkspaceService } from "@/server/weknora/client";
 
 export async function GET({
@@ -10,7 +10,9 @@ export async function GET({
   request: Request;
 }): Promise<Response> {
   try {
-    const workspaceId = parseTenantId(new URL(request.url).searchParams.get("workspace_id") ?? "");
+    const workspaceId = parseWorkspaceId(
+      new URL(request.url).searchParams.get("workspace_id") ?? "",
+    );
     return Response.json(
       await getDocument(params.documentId, workspaceId, await getWorkspaceService(workspaceId)),
     );

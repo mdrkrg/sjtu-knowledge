@@ -1,10 +1,14 @@
 import { z } from "zod";
 
 const title = z.string().trim().min(1).max(80);
-export const tenantIdSchema = z.coerce.number().int().positive();
-export const switchWorkspaceSchema = z.object({ workspace_id: tenantIdSchema });
+export const workspaceIdTextSchema = z
+  .string()
+  .regex(/^[1-9]\d*$/)
+  .refine((value) => Number.isSafeInteger(Number(value)));
+export const switchWorkspaceIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+export const switchWorkspaceSchema = z.object({ workspace_id: switchWorkspaceIdSchema });
 export const createSessionSchema = z.object({
-  workspace_id: z.string().regex(/^\d+$/),
+  workspace_id: workspaceIdTextSchema,
   title: title.default("新对话"),
   workflow_id: z.enum(["blank", "quiz", "cheatsheet", "crash-course"]).default("blank"),
 });
@@ -32,10 +36,10 @@ export function parseUuid(value: string): string {
   if (!uuidSchema.safeParse(value).success) throw new ValidationError("Invalid UUID");
   return value;
 }
-export function parseTenantId(value: string): number {
-  const result = tenantIdSchema.safeParse(value);
-  if (!result.success) throw new ValidationError("Invalid tenant ID");
-  return result.data;
+export function parseWorkspaceId(value: string): number {
+  if (!workspaceIdTextSchema.safeParse(value).success)
+    throw new ValidationError("Invalid workspace ID");
+  return Number(value);
 }
 export function errorResponse(error: unknown): Response {
   const message = error instanceof Error ? error.message : "Internal server error";
