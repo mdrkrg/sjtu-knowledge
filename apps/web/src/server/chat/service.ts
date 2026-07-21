@@ -27,7 +27,6 @@ export interface ChatEvent {
   name: "start" | "title" | "delta" | "complete" | "error";
   data: Record<string, unknown>;
 }
-export class NoRetrievalResultsError extends Error {}
 export class EmptyAnswerError extends Error {}
 
 export class ChatService {
@@ -67,7 +66,6 @@ export class ChatService {
       const enabledFiles = (await service.listKnowledgeFiles()).filter(
         (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
       );
-      if (!enabledFiles.length) throw new NoRetrievalResultsError("未检索到可引用的相关资料。");
       const knowledgeIds = enabledFiles.map((file) => file.id);
       const knowledgeBaseIds = [...new Set(enabledFiles.map((file) => file.knowledgeBaseId))];
       const allowedKnowledgeIds = new Set(knowledgeIds);
@@ -169,13 +167,11 @@ export class ChatService {
     } catch (error) {
       if (isAbortError(error, signal)) return;
       const code =
-        error instanceof NoRetrievalResultsError
-          ? "no_retrieval_results"
-          : error instanceof EmptyAnswerError
-            ? "empty_answer"
-            : isConfigurationError(error)
-              ? "configuration_error"
-              : "provider_error";
+        error instanceof EmptyAnswerError
+          ? "empty_answer"
+          : isConfigurationError(error)
+            ? "configuration_error"
+            : "provider_error";
       yield {
         name: "error",
         data: { code, detail: error instanceof Error ? error.message : String(error) },

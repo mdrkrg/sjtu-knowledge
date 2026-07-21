@@ -116,7 +116,7 @@ export interface StreamHandlers {
   delta(data: { text: string }): void;
   complete(data: ChatResponse): void;
   error(data: {
-    code: "configuration_error" | "provider_error" | "no_retrieval_results" | "empty_answer";
+    code: "configuration_error" | "provider_error" | "empty_answer";
     detail: string;
   }): void;
 }

@@ -577,11 +577,21 @@ describe("server domain", () => {
     expect(events[1].data.code).toBe("configuration_error");
     expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
   });
-  it("does not call stateless chat when no enabled knowledge exists", async () => {
+  it("streams and persists a citation-free answer when no enabled knowledge exists", async () => {
     useDatabase();
     const sessions = new SessionService();
     const session = sessions.create(10000, "A", "blank");
-    const stateless = vi.fn();
+    const stateless = vi.fn().mockResolvedValue({
+      requestId: "req",
+      async *[Symbol.asyncIterator]() {
+        yield { type: "agent_query", data: { request_id: "req", query: "unknown" } };
+        yield {
+          type: "final_answer",
+          data: { content: "No relevant evidence was found.", done: true, references: [] },
+        };
+      },
+      stop: vi.fn().mockResolvedValue(undefined),
+    });
     const service = {
       listKnowledgeFiles: vi.fn().mockResolvedValue([]),
       client: { chat: { stateless } },
@@ -592,15 +602,26 @@ describe("server domain", () => {
       "unknown",
     ))
       events.push(event);
-    expect(events).toMatchObject([
-      { name: "start" },
-      {
-        name: "error",
-        data: { code: "no_retrieval_results", detail: "未检索到可引用的相关资料。" },
+    expect(stateless).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: "unknown",
+        knowledge_base_ids: [],
+        knowledge_ids: [],
+      }),
+      { signal: undefined },
+    );
+    expect(events.at(-1)).toMatchObject({
+      name: "complete",
+      data: {
+        parts: [{ type: "text", text: "No relevant evidence was found." }],
+        references: [],
       },
-    ]);
-    expect(stateless).not.toHaveBeenCalled();
-    expect(sessions.get(session.id).messages.map((item) => item.role)).toEqual(["user"]);
+    });
+    expect(sessions.get(session.id).messages.at(-1)).toMatchObject({
+      role: "assistant",
+      parts: [{ type: "text", text: "No relevant evidence was found." }],
+      references: [],
+    });
   });
   it("rejects an empty stateless final answer without persisting an assistant", async () => {
     useDatabase();
