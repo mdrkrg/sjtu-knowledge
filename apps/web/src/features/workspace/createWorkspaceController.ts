@@ -596,7 +596,7 @@ export function createWorkspaceController(
     async selectFile(fileId) {
       const workspace = activeWorkspace();
       const file = workspace?.files.find((item) => item.id === fileId);
-      if (file?.status !== "ready") return false;
+      if (!file?.backendDocumentId) return false;
       setState("activeReference", null);
       setState("selectedFileId", fileId);
       setState("rightPaneView", "evidence");

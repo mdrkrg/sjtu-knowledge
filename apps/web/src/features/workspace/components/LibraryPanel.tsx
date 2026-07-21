@@ -314,7 +314,6 @@ export function LibraryPanel(props: LibraryPanelProps) {
                     <button
                       class="min-w-0 text-left"
                       type="button"
-                      disabled={file.status !== "ready"}
                       onClick={() => void props.controller.selectFile(file.id)}
                     >
                       <p class="truncate font-medium">{file.name}</p>

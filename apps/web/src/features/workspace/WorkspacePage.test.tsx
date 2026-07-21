@@ -124,7 +124,7 @@ const catalogResponse = [
     sizeBytes: 1,
     knowledgeBaseId: "kb",
     parseStatus: "completed",
-    enableStatus: "enabled",
+    enableStatus: "disabled",
     filePath: "local://etcd",
   },
   {
