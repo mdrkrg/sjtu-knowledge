@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  type TenantProvider,
   type TokenProvider,
   WeKnoraApiError,
   WeKnoraAuthError,
   WeKnoraClient,
   WeKnoraSession,
+  type WorkspaceProvider,
 } from "./index.js";
 
 function json(data: unknown, init?: ResponseInit): Response {
@@ -22,8 +22,8 @@ interface MockTokenStore extends TokenProvider {
   cleared: boolean;
 }
 
-interface MockTenantStore extends TenantProvider {
-  tenantId: number | null;
+interface MockWorkspaceStore extends WorkspaceProvider {
+  workspaceId: number | null;
 }
 
 function mockSession(responder: (request: Request) => Response | Promise<Response>) {
@@ -54,22 +54,22 @@ function mockSession(responder: (request: Request) => Response | Promise<Respons
       this.cleared = true;
     },
   };
-  const tenantStore: MockTenantStore = {
-    tenantId: null,
-    async getTenantId() {
-      return this.tenantId;
+  const workspaceStore: MockWorkspaceStore = {
+    workspaceId: null,
+    async getWorkspaceId() {
+      return this.workspaceId;
     },
-    async setTenantId(id: number | null) {
-      this.tenantId = id;
+    async setWorkspaceId(id: number | null) {
+      this.workspaceId = id;
     },
   };
   const session = new WeKnoraSession({
     baseUrl: "https://weknora.test/",
     tokenStore,
-    tenantStore,
+    workspaceStore,
     fetch,
   });
-  return { requests, session, tokenStore, tenantStore };
+  return { requests, session, tokenStore, workspaceStore };
 }
 
 const LOGIN_RESPONSE = {
@@ -191,12 +191,11 @@ describe("WeKnoraSession + AuthApi", () => {
       expect(requests[0]?.headers.get("Authorization")).toBe("Bearer access-1");
     });
 
-    // Scenario 5 (section 8) - auth.switchTenant sends tenant_id (snake_case).
-    // Response shape per section 3.1; AuthApi.switchTenant per section 4.
-    it("auth.switchTenant sends tenant_id in body", async () => {
+    // Backend wire field remains tenant_id even though the SDK context is Workspace.
+    it("auth.switchWorkspace sends tenant_id in body", async () => {
       const { requests, session } = mockSession(() => json(LOGIN_RESPONSE));
 
-      const result = await session.client.auth.switchTenant(5, "refresh-1");
+      const result = await session.client.auth.switchWorkspace(5, "refresh-1");
 
       expect(result.success).toBe(true);
       expect(requests[0]?.url).toBe("https://weknora.test/api/v1/auth/switch-tenant");
@@ -296,8 +295,7 @@ describe("WeKnoraSession + AuthApi", () => {
     // Spec section 6 behavior 5 covers BOTH "returns success:false" OR throws.
     it("clears tokens and throws WeKnoraAuthError when refresh returns success:false", async () => {
       const { requests, session, tokenStore } = mockSession((req) => {
-        if (req.url.endsWith("/auth/refresh"))
-          return json({ success: false, message: "revoked" });
+        if (req.url.endsWith("/auth/refresh")) return json({ success: false, message: "revoked" });
         return json({ success: true, data: [] }, { status: 401 });
       });
 
@@ -373,43 +371,40 @@ describe("WeKnoraSession + AuthApi", () => {
     });
   });
 
-  describe("WeKnoraSession tenant context", () => {
-    // Scenario 12 (section 8) - setTenant(id) sets X-Tenant-ID.
-    // Tenant context per section 7 (X-Tenant-ID header, independent from organizationId).
-    it("setTenant(id) sets X-Tenant-ID on subsequent requests", async () => {
+  describe("WeKnoraSession Workspace context", () => {
+    it("setWorkspace(id) sets X-Tenant-ID on subsequent requests", async () => {
       const { requests, session } = mockSession(() => json({ success: true, data: [] }));
 
-      await session.setTenant(5);
+      await session.setWorkspace(5);
       await session.client.knowledgeBases.list();
 
       expect(requests[0]?.headers.get("X-Tenant-ID")).toBe("5");
     });
 
-    // Scenario 13 (section 8) - setTenant(null) removes X-Tenant-ID.
-    // Null-clears-header behavior per section 7.
-    it("setTenant(null) removes X-Tenant-ID on subsequent requests", async () => {
+    it("setWorkspace(null) removes X-Tenant-ID on subsequent requests", async () => {
       const { requests, session } = mockSession(() => json({ success: true, data: [] }));
 
-      await session.setTenant(5);
-      await session.setTenant(null);
+      await session.setWorkspace(5);
+      await session.setWorkspace(null);
       await session.client.knowledgeBases.list();
 
       expect(requests[0]?.headers.get("X-Tenant-ID")).toBeNull();
     });
 
-    // Scenario 14 (section 8) - switchTenant atomically updates token + tenant.
-    // Atomic three-step flow per section 7 (auth.switchTenant -> setTokens -> setTenantId).
-    it("switchTenant atomically updates tokenStore and tenantStore", async () => {
-      const { requests, session, tokenStore, tenantStore } = mockSession(() =>
-        json(LOGIN_RESPONSE),
-      );
+    it("switchWorkspace rotates tokens, stores Workspace, and sends X-Tenant-ID", async () => {
+      const { requests, session, tokenStore, workspaceStore } = mockSession((request) => {
+        if (request.url.endsWith("/auth/switch-tenant")) return json(LOGIN_RESPONSE);
+        return json({ success: true, data: [] });
+      });
 
-      await session.switchTenant(7, "refresh-1");
+      await session.switchWorkspace(7, "refresh-1");
+      await session.client.knowledgeBases.list();
 
       expect(tokenStore.access).toBe("access-2");
       expect(tokenStore.refresh).toBe("refresh-2");
-      expect(tenantStore.tenantId).toBe(7);
-      expect(requests.some((r) => r.url.endsWith("/auth/switch-tenant"))).toBe(true);
+      expect(workspaceStore.workspaceId).toBe(7);
+      expect(requests[0]?.url).toBe("https://weknora.test/api/v1/auth/switch-tenant");
+      expect(requests[1]?.headers.get("X-Tenant-ID")).toBe("7");
     });
 
     // Scenario 16 (spec section 6.2) - logout clears tenantStore to prevent

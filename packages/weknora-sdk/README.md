@@ -2,11 +2,11 @@
 
 `@sjtu-knowledge/weknora-sdk` 是面向本项目业务需求的 WeKnora TypeScript SDK，覆盖：
 
-- Organization workspace 管理
+- Workspace（后端 Tenant）认证上下文
+- Shared Space（后端 Organization）管理与资源共享
 - 知识搜索
 - 知识库管理
 - 文件、标签和 Chunk 管理
-- Organization 成员及资源共享
 
 SDK 默认调用 `/api/v1`，支持 `X-API-Key` 和 Bearer Token 认证。
 
@@ -14,11 +14,11 @@ SDK 默认调用 `/api/v1`，支持 `X-API-Key` 和 Bearer Token 认证。
 
 - [快速开始](#快速开始)
 - [认证与错误处理](#认证与错误处理)
-- [Workspace 管理](#workspace-管理)
+- [Workspace 认证上下文](#workspace-认证上下文)
+- [Shared Space 管理](#shared-space-管理)
 - [知识搜索](#知识搜索)
 - [知识库管理](#知识库管理)
 - [知识管理](#知识管理)
-- [Organization 管理](#organization-管理)
 - [请求取消](#请求取消)
 - [WeKnora API 文档](#weknora-api-文档)
 
@@ -49,7 +49,7 @@ const client = new WeKnoraClient({
 | `baseUrl` | `string` | WeKnora 服务地址 |
 | `apiKey` | `string` | `X-API-Key`，与 `token` 互斥 |
 | `token` | `string` | Bearer Token，与 `apiKey` 互斥 |
-| `organizationId` | `string` | 可选，客户端当前选择的 Organization workspace |
+| `sharedSpaceId` | `string` | 可选，当前选择的 Organization-backed Shared Space |
 | `apiPrefix` | `string` | 可选，默认 `api/v1` |
 | `headers` | `HeadersInit` | 可选的公共请求头 |
 | `timeout` | `number \| false` | 请求超时，默认 30 秒 |
@@ -63,10 +63,10 @@ const client = new WeKnoraClient({
 `withAuth` 返回一个新客户端，不修改原客户端：
 
 ```ts
-const anotherTenantClient = client.withAuth({ token: anotherToken });
+const anotherWorkspaceClient = client.withAuth({ token: anotherToken });
 ```
 
-认证凭证决定 WeKnora Tenant 认证上下文和底层资源所有权边界。它不代表产品层 workspace。
+认证凭证决定后端 Tenant（SDK 的 Workspace）认证上下文和资源所有权边界；它不代表 Shared Space。
 
 ### API 错误
 
@@ -84,76 +84,52 @@ try {
 }
 ```
 
-## Workspace 管理
+## Workspace 认证上下文
 
-本项目使用 WeKnora `Organization` 作为产品层 workspace。Tenant 只负责认证上下文和底层资源所有权。
+Workspace 是后端 Tenant 的产品名称。JWT 会话通过 `WorkspaceProvider` 动态提供 Workspace ID，SDK 仍发送后端 wire header `X-Tenant-ID`。后端路径、header 与 payload 中的 `tenant` 拼写均为 wire protocol。
+
+```ts
+const workspaceStore = {
+  workspaceId: null as number | null,
+  async getWorkspaceId() {
+    return this.workspaceId;
+  },
+  async setWorkspaceId(id: number | null) {
+    this.workspaceId = id;
+  },
+};
+
+const session = new WeKnoraSession({ baseUrl, tokenStore, workspaceStore });
+await session.switchWorkspace(7, refreshToken); // POST /auth/switch-tenant with { tenant_id: 7 }
+await session.setWorkspace(null); // clears X-Tenant-ID
+```
+
+## Shared Space 管理
+
+Shared Space 是后端 Organization 的产品名称。`sharedSpaces` 保留 `/organizations` 路由和 `organization_id` 等 wire fields。
 
 | 方法 | 说明 |
 | --- | --- |
-| `workspaces.create/list/get/update/delete` | Workspace CRUD |
-| `workspaces.searchUsers/invite/members` | 搜索、邀请和列出成员 |
-| `workspaces.updateMemberRole/removeMember` | 调整角色和移除成员 |
-| `workspaces.selected` | 获取客户端当前选择的 workspace |
-| `workspaces.knowledgeBases/agents` | 当前 workspace 的资源视图 |
-| `workspaces.addKnowledgeBase/updateKnowledgeBasePermission/removeKnowledgeBase` | 当前 workspace 的知识库关联 |
-| `workspaces.addAgent/removeAgent` | 当前 workspace 的 Agent 关联 |
-
-### Workspace CRUD
+| `sharedSpaces.create/list/get/update/delete` | Shared Space CRUD |
+| `sharedSpaces.searchUsers/invite/members` | 搜索、邀请和列出成员 |
+| `sharedSpaces.updateMemberRole/removeMember` | 调整角色和移除成员 |
+| `sharedSpaces.selected` | 获取客户端当前选择的 Shared Space |
+| `sharedSpaces.knowledgeBases/agents` | 当前 Shared Space 的资源视图 |
+| `sharedSpaces.addKnowledgeBase/updateKnowledgeBasePermission/removeKnowledgeBase` | 当前 Shared Space 的知识库关联 |
+| `sharedSpaces.addAgent/removeAgent` | 当前 Shared Space 的 Agent 关联 |
 
 ```ts
-const workspace = await client.workspaces.create({
-  name: "招生知识空间",
-  description: "招生政策与常见问题",
-});
-
-const workspaces = await client.workspaces.list();
-const detail = await client.workspaces.get(workspace.id);
-await client.workspaces.update(workspace.id, { name: "本科招生知识空间" });
-await client.workspaces.delete(workspace.id);
+const sharedSpace = await client.sharedSpaces.create({ name: "招生共享空间" });
+const sharedSpaceClient = client.withSharedSpace(sharedSpace.id);
+const current = await sharedSpaceClient.sharedSpaces.selected();
+const knowledgeBases = await sharedSpaceClient.sharedSpaces.knowledgeBases();
+const share = await sharedSpaceClient.sharedSpaces.addKnowledgeBase("kb-id", "editor");
+await sharedSpaceClient.sharedSpaces.updateKnowledgeBasePermission("kb-id", share.id, "viewer");
 ```
 
-### 选择当前 Workspace
+`withSharedSpace` 返回新客户端且不会改变 Workspace 认证或 `X-Tenant-ID`。未选择 Shared Space 时，selected-context 方法抛出 `SharedSpaceNotSelectedError`。
 
-WeKnora 没有修改服务端认证上下文的 workspace 切换接口。SDK 的 `withWorkspace` 仅保存当前
-`organizationId`，并让当前空间视图始终调用 Organization 资源接口：
-
-```ts
-const workspaceClient = client.withWorkspace("org-id");
-
-const current = await workspaceClient.workspaces.selected();
-const knowledgeBases = await workspaceClient.workspaces.knowledgeBases();
-const agents = await workspaceClient.workspaces.agents();
-```
-
-未选择 workspace 时调用上述当前空间方法会抛出 `WorkspaceNotSelectedError`。
-
-### Workspace 成员
-
-Organization 角色为 `owner/admin/editor/viewer`：
-
-```ts
-const users = await client.workspaces.searchUsers("org-id", "zhang", 10);
-await client.workspaces.invite("org-id", users[0].id, "editor");
-
-const members = await client.workspaces.members("org-id");
-await client.workspaces.updateMemberRole("org-id", members[0].user_id, "viewer");
-await client.workspaces.removeMember("org-id", members[0].user_id);
-```
-
-### Workspace 资源关联
-
-知识库及 Agent 仍属于创建者的 Tenant，必须通过 share API 加入 Organization：
-
-```ts
-const workspaceClient = client.withWorkspace("org-id");
-
-const share = await workspaceClient.workspaces.addKnowledgeBase("kb-id", "editor");
-await workspaceClient.workspaces.updateKnowledgeBasePermission("kb-id", share.id, "viewer");
-await workspaceClient.workspaces.removeKnowledgeBase("kb-id", share.id);
-
-const agentShare = await workspaceClient.workspaces.addAgent("agent-id", "viewer");
-await workspaceClient.workspaces.removeAgent("agent-id", agentShare.id);
-```
+后端仍使用 `/organizations`、`organization_id`、`organization_name`、`org_name`、`source_tenant_id` 和 `tenant_id` 作为 wire route 或 response keys。
 
 ## 知识搜索
 
@@ -338,35 +314,30 @@ await client.knowledge.updateChunk("knowledge-id", chunk.id, {
 await client.knowledge.deleteChunk("knowledge-id", chunk.id);
 ```
 
-## Organization 管理
+## Shared Space sharing APIs
 
-`client.organizations` 与 `client.workspaces` 指向同一个 API 实例。前者适合表达底层
-Organization 和共享关系，后者适合表达产品层 workspace。
+`client.sharedSpaces` 是唯一的 Shared Space API。它使用后端 Organization routes 与 wire fields：
 
 | 方法 | 说明 |
 | --- | --- |
-| `organizations.create/list/get/update/delete` | Organization CRUD |
-| `organizations.searchUsers/invite/members` | 成员邀请和列表 |
-| `organizations.updateMemberRole/removeMember` | 成员角色管理 |
-| `organizations.shareKnowledgeBase/knowledgeBaseShares` | 创建和查询知识库共享 |
-| `organizations.updateKnowledgeBaseShare/removeKnowledgeBaseShare` | 修改或删除知识库共享 |
-| `organizations.organizationKnowledgeBaseShares/sharedKnowledgeBases` | Organization 知识库共享视图 |
-| `organizations.shareAgent/agentShares/removeAgentShare` | Agent 共享管理 |
-| `organizations.organizationAgentShares/sharedAgents` | Organization Agent 共享视图 |
+| `sharedSpaces.shareKnowledgeBase/knowledgeBaseShares` | 创建和查询知识库共享 |
+| `sharedSpaces.updateKnowledgeBaseShare/removeKnowledgeBaseShare` | 修改或删除知识库共享 |
+| `sharedSpaces.sharedSpaceKnowledgeBaseShares/sharedKnowledgeBases` | Shared Space 知识库共享视图 |
+| `sharedSpaces.shareAgent/agentShares/removeAgentShare` | Agent 共享管理 |
+| `sharedSpaces.sharedSpaceAgentShares/sharedAgents` | Shared Space Agent 共享视图 |
 
 ```ts
-const shares = await client.organizations.knowledgeBaseShares("kb-id");
-await client.organizations.shareKnowledgeBase("kb-id", "org-id", "viewer");
+const shares = await client.sharedSpaces.knowledgeBaseShares("kb-id");
+await client.sharedSpaces.shareKnowledgeBase("kb-id", "org-id", "viewer");
 
-const agentShares = await client.organizations.agentShares("agent-id");
-await client.organizations.shareAgent("agent-id", "org-id", "viewer");
+const agentShares = await client.sharedSpaces.agentShares("agent-id");
+await client.sharedSpaces.shareAgent("agent-id", "org-id", "viewer");
 
-const organizationKnowledgeBases =
-  await client.organizations.sharedKnowledgeBases("org-id");
-const organizationAgents = await client.organizations.sharedAgents("org-id");
+const sharedKnowledgeBases = await client.sharedSpaces.sharedKnowledgeBases("org-id");
+const sharedAgents = await client.sharedSpaces.sharedAgents("org-id");
 ```
 
-有效资源权限由共享权限和当前用户在 Organization 中的角色共同决定。
+有效资源权限由共享权限和当前用户在后端 Organization 中的角色共同决定。
 
 ## 请求取消
 

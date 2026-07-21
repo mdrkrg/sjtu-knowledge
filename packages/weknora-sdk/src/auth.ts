@@ -36,11 +36,11 @@ export interface AuthUser {
 }
 
 /**
- * TenantInfo 是后端租户响应对象的子集。后端响应额外含 `retriever_engines`、
- * `deleted_at`（始终序列化）及若干 admin 角色门控的可选字段。
- * 索引签名容忍这些未显式列出的字段。
+ * WorkspaceInfo is the subset of the backend Tenant response exposed by auth APIs.
+ * The backend adds fields such as `retriever_engines` and `deleted_at`; the index
+ * signature preserves those raw wire fields without mapping them.
  */
-export interface TenantInfo {
+export interface WorkspaceInfo {
   id: number;
   name: string;
   description: string;
@@ -53,7 +53,7 @@ export interface TenantInfo {
   [key: string]: unknown;
 }
 
-export interface Membership {
+export interface WorkspaceMembership {
   tenant_id: number;
   tenant_name: string;
   role: string;
@@ -63,13 +63,13 @@ export interface AuthCapabilities {
   can_create_tenant: boolean;
 }
 
-/** login / switchTenant / autoSetup / registerByInvite 共用此形状 */
+/** Login, workspace switching, auto setup, and invitation registration response. */
 export interface LoginResult {
   success: boolean;
   message?: string;
   user?: AuthUser;
-  active_tenant?: TenantInfo | null;
-  memberships: Membership[];
+  active_tenant?: WorkspaceInfo | null;
+  memberships: WorkspaceMembership[];
   token?: string;
   refresh_token?: string;
 }
@@ -82,11 +82,11 @@ export interface RefreshResult {
   refresh_token?: string;
 }
 
-/** /auth/me envelope 解包后的 data */
+/** /auth/me envelope-unwrapped data. Backend field names remain unchanged. */
 export interface CurrentUserData {
   user: AuthUser;
-  tenant: TenantInfo | null;
-  memberships: Membership[];
+  tenant: WorkspaceInfo | null;
+  memberships: WorkspaceMembership[];
   tenant_required: boolean;
   capabilities: AuthCapabilities;
 }
@@ -109,15 +109,15 @@ export interface TokenProvider {
   clear(): Promise<void>;
 }
 
-export interface TenantProvider {
-  getTenantId(): Promise<number | null>;
-  setTenantId(id: number | null): Promise<void>;
+export interface WorkspaceProvider {
+  getWorkspaceId(): Promise<number | null>;
+  setWorkspaceId(id: number | null): Promise<void>;
 }
 
 export interface SessionConfig {
   baseUrl: string;
   tokenStore: TokenProvider;
-  tenantStore?: TenantProvider;
+  workspaceStore?: WorkspaceProvider;
   apiPrefix?: string;
   fetch?: typeof globalThis.fetch;
   timeout?: number | false;
@@ -170,11 +170,11 @@ export class AuthApi {
     await this.http.response("auth/logout", { method: "post" });
   }
 
-  /** POST /auth/switch-tenant - same shape as LoginResult, re-signs JWT */
-  async switchTenant(tenantId: number, refreshToken?: string): Promise<LoginResult> {
+  /** POST /auth/switch-tenant - same shape as LoginResult, re-signs JWT. */
+  async switchWorkspace(workspaceId: number, refreshToken?: string): Promise<LoginResult> {
     const response = await this.http.response("auth/switch-tenant", {
       method: "post",
-      json: { tenant_id: tenantId, refresh_token: refreshToken },
+      json: { tenant_id: workspaceId, refresh_token: refreshToken },
     });
     return (await response.json()) as LoginResult;
   }
@@ -237,14 +237,14 @@ const REFRESH_SKIP_LIST = [
 export class WeKnoraSession {
   readonly client: WeKnoraClient;
   private readonly tokenStore: TokenProvider;
-  private readonly tenantStore?: TenantProvider;
+  private readonly workspaceStore?: WorkspaceProvider;
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly refreshEndpoint: string;
   private refreshPromise: Promise<void> | null = null;
 
   constructor(config: SessionConfig) {
     this.tokenStore = config.tokenStore;
-    this.tenantStore = config.tenantStore;
+    this.workspaceStore = config.workspaceStore;
     this.fetchFn = config.fetch ?? globalThis.fetch.bind(globalThis);
 
     const base = config.baseUrl.replace(/\/+$/, "");
@@ -255,7 +255,7 @@ export class WeKnoraSession {
       baseUrl: config.baseUrl,
       apiPrefix: config.apiPrefix,
       tokenProvider: this.tokenStore,
-      tenantProvider: this.tenantStore,
+      workspaceProvider: this.workspaceStore,
       fetch: config.fetch,
       timeout: config.timeout,
       afterResponse: [this.handle401State],
@@ -303,7 +303,7 @@ export class WeKnoraSession {
       ...options,
       headers,
     } as RequestInit);
-  }
+  };
 
   /**
    * Calls /auth/refresh, atomically updates tokenStore, or clears + throws on failure.
@@ -360,30 +360,23 @@ export class WeKnoraSession {
   }
 
   /** id must be > 0; pass null to clear X-Tenant-ID. */
-  async setTenant(id: number | null): Promise<void> {
+  async setWorkspace(id: number | null): Promise<void> {
     if (id !== null && id <= 0) {
-      throw new Error("tenant id must be a positive number or null");
+      throw new Error("workspace id must be a positive number or null");
     }
-    await this.tenantStore?.setTenantId(id);
+    await this.workspaceStore?.setWorkspaceId(id);
   }
 
   /**
-   * Orchestrates section 7 switchTenant flow atomically (serial, not parallel):
-   * 1. client.auth.switchTenant → new JWT
-   * 2. tokenStore.setTokens
-   * 3. tenantStore.setTenantId
-   *
-   * Caveat (spec section 3.2 note): switchTenant does not update the backend's
-   * `last_active_tenant_id` preference. If a business request later 401s and
-   * triggers auto-refresh, the new access token's `tenant_id` may revert to
-   * that preference. Callers may need to re-invoke switchTenant after a refresh.
+   * Switch the authenticated Workspace atomically: re-sign the JWT, persist the
+   * rotated tokens, then update the Workspace context used for X-Tenant-ID.
    */
-  async switchTenant(tenantId: number, refreshToken?: string): Promise<LoginResult> {
-    const result = await this.client.auth.switchTenant(tenantId, refreshToken);
+  async switchWorkspace(workspaceId: number, refreshToken?: string): Promise<LoginResult> {
+    const result = await this.client.auth.switchWorkspace(workspaceId, refreshToken);
     if (result.token && result.refresh_token) {
       await this.tokenStore.setTokens(result.token, result.refresh_token);
     }
-    await this.tenantStore?.setTenantId(tenantId);
+    await this.workspaceStore?.setWorkspaceId(workspaceId);
     return result;
   }
 }

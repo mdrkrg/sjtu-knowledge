@@ -1,22 +1,27 @@
 import ky, { type AfterResponseHook, type KyInstance, type Options } from "ky";
-import type { TenantProvider, TokenProvider } from "./auth.js";
+import type { TokenProvider, WorkspaceProvider } from "./auth.js";
 
 /** Exactly one supported WeKnora credential, or no credential for public endpoints. */
 export type WeKnoraAuth =
-  | { apiKey: string; token?: never; tokenProvider?: never; tenantProvider?: never }
-  | { apiKey?: never; token: string; tokenProvider?: never; tenantProvider?: never }
+  | { apiKey: string; token?: never; tokenProvider?: never; workspaceProvider?: never }
+  | { apiKey?: never; token: string; tokenProvider?: never; workspaceProvider?: never }
   | {
       apiKey?: never;
       token?: never;
       tokenProvider: TokenProvider;
-      tenantProvider?: TenantProvider;
+      workspaceProvider?: WorkspaceProvider;
     }
-  | { apiKey?: undefined; token?: undefined; tokenProvider?: undefined; tenantProvider?: undefined };
+  | {
+      apiKey?: undefined;
+      token?: undefined;
+      tokenProvider?: undefined;
+      workspaceProvider?: undefined;
+    };
 
 interface WeKnoraClientBaseConfig {
   baseUrl: string;
-  /** Client-side product workspace selection. This is a WeKnora Organization ID. */
-  organizationId?: string;
+  /** Optional Organization-backed Shared Space selection; independent from authenticated Workspace. */
+  sharedSpaceId?: string;
   apiPrefix?: string;
   headers?: HeadersInit;
   fetch?: typeof globalThis.fetch;
@@ -26,7 +31,7 @@ interface WeKnoraClientBaseConfig {
   afterResponse?: AfterResponseHook[];
 }
 
-/** SDK transport, authentication, and optional Organization selection settings. */
+/** SDK transport, authentication, and optional Shared Space selection settings. */
 export type WeKnoraClientConfig = WeKnoraClientBaseConfig & WeKnoraAuth;
 
 /** Per-request cancellation and header overrides. */
@@ -85,11 +90,11 @@ function createHeaders(config: WeKnoraClientConfig): Headers {
 export class HttpClient {
   private readonly ky: KyInstance;
   private readonly tokenProvider?: TokenProvider;
-  private readonly tenantProvider?: TenantProvider;
+  private readonly workspaceProvider?: WorkspaceProvider;
 
   constructor(config: WeKnoraClientConfig) {
     this.tokenProvider = config.tokenProvider;
-    this.tenantProvider = config.tenantProvider;
+    this.workspaceProvider = config.workspaceProvider;
 
     this.ky = ky.create({
       baseUrl: createPrefixUrl(config.baseUrl, config.apiPrefix ?? "api/v1"),
@@ -105,9 +110,9 @@ export class HttpClient {
               const token = await this.tokenProvider.getAccessToken();
               if (token) request.headers.set("Authorization", `Bearer ${token}`);
             }
-            if (this.tenantProvider) {
-              const tenantId = await this.tenantProvider.getTenantId();
-              if (tenantId !== null) request.headers.set("X-Tenant-ID", String(tenantId));
+            if (this.workspaceProvider) {
+              const workspaceId = await this.workspaceProvider.getWorkspaceId();
+              if (workspaceId !== null) request.headers.set("X-Tenant-ID", String(workspaceId));
             }
           },
         ],

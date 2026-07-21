@@ -2,12 +2,12 @@ import { encodePath, type HttpClient, type RequestOptions, searchParams } from "
 import type { KnowledgeBase } from "./knowledge-bases.js";
 
 /** Organization member RBAC role. */
-export type OrganizationRole = "owner" | "admin" | "editor" | "viewer";
+export type SharedSpaceRole = "owner" | "admin" | "editor" | "viewer";
 /** Permission assigned to a knowledge-base or Agent share. */
 export type SharePermission = "viewer" | "editor";
 
-/** Product workspace backed by a WeKnora Organization. */
-export interface Organization {
+/** Product Shared Space backed by a WeKnora Organization. */
+export interface SharedSpace {
   id: string;
   name: string;
   description: string;
@@ -24,14 +24,14 @@ export interface Organization {
   agent_share_count?: number;
   pending_join_request_count?: number;
   is_owner?: boolean;
-  my_role?: OrganizationRole;
+  my_role?: SharedSpaceRole;
   has_pending_upgrade?: boolean;
   created_at: string;
   updated_at: string;
 }
 
-/** Organization workspace creation settings. */
-export interface CreateOrganizationInput {
+/** Shared Space creation settings. */
+export interface CreateSharedSpaceInput {
   name: string;
   description?: string;
   avatar?: string;
@@ -39,26 +39,26 @@ export interface CreateOrganizationInput {
   member_limit?: number;
 }
 
-/** Mutable Organization workspace settings. */
-export type UpdateOrganizationInput = Partial<CreateOrganizationInput> & {
+/** Mutable Shared Space settings. */
+export type UpdateSharedSpaceInput = Partial<CreateSharedSpaceInput> & {
   require_approval?: boolean;
   searchable?: boolean;
 };
 
-/** Organization membership and assigned workspace role. */
-export interface OrganizationMember {
+/** Shared Space membership and assigned role. */
+export interface SharedSpaceMember {
   id: string;
   user_id: string;
   username: string;
   email: string;
   avatar: string;
-  role: OrganizationRole;
+  role: SharedSpaceRole;
   tenant_id: number;
   joined_at: string;
 }
 
 /** User returned by Organization invitation search. */
-export interface UserSummary {
+export interface SharedSpaceUserSummary {
   id: string;
   username: string;
   email: string;
@@ -66,7 +66,7 @@ export interface UserSummary {
 }
 
 /** Knowledge-base to Organization sharing relation. */
-export interface KnowledgeBaseShare {
+export interface SharedSpaceKnowledgeBaseShare {
   id: string;
   knowledge_base_id: string;
   knowledge_base_name?: string;
@@ -79,13 +79,13 @@ export interface KnowledgeBaseShare {
   shared_by_username?: string;
   source_tenant_id: number;
   permission: SharePermission;
-  my_role_in_org?: OrganizationRole;
+  my_role_in_org?: SharedSpaceRole;
   my_permission?: SharePermission;
   created_at: string;
 }
 
 /** Agent to Organization sharing relation and optional capability summary. */
-export interface AgentShare {
+export interface SharedSpaceAgentShare {
   id: string;
   agent_id: string;
   agent_name?: string;
@@ -96,7 +96,7 @@ export interface AgentShare {
   shared_by_username?: string;
   source_tenant_id: number;
   permission: SharePermission;
-  my_role_in_org?: OrganizationRole;
+  my_role_in_org?: SharedSpaceRole;
   my_permission?: SharePermission;
   created_at: string;
   scope_kb?: string;
@@ -105,8 +105,8 @@ export interface AgentShare {
   scope_mcp?: string;
 }
 
-/** Knowledge-base item in an Organization workspace view. */
-export interface SharedKnowledgeBase {
+/** Knowledge-base item in a Shared Space view. */
+export interface SharedSpaceKnowledgeBase {
   knowledge_base: Pick<KnowledgeBase, "id" | "name" | "type"> & Partial<KnowledgeBase>;
   share_id: string;
   organization_id: string;
@@ -118,8 +118,8 @@ export interface SharedKnowledgeBase {
   source_from_agent?: { agent_id: string; agent_name: string; kb_selection_mode: string };
 }
 
-/** Agent item in an Organization workspace view. */
-export interface SharedAgent {
+/** Agent item in a Shared Space view. */
+export interface SharedSpaceAgent {
   agent: { id: string; name: string; [key: string]: unknown };
   share_id: string;
   organization_id: string;
@@ -133,49 +133,64 @@ export interface SharedAgent {
   is_mine?: boolean;
 }
 
+/** Raised when a selected Shared Space view has no selection. */
+export class SharedSpaceNotSelectedError extends Error {
+  constructor() {
+    super("No shared space is selected; call client.withSharedSpace(sharedSpaceId) first");
+    this.name = "SharedSpaceNotSelectedError";
+  }
+}
+
 /**
- * Organization CRUD, member RBAC, and knowledge-base/Agent sharing APIs.
- * See the SDK README sections "Workspace 管理" and "Organization 管理".
+ * Shared Space CRUD, member RBAC, and knowledge-base/Agent sharing APIs backed
+ * by Organization routes. The wire protocol retains its organization fields.
  *
  * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
  */
-export class OrganizationsApi {
-  constructor(private readonly http: HttpClient) {}
+export class SharedSpacesApi {
+  readonly selectedId?: string;
+
+  constructor(
+    private readonly http: HttpClient,
+    selectedId?: string,
+  ) {
+    this.selectedId = selectedId;
+  }
 
   /**
-   * Create an Organization workspace.
+   * Create a Shared Space.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
-  create(input: CreateOrganizationInput, options?: RequestOptions): Promise<Organization> {
+  create(input: CreateSharedSpaceInput, options?: RequestOptions): Promise<SharedSpace> {
     return this.http.data("organizations", { method: "post", json: input, ...options });
   }
 
   /**
-   * List Organizations joined by the current user.
+   * List Shared Spaces joined by the current user.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
-  async list(options?: RequestOptions): Promise<Organization[]> {
-    const data = await this.http.data<{ organizations: Organization[] }>("organizations", options);
+  async list(options?: RequestOptions): Promise<SharedSpace[]> {
+    const data = await this.http.data<{ organizations: SharedSpace[] }>("organizations", options);
     return data.organizations;
   }
 
   /**
-   * Get Organization details and the current user's role.
+   * Get Shared Space details and the current user's role.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
-  get(id: string, options?: RequestOptions): Promise<Organization> {
+  get(id: string, options?: RequestOptions): Promise<SharedSpace> {
     return this.http.data(`organizations/${encodePath(id)}`, options);
   }
 
   /**
-   * Update Organization settings.
+   * Update Shared Space settings.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
   update(
     id: string,
-    input: UpdateOrganizationInput,
+    input: UpdateSharedSpaceInput,
     options?: RequestOptions,
-  ): Promise<Organization> {
+  ): Promise<SharedSpace> {
     return this.http.data(`organizations/${encodePath(id)}`, {
       method: "put",
       json: input,
@@ -184,7 +199,7 @@ export class OrganizationsApi {
   }
 
   /**
-   * Delete an Organization and its membership/share records.
+   * Delete a Shared Space and its membership/share records.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
   delete(id: string, options?: RequestOptions): Promise<void> {
@@ -192,11 +207,11 @@ export class OrganizationsApi {
   }
 
   /**
-   * List Organization members and roles.
+   * List Shared Space members and roles.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
-  async members(id: string, options?: RequestOptions): Promise<OrganizationMember[]> {
-    const data = await this.http.data<{ members: OrganizationMember[] }>(
+  async members(id: string, options?: RequestOptions): Promise<SharedSpaceMember[]> {
+    const data = await this.http.data<{ members: SharedSpaceMember[] }>(
       `organizations/${encodePath(id)}/members`,
       options,
     );
@@ -204,7 +219,7 @@ export class OrganizationsApi {
   }
 
   /**
-   * Search users who can be invited to an Organization.
+   * Search users who can be invited to a Shared Space.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
   searchUsers(
@@ -212,7 +227,7 @@ export class OrganizationsApi {
     query: string,
     limit = 10,
     options?: RequestOptions,
-  ): Promise<UserSummary[]> {
+  ): Promise<SharedSpaceUserSummary[]> {
     return this.http.data(`organizations/${encodePath(id)}/search-users`, {
       searchParams: searchParams({ q: query, limit }),
       ...options,
@@ -226,7 +241,7 @@ export class OrganizationsApi {
   invite(
     id: string,
     userId: string,
-    role: Exclude<OrganizationRole, "owner">,
+    role: Exclude<SharedSpaceRole, "owner">,
     options?: RequestOptions,
   ): Promise<void> {
     return this.http.void(`organizations/${encodePath(id)}/invite`, {
@@ -237,13 +252,13 @@ export class OrganizationsApi {
   }
 
   /**
-   * Change an Organization member role.
+   * Change a Shared Space member role.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
   updateMemberRole(
     id: string,
     userId: string,
-    role: Exclude<OrganizationRole, "owner">,
+    role: Exclude<SharedSpaceRole, "owner">,
     options?: RequestOptions,
   ): Promise<void> {
     return this.http.void(`organizations/${encodePath(id)}/members/${encodePath(userId)}`, {
@@ -254,7 +269,7 @@ export class OrganizationsApi {
   }
 
   /**
-   * Remove a non-owner member from an Organization.
+   * Remove a non-owner member from a Shared Space.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
   removeMember(id: string, userId: string, options?: RequestOptions): Promise<void> {
@@ -265,31 +280,31 @@ export class OrganizationsApi {
   }
 
   /**
-   * Share a Tenant-owned knowledge base to an Organization.
+   * Share a Workspace-owned knowledge base to a Shared Space.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
   shareKnowledgeBase(
     knowledgeBaseId: string,
-    organizationId: string,
+    sharedSpaceId: string,
     permission: SharePermission,
     options?: RequestOptions,
-  ): Promise<KnowledgeBaseShare> {
+  ): Promise<SharedSpaceKnowledgeBaseShare> {
     return this.http.data(`knowledge-bases/${encodePath(knowledgeBaseId)}/shares`, {
       method: "post",
-      json: { organization_id: organizationId, permission },
+      json: { organization_id: sharedSpaceId, permission },
       ...options,
     });
   }
 
   /**
-   * List Organization shares created for a knowledge base.
+   * List Shared Space shares created for a knowledge base.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
   async knowledgeBaseShares(
     knowledgeBaseId: string,
     options?: RequestOptions,
-  ): Promise<KnowledgeBaseShare[]> {
-    const data = await this.http.data<{ shares: KnowledgeBaseShare[] }>(
+  ): Promise<SharedSpaceKnowledgeBaseShare[]> {
+    const data = await this.http.data<{ shares: SharedSpaceKnowledgeBaseShare[] }>(
       `knowledge-bases/${encodePath(knowledgeBaseId)}/shares`,
       options,
     );
@@ -328,57 +343,54 @@ export class OrganizationsApi {
   }
 
   /**
-   * List knowledge-base share records received by an Organization.
+   * List knowledge-base share records received by a Shared Space.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
-  async organizationKnowledgeBaseShares(
-    organizationId: string,
+  async sharedSpaceKnowledgeBaseShares(
+    sharedSpaceId: string,
     options?: RequestOptions,
-  ): Promise<KnowledgeBaseShare[]> {
-    const data = await this.http.data<{ shares: KnowledgeBaseShare[] }>(
-      `organizations/${encodePath(organizationId)}/shares`,
+  ): Promise<SharedSpaceKnowledgeBaseShare[]> {
+    const data = await this.http.data<{ shares: SharedSpaceKnowledgeBaseShare[] }>(
+      `organizations/${encodePath(sharedSpaceId)}/shares`,
       options,
     );
     return data.shares;
   }
 
-  /**
-   * List the Organization knowledge-base workspace view, or all shares when no ID is supplied.
-   * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
-   */
+  /** List a Shared Space knowledge-base view, or all shares when no ID is supplied. */
   sharedKnowledgeBases(
-    organizationId?: string,
+    sharedSpaceId?: string,
     options?: RequestOptions,
-  ): Promise<SharedKnowledgeBase[]> {
-    const path = organizationId
-      ? `organizations/${encodePath(organizationId)}/shared-knowledge-bases`
+  ): Promise<SharedSpaceKnowledgeBase[]> {
+    const path = sharedSpaceId
+      ? `organizations/${encodePath(sharedSpaceId)}/shared-knowledge-bases`
       : "shared-knowledge-bases";
     return this.http.data(path, options);
   }
 
   /**
-   * Share a Tenant-owned Agent to an Organization.
+   * Share a Workspace-owned Agent to a Shared Space.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
   shareAgent(
     agentId: string,
-    organizationId: string,
+    sharedSpaceId: string,
     permission: SharePermission,
     options?: RequestOptions,
-  ): Promise<AgentShare> {
+  ): Promise<SharedSpaceAgentShare> {
     return this.http.data(`agents/${encodePath(agentId)}/shares`, {
       method: "post",
-      json: { organization_id: organizationId, permission },
+      json: { organization_id: sharedSpaceId, permission },
       ...options,
     });
   }
 
   /**
-   * List Organization shares created for an Agent.
+   * List Shared Space shares created for an Agent.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
-  async agentShares(agentId: string, options?: RequestOptions): Promise<AgentShare[]> {
-    const data = await this.http.data<{ shares: AgentShare[] }>(
+  async agentShares(agentId: string, options?: RequestOptions): Promise<SharedSpaceAgentShare[]> {
+    const data = await this.http.data<{ shares: SharedSpaceAgentShare[] }>(
       `agents/${encodePath(agentId)}/shares`,
       options,
     );
@@ -397,28 +409,90 @@ export class OrganizationsApi {
   }
 
   /**
-   * List Agent share records received by an Organization.
+   * List Agent share records received by a Shared Space.
    * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
    */
-  async organizationAgentShares(
-    organizationId: string,
+  async sharedSpaceAgentShares(
+    sharedSpaceId: string,
     options?: RequestOptions,
-  ): Promise<AgentShare[]> {
-    const data = await this.http.data<{ shares: AgentShare[] }>(
-      `organizations/${encodePath(organizationId)}/agent-shares`,
+  ): Promise<SharedSpaceAgentShare[]> {
+    const data = await this.http.data<{ shares: SharedSpaceAgentShare[] }>(
+      `organizations/${encodePath(sharedSpaceId)}/agent-shares`,
       options,
     );
     return data.shares;
   }
 
-  /**
-   * List the Organization Agent workspace view, or all shares when no ID is supplied.
-   * @see https://github.com/Tencent/WeKnora/blob/main/docs/api/organization.md
-   */
-  sharedAgents(organizationId?: string, options?: RequestOptions): Promise<SharedAgent[]> {
-    const path = organizationId
-      ? `organizations/${encodePath(organizationId)}/shared-agents`
+  /** List a Shared Space Agent view, or all shares when no ID is supplied. */
+  sharedAgents(sharedSpaceId?: string, options?: RequestOptions): Promise<SharedSpaceAgent[]> {
+    const path = sharedSpaceId
+      ? `organizations/${encodePath(sharedSpaceId)}/shared-agents`
       : "shared-agents";
     return this.http.data(path, options);
+  }
+
+  /** Return the selected Shared Space. */
+  selected(options?: RequestOptions): Promise<SharedSpace> {
+    return this.get(this.requireSelectedId(), options);
+  }
+
+  /** List knowledge bases visible in the selected Shared Space. */
+  knowledgeBases(options?: RequestOptions): Promise<SharedSpaceKnowledgeBase[]> {
+    return this.sharedKnowledgeBases(this.requireSelectedId(), options);
+  }
+
+  /** Add a knowledge base to the selected Shared Space. */
+  addKnowledgeBase(
+    knowledgeBaseId: string,
+    permission: SharePermission,
+    options?: RequestOptions,
+  ): Promise<SharedSpaceKnowledgeBaseShare> {
+    return this.shareKnowledgeBase(knowledgeBaseId, this.requireSelectedId(), permission, options);
+  }
+
+  /** Update a knowledge-base share in the selected Shared Space. */
+  updateKnowledgeBasePermission(
+    knowledgeBaseId: string,
+    shareId: string,
+    permission: SharePermission,
+    options?: RequestOptions,
+  ): Promise<void> {
+    this.requireSelectedId();
+    return this.updateKnowledgeBaseShare(knowledgeBaseId, shareId, permission, options);
+  }
+
+  /** Remove a knowledge-base share from the selected Shared Space. */
+  removeKnowledgeBase(
+    knowledgeBaseId: string,
+    shareId: string,
+    options?: RequestOptions,
+  ): Promise<void> {
+    this.requireSelectedId();
+    return this.removeKnowledgeBaseShare(knowledgeBaseId, shareId, options);
+  }
+
+  /** List Agents visible in the selected Shared Space. */
+  agents(options?: RequestOptions): Promise<SharedSpaceAgent[]> {
+    return this.sharedAgents(this.requireSelectedId(), options);
+  }
+
+  /** Add an Agent to the selected Shared Space. */
+  addAgent(
+    agentId: string,
+    permission: SharePermission,
+    options?: RequestOptions,
+  ): Promise<SharedSpaceAgentShare> {
+    return this.shareAgent(agentId, this.requireSelectedId(), permission, options);
+  }
+
+  /** Remove an Agent share from the selected Shared Space. */
+  removeAgent(agentId: string, shareId: string, options?: RequestOptions): Promise<void> {
+    this.requireSelectedId();
+    return this.removeAgentShare(agentId, shareId, options);
+  }
+
+  private requireSelectedId(): string {
+    if (!this.selectedId) throw new SharedSpaceNotSelectedError();
+    return this.selectedId;
   }
 }

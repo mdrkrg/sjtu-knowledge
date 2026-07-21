@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WeKnoraApiError, WeKnoraClient, WorkspaceNotSelectedError } from "./index.js";
+import { SharedSpaceNotSelectedError, WeKnoraApiError, WeKnoraClient } from "./index.js";
 
 function json(data: unknown, init?: ResponseInit): Response {
   return new Response(JSON.stringify(data), {
@@ -28,7 +28,7 @@ describe("WeKnoraClient", () => {
       json({ success: true, data: { organizations: [{ id: "org-7", name: "Research" }] } }),
     );
 
-    const result = await client.workspaces.list();
+    const result = await client.sharedSpaces.list();
 
     expect(result).toEqual([{ id: "org-7", name: "Research" }]);
     expect(requests[0]?.url).toBe("https://weknora.test/api/v1/organizations");
@@ -50,34 +50,56 @@ describe("WeKnoraClient", () => {
     expect(authorization).toEqual(["Bearer workspace-token", null]);
   });
 
-  it("selects an Organization workspace and uses its resource views", async () => {
-    const { client, requests } = mockClient((request) => {
-      if (request.method === "POST") return json({ success: true, data: { id: "share-1" } });
-      return json({ success: true, data: [], total: 0 });
+  it("selects a Shared Space without altering the Workspace header", async () => {
+    const requests: Request[] = [];
+    const workspaceProvider = {
+      async getWorkspaceId() {
+        return 7;
+      },
+      async setWorkspaceId() {},
+    };
+    const client = new WeKnoraClient({
+      baseUrl: "https://weknora.test/",
+      tokenProvider: {
+        async getAccessToken() {
+          return "token";
+        },
+        async setTokens() {},
+        async clear() {},
+      },
+      workspaceProvider,
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        requests.push(request);
+        return json({ success: true, data: [] });
+      },
     });
-    const workspace = client.withWorkspace("org/a");
+    const sharedSpaceClient = client.withSharedSpace("org/a");
 
-    await workspace.workspaces.knowledgeBases();
-    await workspace.workspaces.agents();
-    await workspace.workspaces.addKnowledgeBase("kb-1", "editor");
+    await sharedSpaceClient.sharedSpaces.knowledgeBases();
+    await sharedSpaceClient.sharedSpaces.agents();
+    await sharedSpaceClient.sharedSpaces.addKnowledgeBase("kb-1", "editor");
 
-    expect(workspace.workspaces.selectedId).toBe("org/a");
-    expect(workspace.organizations).toBe(workspace.workspaces);
+    expect(sharedSpaceClient.sharedSpaces.selectedId).toBe("org/a");
     expect(requests.map((request) => request.url)).toEqual([
       "https://weknora.test/api/v1/organizations/org%2Fa/shared-knowledge-bases",
       "https://weknora.test/api/v1/organizations/org%2Fa/shared-agents",
       "https://weknora.test/api/v1/knowledge-bases/kb-1/shares",
     ]);
+    expect(requests.map((request) => request.headers.get("X-Tenant-ID"))).toEqual(["7", "7", "7"]);
     await expect(requests[2]?.json()).resolves.toEqual({
       organization_id: "org/a",
       permission: "editor",
     });
   });
 
-  it("requires selecting a workspace before using current workspace views", () => {
+  it("requires selecting a Shared Space before using selected-context methods", () => {
     const { client } = mockClient(() => json({ success: true, data: [] }));
 
-    expect(() => client.workspaces.knowledgeBases()).toThrow(WorkspaceNotSelectedError);
+    expect(() => client.sharedSpaces.knowledgeBases()).toThrow(SharedSpaceNotSelectedError);
+    expect(() => client.sharedSpaces.knowledgeBases()).toThrow(
+      "No shared space is selected; call client.withSharedSpace(sharedSpaceId) first",
+    );
   });
 
   it("sends hybrid search filters as JSON", async () => {
@@ -196,20 +218,19 @@ describe("WeKnoraClient", () => {
     expect(error).toMatchObject({ status: 403, code: "forbidden", message: "no access" });
   });
 
-  it("pre-selects a workspace when organizationId is passed to the constructor", async () => {
+  it("preserves a selected Shared Space in its immutable client view", async () => {
     const { client, requests } = mockClient((request) => {
       if (request.method === "POST") return json({ success: true, data: { id: "share-1" } });
       return json({ success: true, data: [] });
     });
-    const preSelected = client.withWorkspace("org-pre");
+    const preSelected = client.withSharedSpace("org-pre");
 
-    // Workspace views should not throw when initialized via constructor
-    await preSelected.workspaces.knowledgeBases();
-    await preSelected.workspaces.agents();
+    await preSelected.sharedSpaces.knowledgeBases();
+    await preSelected.sharedSpaces.agents();
     // selected() returns the organization details
-    const sel = await preSelected.workspaces.selected();
+    const sel = await preSelected.sharedSpaces.selected();
 
-    expect(preSelected.workspaces.selectedId).toBe("org-pre");
+    expect(preSelected.sharedSpaces.selectedId).toBe("org-pre");
     expect(sel).toBeDefined();
     expect(requests.map((r) => r.url)).toEqual([
       "https://weknora.test/api/v1/organizations/org-pre/shared-knowledge-bases",

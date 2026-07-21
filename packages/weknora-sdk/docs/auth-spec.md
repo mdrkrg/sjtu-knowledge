@@ -1,23 +1,18 @@
 # WeKnora SDK JWT 鉴权规格
 
-本文档定义 `@sjtu-knowledge/weknora-sdk` 增加 JWT 登录、自动刷新与租户上下文的设计规格。
+本文档定义 `@sjtu-knowledge/weknora-sdk` 的 JWT 登录、自动刷新与 Workspace 认证上下文。Workspace 是后端 Tenant 的产品名称；Shared Space 是后端 Organization 的产品名称。
 
 ## 1. 背景与目标
 
-当前 SDK 仅支持两种静态凭据：
+当前 SDK 支持 API Key 与静态 Bearer Token。
 
-- `apiKey`：发送 `X-API-Key`，绑定租户、合成 system 用户、走 `APIKeyRouteAuthorizer` 路由策略。
-- `token`：发送 `Authorization: Bearer`，在 `ky` 构造时固定。
-
-为支持**以真实用户身份调用 API**与**切换租户**，需要：
+为支持真实用户调用 API 与切换 Workspace，需要：
 
 1. 增加 `AuthApi`，覆盖 `/auth/*` 端点；
 2. 为 `HttpClient` 增加动态 token provider，每请求读取；
-3. 实现 `WeKnoraSession`，封装单飞刷新 + 一次重试 + 失败清理；
-4. 独立建模租户上下文（`X-Tenant-ID`），不与 `organizationId`（产品 Workspace）混用；
-5. 提供浏览器端 token store 适配器，但核心不读写 `localStorage`。
-
-**非目标**：不替换 API Key 路径；不实现 Cookie/HttpOnly Session（需 BFF，属应用层改造）；不把 `organizationId` 映射成 `X-Tenant-ID`。
+3. 实现 `WeKnoraSession`，封装单飞刷新、一次重试与失败清理；
+4. 独立建模 Workspace 上下文（后端 header `X-Tenant-ID`），不与 `sharedSpaceId`（Organization-backed Shared Space）混用；
+5. 保持 API Key、Tenant/Organization wire routes、headers 与 snake_case response keys 不变。
 
 ## 2. 与现有 API Key 鉴权的关系
 
@@ -180,12 +175,8 @@ export interface AuthUser {
   [key: string]: unknown;
 }
 
-/**
- * TenantInfo 是后端租户响应对象的子集。后端响应额外含 `retriever_engines`、
- * `deleted_at`（始终序列化）及若干 admin 角色门控的可选字段。
- * 索引签名容忍这些未显式列出的字段。
- */
-export interface TenantInfo {
+/** Backend Tenant response represented in the SDK as a Workspace. */
+export interface WorkspaceInfo {
   id: number;
   name: string;
   description: string;
@@ -198,7 +189,7 @@ export interface TenantInfo {
   [key: string]: unknown;
 }
 
-export interface Membership {
+export interface WorkspaceMembership {
   tenant_id: number;
   tenant_name: string;
   role: string;
@@ -208,13 +199,13 @@ export interface AuthCapabilities {
   can_create_tenant: boolean;
 }
 
-/** login / switchTenant / autoSetup / registerByInvite 共用此形状 */
+/** Backend tenant keys are retained as wire fields. */
 export interface LoginResult {
   success: boolean;
   message?: string;
   user?: AuthUser;
-  active_tenant?: TenantInfo | null;
-  memberships: Membership[];
+  active_tenant?: WorkspaceInfo | null;
+  memberships: WorkspaceMembership[];
   token?: string;
   refresh_token?: string;
 }
@@ -227,11 +218,11 @@ export interface RefreshResult {
   refresh_token?: string;
 }
 
-/** /auth/me envelope 解包后的 data */
+/** /auth/me envelope-unwrapped data; tenant keys are backend wire fields. */
 export interface CurrentUserData {
   user: AuthUser;
-  tenant: TenantInfo | null;
-  memberships: Membership[];
+  tenant: WorkspaceInfo | null;
+  memberships: WorkspaceMembership[];
   tenant_required: boolean;
   capabilities: AuthCapabilities;
 }
@@ -262,8 +253,8 @@ export class AuthApi {
   /** POST /auth/logout - 撤销该用户所有会话 */
   logout(): Promise<void>;
 
-  /** POST /auth/switch-tenant - 同 LoginResult 形状，重签 JWT */
-  switchTenant(tenantId: number, refreshToken?: string): Promise<LoginResult>;
+  /** POST /auth/switch-tenant; Workspace is sent as backend tenant_id. */
+  switchWorkspace(workspaceId: number, refreshToken?: string): Promise<LoginResult>;
 
   /** GET /auth/validate - 顶层返回 user */
   validate(): Promise<{ success: boolean; user?: AuthUser }>;
@@ -306,9 +297,9 @@ export interface TokenProvider {
   clear(): Promise<void>;
 }
 
-export interface TenantProvider {
-  getTenantId(): Promise<number | null>;
-  setTenantId(id: number | null): Promise<void>;
+export interface WorkspaceProvider {
+  getWorkspaceId(): Promise<number | null>;
+  setWorkspaceId(id: number | null): Promise<void>;
 }
 ```
 
@@ -316,10 +307,10 @@ export interface TenantProvider {
 
 ```ts
 export type WeKnoraAuth =
-  | { apiKey: string; token?: never; tokenProvider?: never; tenantProvider?: never }
-  | { apiKey?: never; token: string; tokenProvider?: never; tenantProvider?: never }
-  | { apiKey?: never; token?: never; tokenProvider: TokenProvider; tenantProvider?: TenantProvider }
-  | { apiKey?: undefined; token?: undefined; tokenProvider?: undefined; tenantProvider?: undefined };
+  | { apiKey: string; token?: never; tokenProvider?: never; workspaceProvider?: never }
+  | { apiKey?: never; token: string; tokenProvider?: never; workspaceProvider?: never }
+  | { apiKey?: never; token?: never; tokenProvider: TokenProvider; workspaceProvider?: WorkspaceProvider }
+  | { apiKey?: undefined; token?: undefined; tokenProvider?: undefined; workspaceProvider?: undefined };
 ```
 
 优先级：
@@ -328,18 +319,18 @@ export type WeKnoraAuth =
 2. `tokenProvider` 不存在但 `token` 存在 → 沿用构造时静态 header（向后兼容）。
 3. `apiKey` 存在 → `X-API-Key`，与 1/2 互斥（上述联合类型编译期强制）。
 
-`tenantProvider` 独立于 `organizationId`（见 §7）。
+`workspaceProvider` 独立于 `sharedSpaceId`（见 §7）。
 
 `HttpClient` 构造改造（delta）：
 
 ```ts
 export class HttpClient {
   private readonly tokenProvider?: TokenProvider;
-  private readonly tenantProvider?: TenantProvider;
+  private readonly workspaceProvider?: WorkspaceProvider;
 
   constructor(config: WeKnoraClientConfig) {
     this.tokenProvider = config.tokenProvider;
-    this.tenantProvider = config.tenantProvider;
+    this.workspaceProvider = config.workspaceProvider;
     this.ky = ky.create({
       // ...既有字段不变
       hooks: {
@@ -349,9 +340,9 @@ export class HttpClient {
               const token = await this.tokenProvider.getAccessToken();
               if (token) request.headers.set("Authorization", `Bearer ${token}`);
             }
-            if (this.tenantProvider) {
-              const tenantId = await this.tenantProvider.getTenantId();
-              if (tenantId !== null) request.headers.set("X-Tenant-ID", String(tenantId));
+            const workspaceId = await this.workspaceProvider?.getWorkspaceId();
+            if (workspaceId !== null && workspaceId !== undefined) {
+              request.headers.set("X-Tenant-ID", String(workspaceId));
             }
           },
         ],
@@ -367,7 +358,7 @@ export class HttpClient {
 export interface SessionConfig {
   baseUrl: string;
   tokenStore: TokenProvider;
-  tenantStore?: TenantProvider;
+  workspaceStore?: WorkspaceProvider;
   apiPrefix?: string;
   fetch?: typeof globalThis.fetch;
   timeout?: number | false;
@@ -375,27 +366,10 @@ export interface SessionConfig {
 
 export class WeKnoraSession {
   readonly client: WeKnoraClient;
-  private readonly tokenStore: TokenProvider;
-  private readonly tenantStore?: TenantProvider;
-  private refreshPromise: Promise<void> | null = null;
-
-  constructor(config: SessionConfig) {
-    this.tokenStore = config.tokenStore;
-    this.tenantStore = config.tenantStore;
-    this.client = new WeKnoraClient({
-      baseUrl: config.baseUrl,
-      apiPrefix: config.apiPrefix,
-      tokenProvider: this.tokenStore,
-      tenantProvider: this.tenantStore,
-      fetch: config.fetch,
-      timeout: config.timeout,
-    });
-    // 在 client.http 上注册 afterResponse hook 处理 401
-  }
-
   async login(input: LoginInput): Promise<LoginResult>;
   async logout(): Promise<void>;
-  setTenant(id: number | null): Promise<void>; // id 必须 > 0；传 null 清除 X-Tenant-ID
+  setWorkspace(id: number | null): Promise<void>;
+  switchWorkspace(workspaceId: number, refreshToken?: string): Promise<LoginResult>;
 }
 ```
 
@@ -441,47 +415,37 @@ export class WeKnoraSession {
 - **`login(input)`**：成功时 `tokenStore.setTokens(token, refresh_token)`。**不写 `tenantStore`**——新 JWT 的 `tenant_id` claim 已是权威值，`tenantStore` 返回 `null` 时后端按 §5 回退到该 claim（见 §5 `tenantProvider.getTenantId()` 说明）。
 - **`logout()`**：`tokenStore.clear()` **且** `tenantStore.setTenantId(null)`。后端撤销该用户所有会话（§3.4），本地需同时清除租户选择，防止跨用户复用同一 `tenantStore` 实例时残留的 `X-Tenant-ID` 覆盖下一个登录用户的 JWT `tenant_id`。
 
-## 7. 租户上下文
+## 7. Workspace 与 Shared Space 边界
 
-`tenantProvider` 独立建模，不复用 `organizationId`：
+`workspaceProvider` 不复用 `sharedSpaceId`：
 
-| 字段                           | 含义                | 头部                           | 切换方式                   |
-| ------------------------------ | ------------------- | ------------------------------ | -------------------------- |
-| `organizationId`               | 产品 Workspace 选择 | 路径参数 / `X-Organization-ID` | `client.withWorkspace(id)` |
-| `tenantProvider.getTenantId()` | 服务端认证租户      | `X-Tenant-ID`                  | `session.setTenant(id)`    |
+| SDK 字段 | 产品语义 | 后端 wire contract | 切换方式 |
+| --- | --- | --- | --- |
+| `sharedSpaceId` | Organization-backed Shared Space | `/organizations` 路由、`organization_id` 等字段 | `client.withSharedSpace(id)` |
+| `workspaceProvider.getWorkspaceId()` | Tenant-backed Workspace | `X-Tenant-ID`、`tenant_id` 等字段 | `session.setWorkspace(id)` |
 
-`switchTenant(tenantId, refreshToken?)` 流程：
-
-1. 调 `client.auth.switchTenant(tenantId, refreshToken)` 获取新 JWT。
-2. `tokenStore.setTokens(token, refresh_token)`。
-3. `tenantStore.setTenantId(tenantId)`。
-4. 返回 `LoginResult` 给 UI 更新。
-
-三步必须原子完成（用 Promise 串行，不并行）。
+`switchWorkspace(workspaceId, refreshToken?)` 依次调用 `client.auth.switchWorkspace`（后端仍请求 `/auth/switch-tenant` 并发送 `{ tenant_id: workspaceId }`）、`tokenStore.setTokens` 和 `workspaceStore.setWorkspaceId`。Shared Space 选择不改变 `X-Tenant-ID`。
 
 ## 8. 行为测试要求
 
-新增 `packages/weknora-sdk/src/auth.test.ts`，沿用既有测试模式（`json()` + fetch 捕获见 `client.test.ts:4-23`）。Session 测试在此基础上加 mock `TokenProvider`/`TenantProvider` 与 `mockSession()`（fetch 捕获模式同 `mockClient`，但需自行构造以注入 token store）：
+新增 `packages/weknora-sdk/src/auth.test.ts`，沿用既有测试模式。Session 测试使用 mock `TokenProvider`/`WorkspaceProvider`：
 
 ```ts
-function mockSession(responder: (request: Request) => Response | Promise<Response>) {
-  const requests: Request[] = [];
-  const fetch: typeof globalThis.fetch = async (input, init) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    return responder(request);
-  };
-  const tokenStore: TokenProvider = {
-    access: "access-1", refresh: "refresh-1", cleared: false,
-    // getAccessToken, getRefreshToken, setTokens, clear
-  };
-  const tenantStore: TenantProvider = {
-    tenantId: null as number | null,
-    // getTenantId, setTenantId
-  };
-  const session = new WeKnoraSession({ baseUrl: "https://weknora.test/", tokenStore, tenantStore, fetch });
-  return { requests, session, tokenStore, tenantStore };
-}
+const workspaceStore: WorkspaceProvider = {
+  workspaceId: null as number | null,
+  async getWorkspaceId() {
+    return this.workspaceId;
+  },
+  async setWorkspaceId(id) {
+    this.workspaceId = id;
+  },
+};
+const session = new WeKnoraSession({
+  baseUrl: "https://weknora.test/",
+  tokenStore,
+  workspaceStore,
+  fetch,
+});
 ```
 
 401 刷新测试的 responder 需按 URL 与 Authorization 分派多次响应，例如测试 6：
@@ -503,14 +467,14 @@ const { requests, session, tokenStore } = mockSession((req) => {
 | 2   | `auth.refresh` 发送 `refreshToken` 字段            | §3.2 形状（`success:true`/`access_token`/`refresh_token`）                 | POST `/auth/refresh`，body 含 `refreshToken`（驼峰）；返回 `RefreshResult`                |
 | 3   | `auth.me` 解包 envelope                            | §3.3 形状（`{success,data:{user,tenant,memberships,tenant_required,capabilities}}`） | GET `/auth/me`；返回 `CurrentUserData`                                                   |
 | 4   | `auth.logout` 携带 Bearer                          | `{success:true,message:"Logout successful"}`                             | POST `/auth/logout`，header 含 `Authorization: Bearer`                                    |
-| 5   | `auth.switchTenant` 发送 tenant_id                 | §3.1 形状                                                                | POST `/auth/switch-tenant`，body 含 `tenant_id`；返回 `LoginResult`                       |
+| 5   | `auth.switchWorkspace` 发送 `tenant_id`           | §3.1 形状                                                                | POST `/auth/switch-tenant`，body 含 `tenant_id`；返回 `LoginResult`                      |
 | 6   | 业务请求 401 触发一次刷新 + 一次重放               | 首次 401 + `/auth/refresh` 200 + 重放 200                                | `/auth/refresh` 被调一次；重放请求 `Authorization` 为新 token；最终成功                   |
 | 7   | 两个并发 401 共用一次刷新                          | 首次 401 + `/auth/refresh` 200 + 重放 200                                | `/auth/refresh` 只被调用一次（`Promise.all` 并发）；两个请求都成功                        |
 | 8   | 刷新失败清空 token + 抛 `WeKnoraAuthError`         | 首次 401 + `/auth/refresh` 401                                           | `tokenStore.cleared === true`；挂起请求 reject `WeKnoraAuthError`                        |
 | 9   | `/auth/login` 与 `/auth/refresh` 的 401 不触发刷新 | `/auth/login` 401 或 `/auth/refresh` 401                                 | 直接抛错，不调 `/auth/refresh`                                                            |
 | 10  | API Key 客户端不触发刷新                           | 业务请求 401                                                             | 不调 `/auth/refresh`；直接抛 `WeKnoraApiError`                                           |
 | 11  | 重放保留原请求 body                                | 首次 401 + `/auth/refresh` 200 + 重放 200                                | 重放请求的 body 与原请求一致（`await request.json()` 深比较）                              |
-| 12  | `setTenant(id)` 设置 `X-Tenant-ID`                 | 业务 200                                                                 | `session.setTenant(5)` 后请求 header 含 `X-Tenant-ID: 5`                                  |
-| 13  | `setTenant(null)` 移除 `X-Tenant-ID`               | 业务 200                                                                 | `session.setTenant(null)` 后请求无 `X-Tenant-ID`                                          |
-| 14  | `switchTenant` 原子更新 token + tenant             | §3.1 形状                                                                | 调用后 `tokenStore.access` 与 `tenantStore.tenantId` 均为目标值                           |
+| 12  | `setWorkspace(id)` 设置 `X-Tenant-ID`             | 业务 200                                                                 | `session.setWorkspace(5)` 后请求 header 含 `X-Tenant-ID: 5`                              |
+| 13  | `setWorkspace(null)` 移除 `X-Tenant-ID`           | 业务 200                                                                 | `session.setWorkspace(null)` 后请求无 `X-Tenant-ID`                                      |
+| 14  | `switchWorkspace` 原子更新 token + Workspace      | §3.1 形状                                                                | 调用后 `tokenStore.access` 与 `workspaceStore.workspaceId` 均为目标值                     |
 | 15  | `auth.getOIDCConfig` 与 `getOIDCAuthorizationURL`  | §3.7 / §3.8 形状                                                         | GET 公开端点；返回 `enabled` / `authorization_url`                                        |
