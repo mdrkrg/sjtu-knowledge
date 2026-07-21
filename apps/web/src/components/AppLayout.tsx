@@ -21,9 +21,6 @@ export function AppLayout(props: RouteSectionProps) {
                 <A activeClass="text-blue-300" class="hover:text-white" end href="/">
                   首页
                 </A>
-                <A activeClass="text-blue-300" class="hover:text-white" href="/api-demo">
-                  接口状态
-                </A>
               </nav>
             </div>
           </header>

@@ -3,14 +3,6 @@
   "root": false,
   "extends": "//",
   "files": {
-    "includes": [
-      "**",
-      "!demo.html",
-      "!node_modules",
-      "!dist",
-      "!coverage",
-      "!styled-system",
-      "!pnpm-lock.yaml"
-    ]
+    "includes": ["**", "!node_modules", "!dist", "!coverage", "!styled-system", "!pnpm-lock.yaml"]
   }
 }
