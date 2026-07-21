@@ -58,17 +58,41 @@ export interface ApiEnvelope<T> {
   success: true;
   data: T;
 }
+export interface WorkspaceUser {
+  id: string;
+  username: string;
+  email: string;
+  avatar: string;
+  canAccessAllWorkspaces: boolean;
+  isSystemAdmin: boolean;
+}
+
+export interface WorkspaceRecord {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+  role: string;
+  business: string;
+  storageQuota: number;
+  storageUsed: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceBootstrap {
+  user: WorkspaceUser;
+  activeWorkspaceId: string | null;
+  workspaces: WorkspaceRecord[];
+  tenantRequired: boolean;
+  canCreateWorkspace: boolean;
+}
+// Legacy local-organization contracts remain internal until their server routes are removed.
 export interface Tenant {
   id: number;
   name: string;
   description: string;
   status: "active";
-  created_at: string;
-  updated_at: string;
-}
-export interface WorkspaceSummary {
-  id: string;
-  name: string;
   created_at: string;
   updated_at: string;
 }
@@ -93,17 +117,6 @@ export interface KnowledgeBaseShare {
   organization_id: string;
   permission: SharePermission;
   created_at: string;
-}
-export interface WorkspaceRecord {
-  id: string;
-  name: string;
-  description: string;
-  status: "active";
-  created_at: string;
-  updated_at: string;
-  organizationId: string;
-  myRole: OrganizationMemberRole;
-  defaultKnowledgeBaseId: string;
 }
 export interface WorkspaceCard {
   id: string;

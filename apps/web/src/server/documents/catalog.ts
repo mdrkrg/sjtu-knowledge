@@ -5,52 +5,34 @@ const headingPattern = /^(#{1,6})\s+(.+?)\s*$/gm;
 const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
 const storageSchemePattern = /^(?:local|minio|s3|tos|oss|ks3|obs|cos):\/\//;
 const relativeExportsPathPattern = /^[^/:?#\\]+\/exports\/[^/:?#\\]+$/;
-
 interface ImageManifestEntry {
   serving_url: unknown;
   original_refs: unknown;
   mime_type: unknown;
   size: unknown;
 }
-
-const hasUnsafePathParts = (value: string): boolean =>
+const hasUnsafePathParts = (value: string) =>
   !value ||
   value.includes("\\") ||
   value.includes("?") ||
   value.includes("#") ||
   value.split("/").some((part) => part === "." || part === "..");
-
-const normalizeRelativePath = (value: string): string | undefined => {
+const normalizeRelativePath = (value: string) => {
   const normalized = value.replace(/^(?:\/|\.\/)+/, "");
   return normalized && !hasUnsafePathParts(normalized) ? normalized : undefined;
 };
-
-const normalizeServingPath = (value: unknown): string | undefined => {
+const normalizeServingPath = (value: unknown) => {
   if (typeof value !== "string" || !value || hasUnsafePathParts(value)) return undefined;
   if (storageSchemePattern.test(value)) return value;
   const relative = normalizeRelativePath(value);
   return relative && relativeExportsPathPattern.test(relative) ? `local://${relative}` : undefined;
 };
-
-const normalizeImageAlias = (value: unknown): string | undefined => {
+const normalizeImageAlias = (value: unknown) => {
   if (typeof value !== "string" || !value || /^https?:\/\//i.test(value)) return undefined;
-  if (storageSchemePattern.test(value)) return normalizeServingPath(value);
-  return normalizeRelativePath(value);
+  return storageSchemePattern.test(value)
+    ? normalizeServingPath(value)
+    : normalizeRelativePath(value);
 };
-
-const addImageAlias = (
-  images: Map<string, string>,
-  conflicts: Set<string>,
-  alias: string,
-  path: string,
-) => {
-  const current = images.get(alias);
-  if (current && current !== path) {
-    images.delete(alias);
-    conflicts.add(alias);
-  } else if (!conflicts.has(alias)) images.set(alias, path);
-};
-
 export function resolveArtifactImages(
   markdown: string,
   manifestContent: string,
@@ -65,7 +47,6 @@ export function resolveArtifactImages(
   } catch {
     return images;
   }
-
   for (const [key, value] of Object.entries(manifest)) {
     if (!value || typeof value !== "object" || Array.isArray(value)) continue;
     const entry = value as ImageManifestEntry;
@@ -77,20 +58,24 @@ export function resolveArtifactImages(
       entry.size <= 0
     )
       continue;
-    const servingSource =
-      typeof entry.serving_url === "string" && entry.serving_url ? entry.serving_url : key;
-    const path = normalizeServingPath(servingSource);
+    const path = normalizeServingPath(
+      typeof entry.serving_url === "string" && entry.serving_url ? entry.serving_url : key,
+    );
     if (!path) continue;
     for (const alias of [
       key,
       entry.serving_url,
       ...(Array.isArray(entry.original_refs) ? entry.original_refs : []),
     ]) {
-      const normalizedAlias = normalizeImageAlias(alias);
-      if (normalizedAlias) addImageAlias(images, conflicts, normalizedAlias, path);
+      const normalized = normalizeImageAlias(alias);
+      if (!normalized) continue;
+      const current = images.get(normalized);
+      if (current && current !== path) {
+        images.delete(normalized);
+        conflicts.add(normalized);
+      } else if (!conflicts.has(normalized)) images.set(normalized, path);
     }
   }
-
   const resolved = new Map<string, string>();
   for (const match of markdown.matchAll(imagePattern)) {
     const destination = match[2];
@@ -100,82 +85,100 @@ export function resolveArtifactImages(
   }
   return resolved;
 }
-
-function rewriteArtifactImages(
-  markdown: string,
-  documentId: string,
-  images: Map<string, string>,
-): string {
-  return markdown.replace(imagePattern, (_node, alt: string, destination: string, title = "") => {
-    const servingPath = images.get(destination);
-    if (!servingPath) return "";
-    return `![${alt}](/api/documents/${encodeURIComponent(documentId)}/images?file_path=${encodeURIComponent(servingPath)}${title})`;
-  });
-}
-
 function sectionsFromArtifact(
   documentId: string,
+  workspaceId: number,
   markdown: string,
   images: Map<string, string>,
 ): DocumentSection[] {
+  const rewrite = (value: string) =>
+    value.replace(imagePattern, (_node, alt: string, destination: string, title = "") => {
+      const path = images.get(destination);
+      if (!path) return "";
+      const query = new URLSearchParams({ file_path: path });
+      if (workspaceId > 0) query.set("workspace_id", String(workspaceId));
+      return `![${alt}](/api/documents/${encodeURIComponent(documentId)}/images?${query}${title})`;
+    });
   const headings = [...markdown.matchAll(headingPattern)];
-  const boundaries = headings.length ? headings.map((match) => match.index ?? 0) : [0];
+  if (!headings.length)
+    return markdown
+      ? [{ id: `${documentId}-0`, heading: "", level: 0, markdown: rewrite(markdown) }]
+      : [];
   const sections: DocumentSection[] = [];
-  if (headings[0]?.index) {
+  if (headings[0].index)
     sections.push({
       id: `${documentId}-0`,
       heading: "",
       level: 0,
-      markdown: rewriteArtifactImages(markdown.slice(0, headings[0].index), documentId, images),
+      markdown: rewrite(markdown.slice(0, headings[0].index)),
     });
-  }
-  for (let index = 0; index < headings.length; index++) {
-    const match = headings[index];
-    const start = boundaries[index];
-    const end = index + 1 < headings.length ? boundaries[index + 1] : markdown.length;
+  for (const [index, match] of headings.entries()) {
+    const start = match.index ?? 0;
+    const end = headings[index + 1]?.index ?? markdown.length;
     sections.push({
       id: `${documentId}-${sections.length}`,
       heading: match[2],
       level: match[1].length,
-      markdown: rewriteArtifactImages(markdown.slice(start, end), documentId, images),
+      markdown: rewrite(markdown.slice(start, end)),
     });
   }
-  if (!headings.length && markdown)
-    sections.push({
-      id: `${documentId}-0`,
-      heading: "",
-      level: 0,
-      markdown: rewriteArtifactImages(markdown, documentId, images),
-    });
   return sections;
 }
-
 export interface DocumentArtifact {
   document: DocumentResponse;
   markdown: string;
 }
-
+export async function requireWorkspaceDocument(
+  documentId: string,
+  workspaceId: number,
+  service: WeKnoraService,
+) {
+  const knowledge = await service.client.knowledge.get(documentId);
+  if (workspaceId === 0) return knowledge;
+  const bases = await service.client.knowledgeBases.list();
+  if (
+    knowledge.tenant_id !== workspaceId ||
+    !bases.some((base) => base.id === knowledge.knowledge_base_id && base.tenant_id === workspaceId)
+  )
+    throw new Error(`Document not found: ${documentId}`);
+  return knowledge;
+}
 export async function getDocumentArtifact(
   documentId: string,
-  service: WeKnoraService,
+  workspaceId: number | WeKnoraService,
+  service?: WeKnoraService | AbortSignal,
   signal?: AbortSignal,
 ): Promise<DocumentArtifact> {
+  const resolvedService = (
+    typeof workspaceId === "number" ? service : workspaceId
+  ) as WeKnoraService;
+  const resolvedWorkspaceId =
+    typeof workspaceId === "number" ? workspaceId : (resolvedService.workspaceId ?? 0);
+  const resolvedSignal = (typeof workspaceId === "number" ? signal : service) as
+    | AbortSignal
+    | undefined;
+  const knowledge = await requireWorkspaceDocument(
+    documentId,
+    resolvedWorkspaceId,
+    resolvedService,
+  );
   const manifest = (
-    signal
-      ? service.client.knowledge.getArtifact(documentId, "image_manifest", { signal })
-      : service.client.knowledge.getArtifact(documentId, "image_manifest")
+    resolvedSignal
+      ? resolvedService.client.knowledge.getArtifact(documentId, "image_manifest", {
+          signal: resolvedSignal,
+        })
+      : resolvedService.client.knowledge.getArtifact(documentId, "image_manifest")
   ).catch(() => undefined);
-  const [knowledge, artifact, imageManifest] = await Promise.all([
-    signal
-      ? service.client.knowledge.get(documentId, { signal })
-      : service.client.knowledge.get(documentId),
-    signal
-      ? service.client.knowledge.getArtifact(documentId, "markdown", { signal })
-      : service.client.knowledge.getArtifact(documentId, "markdown"),
+  const [artifact, imageManifest] = await Promise.all([
+    resolvedSignal
+      ? resolvedService.client.knowledge.getArtifact(documentId, "markdown", {
+          signal: resolvedSignal,
+        })
+      : resolvedService.client.knowledge.getArtifact(documentId, "markdown"),
     manifest,
   ]);
   if (!artifact?.content || artifact.knowledge_id !== documentId)
-    throw new Error(`Markdown artifact not found for document: ${documentId}`);
+    throw new Error(`Document not found: ${documentId}`);
   const images =
     imageManifest?.knowledge_id === documentId && typeof imageManifest.content === "string"
       ? resolveArtifactImages(artifact.content, imageManifest.content)
@@ -185,14 +188,19 @@ export async function getDocumentArtifact(
     document: {
       id: knowledge.id,
       name: knowledge.title || knowledge.file_name || knowledge.id,
-      sections: sectionsFromArtifact(documentId, artifact.content, images),
+      sections: sectionsFromArtifact(documentId, resolvedWorkspaceId, artifact.content, images),
     },
   };
 }
-
 export async function getDocument(
   documentId: string,
-  service: WeKnoraService,
+  workspaceId: number | WeKnoraService,
+  service?: WeKnoraService,
 ): Promise<DocumentResponse> {
-  return (await getDocumentArtifact(documentId, service)).document;
+  const resolvedService = (
+    typeof workspaceId === "number" ? service : workspaceId
+  ) as WeKnoraService;
+  const resolvedWorkspaceId =
+    typeof workspaceId === "number" ? workspaceId : (resolvedService.workspaceId ?? 0);
+  return (await getDocumentArtifact(documentId, resolvedWorkspaceId, resolvedService)).document;
 }

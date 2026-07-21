@@ -3,6 +3,7 @@ import { z } from "zod";
 const title = z.string().trim().min(1).max(80);
 const workspaceName = z.string().trim().min(1).max(60);
 export const tenantIdSchema = z.coerce.number().int().positive();
+export const switchWorkspaceSchema = z.object({ workspace_id: tenantIdSchema });
 export const createSessionSchema = z.object({
   workspace_id: z.string().regex(/^\d+$/),
   title: title.default("新对话"),

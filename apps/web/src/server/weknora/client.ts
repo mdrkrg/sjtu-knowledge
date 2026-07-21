@@ -1,20 +1,30 @@
 import {
+  type CurrentUserData,
   type Knowledge,
   type TokenProvider,
   type WeKnoraApiError,
   type WeKnoraClient,
   WeKnoraSession,
+  type WorkspaceProvider,
 } from "@sjtu-knowledge/weknora-sdk";
-import type { KnowledgeCatalog, KnowledgeFileSummary } from "@/shared/contracts";
+import type {
+  KnowledgeCatalog,
+  KnowledgeFileSummary,
+  WorkspaceBootstrap,
+  WorkspaceRecord,
+} from "@/shared/contracts";
 
-export type { KnowledgeCatalog, KnowledgeFileSummary } from "@/shared/contracts";
 export type { WeKnoraApiError };
 
 export interface WeKnoraService {
   client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search" | "chat">;
+  workspaceId: number;
+  authMe(): Promise<CurrentUserData>;
   listKnowledgeCatalog(): Promise<KnowledgeCatalog>;
   listKnowledgeFiles(): Promise<KnowledgeFileSummary[]>;
 }
+
+export type { WorkspaceBootstrap, WorkspaceRecord } from "@/shared/contracts";
 
 const configurationError =
   "WEKNORA_BASE_URL, WEKNORA_EMAIL, and WEKNORA_PASSWORD must be configured";
@@ -42,7 +52,7 @@ class MemoryTokenStore implements TokenProvider {
   }
 }
 
-let configuredService: Promise<WeKnoraService> | null = null;
+let configuredManager: Promise<WeKnoraManager> | null = null;
 
 function toSummary(knowledge: Knowledge): KnowledgeFileSummary {
   return {
@@ -57,10 +67,15 @@ function toSummary(knowledge: Knowledge): KnowledgeFileSummary {
   };
 }
 
-async function loadKnowledgeCatalog(client: WeKnoraService["client"]): Promise<KnowledgeCatalog> {
+async function loadKnowledgeCatalog(
+  client: WeKnoraService["client"],
+  workspaceId: number,
+): Promise<KnowledgeCatalog> {
   const files: KnowledgeFileSummary[] = [];
   const ids = new Set<string>();
-  const knowledgeBases = await client.knowledgeBases.list();
+  const knowledgeBases = (await client.knowledgeBases.list()).filter(
+    (knowledgeBase) => workspaceId === 0 || knowledgeBase.tenant_id === workspaceId,
+  );
 
   for (const knowledgeBase of knowledgeBases) {
     let page = 1;
@@ -72,7 +87,12 @@ async function loadKnowledgeCatalog(client: WeKnoraService["client"]): Promise<K
         throw new Error("Weknora knowledge pagination made no progress");
       }
       for (const knowledge of result.data) {
-        if (knowledge.type === "file" && !ids.has(knowledge.id)) {
+        if (
+          (workspaceId === 0 || knowledge.tenant_id === workspaceId) &&
+          knowledge.knowledge_base_id === knowledgeBase.id &&
+          knowledge.type === "file" &&
+          !ids.has(knowledge.id)
+        ) {
           ids.add(knowledge.id);
           files.push(toSummary(knowledge));
         }
@@ -90,18 +110,163 @@ async function loadKnowledgeCatalog(client: WeKnoraService["client"]): Promise<K
 
 export function createWeKnoraService(
   client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search" | "chat">,
+  workspaceId = 0,
 ): WeKnoraService {
   return {
     client,
-    listKnowledgeCatalog: () => loadKnowledgeCatalog(client),
+    workspaceId,
+    authMe: async () => {
+      throw new Error("Workspace session metadata is unavailable");
+    },
+    listKnowledgeCatalog: () => loadKnowledgeCatalog(client, workspaceId),
     async listKnowledgeFiles(): Promise<KnowledgeFileSummary[]> {
-      return (await loadKnowledgeCatalog(client)).files;
+      return (await loadKnowledgeCatalog(client, workspaceId)).files;
     },
   };
 }
 
-export async function getConfiguredWeKnoraService(): Promise<WeKnoraService> {
-  if (configuredService) return configuredService;
+class WorkspaceContext implements WorkspaceProvider {
+  constructor(private workspaceId: number | null = null) {}
+
+  async getWorkspaceId(): Promise<number | null> {
+    return this.workspaceId;
+  }
+
+  async setWorkspaceId(workspaceId: number | null): Promise<void> {
+    this.workspaceId = workspaceId;
+  }
+}
+
+const workspaceRecord = (
+  tenant: NonNullable<CurrentUserData["tenant"]>,
+  role: string,
+): WorkspaceRecord => ({
+  id: String(tenant.id),
+  name: tenant.name,
+  description: tenant.description,
+  status: tenant.status,
+  role,
+  business: tenant.business,
+  storageQuota: tenant.storage_quota,
+  storageUsed: tenant.storage_used,
+  createdAt: tenant.created_at,
+  updatedAt: tenant.updated_at,
+});
+
+class WeKnoraManager {
+  private readonly identity: WeKnoraSession;
+  private readonly services = new Map<number, Promise<WeKnoraService>>();
+  private legacyService: Promise<WeKnoraService> | null = null;
+  private identityReady: Promise<void> | null = null;
+
+  constructor(private readonly config: { baseUrl: string; email: string; password: string }) {
+    this.identity = new WeKnoraSession({
+      baseUrl: config.baseUrl,
+      tokenStore: new MemoryTokenStore(),
+    });
+  }
+  private async ensureIdentity(): Promise<void> {
+    if (!this.identityReady)
+      this.identityReady = this.identity
+        .login({ email: this.config.email, password: this.config.password })
+        .then(
+          () => undefined,
+          (error) => {
+            this.identityReady = null;
+            throw error;
+          },
+        );
+    return this.identityReady;
+  }
+
+  async getCurrentUser(): Promise<CurrentUserData> {
+    await this.ensureIdentity();
+    return this.identity.client.auth.me();
+  }
+
+  async getLegacyService(): Promise<WeKnoraService> {
+    if (!this.legacyService) {
+      this.legacyService = this.ensureIdentity().then(
+        () => createWeKnoraService(this.identity.client, 0),
+        (error) => {
+          this.legacyService = null;
+          throw error;
+        },
+      );
+    }
+    return this.legacyService;
+  }
+
+  async getWorkspaceService(workspaceId: number): Promise<WeKnoraService> {
+    const current = await this.getCurrentUser();
+    if (!current.memberships.some(({ tenant_id }) => tenant_id === workspaceId))
+      throw new Error(`Workspace not found: ${workspaceId}`);
+    let service = this.services.get(workspaceId);
+    if (!service) {
+      service = this.createWorkspaceService(workspaceId);
+      this.services.set(workspaceId, service);
+    }
+    try {
+      return await service;
+    } catch (error) {
+      if (this.services.get(workspaceId) === service) this.services.delete(workspaceId);
+      throw error;
+    }
+  }
+
+  async getWorkspaceDirectory(): Promise<WorkspaceBootstrap> {
+    const current = await this.getCurrentUser();
+    const records: WorkspaceRecord[] = [];
+    for (const membership of current.memberships) {
+      try {
+        const service = await this.getWorkspaceService(membership.tenant_id);
+        const scoped = await service.authMe();
+        if (scoped.tenant?.id === membership.tenant_id)
+          records.push(workspaceRecord(scoped.tenant, membership.role));
+      } catch (error) {
+        if (!(error instanceof Error) || !error.message.startsWith("Workspace not found:"))
+          throw error;
+      }
+    }
+    const activeWorkspaceId = records.some((record) => record.id === String(current.tenant?.id))
+      ? String(current.tenant?.id)
+      : (records[0]?.id ?? null);
+    return {
+      user: {
+        id: current.user.id,
+        username: current.user.username,
+        email: current.user.email,
+        avatar: current.user.avatar,
+        canAccessAllWorkspaces: current.user.can_access_all_tenants,
+        isSystemAdmin: current.user.is_system_admin,
+      },
+      activeWorkspaceId,
+      workspaces: records,
+      tenantRequired: current.tenant_required,
+      canCreateWorkspace: current.capabilities.can_create_tenant,
+    };
+  }
+
+  private async createWorkspaceService(workspaceId: number): Promise<WeKnoraService> {
+    const workspaceStore = new WorkspaceContext();
+    const session = new WeKnoraSession({
+      baseUrl: this.config.baseUrl,
+      tokenStore: new MemoryTokenStore(),
+      workspaceStore,
+    });
+    await session.login({ email: this.config.email, password: this.config.password });
+    await session.switchWorkspace(workspaceId);
+    const scoped = await session.client.auth.me();
+    if (scoped.tenant?.id !== workspaceId) throw new Error(`Workspace not found: ${workspaceId}`);
+    return {
+      ...createWeKnoraService(session.client, workspaceId),
+      authMe: () => session.client.auth.me(),
+    };
+  }
+}
+
+export async function getWeKnoraManager(): Promise<WeKnoraManager> {
+  if (configuredManager) return configuredManager;
 
   const {
     WEKNORA_BASE_URL: baseUrl,
@@ -110,16 +275,27 @@ export async function getConfiguredWeKnoraService(): Promise<WeKnoraService> {
   } = process.env;
   if (!baseUrl || !email || !password) throw new Error(configurationError);
 
-  configuredService = (async () => {
-    const tokenStore = new MemoryTokenStore();
-    const session = new WeKnoraSession({ baseUrl, tokenStore });
-    await session.login({ email, password });
-    return createWeKnoraService(session.client);
-  })();
+  configuredManager = Promise.resolve(new WeKnoraManager({ baseUrl, email, password }));
   try {
-    return await configuredService;
+    return await configuredManager;
   } catch (error) {
-    configuredService = null;
+    configuredManager = null;
     throw error;
   }
+}
+
+export async function getCurrentUser(): Promise<CurrentUserData> {
+  return (await getWeKnoraManager()).getCurrentUser();
+}
+
+export async function getWorkspaceService(workspaceId: number): Promise<WeKnoraService> {
+  return (await getWeKnoraManager()).getWorkspaceService(workspaceId);
+}
+
+export async function getWorkspaceDirectory(): Promise<WorkspaceBootstrap> {
+  return (await getWeKnoraManager()).getWorkspaceDirectory();
+}
+
+export async function getConfiguredWeKnoraService(): Promise<WeKnoraService> {
+  return (await getWeKnoraManager()).getLegacyService();
 }

@@ -1,7 +1,10 @@
 import { errorResponse } from "@/server/validation";
+import { getWorkspaceDirectory } from "@/server/weknora/client";
+
 export async function GET(): Promise<Response> {
-  return errorResponse(new Error("Workspace route removed"));
-}
-export async function POST(): Promise<Response> {
-  return errorResponse(new Error("Workspace route removed"));
+  try {
+    return Response.json(await getWorkspaceDirectory());
+  } catch (error) {
+    return errorResponse(error);
+  }
 }

@@ -1,7 +1,7 @@
 import type { SearchResult } from "@sjtu-knowledge/weknora-sdk";
 import type { AnswerPart, ChatResponse, SourceReference } from "@/shared/contracts";
 import { SessionService } from "../sessions/service";
-import { getConfiguredWeKnoraService, type WeKnoraService } from "../weknora/client";
+import { getWorkspaceService, type WeKnoraService } from "../weknora/client";
 import { type RetrievedChunk, resolveRetrievedChunks } from "./retrieval";
 
 const citationPattern = /<cite\s+id="([1-9]\d*)"\s*\/>/g;
@@ -50,7 +50,10 @@ export class ChatService {
     message: string,
     signal?: AbortSignal,
   ): AsyncGenerator<ChatEvent> {
-    this.sessions.get(sessionId);
+    const session = this.sessions.get(sessionId);
+    const workspaceId = Number(session.workspace_id);
+    if (!Number.isSafeInteger(workspaceId) || workspaceId <= 0)
+      throw new Error(`Workspace not found: ${session.workspace_id}`);
     const userMessage = this.sessions.addMessage(
       sessionId,
       "user",
@@ -60,7 +63,7 @@ export class ChatService {
     yield { name: "start", data: { message_id: userMessage.id } };
 
     try {
-      const service = this.service ?? (await getConfiguredWeKnoraService());
+      const service = this.service ?? (await getWorkspaceService(workspaceId));
       const enabledFiles = (await service.listKnowledgeFiles()).filter(
         (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
       );
