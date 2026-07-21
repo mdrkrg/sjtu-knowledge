@@ -356,7 +356,7 @@ export class WeKnoraSession {
   async logout(): Promise<void> {
     await this.client.auth.logout();
     await this.tokenStore.clear();
-    await this.tenantStore?.setTenantId(null);
+    await this.workspaceStore?.setWorkspaceId(null);
   }
 
   /** id must be > 0; pass null to clear X-Tenant-ID. */

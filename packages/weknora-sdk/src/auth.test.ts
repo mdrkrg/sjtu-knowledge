@@ -407,18 +407,18 @@ describe("WeKnoraSession + AuthApi", () => {
       expect(requests[1]?.headers.get("X-Tenant-ID")).toBe("7");
     });
 
-    // Scenario 16 (spec section 6.2) - logout clears tenantStore to prevent
+    // Scenario 16 (spec section 6.2) - logout clears workspaceStore to prevent
     // stale X-Tenant-ID from one user bleeding into the next.
-    it("logout clears tenantStore so a stale tenant selection does not persist", async () => {
-      const { session, tenantStore } = mockSession(() =>
+    it("logout clears workspaceStore so a stale workspace selection does not persist", async () => {
+      const { session, workspaceStore } = mockSession(() =>
         json({ success: true, message: "Logout successful" }),
       );
 
-      await session.setTenant(5);
-      expect(tenantStore.tenantId).toBe(5);
+      await session.setWorkspace(5);
+      expect(workspaceStore.workspaceId).toBe(5);
 
       await session.logout();
-      expect(tenantStore.tenantId).toBeNull();
+      expect(workspaceStore.workspaceId).toBeNull();
     });
   });
 });

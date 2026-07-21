@@ -1,4 +1,4 @@
-import { encodePath, type HttpClient, type RequestOptions } from "./http.js";
+import { encodePath, type HttpClient, type RequestOptions, searchParams } from "./http.js";
 import type { JsonObject, TaskProgress } from "./types.js";
 
 /** WeKnora knowledge-base content model. */
@@ -135,6 +135,14 @@ export class KnowledgeBasesApi {
    */
   get(id: string, options?: RequestOptions): Promise<KnowledgeBase> {
     return this.http.data(`knowledge-bases/${encodePath(id)}`, options);
+  }
+
+  /** Download an original knowledge-base file without parsing its response body. */
+  downloadFile(id: string, filePath: string, options?: RequestOptions): Promise<Response> {
+    return this.http.response(`knowledge-bases/${encodePath(id)}/files`, {
+      searchParams: searchParams({ file_path: filePath }),
+      ...options,
+    });
   }
 
   /**

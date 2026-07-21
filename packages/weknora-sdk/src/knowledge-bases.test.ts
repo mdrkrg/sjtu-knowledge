@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WeKnoraApiError, WeKnoraClient } from "./index.js";
+import { type TokenProvider, WeKnoraApiError, WeKnoraClient, WeKnoraSession } from "./index.js";
 
 function json(data: unknown, init?: ResponseInit): Response {
   return new Response(JSON.stringify(data), {
@@ -155,6 +155,45 @@ describe("KnowledgeBasesApi", () => {
 
       expect(err).toBeInstanceOf(WeKnoraApiError);
       expect(err).toMatchObject({ status: 404, code: "not_found" });
+    });
+  });
+
+  describe("downloadFile", () => {
+    it("returns the raw response using the current session access token", async () => {
+      const requests: Request[] = [];
+      const response = new Response("image", { headers: { "Content-Type": "image/png" } });
+      const tokenStore: TokenProvider = {
+        getAccessToken: async () => "access-1",
+        getRefreshToken: async () => "refresh-1",
+        setTokens: async () => {},
+        clear: async () => {},
+      };
+      const session = new WeKnoraSession({
+        baseUrl: "https://weknora.test/",
+        tokenStore,
+        fetch: async (input, init) => {
+          requests.push(new Request(input, init));
+          return response;
+        },
+      });
+
+      await expect(
+        session.client.knowledgeBases.downloadFile("knowledge/base", "local://tenant/image.png"),
+      ).resolves.toBe(response);
+      expect(requests[0]?.url).toBe(
+        "https://weknora.test/api/v1/knowledge-bases/knowledge%2Fbase/files?file_path=local%3A%2F%2Ftenant%2Fimage.png",
+      );
+      expect(requests[0]?.headers.get("Authorization")).toBe("Bearer access-1");
+    });
+
+    it("throws a WeKnoraApiError for a failed download", async () => {
+      const { client } = mockClient(() =>
+        json({ success: false, code: "not_found", error: "file not found" }, { status: 404 }),
+      );
+
+      await expect(
+        client.knowledgeBases.downloadFile("kb", "local://missing.png"),
+      ).rejects.toBeInstanceOf(WeKnoraApiError);
     });
   });
 
