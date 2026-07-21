@@ -3,10 +3,15 @@ import type { TenantProvider, TokenProvider } from "./auth.js";
 
 /** Exactly one supported WeKnora credential, or no credential for public endpoints. */
 export type WeKnoraAuth =
-  | { apiKey: string; token?: never }
-  | { apiKey?: never; token: string }
-  | { apiKey?: never; token?: never; tokenProvider: TokenProvider; tenantProvider?: TenantProvider }
-  | { apiKey?: undefined; token?: undefined };
+  | { apiKey: string; token?: never; tokenProvider?: never; tenantProvider?: never }
+  | { apiKey?: never; token: string; tokenProvider?: never; tenantProvider?: never }
+  | {
+      apiKey?: never;
+      token?: never;
+      tokenProvider: TokenProvider;
+      tenantProvider?: TenantProvider;
+    }
+  | { apiKey?: undefined; token?: undefined; tokenProvider?: undefined; tenantProvider?: undefined };
 
 interface WeKnoraClientBaseConfig {
   baseUrl: string;
