@@ -1,9 +1,16 @@
 import { SessionService } from "@/server/sessions/service";
-import { createSessionSchema, errorResponse, parseJson, parseTenantId } from "@/server/validation";
+import {
+  createSessionSchema,
+  errorResponse,
+  parseJson,
+  parseWorkspaceId,
+} from "@/server/validation";
 import { getWorkspaceService } from "@/server/weknora/client";
 export async function GET({ request }: { request: Request }): Promise<Response> {
   try {
-    const workspaceId = parseTenantId(new URL(request.url).searchParams.get("workspace_id") ?? "");
+    const workspaceId = parseWorkspaceId(
+      new URL(request.url).searchParams.get("workspace_id") ?? "",
+    );
     await getWorkspaceService(workspaceId);
     return Response.json(new SessionService().list(workspaceId));
   } catch (error) {
@@ -13,7 +20,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
 export async function POST({ request }: { request: Request }): Promise<Response> {
   try {
     const input = await parseJson(request, createSessionSchema);
-    const workspaceId = parseTenantId(input.workspace_id);
+    const workspaceId = parseWorkspaceId(input.workspace_id);
     await getWorkspaceService(workspaceId);
     return Response.json(new SessionService().create(workspaceId, input.title, input.workflow_id), {
       status: 201,
