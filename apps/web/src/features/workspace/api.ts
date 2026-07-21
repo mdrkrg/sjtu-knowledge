@@ -6,7 +6,9 @@ import type {
   SessionDetail,
   SessionSummary,
   StreamHandlers,
+  WorkspaceBootstrap,
   WorkspaceCard,
+  WorkspaceRecord,
 } from "@/shared/contracts";
 
 export type {
@@ -24,16 +26,31 @@ export type {
   WorkspaceCard,
 } from "@/shared/contracts";
 
-export function listDocuments(): Promise<KnowledgeCatalog> {
-  return api.get("api/documents").json<KnowledgeCatalog>();
+export function fetchWorkspaceBootstrap(): Promise<WorkspaceBootstrap> {
+  return api.get("api/workspaces").json<WorkspaceBootstrap>();
 }
 
-export function fetchDocument(documentId: string): Promise<DocumentResponse> {
-  return api.get(`api/documents/${documentId}`).json<DocumentResponse>();
+export function switchWorkspace(workspaceId: string): Promise<WorkspaceRecord> {
+  return api
+    .post("api/workspaces/switch", { json: { workspace_id: Number(workspaceId) } })
+    .json<WorkspaceRecord>();
+}
+
+const workspaceQuery = (workspaceId: string): string =>
+  new URLSearchParams({ workspace_id: workspaceId }).toString();
+
+export function listDocuments(workspaceId: string): Promise<KnowledgeCatalog> {
+  return api.get(`api/documents?${workspaceQuery(workspaceId)}`).json<KnowledgeCatalog>();
+}
+
+export function fetchDocument(workspaceId: string, documentId: string): Promise<DocumentResponse> {
+  return api
+    .get(`api/documents/${encodeURIComponent(documentId)}?${workspaceQuery(workspaceId)}`)
+    .json<DocumentResponse>();
 }
 
 export function listSessions(workspaceId: string): Promise<SessionSummary[]> {
-  return api.get(`api/sessions?workspace_id=${workspaceId}`).json<SessionSummary[]>();
+  return api.get(`api/sessions?${workspaceQuery(workspaceId)}`).json<SessionSummary[]>();
 }
 export function createSession(request: {
   workspace_id: string;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchDocument, streamChat } from "./api";
+import { fetchDocument, listSessions, streamChat } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -12,7 +12,17 @@ describe("workspace API", () => {
         }),
     );
     vi.stubGlobal("fetch", fetchMock);
-    await expect(fetchDocument("zookeeper")).resolves.toMatchObject({ id: "zookeeper" });
+    await expect(fetchDocument("1", "zookeeper")).resolves.toMatchObject({ id: "zookeeper" });
+  });
+
+  it("lists sessions through the encoded workspace query helper", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify([])));
+    vi.stubGlobal("fetch", fetchMock);
+    await listSessions("10001");
+    const request = (fetchMock.mock.calls as unknown as [Request][])[0]?.[0];
+    expect(request).toBeInstanceOf(Request);
+    if (!request) throw new Error("Expected a session request");
+    expect(request.url).toContain("/api/sessions?workspace_id=10001");
   });
 
   it("parses split SSE blocks from the message endpoint", async () => {

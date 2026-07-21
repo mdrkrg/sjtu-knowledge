@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   streamAnswer: vi.fn(),
-  get: vi.fn(),
+  authorize: vi.fn(),
 }));
 
 vi.mock("@/server/chat/service", () => ({
@@ -10,11 +10,7 @@ vi.mock("@/server/chat/service", () => ({
     streamAnswer = fixture.streamAnswer;
   },
 }));
-vi.mock("@/server/sessions/service", () => ({
-  SessionService: class {
-    get = fixture.get;
-  },
-}));
+vi.mock("@/server/sessions/access", () => ({ authorizeSession: fixture.authorize }));
 
 import { POST } from "./messages";
 
@@ -28,10 +24,12 @@ function request(): Request {
   });
 }
 
+afterEach(() => vi.clearAllMocks());
+
 describe("session message SSE route", () => {
   it("aborts the ChatService stream when the reader cancels", async () => {
     let receivedSignal: AbortSignal | undefined;
-    fixture.get.mockReturnValue({ id: sessionId });
+    fixture.authorize.mockResolvedValue({ id: sessionId, workspace_id: "10001" });
     fixture.streamAnswer.mockImplementation(async function* (_id, _message, signal) {
       receivedSignal = signal;
       yield { name: "start", data: { message_id: "message-1" } };
@@ -46,7 +44,7 @@ describe("session message SSE route", () => {
   });
 
   it("emits one terminal provider error when the producer throws", async () => {
-    fixture.get.mockReturnValue({ id: sessionId });
+    fixture.authorize.mockResolvedValue({ id: sessionId, workspace_id: "10001" });
     fixture.streamAnswer.mockImplementation(() => {
       throw new Error("upstream failed");
     });
@@ -56,5 +54,12 @@ describe("session message SSE route", () => {
     expect(body).toBe(
       'event: error\ndata: {"code":"provider_error","detail":"upstream failed"}\n\n',
     );
+  });
+
+  it("rejects a persisted session before opening an SSE response after membership loss", async () => {
+    fixture.authorize.mockRejectedValue(new Error("Workspace not found: 10001"));
+    const response = await POST({ params: { sessionId }, request: request() });
+    expect(response.status).toBe(404);
+    expect(fixture.streamAnswer).not.toHaveBeenCalled();
   });
 });

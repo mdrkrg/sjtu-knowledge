@@ -1,5 +1,5 @@
 import { ChatService } from "@/server/chat/service";
-import { SessionService } from "@/server/sessions/service";
+import { authorizeSession } from "@/server/sessions/access";
 import { chatRequestSchema, errorResponse, parseJson, parseUuid } from "@/server/validation";
 export async function POST({
   params,
@@ -11,7 +11,7 @@ export async function POST({
   try {
     const sessionId = parseUuid(params.sessionId);
     const input = await parseJson(request, chatRequestSchema);
-    new SessionService().get(sessionId);
+    await authorizeSession(sessionId);
     const encoder = new TextEncoder();
     const abortController = new AbortController();
     let timer: ReturnType<typeof setInterval> | undefined;

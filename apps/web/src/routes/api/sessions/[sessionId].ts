@@ -1,10 +1,10 @@
+import { authorizeSession } from "@/server/sessions/access";
 import { SessionService } from "@/server/sessions/service";
 import { errorResponse, parseJson, parseUuid, updateSessionSchema } from "@/server/validation";
 
-const service = new SessionService();
 export async function GET({ params }: { params: { sessionId: string } }): Promise<Response> {
   try {
-    return Response.json(service.get(parseUuid(params.sessionId)));
+    return Response.json(await authorizeSession(parseUuid(params.sessionId)));
   } catch (error) {
     return errorResponse(error);
   }
@@ -18,14 +18,18 @@ export async function PATCH({
 }): Promise<Response> {
   try {
     const input = await parseJson(request, updateSessionSchema);
-    return Response.json(service.rename(parseUuid(params.sessionId), input.title));
+    const sessionId = parseUuid(params.sessionId);
+    await authorizeSession(sessionId);
+    return Response.json(new SessionService().rename(sessionId, input.title));
   } catch (error) {
     return errorResponse(error);
   }
 }
 export async function DELETE({ params }: { params: { sessionId: string } }): Promise<Response> {
   try {
-    service.delete(parseUuid(params.sessionId));
+    const sessionId = parseUuid(params.sessionId);
+    await authorizeSession(sessionId);
+    new SessionService().delete(sessionId);
     return new Response(null, { status: 204 });
   } catch (error) {
     return errorResponse(error);

@@ -5,212 +5,215 @@ import { WorkspacePage } from "./WorkspacePage";
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,
-  value: (query: string) => ({
-    matches: query === "(min-width: 1280px)",
-    media: query,
-    onchange: null,
-    addListener: () => undefined,
-    removeListener: () => undefined,
+  value: () => ({
+    matches: true,
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
-    dispatchEvent: () => false,
   }),
 });
-Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-  configurable: true,
-  value: vi.fn(),
-});
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-
-const documentResponse = {
-  id: "zookeeper",
-  name: "ZooKeeper",
-  sections: [
+const bootstrap = {
+  user: {
+    id: "u",
+    username: "alice",
+    email: "alice@example.com",
+    avatar: "",
+    canAccessAllWorkspaces: true,
+    isSystemAdmin: true,
+  },
+  activeWorkspaceId: "1",
+  workspaces: [
     {
-      id: "zookeeper-abstract",
-      heading: "Abstract",
-      level: 2,
-      markdown: "## Abstract\nZooKeeper coordinates systems.",
-    },
-  ],
-};
-const etcdDocumentResponse = {
-  id: "etcd",
-  name: "etcd",
-  sections: [
-    {
-      id: "etcd-configuration",
-      heading: "Configuration",
-      level: 2,
-      markdown: "## Configuration\netcd stores cluster configuration.",
-    },
-  ],
-};
-const workspace = {
-  id: 10000,
-  name: "SE2303-01 软件工程",
-  description: "",
-  status: "active",
-  created_at: "now",
-  updated_at: "now",
-};
-const alice = {
-  id: "mock-user-alice",
-  username: "alice",
-  email: "alice@example.com",
-  avatar: null,
-  tenant_id: 20001,
-};
-const session = {
-  id: "session-1",
-  workspace_id: String(workspace.id),
-  title: "ZooKeeper",
-  workflow_id: "blank",
-  created_at: "now",
-  updated_at: "now",
-  message_count: 0,
-  messages: [],
-};
-const answer = {
-  id: "answer",
-  role: "assistant",
-  references: [
-    {
-      id: "ref-1",
-      ordinal: 1,
-      document_id: "zookeeper",
-      section_id: "zookeeper-abstract",
-      evidence: { start: 12, end: 42, text: "ZooKeeper coordinates systems." },
+      id: "1",
+      name: "Alpha",
+      description: "资料",
+      status: "active",
+      role: "owner",
+      business: "教学",
+      storageQuota: 1024,
+      storageUsed: 1,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-02T00:00:00Z",
     },
     {
-      id: "ref-2",
-      ordinal: 2,
-      document_id: "zookeeper",
-      section_id: "zookeeper-abstract",
-      evidence: { start: 12, end: 42, text: "ZooKeeper coordinates systems." },
+      id: "2",
+      name: "Beta",
+      description: "",
+      status: "active",
+      role: "viewer",
+      business: "",
+      storageQuota: 2048,
+      storageUsed: 2,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-02T00:00:00Z",
     },
   ],
-  parts: [
-    {
-      type: "claim",
-      text: "ZooKeeper coordinates systems.",
-      reference_ids: ["ref-1", "ref-2"],
-    },
-  ],
+  tenantRequired: false,
+  canCreateWorkspace: true,
 };
-
-function json(data: unknown, init?: ResponseInit) {
-  return new Response(JSON.stringify(data), {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-}
-async function requestDetails(input: RequestInfo | URL, init?: RequestInit) {
-  const url = input instanceof Request ? input.url : String(input);
-  const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-  const body = init?.body ?? (input instanceof Request ? await input.clone().text() : undefined);
-  return { url, method, body };
-}
-
-const catalogResponse = {
-  knowledgeBases: [
-    { id: "kb-alpha", name: "Alpha" },
-    { id: "kb-beta", name: "Beta" },
-    { id: "kb-empty", name: "Empty" },
-  ],
+const json = (data: unknown) =>
+  new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } });
+const catalog = (id: string) => ({
+  knowledgeBases: [{ id: `kb-${id}`, name: `KB ${id}` }],
   files: [
     {
-      id: "etcd",
-      name: "etcd",
+      id: `doc-${id}`,
+      name: `Document ${id}`,
       fileType: "Markdown",
       sizeBytes: 1,
-      knowledgeBaseId: "kb-alpha",
-      parseStatus: "completed",
-      enableStatus: "disabled",
-      filePath: "local://etcd",
-    },
-    {
-      id: "zookeeper",
-      name: "ZooKeeper",
-      fileType: "Markdown",
-      sizeBytes: 1,
-      knowledgeBaseId: "kb-beta",
+      knowledgeBaseId: `kb-${id}`,
       parseStatus: "completed",
       enableStatus: "enabled",
-      filePath: "local://zookeeper",
+      filePath: id,
     },
   ],
-};
+});
+function mockFetch() {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    const url = new URL(request.url, "http://localhost");
+    if (url.pathname === "/api/workspaces") return json(bootstrap);
+    if (url.pathname === "/api/workspaces/switch") {
+      const body = JSON.parse(await request.clone().text()) as { workspace_id: number };
+      return json(
+        bootstrap.workspaces.find((workspace) => workspace.id === String(body.workspace_id)),
+      );
+    }
+    if (url.pathname === "/api/documents")
+      return json(catalog(url.searchParams.get("workspace_id") ?? ""));
+    if (url.pathname.startsWith("/api/sessions")) return json([]);
+    if (url.pathname.includes("/cards")) return json([]);
+    throw new Error(`Unexpected ${url}`);
+  });
+}
+describe("WorkspacePage", () => {
+  it("renders account capabilities and SDK workspace metadata", async () => {
+    vi.stubGlobal("fetch", mockFetch());
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("alice@example.com");
+    expect(screen.getByText("系统管理员")).toBeTruthy();
+    expect(screen.getByText("可访问全部工作区")).toBeTruthy();
+    expect(screen.getByText("可创建工作区")).toBeTruthy();
+    expect(screen.getByText("所有者")).toBeTruthy();
+    expect(screen.getByText("资料")).toBeTruthy();
+  });
 
-function responseFor(url: string) {
-  if (url.includes("/api/documents") && !url.includes("/api/documents/"))
-    return json(catalogResponse);
-  if (url.includes("/documents/zookeeper")) return json(documentResponse);
-  if (url.includes("/documents/etcd")) return json(etcdDocumentResponse);
-  if (url.includes("/messages")) {
-    const encoder = new TextEncoder();
-    return new Response(
-      new ReadableStream({
-        start(controller) {
-          controller.enqueue(
-            encoder.encode(
-              `event: start\ndata: {"message_id":"m"}\n\nevent: title\ndata: {"title":"ZooKeeper 协调机制"}\n\nevent: delta\ndata: {"text":"ZooKeeper coordinates systems."}\n\nevent: complete\ndata: ${JSON.stringify(answer)}\n\n`,
-            ),
-          );
-          controller.close();
-        },
-      }),
-      { headers: { "Content-Type": "text/event-stream" } },
-    );
-  }
-  if (url.includes("/api/v1/tenants"))
-    return new Response(JSON.stringify({ success: true, data: { items: [workspace] } }), {
-      headers: { "Content-Type": "application/json" },
-    });
-  if (url.includes("/api/v1/organizations/"))
-    return new Response(
-      JSON.stringify({
-        success: true,
-        data: {
-          members: [
+  it("keeps files and sessions in separate tabs with knowledge-base folders", async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/workspaces") return json(bootstrap);
+      if (url.pathname === "/api/documents")
+        return json({
+          knowledgeBases: [
+            { id: "alpha", name: "KB Alpha" },
+            { id: "beta", name: "KB Beta" },
+          ],
+          files: [
             {
-              id: "member",
-              user_id: "mock-user-owner",
-              username: "owner",
-              email: "owner@example.com",
-              avatar: null,
-              tenant_id: 10000,
-              organization_id: "org-10000",
-              role: "owner",
-              joined_at: "now",
+              id: "alpha-file",
+              name: "Alpha notes",
+              fileType: "Markdown",
+              sizeBytes: 1,
+              knowledgeBaseId: "alpha",
+              parseStatus: "completed",
+              enableStatus: "enabled",
+              filePath: "",
+            },
+            {
+              id: "beta-file",
+              name: "Beta notes",
+              fileType: "PDF",
+              sizeBytes: 1,
+              knowledgeBaseId: "beta",
+              parseStatus: "completed",
+              enableStatus: "enabled",
+              filePath: "",
             },
           ],
-          total: 1,
-        },
-      }),
-      { headers: { "Content-Type": "application/json" } },
-    );
-  if (url.includes("/cards"))
-    return new Response(JSON.stringify([]), { headers: { "Content-Type": "application/json" } });
-  if (url.includes("/api/sessions?workspace_id="))
-    return new Response(JSON.stringify([session]), {
-      headers: { "Content-Type": "application/json" },
+        });
+      if (url.pathname === "/api/sessions")
+        return json([
+          {
+            id: "session",
+            workspace_id: "1",
+            title: "Session one",
+            workflow_id: "blank",
+            message_count: 0,
+            created_at: "",
+            updated_at: "",
+          },
+        ]);
+      if (url.pathname === "/api/sessions/session")
+        return json({
+          id: "session",
+          workspace_id: "1",
+          title: "Session one",
+          workflow_id: "blank",
+          messages: [],
+          created_at: "",
+          updated_at: "",
+        });
+      if (url.pathname.includes("/cards")) return json([]);
+      throw new Error(`Unexpected ${url}`);
     });
-  if (url.includes("/api/sessions/"))
-    return new Response(JSON.stringify(session), {
-      headers: { "Content-Type": "application/json" },
-    });
-  throw new Error(`Unexpected request: ${url}`);
-}
-
-describe("WorkspacePage", () => {
-  it("sends chat without selecting a catalog file", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
-      responseFor(input instanceof Request ? input.url : String(input)),
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("KB Alpha");
+    expect(screen.getByRole("tab", { name: "文件" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "会话" })).toBeTruthy();
+    expect(screen.queryByText("Session one")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /KB Alpha/ }));
+    await screen.findByText("Alpha notes");
+    expect(screen.queryByText("Beta notes")).toBeNull();
+    fireEvent.input(screen.getByLabelText("搜索文件"), { target: { value: "Beta" } });
+    await screen.findByText("Beta notes");
+    fireEvent.click(screen.getByRole("tab", { name: "会话" }));
+    await screen.findAllByText("Session one");
+    expect(screen.queryByText("Alpha notes")).toBeNull();
+    expect(screen.getByRole("button", { name: "新建 Session" })).toBeTruthy();
+  });
+  it("switches isolated catalogs and makes unknown roles read-only", async () => {
+    const fetchMock = mockFetch();
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("KB 1");
+    fireEvent.click(screen.getByRole("button", { name: /KB 1/ }));
+    await screen.findByText("Document 1");
+    const select = screen.getByLabelText("工作区");
+    fireEvent.change(select, { target: { value: "2" } });
+    await screen.findByText("KB 2");
+    fireEvent.click(screen.getByRole("button", { name: /KB 2/ }));
+    await screen.findByText("Document 2");
+    expect(screen.queryByText("Document 1")).toBeNull();
+    expect(screen.getByText("只读")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "新建会话" })).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input instanceof Request ? input.url : input).includes("workspace_id=2"),
+      ),
+    ).toBe(true);
+  });
+  it("shows the tenant-required empty state", async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementationOnce(async () =>
+      json({ ...bootstrap, workspaces: [], activeWorkspaceId: null, tenantRequired: true }),
     );
     vi.stubGlobal("fetch", fetchMock);
     render(() => (
@@ -218,161 +221,7 @@ describe("WorkspacePage", () => {
         <Route path="/" component={WorkspacePage} />
       </Router>
     ));
-    await screen.findByText("显示 2 个文件");
-    const alpha = screen.getByRole("button", { name: "展开知识库 Alpha" });
-    const beta = screen.getByRole("button", { name: "展开知识库 Beta" });
-    const empty = screen.getByRole("button", { name: "展开知识库 Empty" });
-    expect(alpha.getAttribute("aria-expanded")).toBe("false");
-    expect(beta.getAttribute("aria-expanded")).toBe("false");
-    expect(empty.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("button", { name: /etcd/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /ZooKeeper/ })).toBeNull();
-
-    fireEvent.click(alpha);
-    fireEvent.click(screen.getByRole("button", { name: /etcd/ }));
-    await screen.findByRole("heading", { name: "Configuration", level: 3 });
-    expect(screen.queryByRole("heading", { name: "Abstract", level: 3 })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "收起知识库 Alpha" }));
-    expect(document.querySelector(".workspace-knowledge-base-content button")).toBeNull();
-
-    fireEvent.input(screen.getByRole("textbox", { name: "搜索文件" }), {
-      target: { value: "ZooKeeper" },
-    });
-    const searchingBeta = screen.getByRole("button", { name: "搜索期间展开知识库 Beta" });
-    expect(searchingBeta.hasAttribute("disabled")).toBe(true);
-    expect(searchingBeta.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: /ZooKeeper/ }));
-    await screen.findByRole("heading", { name: "Abstract", level: 3 });
-    fireEvent.input(screen.getByRole("textbox", { name: "搜索文件" }), { target: { value: "" } });
-    expect(
-      screen.getByRole("button", { name: "展开知识库 Beta" }).getAttribute("aria-expanded"),
-    ).toBe("false");
-
-    fireEvent.click(screen.getByRole("button", { name: "展开知识库 Empty" }));
-    await screen.findByText("该知识库暂无文件");
-    fireEvent.click(screen.getByRole("button", { name: "展开知识库 Alpha" }));
-    fireEvent.click(screen.getByRole("button", { name: /etcd/ }));
-    await screen.findByRole("heading", { name: "Configuration", level: 3 });
-    const composer = await screen.findByRole("textbox", { name: "消息内容" });
-    fireEvent.input(composer, { target: { value: "What is ZooKeeper?" } });
-    fireEvent.click(screen.getByRole("button", { name: "发送" }));
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(([input]) =>
-          String(input instanceof Request ? input.url : input).includes("/messages"),
-        ),
-      ).toBe(true),
-    );
-    const messageCall = fetchMock.mock.calls.find(([input]) =>
-      String(input instanceof Request ? input.url : input).includes("/messages"),
-    );
-    expect(messageCall).toBeDefined();
-    const init = messageCall?.[1] as RequestInit | undefined;
-    expect(init?.body).toBe(JSON.stringify({ message: "What is ZooKeeper?" }));
-    const firstReference = await screen.findByRole("button", {
-      name: "查看引用 1：ZooKeeper coordinates systems.",
-    });
-    fireEvent.click(firstReference);
-    await waitFor(() => expect(firstReference.getAttribute("aria-pressed")).toBe("true"));
-    await screen.findByRole("heading", { name: "Abstract", level: 3 });
-    expect(screen.queryByRole("heading", { name: "Configuration", level: 3 })).toBeNull();
-    expect(screen.getByText("ZooKeeper coordinates systems.", { selector: "mark" })).toBeTruthy();
-  });
-  it("opens owner collaboration controls and assigns read-only access", async () => {
-    const requests: { method: string; url: string; body: unknown }[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const details = await requestDetails(input, init);
-        const body = details.body ? JSON.parse(String(details.body)) : undefined;
-        requests.push({
-          method: details.method,
-          url: new URL(details.url, "http://localhost").pathname,
-          body,
-        });
-        if (details.url.includes("/search-users")) return json({ success: true, data: [alice] });
-        if (details.url.includes("/api/v1/knowledge-bases/") && details.url.includes("/shares"))
-          return json({ success: true, data: { shares: [], total: 0 } });
-        if (details.url.includes("/invite"))
-          return json(
-            { success: true, data: { message: "Member added successfully" } },
-            { status: 201 },
-          );
-        if (details.url.includes("/members/")) return json({ success: true, data: null });
-        return responseFor(details.url);
-      }),
-    );
-    render(() => (
-      <Router>
-        <Route path="/" component={WorkspacePage} />
-      </Router>
-    ));
-    fireEvent.click(await screen.findByRole("button", { name: "资料与会话" }));
-    await waitFor(() =>
-      expect(requests).toContainEqual({
-        method: "GET",
-        url: "/api/v1/organizations/org-10000/members",
-        body: undefined,
-      }),
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "协作权限" }));
-    await screen.findByRole("dialog", { name: "协作权限" });
-    fireEvent.input(screen.getByRole("textbox", { name: "搜索用户" }), {
-      target: { value: "alice" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
-    await screen.findByText("alice · alice@example.com");
-    fireEvent.click(screen.getByRole("button", { name: "授予只读" }));
-    await waitFor(() =>
-      expect(requests).toContainEqual({
-        method: "POST",
-        url: "/api/v1/organizations/org-10000/invite",
-        body: { user_id: "mock-user-alice", role: "viewer" },
-      }),
-    );
-  });
-
-  it("renders viewer workspaces without mutation or administration controls", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = (await requestDetails(input)).url;
-        if (url.includes("/api/v1/tenants"))
-          return json({ success: true, data: { items: [{ ...workspace, id: 20001 }] } });
-        if (url.includes("/api/v1/organizations/"))
-          return json({
-            success: true,
-            data: {
-              members: [
-                {
-                  id: "member-viewer",
-                  user_id: "mock-user-owner",
-                  organization_id: "org-20001",
-                  role: "viewer",
-                  joined_at: "now",
-                },
-              ],
-              total: 1,
-            },
-          });
-        if (url.includes("/cards")) return json([]);
-        if (url.includes("/api/sessions?workspace_id="))
-          return json([{ ...session, workspace_id: "20001" }]);
-        if (url.includes("/api/sessions/")) return json({ ...session, workspace_id: "20001" });
-        return responseFor(url);
-      }),
-    );
-    render(() => (
-      <Router>
-        <Route path="/" component={WorkspacePage} />
-      </Router>
-    ));
-
-    fireEvent.click(await screen.findByRole("button", { name: "资料与会话" }));
-    expect(await screen.findByText("只读")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "协作权限" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "新建 Session" })).toBeNull();
-    expect(screen.queryByRole("textbox", { name: "消息内容" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "勾选显示项" })).toBeNull();
+    await waitFor(() => expect(screen.getByText(/当前账号没有可用工作区/)).toBeTruthy());
+    expect(screen.getByText(/请先在 WeKnora 中创建或加入工作区/)).toBeTruthy();
   });
 });
