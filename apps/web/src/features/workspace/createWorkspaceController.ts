@@ -131,6 +131,7 @@ export function createWorkspaceController(
   const [state, setState] = createStore(seed);
   const requests = new Map<string, Promise<boolean>>();
   let streamingMessageSequence = 0;
+  let workspaceLoadGeneration = 0;
   const index = (id: string) => state.workspaces.findIndex((workspace) => workspace.id === id);
   const activeWorkspace = createMemo(() =>
     state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId),
@@ -176,16 +177,23 @@ export function createWorkspaceController(
     responseError: null,
     messages: detail.messages.map((message) => mapMessage(detail.workspace_id, message)),
   });
-  const loadWorkspaceData = async (workspaceId: string) => {
-    await Promise.all([loadFiles(workspaceId), loadSessions(workspaceId), loadCards(workspaceId)]);
+  const isCurrentLoad = (workspaceId: string, generation: number) =>
+    state.activeWorkspaceId === workspaceId && workspaceLoadGeneration === generation;
+  const loadWorkspaceData = async (workspaceId: string, generation: number) => {
+    await Promise.all([
+      loadFiles(workspaceId, generation),
+      loadSessions(workspaceId, generation),
+      loadCards(workspaceId, generation),
+    ]);
   };
-  const loadFiles = async (workspaceId: string): Promise<boolean> => {
+  const loadFiles = async (workspaceId: string, generation: number): Promise<boolean> => {
     const wi = index(workspaceId);
-    if (wi < 0) return false;
+    if (wi < 0 || !isCurrentLoad(workspaceId, generation)) return false;
     setState("workspaces", wi, "fileStatus", "loading");
+    setState("workspaces", wi, "fileError", null);
     try {
       const catalog = await client.listDocuments(workspaceId);
-      if (state.activeWorkspaceId !== workspaceId) return false;
+      if (!isCurrentLoad(workspaceId, generation)) return false;
       const kbIds = new Set(catalog.knowledgeBases.map((kb) => kb.id));
       const files = catalog.files
         .filter((file) => kbIds.has(file.knowledgeBaseId))
@@ -212,31 +220,33 @@ export function createWorkspaceController(
       setState("workspaces", wi, "fileStatus", "idle");
       return true;
     } catch (error) {
-      if (state.activeWorkspaceId === workspaceId) {
-        setState("workspaces", wi, "fileStatus", "error");
-        setState(
-          "workspaces",
-          wi,
-          "fileError",
-          error instanceof Error ? error.message : "加载文件失败。",
-        );
-      }
+      if (!isCurrentLoad(workspaceId, generation)) return false;
+      setState("workspaces", wi, "fileStatus", "error");
+      setState(
+        "workspaces",
+        wi,
+        "fileError",
+        error instanceof Error ? error.message : "加载文件失败。",
+      );
       return false;
     }
   };
-  const loadSessions = async (workspaceId: string): Promise<boolean> => {
+  const loadSessions = async (workspaceId: string, generation: number): Promise<boolean> => {
     const wi = index(workspaceId);
-    if (wi < 0) return false;
+    if (wi < 0 || !isCurrentLoad(workspaceId, generation)) return false;
+    setState("workspaces", wi, "sessionStatus", "loading");
+    setState("workspaces", wi, "sessionError", null);
     try {
       const summaries = await client.listSessions(workspaceId);
       const details = await Promise.all(summaries.map((item) => client.fetchSession(item.id)));
-      if (state.activeWorkspaceId !== workspaceId) return false;
+      if (!isCurrentLoad(workspaceId, generation)) return false;
       const sessions = details.filter((item) => item.workspace_id === workspaceId).map(mapSession);
       setState("workspaces", wi, "sessions", sessions);
       setState("workspaces", wi, "activeSessionId", sessions[0]?.id ?? null);
       setState("workspaces", wi, "sessionStatus", "idle");
       return true;
     } catch (error) {
+      if (!isCurrentLoad(workspaceId, generation)) return false;
       setState("workspaces", wi, "sessionStatus", "error");
       setState(
         "workspaces",
@@ -247,32 +257,43 @@ export function createWorkspaceController(
       return false;
     }
   };
-  const loadCards = async (workspaceId = state.activeWorkspaceId ?? ""): Promise<boolean> => {
+  const loadCards = async (
+    workspaceId = state.activeWorkspaceId ?? "",
+    generation = workspaceLoadGeneration,
+  ): Promise<boolean> => {
     const wi = index(workspaceId);
-    if (wi < 0) return false;
+    if (wi < 0 || !isCurrentLoad(workspaceId, generation)) return false;
+    setState("workspaces", wi, "cardStatus", "loading");
+    setState("workspaces", wi, "cardError", null);
     try {
       const cards = await client.listCards(workspaceId);
       if (
-        state.activeWorkspaceId === workspaceId &&
-        cards.every((card) => card.workspace_id === workspaceId)
-      ) {
-        setState(
-          "workspaces",
-          wi,
-          "cards",
-          cards.map((card) => ({
-            id: card.id,
-            workspaceId: card.workspace_id,
-            content: card.content,
-            position: card.position,
-          })),
-        );
-        setState("workspaces", wi, "cardStatus", "idle");
-        return true;
-      }
-      return false;
-    } catch {
+        !isCurrentLoad(workspaceId, generation) ||
+        !cards.every((card) => card.workspace_id === workspaceId)
+      )
+        return false;
+      setState(
+        "workspaces",
+        wi,
+        "cards",
+        cards.map((card) => ({
+          id: card.id,
+          workspaceId: card.workspace_id,
+          content: card.content,
+          position: card.position,
+        })),
+      );
+      setState("workspaces", wi, "cardStatus", "idle");
+      return true;
+    } catch (error) {
+      if (!isCurrentLoad(workspaceId, generation)) return false;
       setState("workspaces", wi, "cardStatus", "error");
+      setState(
+        "workspaces",
+        wi,
+        "cardError",
+        error instanceof Error ? error.message : "加载卡片失败。",
+      );
       return false;
     }
   };
@@ -296,7 +317,7 @@ export function createWorkspaceController(
             : (bootstrap.workspaces[0]?.id ?? "");
         setState("activeWorkspaceId", active);
         setState("workspaceStatus", "idle");
-        if (active) await loadWorkspaceData(active);
+        if (active) await loadWorkspaceData(active, ++workspaceLoadGeneration);
       } catch (error) {
         setState("workspaceStatus", "error");
         setState("workspaceError", error instanceof Error ? error.message : "加载工作区失败。");
@@ -318,7 +339,7 @@ export function createWorkspaceController(
         setState("workspaces", wi, "sessions", []);
         setState("workspaces", wi, "cards", []);
         setState("workspaceStatus", "idle");
-        await loadWorkspaceData(id);
+        await loadWorkspaceData(id, ++workspaceLoadGeneration);
         return true;
       } catch (error) {
         setState("workspaceStatus", "error");
@@ -327,19 +348,35 @@ export function createWorkspaceController(
       }
     },
     refreshFiles: () =>
-      state.activeWorkspaceId ? loadFiles(state.activeWorkspaceId) : Promise.resolve(false),
+      state.activeWorkspaceId
+        ? loadFiles(state.activeWorkspaceId, workspaceLoadGeneration)
+        : Promise.resolve(false),
     loadCards,
     async selectSession(id) {
       const workspace = activeWorkspace();
       const session = workspace?.sessions.find((item) => item.id === id);
       if (!workspace || !session) return false;
-      const detail = await client.fetchSession(id);
-      if (detail.workspace_id !== workspace.id) return false;
-      setState("workspaces", index(workspace.id), "sessions", (items) =>
-        items.map((item) => (item.id === id ? mapSession(detail) : item)),
-      );
-      setState("workspaces", index(workspace.id), "activeSessionId", id);
-      return true;
+      const workspaceId = workspace.id;
+      const generation = workspaceLoadGeneration;
+      try {
+        const detail = await client.fetchSession(id);
+        if (!isCurrentLoad(workspaceId, generation) || detail.workspace_id !== workspaceId)
+          return false;
+        setState("workspaces", index(workspaceId), "sessions", (items) =>
+          items.map((item) => (item.id === id ? mapSession(detail) : item)),
+        );
+        setState("workspaces", index(workspaceId), "activeSessionId", id);
+        return true;
+      } catch (error) {
+        if (isCurrentLoad(workspaceId, generation))
+          setState(
+            "workspaces",
+            index(workspaceId),
+            "sessionError",
+            error instanceof Error ? error.message : "加载会话失败。",
+          );
+        return false;
+      }
     },
     async createSession(workflowId) {
       const workspace = activeWorkspace();
@@ -354,7 +391,6 @@ export function createWorkspaceController(
         ...items,
         mapSession(detail),
       ]);
-      setState("workspaces", index(workspace.id), "activeSessionId", detail.id);
       return detail.id;
     },
     async forkSession(id) {

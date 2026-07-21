@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { KnowledgeCatalog } from "@/shared/contracts";
 import { createWorkspaceController, type WorkspaceApiClient } from "./createWorkspaceController";
 
 const record = (id: string, role = "owner") => ({
@@ -114,6 +115,40 @@ describe("workspace controller", () => {
       controller.state.workspaces.find((workspace) => workspace.id === "A")?.files[0]
         ?.backendDocumentId,
     ).toBe("doc-A");
+  });
+
+  it("does not commit stale A loaders after switching A to B to A", async () => {
+    const pending = new Map<string, Array<(value: KnowledgeCatalog) => void>>();
+    const controller = createWorkspaceController(
+      undefined,
+      client({
+        listDocuments: (id) => {
+          let resolve: (value: KnowledgeCatalog) => void;
+          const promise = new Promise<KnowledgeCatalog>((done) => {
+            resolve = done;
+          });
+          const loaders = pending.get(id) ?? [];
+          loaders.push(resolve!);
+          pending.set(id, loaders);
+          return promise;
+        },
+        listSessions: async () => [],
+        listCards: async () => [],
+      }),
+    );
+    const initialized = controller.initializeSessions();
+    await Promise.resolve();
+    pending.get("A")?.shift()?.(catalog("old-A"));
+    await initialized;
+    const switchingToB = controller.selectWorkspace("B");
+    await Promise.resolve();
+    pending.get("B")?.shift()?.(catalog("B"));
+    await switchingToB;
+    const switchingBackToA = controller.selectWorkspace("A");
+    await Promise.resolve();
+    pending.get("A")?.shift()?.(catalog("new-A"));
+    await switchingBackToA;
+    expect(controller.activeWorkspace()?.files[0]?.backendDocumentId).toBe("doc-new-A");
   });
   it("keeps the active workspace when SDK switching fails", async () => {
     const controller = createWorkspaceController(
