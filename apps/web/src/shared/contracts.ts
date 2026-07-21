@@ -87,37 +87,6 @@ export interface WorkspaceBootstrap {
   tenantRequired: boolean;
   canCreateWorkspace: boolean;
 }
-// Legacy local-organization contracts remain internal until their server routes are removed.
-export interface Tenant {
-  id: number;
-  name: string;
-  description: string;
-  status: "active";
-  created_at: string;
-  updated_at: string;
-}
-export type OrganizationMemberRole = "owner" | "editor" | "viewer";
-export type SharePermission = "viewer" | "editor";
-export interface MockUserSummary {
-  id: string;
-  username: string;
-  email: string;
-  avatar: string | null;
-  tenant_id: number;
-}
-export interface OrganizationMember extends MockUserSummary {
-  organization_id: string;
-  user_id: string;
-  role: OrganizationMemberRole;
-  joined_at: string;
-}
-export interface KnowledgeBaseShare {
-  id: string;
-  knowledge_base_id: string;
-  organization_id: string;
-  permission: SharePermission;
-  created_at: string;
-}
 export interface WorkspaceCard {
   id: string;
   workspace_id: string;

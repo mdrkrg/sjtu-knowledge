@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 const title = z.string().trim().min(1).max(80);
-const workspaceName = z.string().trim().min(1).max(60);
 export const tenantIdSchema = z.coerce.number().int().positive();
 export const switchWorkspaceSchema = z.object({ workspace_id: tenantIdSchema });
 export const createSessionSchema = z.object({
@@ -10,25 +9,6 @@ export const createSessionSchema = z.object({
   workflow_id: z.enum(["blank", "quiz", "cheatsheet", "crash-course"]).default("blank"),
 });
 export const updateSessionSchema = z.object({ title });
-export const createWorkspaceSchema = z.object({
-  name: workspaceName,
-  description: z.string().trim().optional(),
-});
-export const updateWorkspaceSchema = z
-  .object({ name: workspaceName.optional(), description: z.string().trim().optional() })
-  .refine(
-    (value) => value.name !== undefined || value.description !== undefined,
-    "Provide a field to update",
-  );
-export const inviteSchema = z.object({
-  user_id: z.string().min(1),
-  role: z.enum(["viewer", "editor"]),
-});
-export const memberRoleSchema = z.object({ role: z.enum(["viewer", "editor"]) });
-export const shareSchema = z.object({
-  organization_id: z.string().min(1),
-  permission: z.enum(["viewer", "editor"]),
-});
 export const createCardSchema = z.object({ content: z.string().trim().min(1).max(5000) });
 export const reorderCardsSchema = z.object({ card_ids: z.array(z.string().uuid()) });
 export const chatRequestSchema = z.object({
