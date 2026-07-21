@@ -292,7 +292,7 @@ export class WeKnoraClient {
 
 - 除 `me()` 外，均用 `http.response()` + `JSON.parse`（见 §3.1）。
 - `me()` 用 `http.data<CurrentUserData>("auth/me")`。
-- 这些方法不进入自动刷新流程（见 §6.1）。
+- 这些方法不进入自动刷新流程（见 §6.1）。§6.1 跳过列表已扩展覆盖所有 `AuthApi` 端点。
 
 **v1 不暴露的端点**：`POST /auth/auto-setup`（仅 lite 版，非 lite 返回 403）与 `POST /auth/register-by-invite`（共享令牌授权注册）也返回此形状，但 v1 不在 `AuthApi` 暴露。需要时再添加 `autoSetup()` 与 `registerByInvite(token, input)`。
 
@@ -428,6 +428,17 @@ export class WeKnoraSession {
 ```
 
 > **注意**：上表中除 `/auth/logout` 外均为公开端点。`/auth/logout` 是已认证但租户可选端点，列入跳过列表是为防止 logout 的 401 触发刷新循环。
+
+§4 要求所有 `AuthApi` 方法不进入自动刷新流程。因此除上表外，以下已认证端点也加入跳过列表：
+
+```
+/auth/me
+/auth/switch-tenant
+/auth/validate
+/auth/change-password
+```
+
+> **原因**：这些端点本身用于鉴权状态管理或凭据变更。若它们的 401 触发刷新 + 重放，会导致语义矛盾（如 `/auth/validate` 401 表示 token 已失效，但刷新后重放会掩盖该结果；`/auth/switch-tenant` 401 后刷新可能使 `tenant_id` 回退至 `last_active_tenant_id`，见 §3.2 注）。
 
 ## 7. 租户上下文
 
