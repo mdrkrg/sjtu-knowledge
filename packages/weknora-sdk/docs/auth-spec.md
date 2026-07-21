@@ -408,7 +408,7 @@ export class WeKnoraSession {
 5. **刷新失败清理**：`refresh` 返回 `success: false` 或抛错 → `tokenStore.clear()` → 抛 `WeKnoraAuthError`；所有挂起的 401 请求 reject。
 6. **API Key 客户端不触发**：`tokenProvider` 未配置时，`afterResponse` hook 直接返回，不做刷新。
 7. **请求体重放**：重放应从原始 `init.body` 重新构造 `Request`，不依赖 `request.clone()`（clone 会 tee 底层流，对 body 已被消费的 SSE/上传请求会静默丢 body）。
-8. **refresh 本身不刷新**：`AuthApi.refresh` 不经 `afterResponse` hook；`/auth/refresh` 也在 §6.1 跳过列表中。
+8. **refresh 请求绕过 `afterResponse` hook**：`AuthApi.refresh` 直接走 `fetchFn`，不进入 `afterResponse` hook。
 
 `WeKnoraAuthError`：`Error` 子类，带可选 `code` 字段；refresh 失败时抛出，应用层据此跳转登录页。
 
@@ -417,28 +417,22 @@ export class WeKnoraSession {
 匹配规则：substring 匹配 `request.url`。`/auth/register` 覆盖 `/auth/register-by-invite`。
 
 ```
-/auth/auto-setup
-/auth/login
-/auth/register
-/auth/oidc/
-/auth/invitations/lookup
-/api/v1/embed/
-/auth/refresh
-/auth/logout
-```
-
-> **注意**：上表中除 `/auth/logout` 外均为公开端点。`/auth/logout` 是已认证但租户可选端点，列入跳过列表是为防止 logout 的 401 触发刷新循环。
-
-§4 要求所有 `AuthApi` 方法不进入自动刷新流程。因此除上表外，以下已认证端点也加入跳过列表：
-
-```
+/auth/auto-setup          # 公开
+/auth/login               # 公开
+/auth/register            # 公开，覆盖 register-by-invite
+/auth/oidc/               # 公开
+/auth/invitations/lookup  # 公开
+/api/v1/embed/            # 公开
+/auth/refresh             # 防递归刷新
+/auth/logout              # 防注销触发刷新循环
+# §4 扩展：AuthApi 方法本身用于鉴权状态管理或凭据变更，401 不应触发刷新+重放
 /auth/me
 /auth/switch-tenant
 /auth/validate
 /auth/change-password
 ```
 
-> **原因**：这些端点本身用于鉴权状态管理或凭据变更。若它们的 401 触发刷新 + 重放，会导致语义矛盾（如 `/auth/validate` 401 表示 token 已失效，但刷新后重放会掩盖该结果；`/auth/switch-tenant` 401 后刷新可能使 `tenant_id` 回退至 `last_active_tenant_id`，见 §3.2 注）。
+> **原因**：上表中除 `/auth/logout` 外的前 7 项均为公开端点。`/auth/logout` 是已认证但租户可选端点，列入跳过列表是为防止 logout 的 401 触发刷新循环。后 4 项是 §4 要求的扩展：这些端点的 401 若触发刷新 + 重放会导致语义矛盾（如 `/auth/validate` 401 表示 token 已失效，但刷新后重放会掩盖该结果；`/auth/switch-tenant` 401 后刷新可能使 `tenant_id` 回退至 `last_active_tenant_id`，见 §3.2 注）。
 
 ### 6.2 `login` / `logout` 状态管理
 
