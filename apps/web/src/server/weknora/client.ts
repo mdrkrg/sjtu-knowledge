@@ -8,6 +8,7 @@ import {
 } from "@sjtu-knowledge/weknora-sdk";
 import type {
   KnowledgeCatalog,
+  KnowledgeFileStatus,
   KnowledgeFileSummary,
   WorkspaceBootstrap,
   WorkspaceRecord,
@@ -21,6 +22,11 @@ export interface WeKnoraService {
   authMe(): Promise<CurrentUserData>;
   listKnowledgeCatalog(): Promise<KnowledgeCatalog>;
   listKnowledgeFiles(): Promise<KnowledgeFileSummary[]>;
+  uploadKnowledgeFile(knowledgeBaseId: string, file: File): Promise<KnowledgeFileStatus>;
+  getKnowledgeFileStatus(
+    knowledgeBaseId: string,
+    knowledgeId: string,
+  ): Promise<KnowledgeFileStatus>;
 }
 
 export type { WorkspaceBootstrap, WorkspaceRecord } from "@/shared/contracts";
@@ -52,8 +58,7 @@ class MemoryTokenStore implements TokenProvider {
 }
 
 let configuredManager: Promise<WeKnoraManager> | null = null;
-
-function toSummary(knowledge: Knowledge): KnowledgeFileSummary {
+export function toKnowledgeFileStatus(knowledge: Knowledge): KnowledgeFileStatus {
   return {
     id: knowledge.id,
     name: knowledge.title || knowledge.file_name || knowledge.id,
@@ -62,8 +67,25 @@ function toSummary(knowledge: Knowledge): KnowledgeFileSummary {
     knowledgeBaseId: knowledge.knowledge_base_id,
     parseStatus: knowledge.parse_status,
     enableStatus: knowledge.enable_status,
-    filePath: knowledge.file_path,
+    errorMessage: knowledge.error_message,
+    createdAt: knowledge.created_at,
+    updatedAt: knowledge.updated_at,
+    processedAt: knowledge.processed_at,
   };
+}
+
+function toSummary(knowledge: Knowledge): KnowledgeFileSummary {
+  return { ...toKnowledgeFileStatus(knowledge), filePath: knowledge.file_path };
+}
+
+async function requireWorkspaceKnowledgeBase(
+  knowledgeBaseId: string,
+  service: Pick<WeKnoraService, "client" | "workspaceId">,
+) {
+  const base = await service.client.knowledgeBases.get(knowledgeBaseId);
+  if (base.id !== knowledgeBaseId || base.tenant_id !== service.workspaceId)
+    throw new Error(`Knowledge base not found: ${knowledgeBaseId}`);
+  return base;
 }
 
 async function loadKnowledgeCatalog(
@@ -121,6 +143,31 @@ export function createService(
     listKnowledgeCatalog: () => loadKnowledgeCatalog(client, workspaceId),
     async listKnowledgeFiles(): Promise<KnowledgeFileSummary[]> {
       return (await loadKnowledgeCatalog(client, workspaceId)).files;
+    },
+    async uploadKnowledgeFile(knowledgeBaseId, file): Promise<KnowledgeFileStatus> {
+      await requireWorkspaceKnowledgeBase(knowledgeBaseId, { client, workspaceId });
+      const knowledge = await client.knowledge.upload(knowledgeBaseId, {
+        file,
+        fileName: file.name,
+      });
+      if (
+        knowledge.tenant_id !== workspaceId ||
+        knowledge.knowledge_base_id !== knowledgeBaseId ||
+        knowledge.type !== "file"
+      )
+        throw new Error("Invalid WeKnora upload ownership response");
+      return toKnowledgeFileStatus(knowledge);
+    },
+    async getKnowledgeFileStatus(knowledgeBaseId, knowledgeId): Promise<KnowledgeFileStatus> {
+      await requireWorkspaceKnowledgeBase(knowledgeBaseId, { client, workspaceId });
+      const knowledge = await client.knowledge.get(knowledgeId);
+      if (
+        knowledge.tenant_id !== workspaceId ||
+        knowledge.knowledge_base_id !== knowledgeBaseId ||
+        knowledge.type !== "file"
+      )
+        throw new Error(`Document not found: ${knowledgeId}`);
+      return toKnowledgeFileStatus(knowledge);
     },
   };
 }

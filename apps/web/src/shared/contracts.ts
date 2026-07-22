@@ -9,14 +9,27 @@ export interface DocumentResponse {
   name: string;
   sections: DocumentSection[];
 }
-export interface KnowledgeFileSummary {
+export type ParseStatus =
+  | "pending"
+  | "processing"
+  | "finalizing"
+  | "completed"
+  | "failed"
+  | "cancelled";
+export interface KnowledgeFileStatus {
   id: string;
+  knowledgeBaseId: string;
   name: string;
   fileType: string;
   sizeBytes: number;
-  knowledgeBaseId: string;
-  parseStatus: "pending" | "processing" | "finalizing" | "completed" | "failed" | "cancelled";
+  parseStatus: ParseStatus;
   enableStatus: string;
+  errorMessage: string;
+  createdAt: string;
+  updatedAt: string;
+  processedAt: string | null;
+}
+export interface KnowledgeFileSummary extends KnowledgeFileStatus {
   filePath: string;
 }
 export interface KnowledgeBaseSummary {

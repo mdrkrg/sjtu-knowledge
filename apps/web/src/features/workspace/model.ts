@@ -1,16 +1,14 @@
-import type { KnowledgeBaseSummary, WorkspaceUser } from "@/shared/contracts";
+import type { KnowledgeBaseSummary, ParseStatus, WorkspaceUser } from "@/shared/contracts";
 
 export type WorkspaceId = string;
 export type SessionId = string;
 export type MessageId = string;
 export type ReferenceId = string;
 export type FileId = string;
-export type UploadId = string;
 export type SidebarView = "files" | "sessions";
 export type RightPaneView = "evidence" | "board";
 export type WorkflowId = "blank" | "quiz" | "cheatsheet" | "crash-course";
 export type FileStatus = "ready" | "processing" | "failed" | "soft-deleted";
-export type UploadStatus = "processing" | "review" | "indexed";
 
 export interface EvidenceSpan {
   start: number;
@@ -53,22 +51,36 @@ export interface FileAsset {
   tags: string[];
   status: FileStatus;
   statusDetail: string;
+  parseStatus: ParseStatus;
+  enableStatus: string;
+  errorMessage: string;
+  createdAt: string;
+  updatedAt: string;
+  processedAt: string | null;
   knowledgeBaseId: string;
   backendDocumentId?: string;
   documentLoadStatus?: "loading" | "loaded" | "failed";
   document?: { sections: { id: string; heading: string; level: number; markdown: string }[] };
 }
 export interface UploadItem {
-  id: UploadId;
+  localId: string;
   workspaceId: WorkspaceId;
+  knowledgeBaseId: string;
   name: string;
   sizeBytes: number;
   mimeType: string;
-  status: UploadStatus;
-  progress: number;
-  metadata: { title: string; summary: string; tags: string[]; category: string; path: string };
+  uploadState: "uploading" | "uploaded" | "failed";
+  knowledgeId: string | null;
+  parseStatus: ParseStatus | null;
+  enableStatus: string | null;
+  errorMessage: string;
+  statusCheckError: string;
+  createdAt: string;
+  updatedAt: string;
+  processedAt: string | null;
+  pollStartedAt: number | null;
+  pollState: "idle" | "polling" | "paused";
 }
-export type UploadMetadataPatch = Partial<UploadItem["metadata"]>;
 export interface WorkspaceCard {
   id: string;
   workspaceId: WorkspaceId;

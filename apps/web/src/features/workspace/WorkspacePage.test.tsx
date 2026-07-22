@@ -68,6 +68,10 @@ const catalog = (id: string) => ({
       parseStatus: "completed",
       enableStatus: "enabled",
       filePath: id,
+      errorMessage: "",
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      processedAt: "2026-01-01T00:00:00Z",
     },
   ],
 });
@@ -144,6 +148,10 @@ describe("WorkspacePage", () => {
               parseStatus: "completed",
               enableStatus: "enabled",
               filePath: "",
+              errorMessage: "",
+              createdAt: "2026-01-01T00:00:00Z",
+              updatedAt: "2026-01-01T00:00:00Z",
+              processedAt: "2026-01-01T00:00:00Z",
             },
             {
               id: "beta-file",
@@ -154,6 +162,10 @@ describe("WorkspacePage", () => {
               parseStatus: "completed",
               enableStatus: "enabled",
               filePath: "",
+              errorMessage: "",
+              createdAt: "2026-01-01T00:00:00Z",
+              updatedAt: "2026-01-01T00:00:00Z",
+              processedAt: "2026-01-01T00:00:00Z",
             },
           ],
         });
@@ -201,6 +213,20 @@ describe("WorkspacePage", () => {
     await screen.findAllByText("Session one");
     expect(screen.queryByText("Alpha notes")).toBeNull();
     expect(screen.getByRole("button", { name: "新建 Session" })).toBeTruthy();
+  });
+  it("places a multiple-file upload control beside writable knowledge bases only", async () => {
+    vi.stubGlobal("fetch", mockFetch());
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("KB 1");
+    expect(screen.getByLabelText("上传到 KB 1")).toHaveProperty("multiple", true);
+    expect(screen.queryByLabelText("上传资料")).toBeNull();
+    fireEvent.change(screen.getByLabelText("工作区"), { target: { value: "2" } });
+    await screen.findByText("KB 2");
+    expect(screen.queryByLabelText("上传到 KB 2")).toBeNull();
   });
   it("switches isolated catalogs and makes unknown roles read-only", async () => {
     const fetchMock = mockFetch();

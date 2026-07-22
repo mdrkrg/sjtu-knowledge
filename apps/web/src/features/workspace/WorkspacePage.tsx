@@ -18,9 +18,6 @@ export function WorkspacePage() {
   const [evidenceOpen, setEvidenceOpen] = createSignal(false);
   const [documentRevision, setDocumentRevision] = createSignal(0);
   const [fileSearch, setFileSearch] = createSignal("");
-  const [uploadErrors, setUploadErrors] = createSignal<
-    { name: string; reason: "unsupported-type" | "duplicate" }[]
-  >([]);
   const [sessionAction, setSessionAction] = createSignal<{
     action: "rename" | "delete";
     id: string;
@@ -69,9 +66,7 @@ export function WorkspacePage() {
     <LibraryPanel
       controller={controller}
       fileSearch={fileSearch()}
-      uploadErrors={uploadErrors()}
       setFileSearch={setFileSearch}
-      setUploadErrors={setUploadErrors}
       onSessionManage={(action, id) => setSessionAction({ action, id })}
     />
   );

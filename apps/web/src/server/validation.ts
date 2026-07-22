@@ -1,3 +1,6 @@
+import { WeKnoraApiError } from "@sjtu-knowledge/weknora-sdk";
+import { isTimeoutError } from "ky";
+
 import { z } from "zod";
 
 const title = z.string().trim().min(1).max(80);
@@ -42,6 +45,22 @@ export function parseWorkspaceId(value: string): number {
   return Number(value);
 }
 export function errorResponse(error: unknown): Response {
+  if (error instanceof WeKnoraApiError) {
+    const status =
+      error.status === 408
+        ? 504
+        : [400, 403, 404, 409, 413].includes(error.status)
+          ? error.status
+          : 502;
+    return Response.json({ success: false, error: error.message }, { status });
+  }
+  if (isTimeoutError(error))
+    return Response.json(
+      { success: false, error: error instanceof Error ? error.message : "Gateway timeout" },
+      { status: 504 },
+    );
+  if (error instanceof Error && error.message === "Invalid WeKnora upload ownership response")
+    return Response.json({ success: false, error: error.message }, { status: 502 });
   const message = error instanceof Error ? error.message : "Internal server error";
   if (
     error instanceof ValidationError ||

@@ -1,8 +1,10 @@
+import { isHTTPError } from "ky";
 import { api, apiUrl } from "@/lib/http";
 import type {
   ChatRequest,
   DocumentResponse,
   KnowledgeCatalog,
+  KnowledgeFileStatus,
   SessionDetail,
   SessionSummary,
   StreamHandlers,
@@ -38,6 +40,63 @@ export function switchWorkspace(workspaceId: string): Promise<WorkspaceRecord> {
 
 const workspaceQuery = (workspaceId: string): string =>
   new URLSearchParams({ workspace_id: workspaceId }).toString();
+
+export class WorkspaceRequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "WorkspaceRequestError";
+  }
+}
+
+async function workspaceRequest<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request;
+  } catch (error) {
+    if (!isHTTPError(error)) throw error;
+    const body = (await error.response
+      .clone()
+      .json()
+      .catch(() => undefined)) as { error?: string } | undefined;
+    throw new WorkspaceRequestError(error.response.status, body?.error || error.message);
+  }
+}
+
+export function uploadKnowledgeFile(
+  workspaceId: string,
+  knowledgeBaseId: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<KnowledgeFileStatus> {
+  const body = new FormData();
+  body.append("file", file);
+  return workspaceRequest(
+    api
+      .post(
+        `api/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents?${workspaceQuery(workspaceId)}`,
+        { body, signal, timeout: false },
+      )
+      .json<KnowledgeFileStatus>(),
+  );
+}
+
+export function getKnowledgeFileStatus(
+  workspaceId: string,
+  knowledgeBaseId: string,
+  knowledgeId: string,
+  signal?: AbortSignal,
+): Promise<KnowledgeFileStatus> {
+  return workspaceRequest(
+    api
+      .get(
+        `api/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents/${encodeURIComponent(knowledgeId)}/status?${workspaceQuery(workspaceId)}`,
+        { signal },
+      )
+      .json<KnowledgeFileStatus>(),
+  );
+}
 
 export function listDocuments(workspaceId: string): Promise<KnowledgeCatalog> {
   return api.get(`api/documents?${workspaceQuery(workspaceId)}`).json<KnowledgeCatalog>();

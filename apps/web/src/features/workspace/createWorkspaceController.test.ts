@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { KnowledgeCatalog } from "@/shared/contracts";
 import { createWorkspaceController, type WorkspaceApiClient } from "./createWorkspaceController";
 
@@ -26,6 +26,10 @@ const catalog = (id: string) => ({
       parseStatus: "completed" as const,
       enableStatus: "enabled" as const,
       filePath: id,
+      errorMessage: "",
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      processedAt: "2026-01-01T00:00:00Z",
     },
   ],
 });
@@ -75,6 +79,12 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
     },
     reorderCards: async () => [],
     streamChat: async () => undefined,
+    uploadKnowledgeFile: async () => {
+      throw new Error("unused");
+    },
+    getKnowledgeFileStatus: async () => {
+      throw new Error("unused");
+    },
     ...overrides,
   };
 }
@@ -458,5 +468,73 @@ describe("workspace controller", () => {
         content: [{ type: "text", text: "Accepted request" }],
       },
     ]);
+  });
+});
+
+describe("knowledge-base uploads", () => {
+  const status = (id: string, parseStatus: "processing" | "completed" = "processing") => ({
+    id,
+    knowledgeBaseId: "kb-A",
+    name: `${id}.txt`,
+    fileType: "Text",
+    sizeBytes: 1,
+    parseStatus,
+    enableStatus: "disabled",
+    errorMessage: "",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+    processedAt: null,
+  });
+
+  it("starts every selected file concurrently and isolates upload errors", async () => {
+    const upload = vi.fn((_: string, __: string, file: File) =>
+      file.name === "bad.txt"
+        ? Promise.reject(new Error("conflict"))
+        : Promise.resolve(status("doc-good")),
+    );
+    const controller = await loadedController({
+      uploadKnowledgeFile: upload,
+      getKnowledgeFileStatus: async () => status("doc-good", "completed"),
+    });
+    await controller.uploadFiles("kb-A", [
+      new File(["bad"], "bad.txt"),
+      new File(["ok"], "ok.txt"),
+    ]);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(controller.activeWorkspace()?.uploads).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "bad.txt",
+          uploadState: "failed",
+          errorMessage: "conflict",
+        }),
+        expect.objectContaining({
+          name: "ok.txt",
+          uploadState: "uploaded",
+          knowledgeId: "doc-good",
+        }),
+      ]),
+    );
+    controller.dispose();
+  });
+  it("waits two seconds between status checks and stops at a terminal status", async () => {
+    vi.useFakeTimers();
+    try {
+      const getStatus = vi.fn(async () => status("doc-poll", "completed"));
+      const controller = await loadedController({
+        uploadKnowledgeFile: async () => status("doc-poll"),
+        getKnowledgeFileStatus: getStatus,
+      });
+      await controller.uploadFiles("kb-A", [new File(["poll"], "poll.txt")]);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(getStatus).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(getStatus).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getStatus).toHaveBeenCalledTimes(1);
+      controller.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

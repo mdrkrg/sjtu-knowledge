@@ -1,5 +1,12 @@
+import { WeKnoraApiError } from "@sjtu-knowledge/weknora-sdk";
+import { TimeoutError } from "ky";
 import { describe, expect, it } from "vitest";
-import { createSessionSchema, parseWorkspaceId, switchWorkspaceSchema } from "./validation";
+import {
+  createSessionSchema,
+  errorResponse,
+  parseWorkspaceId,
+  switchWorkspaceSchema,
+} from "./validation";
 
 describe("workspace ID validation", () => {
   it("accepts canonical positive safe-integer text", () => {
@@ -26,5 +33,26 @@ describe("workspace ID validation", () => {
     for (const workspace_id of [0, -1, 1.1, Number.MAX_SAFE_INTEGER + 1, "1"]) {
       expect(switchWorkspaceSchema.safeParse({ workspace_id }).success).toBe(false);
     }
+  });
+});
+
+describe("WeKnora error mapping", () => {
+  it.each([
+    [400, 400],
+    [403, 403],
+    [404, 404],
+    [409, 409],
+    [413, 413],
+    [408, 504],
+    [422, 502],
+    [500, 502],
+  ])("maps upstream status %i to %i", async (upstream, expected) => {
+    const response = errorResponse(new WeKnoraApiError("upstream", upstream));
+    expect(response.status).toBe(expected);
+    await expect(response.json()).resolves.toEqual({ success: false, error: "upstream" });
+  });
+
+  it("maps Ky timeouts to a gateway timeout", () => {
+    expect(errorResponse(new TimeoutError(new Request("https://weknora.test"))).status).toBe(504);
   });
 });

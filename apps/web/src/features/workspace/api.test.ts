@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchDocument, listSessions, streamChat } from "./api";
+import {
+  fetchDocument,
+  getKnowledgeFileStatus,
+  listSessions,
+  streamChat,
+  uploadKnowledgeFile,
+} from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -112,5 +118,26 @@ describe("workspace API", () => {
       },
     );
     expect(events).toEqual(["complete"]);
+  });
+
+  it("uploads an original File as multipart without the default timeout", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "doc" })));
+    vi.stubGlobal("fetch", fetchMock);
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    await uploadKnowledgeFile("10001", "kb/a", file);
+    const request = (fetchMock.mock.calls as unknown as [Request][])[0]?.[0];
+    expect(request?.url).toContain("/api/knowledge-bases/kb%2Fa/documents?workspace_id=10001");
+    expect(request?.method).toBe("POST");
+    expect(request?.headers.get("content-type")).toContain("multipart/form-data");
+  });
+
+  it("checks an encoded knowledge status route", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "doc" })));
+    vi.stubGlobal("fetch", fetchMock);
+    await getKnowledgeFileStatus("10001", "kb/a", "doc/a");
+    const request = (fetchMock.mock.calls as unknown as [Request][])[0]?.[0];
+    expect(request?.url).toContain(
+      "/api/knowledge-bases/kb%2Fa/documents/doc%2Fa/status?workspace_id=10001",
+    );
   });
 });

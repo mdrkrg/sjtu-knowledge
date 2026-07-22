@@ -1,6 +1,11 @@
 import { createMemo } from "solid-js";
 import { createStore } from "solid-js/store";
-import type { KnowledgeCatalog, WorkspaceBootstrap, WorkspaceRecord } from "@/shared/contracts";
+import type {
+  KnowledgeCatalog,
+  KnowledgeFileStatus,
+  WorkspaceBootstrap,
+  WorkspaceRecord,
+} from "@/shared/contracts";
 import type {
   DocumentResponse,
   SessionDetail,
@@ -9,14 +14,14 @@ import type {
   WorkspaceCard as WorkspaceCardContract,
 } from "./api";
 import * as backend from "./api";
+import { WorkspaceRequestError } from "./api";
 import type {
   FileId,
   RightPaneView,
   Session,
   SessionId,
   SidebarView,
-  UploadId,
-  UploadMetadataPatch,
+  UploadItem,
   WorkflowId,
   Workspace,
   WorkspaceId,
@@ -47,6 +52,18 @@ export interface WorkspaceApiClient {
     handlers: StreamHandlers,
     signal?: AbortSignal,
   ): Promise<void>;
+  uploadKnowledgeFile(
+    workspaceId: string,
+    knowledgeBaseId: string,
+    file: File,
+    signal?: AbortSignal,
+  ): Promise<KnowledgeFileStatus>;
+  getKnowledgeFileStatus(
+    workspaceId: string,
+    knowledgeBaseId: string,
+    knowledgeId: string,
+    signal?: AbortSignal,
+  ): Promise<KnowledgeFileStatus>;
 }
 export interface WorkspaceController {
   readonly state: WorkspaceState;
@@ -75,14 +92,9 @@ export interface WorkspaceController {
   sendMessage(): Promise<boolean>;
   activateReference(messageId: string, referenceId: string): boolean;
   clearActiveReference(): void;
-  addUploads(files: readonly File[]): {
-    accepted: UploadId[];
-    rejected: { name: string; reason: "unsupported-type" | "duplicate" }[];
-  };
-  removeUpload(id: UploadId): boolean;
-  updateUploadMetadata(id: UploadId, patch: UploadMetadataPatch): boolean;
-  approveUpload(id: UploadId): FileId | null;
-  retryFile(fileId: FileId): boolean;
+  uploadFiles(knowledgeBaseId: string, files: readonly File[]): Promise<void>;
+  retryUploadStatus(localId: string): Promise<boolean>;
+  removeUpload(localId: string): boolean;
   syncWorkspace(): boolean;
   canManageWorkspace(): boolean;
   canWriteWorkspace(): boolean;
@@ -133,6 +145,49 @@ export function createWorkspaceController(
   let streamingMessageSequence = 0;
   let workspaceLoadGeneration = 0;
   const index = (id: string) => state.workspaces.findIndex((workspace) => workspace.id === id);
+  let disposed = false;
+  const uploadResources = new Map<
+    string,
+    {
+      workspaceId: string;
+      generation: number;
+      uploadController?: AbortController;
+      pollController?: AbortController;
+      timer?: ReturnType<typeof setTimeout>;
+    }
+  >();
+  const isTerminal = (status: UploadItem["parseStatus"]) =>
+    status === "completed" || status === "failed" || status === "cancelled";
+  const cancelUpload = (localId: string) => {
+    const resource = uploadResources.get(localId);
+    if (!resource) return;
+    resource.uploadController?.abort();
+    resource.pollController?.abort();
+    clearTimeout(resource.timer);
+    uploadResources.delete(localId);
+  };
+  const cancelWorkspaceUploads = (workspaceId: string) => {
+    for (const [localId, resource] of uploadResources)
+      if (resource.workspaceId === workspaceId) {
+        cancelUpload(localId);
+        const wi = index(workspaceId);
+        const upload = state.workspaces[wi]?.uploads.find((item) => item.localId === localId);
+        if (!upload) continue;
+        setState("workspaces", wi, "uploads", (items) =>
+          items.map((item) =>
+            item.localId !== localId
+              ? item
+              : item.knowledgeId
+                ? {
+                    ...item,
+                    pollState: isTerminal(item.parseStatus) ? "idle" : "paused",
+                    statusCheckError: isTerminal(item.parseStatus) ? "" : "状态检查已暂停",
+                  }
+                : { ...item, uploadState: "failed", errorMessage: "上传已取消" },
+          ),
+        );
+      }
+  };
   const activeWorkspace = createMemo(() =>
     state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId),
   );
@@ -142,6 +197,80 @@ export function createWorkspaceController(
     ),
   );
   const canWrite = () => ["owner", "editor"].includes(activeWorkspace()?.role ?? "");
+  const patchUpload = (workspaceId: string, localId: string, patch: Partial<UploadItem>) => {
+    const wi = index(workspaceId);
+    if (wi >= 0)
+      setState("workspaces", wi, "uploads", (items) =>
+        items.map((item) => (item.localId === localId ? { ...item, ...patch } : item)),
+      );
+  };
+  const currentUpload = (workspaceId: string, localId: string) =>
+    state.workspaces[index(workspaceId)]?.uploads.find((item) => item.localId === localId);
+  const applyKnowledgeStatus = (
+    workspaceId: string,
+    localId: string,
+    status: KnowledgeFileStatus,
+  ) =>
+    patchUpload(workspaceId, localId, {
+      parseStatus: status.parseStatus,
+      enableStatus: status.enableStatus,
+      errorMessage: status.errorMessage,
+      statusCheckError: "",
+      createdAt: status.createdAt,
+      updatedAt: status.updatedAt,
+      processedAt: status.processedAt,
+    });
+  const schedulePoll = (workspaceId: string, localId: string) => {
+    const resource = uploadResources.get(localId);
+    const upload = currentUpload(workspaceId, localId);
+    if (!resource || !upload?.knowledgeId || isTerminal(upload.parseStatus)) return;
+    if (upload.pollStartedAt === null || Date.now() - upload.pollStartedAt >= 600_000) {
+      patchUpload(workspaceId, localId, { pollState: "paused" });
+      clearTimeout(resource.timer);
+      return;
+    }
+    resource.timer = setTimeout(async () => {
+      const current = currentUpload(workspaceId, localId);
+      if (!current?.knowledgeId || disposed || !isCurrentLoad(workspaceId, resource.generation))
+        return;
+      resource.pollController = new AbortController();
+      try {
+        const status = await client.getKnowledgeFileStatus(
+          workspaceId,
+          current.knowledgeBaseId,
+          current.knowledgeId,
+          resource.pollController.signal,
+        );
+        if (
+          !isCurrentLoad(workspaceId, resource.generation) ||
+          !currentUpload(workspaceId, localId)
+        )
+          return;
+        applyKnowledgeStatus(workspaceId, localId, status);
+        if (isTerminal(status.parseStatus)) {
+          patchUpload(workspaceId, localId, { pollState: "idle" });
+          clearTimeout(resource.timer);
+        } else schedulePoll(workspaceId, localId);
+      } catch (error) {
+        if (
+          !isCurrentLoad(workspaceId, resource.generation) ||
+          !currentUpload(workspaceId, localId)
+        )
+          return;
+        patchUpload(workspaceId, localId, {
+          pollState: "paused",
+          statusCheckError:
+            error instanceof WorkspaceRequestError && error.status === 404
+              ? "资源不可用"
+              : error instanceof Error
+                ? error.message
+                : "状态检查失败",
+        });
+      } finally {
+        resource.pollController = undefined;
+      }
+    }, 2_000);
+  };
   const mapMessage = (workspaceId: string, message: SessionDetail["messages"][number]) => ({
     id: message.id,
     role: message.role,
@@ -212,11 +341,30 @@ export function createWorkspaceController(
               : file.parseStatus === "failed" || file.parseStatus === "cancelled"
                 ? ("failed" as const)
                 : ("processing" as const),
-          statusDetail: `${file.parseStatus} · ${file.enableStatus}`,
+          statusDetail: `${
+            {
+              pending: "待解析",
+              processing: "解析中",
+              finalizing: "解析收尾中",
+              completed: "解析完成",
+              failed: "解析失败",
+              cancelled: "解析已取消",
+            }[file.parseStatus]
+          } · ${file.enableStatus === "enabled" ? "已启用" : "未启用"}`,
           knowledgeBaseId: file.knowledgeBaseId,
+          parseStatus: file.parseStatus,
+          enableStatus: file.enableStatus,
+          errorMessage: file.errorMessage,
+          createdAt: file.createdAt,
+          updatedAt: file.updatedAt,
+          processedAt: file.processedAt,
         }));
       setState("workspaces", wi, "knowledgeBases", catalog.knowledgeBases);
       setState("workspaces", wi, "files", files);
+      const knowledgeIds = new Set(files.map((file) => file.id));
+      setState("workspaces", wi, "uploads", (items) =>
+        items.filter((item) => !item.knowledgeId || !knowledgeIds.has(item.knowledgeId)),
+      );
       setState("workspaces", wi, "fileStatus", "idle");
       return true;
     } catch (error) {
@@ -345,6 +493,10 @@ export function createWorkspaceController(
     async selectWorkspace(id) {
       if (id === state.activeWorkspaceId || state.workspaceStatus === "switching" || index(id) < 0)
         return false;
+      if (state.activeWorkspaceId) {
+        cancelWorkspaceUploads(state.activeWorkspaceId);
+        workspaceLoadGeneration += 1;
+      }
       setState("workspaceStatus", "switching");
       setState("workspaceError", null);
       try {
@@ -686,18 +838,159 @@ export function createWorkspaceController(
       return true;
     },
     clearActiveReference: () => setState("activeReference", null),
-    addUploads: (files) => ({
-      accepted: [],
-      rejected: files.map((file) => ({ name: file.name, reason: "unsupported-type" as const })),
-    }),
-    removeUpload: () => false,
-    updateUploadMetadata: () => false,
-    approveUpload: () => null,
-    retryFile: () => false,
+    async uploadFiles(knowledgeBaseId, files) {
+      const workspace = activeWorkspace();
+      if (
+        disposed ||
+        !workspace ||
+        !canWrite() ||
+        files.length === 0 ||
+        !workspace.knowledgeBases.some((base) => base.id === knowledgeBaseId)
+      )
+        return;
+      const workspaceId = workspace.id;
+      const generation = workspaceLoadGeneration;
+      const uploads = files.map<UploadItem>((file) => ({
+        localId: crypto.randomUUID(),
+        workspaceId,
+        knowledgeBaseId,
+        name: file.name,
+        sizeBytes: file.size,
+        mimeType: file.type,
+        uploadState: "uploading",
+        knowledgeId: null,
+        parseStatus: null,
+        enableStatus: null,
+        errorMessage: "",
+        statusCheckError: "",
+        createdAt: "",
+        updatedAt: "",
+        processedAt: null,
+        pollStartedAt: null,
+        pollState: "idle",
+      }));
+      const wi = index(workspaceId);
+      setState("workspaces", wi, "uploads", (items) => [...items, ...uploads]);
+      await Promise.all(
+        uploads.map(async (upload, position) => {
+          const file = files[position];
+          if (!file) return;
+          const controller = new AbortController();
+          uploadResources.set(upload.localId, {
+            workspaceId,
+            generation,
+            uploadController: controller,
+          });
+          try {
+            const status = await client.uploadKnowledgeFile(
+              workspaceId,
+              knowledgeBaseId,
+              file,
+              controller.signal,
+            );
+            const current = currentUpload(workspaceId, upload.localId);
+            if (
+              disposed ||
+              !isCurrentLoad(workspaceId, generation) ||
+              !current ||
+              current.knowledgeBaseId !== knowledgeBaseId
+            )
+              return;
+            patchUpload(workspaceId, upload.localId, {
+              uploadState: "uploaded",
+              knowledgeId: status.id,
+              statusCheckError: "",
+              pollState: isTerminal(status.parseStatus) ? "idle" : "polling",
+              pollStartedAt: isTerminal(status.parseStatus) ? null : Date.now(),
+            });
+            applyKnowledgeStatus(workspaceId, upload.localId, status);
+            if (!isTerminal(status.parseStatus)) schedulePoll(workspaceId, upload.localId);
+          } catch (error) {
+            if (
+              !isCurrentLoad(workspaceId, generation) ||
+              !currentUpload(workspaceId, upload.localId)
+            )
+              return;
+            patchUpload(workspaceId, upload.localId, {
+              uploadState: "failed",
+              errorMessage: error instanceof Error ? error.message : "上传失败",
+            });
+          } finally {
+            const resource = uploadResources.get(upload.localId);
+            if (resource) resource.uploadController = undefined;
+          }
+        }),
+      );
+    },
+    async retryUploadStatus(localId) {
+      const workspace = activeWorkspace();
+      const upload = workspace?.uploads.find((item) => item.localId === localId);
+      if (!workspace || !upload?.knowledgeId || uploadResources.get(localId)?.pollController)
+        return false;
+      const resource = uploadResources.get(localId) ?? {
+        workspaceId: workspace.id,
+        generation: workspaceLoadGeneration,
+      };
+      clearTimeout(resource.timer);
+      resource.pollController = new AbortController();
+      uploadResources.set(localId, resource);
+      try {
+        const status = await client.getKnowledgeFileStatus(
+          workspace.id,
+          upload.knowledgeBaseId,
+          upload.knowledgeId,
+          resource.pollController.signal,
+        );
+        if (
+          !isCurrentLoad(workspace.id, resource.generation) ||
+          !currentUpload(workspace.id, localId)
+        )
+          return false;
+        applyKnowledgeStatus(workspace.id, localId, status);
+        if (isTerminal(status.parseStatus))
+          patchUpload(workspace.id, localId, { pollState: "idle" });
+        else {
+          patchUpload(workspace.id, localId, {
+            pollState: "polling",
+            pollStartedAt: Date.now(),
+            statusCheckError: "",
+          });
+          schedulePoll(workspace.id, localId);
+        }
+        return true;
+      } catch (error) {
+        patchUpload(workspace.id, localId, {
+          pollState: "paused",
+          statusCheckError:
+            error instanceof WorkspaceRequestError && error.status === 404
+              ? "资源不可用"
+              : error instanceof Error
+                ? error.message
+                : "状态检查失败",
+        });
+        return false;
+      } finally {
+        resource.pollController = undefined;
+      }
+    },
+    removeUpload(localId) {
+      const workspace = activeWorkspace();
+      if (!workspace?.uploads.some((item) => item.localId === localId)) return false;
+      cancelUpload(localId);
+      setState("workspaces", index(workspace.id), "uploads", (items) =>
+        items.filter((item) => item.localId !== localId),
+      );
+      return true;
+    },
     syncWorkspace: () => false,
     canManageWorkspace: () => activeWorkspace()?.role === "owner",
     canWriteWorkspace: canWrite,
-    dispose: () => requests.clear(),
+    dispose: () => {
+      disposed = true;
+      workspaceLoadGeneration += 1;
+      for (const localId of uploadResources.keys()) cancelUpload(localId);
+      requests.clear();
+    },
   };
   return controller;
 }

@@ -9,19 +9,17 @@ import {
   ListChecks,
   MoreHorizontal,
   Plus,
+  Trash2,
   Zap,
 } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
-import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
-import type { FileAsset, Workspace } from "../model";
+import type { FileAsset, UploadItem, Workspace } from "../model";
 
 interface Props {
   controller: WorkspaceController;
   fileSearch: string;
-  uploadErrors: { name: string; reason: "unsupported-type" | "duplicate" }[];
   setFileSearch(value: string): void;
-  setUploadErrors(errors: { name: string; reason: "unsupported-type" | "duplicate" }[]): void;
   onSessionManage(action: "rename" | "delete", id: string): void;
 }
 
@@ -58,7 +56,6 @@ function Metadata(props: { workspace: Workspace }) {
 }
 
 export function LibraryPanel(props: Props) {
-  const [uploadOpen, setUploadOpen] = createSignal(false);
   const [expandedKnowledgeBases, setExpandedKnowledgeBases] = createSignal<ReadonlySet<string>>(
     new Set(),
   );
@@ -66,18 +63,23 @@ export function LibraryPanel(props: Props) {
   const normalizedSearch = () => props.fileSearch.trim().toLowerCase();
   const groups = () => {
     const query = normalizedSearch();
-    const files = workspace()?.files ?? [];
-    return (workspace()?.knowledgeBases ?? [])
+    const workspaceValue = workspace();
+    return (workspaceValue?.knowledgeBases ?? [])
       .map((knowledgeBase) => ({
         knowledgeBase,
-        files: files.filter(
+        files: (workspaceValue?.files ?? []).filter(
           (file) =>
             file.knowledgeBaseId === knowledgeBase.id &&
             (!query ||
               [file.name, file.kind, ...file.tags].join(" ").toLowerCase().includes(query)),
         ),
+        uploads: (workspaceValue?.uploads ?? []).filter(
+          (upload) =>
+            upload.knowledgeBaseId === knowledgeBase.id &&
+            (!query || [upload.name, upload.mimeType].join(" ").toLowerCase().includes(query)),
+        ),
       }))
-      .filter((group) => !query || group.files.length);
+      .filter((group) => !query || group.files.length || group.uploads.length);
   };
   const toggleKnowledgeBase = (id: string) =>
     setExpandedKnowledgeBases((expanded) => {
@@ -104,21 +106,60 @@ export function LibraryPanel(props: Props) {
     </article>
   );
 
+  const parseStatusLabel = (status: NonNullable<UploadItem["parseStatus"]>) =>
+    ({
+      pending: "待解析",
+      processing: "解析中",
+      finalizing: "解析收尾中",
+      completed: "解析完成",
+      failed: "解析失败",
+      cancelled: "解析已取消",
+    })[status];
+  const uploadRow = (upload: UploadItem) => (
+    <article class="workspace-row workspace-upload-row" aria-live="polite">
+      <FileText size={16} />
+      <div class="min-w-0 flex-1">
+        <p class="workspace-file-name font-medium">{upload.name}</p>
+        <p class="mt-1 text-xs text-slate-500">
+          {upload.uploadState === "uploading"
+            ? "上传中"
+            : upload.uploadState === "failed"
+              ? "上传失败"
+              : upload.parseStatus
+                ? `${parseStatusLabel(upload.parseStatus)} · ${upload.enableStatus === "enabled" ? "已启用" : "未启用"}`
+                : "上传完成"}
+        </p>
+        <Show when={upload.errorMessage}>
+          <p class="workspace-upload-error">{upload.errorMessage}</p>
+        </Show>
+        <Show when={upload.statusCheckError}>
+          <p class="workspace-upload-error">状态检查失败：{upload.statusCheckError}</p>
+        </Show>
+      </div>
+      <Show when={upload.pollState === "paused" && upload.knowledgeId}>
+        <button
+          class="workspace-upload-action"
+          type="button"
+          onClick={() => void props.controller.retryUploadStatus(upload.localId)}
+        >
+          重新检查
+        </button>
+      </Show>
+      <button
+        class="workspace-upload-action"
+        type="button"
+        aria-label={`移除 ${upload.name}`}
+        onClick={() => props.controller.removeUpload(upload.localId)}
+      >
+        <Trash2 size={14} />
+      </button>
+    </article>
+  );
   return (
     <aside class="workspace-card min-h-0 flex flex-col">
       <header class="workspace-library-header">
         <div class="workspace-panel-title">
           <h2>左侧工作区</h2>
-          <Show when={props.controller.canWriteWorkspace()}>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label="上传资料"
-              onClick={() => setUploadOpen(!uploadOpen())}
-            >
-              <FileUp size={16} />
-            </Button>
-          </Show>
         </div>
         <label class="mt-3 block text-xs font-medium" for="workspace-select">
           工作区
@@ -160,9 +201,6 @@ export function LibraryPanel(props: Props) {
           </p>
         </Show>
       </header>
-      <Show when={uploadOpen()}>
-        <p class="workspace-empty">上传功能尚未接入 WeKnora 工作区。</p>
-      </Show>
       <Tabs.Root
         value={props.controller.state.sidebarView}
         onValueChange={(details) =>
@@ -202,33 +240,56 @@ export function LibraryPanel(props: Props) {
                 <For each={groups()}>
                   {(group) => (
                     <section class="workspace-knowledge-base">
-                      <button
-                        class="workspace-knowledge-base-header"
-                        type="button"
-                        disabled={Boolean(normalizedSearch())}
-                        aria-expanded={expanded(group.knowledgeBase.id)}
-                        onClick={() => toggleKnowledgeBase(group.knowledgeBase.id)}
-                      >
-                        <Show
-                          when={expanded(group.knowledgeBase.id)}
-                          fallback={<ChevronRight size={16} />}
+                      <div class="workspace-knowledge-base-title">
+                        <button
+                          class="workspace-knowledge-base-header"
+                          type="button"
+                          disabled={Boolean(normalizedSearch())}
+                          aria-expanded={expanded(group.knowledgeBase.id)}
+                          onClick={() => toggleKnowledgeBase(group.knowledgeBase.id)}
                         >
-                          <ChevronDown size={16} />
+                          <Show
+                            when={expanded(group.knowledgeBase.id)}
+                            fallback={<ChevronRight size={16} />}
+                          >
+                            <ChevronDown size={16} />
+                          </Show>
+                          <Folder size={16} />
+                          <span class="workspace-knowledge-base-name">
+                            {group.knowledgeBase.name}
+                          </span>
+                        </button>
+                        <Show when={props.controller.canWriteWorkspace()}>
+                          <label class="workspace-kb-upload">
+                            <span class="sr-only">上传到 {group.knowledgeBase.name}</span>
+                            <FileUp size={16} />
+                            <input
+                              type="file"
+                              multiple
+                              aria-label={`上传到 ${group.knowledgeBase.name}`}
+                              onChange={(event) => {
+                                const files = Array.from(event.currentTarget.files ?? []);
+                                if (!files.length) return;
+                                setExpandedKnowledgeBases(
+                                  (expanded) => new Set([...expanded, group.knowledgeBase.id]),
+                                );
+                                void props.controller.uploadFiles(group.knowledgeBase.id, files);
+                                event.currentTarget.value = "";
+                              }}
+                            />
+                          </label>
                         </Show>
-                        <Folder size={16} />
-                        <span class="workspace-knowledge-base-name">
-                          {group.knowledgeBase.name}
-                        </span>
-                      </button>
+                      </div>
                       <Show when={expanded(group.knowledgeBase.id)}>
                         <div class="workspace-knowledge-base-content">
                           <Show
-                            when={group.files.length}
+                            when={group.files.length || group.uploads.length}
                             fallback={
                               <p class="workspace-knowledge-base-empty">该知识库暂无文件</p>
                             }
                           >
                             <For each={group.files}>{fileRow}</For>
+                            <For each={group.uploads}>{uploadRow}</For>
                           </Show>
                         </div>
                       </Show>
