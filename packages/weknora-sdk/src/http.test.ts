@@ -100,6 +100,29 @@ describe("HttpClient", () => {
       });
     });
 
+    it("maps WeKnora's nested error envelope", async () => {
+      const details = { field: "knowledge_base_ids", reason: "scope is required" };
+      const { client } = mockHttp(() =>
+        json(
+          {
+            success: false,
+            error: { code: 1000, message: "invalid retrieval scope", details },
+          },
+          { status: 400 },
+        ),
+      );
+
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
+
+      expect(err).toBeInstanceOf(WeKnoraApiError);
+      expect(err).toMatchObject({
+        status: 400,
+        code: 1000,
+        message: "invalid retrieval scope",
+        details,
+      });
+    });
+
     it("throws WeKnoraApiError on a success:false envelope with 200 OK", async () => {
       const { client } = mockHttp(() =>
         json({ success: false, code: "validation", message: "invalid field" }, { status: 200 }),
@@ -281,6 +304,30 @@ describe("HttpClient", () => {
       expect(err).toMatchObject({ status: 404, code: "not_found", message: "missing file" });
     });
 
+    it("maps nested errors for raw response requests", async () => {
+      const { client } = mockHttp(() =>
+        json(
+          {
+            success: false,
+            error: { code: 1001, message: "authentication required", details: null },
+          },
+          { status: 401 },
+        ),
+      );
+
+      const err = await client
+        .response("downloads/1")
+        .catch((caught: unknown) => caught as WeKnoraApiError);
+
+      expect(err).toBeInstanceOf(WeKnoraApiError);
+      expect(err).toMatchObject({
+        status: 401,
+        code: 1001,
+        message: "authentication required",
+        details: null,
+      });
+    });
+
     it("throws WeKnoraApiError on non-OK with non-JSON body", async () => {
       const { client } = mockHttp(() => text("Not Found", { status: 404 }));
 
@@ -339,6 +386,13 @@ describe("HttpClient", () => {
       const error = new WeKnoraApiError("missing", 422, "validation", details);
 
       expect(error.details).toEqual(details);
+    });
+
+    it("accepts numeric platform error codes", () => {
+      const error = new WeKnoraApiError("invalid", 400, 1000, null);
+
+      expect(error.code).toBe(1000);
+      expect(error.details).toBeNull();
     });
 
     it("allows undefined code and details", () => {

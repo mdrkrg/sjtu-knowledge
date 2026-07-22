@@ -32,12 +32,18 @@ export interface RequestOptions {
   headers?: HeadersInit;
 }
 
+interface ApiErrorPayload {
+  code?: string | number;
+  message?: string;
+  details?: unknown;
+}
+
 interface ApiEnvelope<T> {
   success: boolean;
   data?: T;
   message?: string;
-  error?: string;
-  code?: string;
+  error?: string | ApiErrorPayload;
+  code?: string | number;
 }
 
 function isEnvelope(value: unknown): value is ApiEnvelope<unknown> {
@@ -48,19 +54,42 @@ function isEnvelope(value: unknown): value is ApiEnvelope<unknown> {
   );
 }
 
+function isApiErrorPayload(value: unknown): value is ApiErrorPayload {
+  return typeof value === "object" && value !== null;
+}
+
 /** Error returned for a failed HTTP response or a WeKnora `success: false` envelope. */
 export class WeKnoraApiError extends Error {
   readonly status: number;
-  readonly code?: string;
+  readonly code?: string | number;
   readonly details?: unknown;
 
-  constructor(message: string, status: number, code?: string, details?: unknown) {
+  constructor(message: string, status: number, code?: string | number, details?: unknown) {
     super(message);
     this.name = "WeKnoraApiError";
     this.status = status;
     this.code = code;
     this.details = details;
   }
+}
+
+function createApiError(
+  envelope: ApiEnvelope<unknown>,
+  response: Response,
+  body: unknown,
+): WeKnoraApiError {
+  const structuredError = isApiErrorPayload(envelope.error) ? envelope.error : undefined;
+  const message =
+    structuredError?.message ??
+    (typeof envelope.error === "string" ? envelope.error : undefined) ??
+    envelope.message ??
+    response.statusText;
+  return new WeKnoraApiError(
+    message || "WeKnora request failed",
+    response.status,
+    structuredError?.code ?? envelope.code,
+    structuredError ? structuredError.details : body,
+  );
 }
 
 function createPrefixUrl(baseUrl: string, apiPrefix: string): string {
@@ -143,12 +172,7 @@ export class HttpClient {
     const body = await this.parseBody(response);
     if (!response.ok || (isEnvelope(body) && body.success === false)) {
       const envelope: ApiEnvelope<unknown> = isEnvelope(body) ? body : { success: false };
-      throw new WeKnoraApiError(
-        envelope.error ?? envelope.message ?? response.statusText ?? "WeKnora request failed",
-        response.status,
-        envelope.code,
-        body,
-      );
+      throw createApiError(envelope, response, body);
     }
     if (isEnvelope(body)) return body as ApiEnvelope<T>;
     return { success: true, data: body as T };
@@ -157,12 +181,7 @@ export class HttpClient {
   private async throwResponseError(response: Response): Promise<never> {
     const body = await this.parseBody(response);
     const envelope: ApiEnvelope<unknown> = isEnvelope(body) ? body : { success: false };
-    throw new WeKnoraApiError(
-      envelope.error ?? envelope.message ?? response.statusText ?? "WeKnora request failed",
-      response.status,
-      envelope.code,
-      body,
-    );
+    throw createApiError(envelope, response, body);
   }
 
   private async parseBody(response: Response): Promise<unknown> {

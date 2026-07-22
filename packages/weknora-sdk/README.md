@@ -5,6 +5,7 @@
 - Workspace（后端 Tenant）认证上下文
 - Shared Space（后端 Organization）管理与资源共享
 - 知识搜索
+- 查询理解与查询扩展增强检索
 - 知识库管理
 - 文件、标签和 Chunk 管理
 
@@ -137,6 +138,7 @@ await sharedSpaceClient.sharedSpaces.updateKnowledgeBasePermission("kb-id", shar
 | --- | --- |
 | `search.hybrid` | 支持文档、标签、跨库范围和阈值的混合检索 |
 | `search.knowledge` | 简化知识检索 |
+| `search.retrieve` | 带查询理解、查询扩展、Rerank 和 MMR 的增强检索 |
 
 ### 混合检索
 
@@ -165,8 +167,47 @@ const results = await client.search.knowledge({
 });
 ```
 
-普通混合检索不提供请求级查询扩展或 Rerank 开关。这些能力需要通过 Agent 配置和
-`agent-chat` 使用。
+### 增强检索
+
+`search.retrieve` 执行与无状态聊天相同的完整检索管线，但不调用 LLM 生成答案。调用方可以使用返回的意图、改写查询和 Chunk 自行组织 prompt 与引用：
+
+```ts
+const retrieval = await client.search.retrieve({
+  query: "这个登录问题怎么修？",
+  knowledge_base_ids: ["kb-1", "kb-2"],
+  knowledge_ids: ["knowledge-1"],
+  mentioned_items: [
+    {
+      id: "tag-1",
+      type: "tag",
+      kb_id: "kb-1",
+      name: "故障排查",
+    },
+  ],
+  enable_query_understand: true,
+  enable_query_expansion: true,
+  history: [
+    { role: "user", content: "登录功能在哪里？" },
+    { role: "assistant", content: "在统一身份认证页面。" },
+  ],
+});
+
+console.log(retrieval.rewrite_query, retrieval.intent, retrieval.results);
+```
+
+必须至少提供一个 `knowledge_base_id`、`knowledge_base_ids`、`knowledge_ids`，或包含有效 `id` 和 `kb_id` 的 Tag mention。裸 `tag_ids` 不能单独构成检索范围；`history` 最多 100 条且 role 只能是 `user` 或 `assistant`。
+
+`enable_query_understand` 和 `enable_query_expansion` 未传时均由服务端按 `true` 处理。无需检索的意图（例如 `greeting`）会正常返回改写信息和空 `results`。
+
+服务端完整管线的超时上限为 120 秒，而 SDK 默认请求超时为 30 秒。需要容纳慢模型或大范围检索时，应在构造客户端时显式提高超时，例如：
+
+```ts
+const client = new WeKnoraClient({
+  baseUrl: "https://weknora.example.com",
+  apiKey: process.env.WEKNORA_API_KEY!,
+  timeout: 130_000,
+});
+```
 
 ## 知识库管理
 
