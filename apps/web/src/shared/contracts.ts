@@ -32,7 +32,10 @@ export interface KnowledgeProcessingSpan {
   input?: JsonObject;
   output?: JsonObject;
   startedAt?: string;
-  endedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
+  createdAt: string;
+  updatedAt: string;
   children: KnowledgeProcessingSpan[];
 }
 export interface KnowledgeProcessingTrace extends KnowledgeProcessingSpan {}

@@ -196,7 +196,11 @@ describe("knowledge-file status service", () => {
                   name: "embedding",
                   kind: "stage",
                   status: "running",
-                  children: [],
+                  started_at: "2026-01-01T00:00:01Z",
+                  finished_at: "2026-01-01T00:00:02Z",
+                  duration_ms: 1000,
+                  created_at: "2026-01-01T00:00:01Z",
+                  updated_at: "2026-01-01T00:00:02Z",
                 },
               ],
             },
@@ -210,7 +214,17 @@ describe("knowledge-file status service", () => {
     await expect(service.getKnowledgeFileStatus("kb-a", "doc-a")).resolves.toMatchObject({
       currentAttempt: 1,
       currentStage: "embedding",
-      trace: { children: [{ parentSpanId: "root", spanId: "embedding" }] },
+      trace: {
+        children: [
+          {
+            parentSpanId: "root",
+            spanId: "embedding",
+            finishedAt: "2026-01-01T00:00:02Z",
+            durationMs: 1000,
+            children: [],
+          },
+        ],
+      },
     });
   });
 });

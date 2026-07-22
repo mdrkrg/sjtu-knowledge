@@ -92,8 +92,11 @@ function toKnowledgeProcessingSpan(span: UpstreamKnowledgeProcessingSpan): Knowl
     ...(span.input === undefined ? {} : { input: span.input }),
     ...(span.output === undefined ? {} : { output: span.output }),
     ...(span.started_at === undefined ? {} : { startedAt: span.started_at }),
-    ...(span.ended_at === undefined ? {} : { endedAt: span.ended_at }),
-    children: span.children.map(toKnowledgeProcessingSpan),
+    ...(span.finished_at === undefined ? {} : { finishedAt: span.finished_at }),
+    ...(span.duration_ms === undefined ? {} : { durationMs: span.duration_ms }),
+    createdAt: span.created_at,
+    updatedAt: span.updated_at,
+    children: (span.children ?? []).map(toKnowledgeProcessingSpan),
   };
 }
 

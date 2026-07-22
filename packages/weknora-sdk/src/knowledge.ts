@@ -41,8 +41,11 @@ export interface KnowledgeProcessingSpan {
   input?: JsonObject;
   output?: JsonObject;
   started_at?: string;
-  ended_at?: string;
-  children: KnowledgeProcessingSpan[];
+  finished_at?: string;
+  duration_ms?: number;
+  created_at: string;
+  updated_at: string;
+  children?: KnowledgeProcessingSpan[];
 }
 
 /** Current document-processing stage and complete trace returned by WeKnora. */
