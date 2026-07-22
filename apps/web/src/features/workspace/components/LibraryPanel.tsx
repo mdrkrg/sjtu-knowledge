@@ -47,6 +47,33 @@ type UploadStage = {
   Icon: typeof FileText;
 };
 
+const parseStage = (
+  parseStatus: FileAsset["parseStatus"] | null,
+  enableStatus: string | null,
+): UploadStage => {
+  switch (parseStatus) {
+    case "pending":
+      return { key: "waiting", title: "排队等待解析", Icon: Clock };
+    case "processing":
+      return { key: "processing", title: "正在解析", Icon: FileText };
+    case "finalizing":
+      return { key: "processing", title: "解析收尾", Icon: FileText };
+    case "completed":
+      return {
+        key: "complete",
+        title: "解析完成",
+        detail: enableStatus === "enabled" ? "已启用" : "未启用",
+        Icon: CircleCheck,
+      };
+    case "failed":
+      return { key: "failed", title: "解析失败", Icon: CircleX };
+    case "cancelled":
+      return { key: "cancelled", title: "已取消", Icon: CircleX };
+    default:
+      return { key: "waiting", title: "已上传，等待解析", Icon: Clock };
+  }
+};
+
 const uploadStage = (upload: UploadItem): UploadStage => {
   if (upload.uploadState === "failed") return { key: "failed", title: "上传失败", Icon: CircleX };
   if (upload.uploadState === "uploading")
@@ -66,27 +93,7 @@ const uploadStage = (upload: UploadItem): UploadStage => {
       detail: "可重新检查最新状态",
       Icon: TriangleAlert,
     };
-  switch (upload.parseStatus) {
-    case "pending":
-      return { key: "waiting", title: "排队等待解析", Icon: Clock };
-    case "processing":
-      return { key: "processing", title: "正在解析", Icon: FileText };
-    case "finalizing":
-      return { key: "processing", title: "解析收尾", Icon: FileText };
-    case "completed":
-      return {
-        key: "complete",
-        title: "解析完成",
-        detail: upload.enableStatus === "enabled" ? "已启用" : "未启用",
-        Icon: CircleCheck,
-      };
-    case "failed":
-      return { key: "failed", title: "解析失败", Icon: CircleX };
-    case "cancelled":
-      return { key: "cancelled", title: "已取消", Icon: CircleX };
-    default:
-      return { key: "waiting", title: "已上传，等待解析", Icon: Clock };
-  }
+  return parseStage(upload.parseStatus, upload.enableStatus);
 };
 
 function Metadata(props: { workspace: Workspace }) {
@@ -153,21 +160,41 @@ export function LibraryPanel(props: Props) {
     });
   const expanded = (id: string) => Boolean(normalizedSearch()) || expandedKnowledgeBases().has(id);
 
-  const fileRow = (file: FileAsset) => (
-    <article class="workspace-row">
-      <button
-        class="min-w-0 text-left"
-        type="button"
-        onClick={() => void props.controller.selectFile(file.id)}
+  const fileRow = (file: FileAsset) => {
+    const stage = parseStage(file.parseStatus, file.enableStatus);
+    const StageIcon = stage.Icon;
+    return (
+      <article
+        class={`workspace-row workspace-file-row workspace-upload-${stage.key}`}
+        aria-live="polite"
       >
-        <FileText size={16} />
-        <p class="workspace-file-name font-medium">{file.name}</p>
-        <p class="mt-1 text-xs text-slate-500">
-          {file.kind} · {file.statusDetail}
-        </p>
-      </button>
-    </article>
-  );
+        <button type="button" onClick={() => void props.controller.selectFile(file.id)}>
+          <span
+            class="workspace-upload-status-icon"
+            role="img"
+            aria-label={stage.title}
+            title={stage.title}
+          >
+            <StageIcon
+              class={stage.key === "processing" ? "workspace-upload-status-icon-active" : ""}
+              size={16}
+            />
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="workspace-file-name block font-medium">{file.name}</span>
+            <span class="workspace-file-kind">{file.kind}</span>
+            <span class="workspace-upload-status block">{stage.title}</span>
+            <Show when={stage.detail}>
+              <span class="workspace-upload-detail block">{stage.detail}</span>
+            </Show>
+            <Show when={file.errorMessage}>
+              <span class="workspace-upload-error block">{file.errorMessage}</span>
+            </Show>
+          </span>
+        </button>
+      </article>
+    );
+  };
 
   const uploadRow = (upload: UploadItem) => {
     const stage = uploadStage(upload);

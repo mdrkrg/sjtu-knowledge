@@ -228,6 +228,61 @@ describe("WorkspacePage", () => {
     await screen.findByText("KB 2");
     expect(screen.queryByLabelText("上传到 KB 2")).toBeNull();
   });
+  it("shows persisted catalog files with distinct visual parse stages", async () => {
+    const fallbackFetch = mockFetch();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/documents")
+        return json({
+          knowledgeBases: [{ id: "kb-1", name: "KB 1" }],
+          files: [
+            ["queued.txt", "pending", ""],
+            ["parsing.txt", "processing", ""],
+            ["finalizing.txt", "finalizing", ""],
+            ["ready.txt", "completed", ""],
+            ["broken.txt", "failed", "解析器无法读取文件"],
+            ["cancelled.txt", "cancelled", ""],
+          ].map(([name, parseStatus, errorMessage], index) => ({
+            id: `persisted-${index}`,
+            name,
+            fileType: "Text",
+            sizeBytes: 1,
+            knowledgeBaseId: "kb-1",
+            parseStatus,
+            enableStatus: "enabled",
+            filePath: name,
+            errorMessage,
+            createdAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            processedAt: null,
+          })),
+        });
+      return fallbackFetch(input, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    await screen.findByText("KB 1");
+    fireEvent.click(screen.getByRole("button", { name: /KB 1/ }));
+    expect(screen.getByRole("img", { name: "排队等待解析" })).toBeTruthy();
+    const processingIcon = screen.getByRole("img", { name: "正在解析" });
+    expect(processingIcon.closest(".workspace-row")?.classList).toContain(
+      "workspace-upload-processing",
+    );
+    expect(processingIcon.querySelector("svg")?.classList).toContain(
+      "workspace-upload-status-icon-active",
+    );
+    expect(screen.getByRole("img", { name: "解析收尾" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "解析完成" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "解析失败" })).toBeTruthy();
+    expect(screen.getByText("解析器无法读取文件")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "已取消" })).toBeTruthy();
+  });
   it("shows newest uploads first with distinct accessible status stages", async () => {
     const fetchMock = mockFetch();
     let uploadCount = 0;

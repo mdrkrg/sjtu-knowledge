@@ -281,7 +281,12 @@
   font-size: 11px;
   overflow-wrap: anywhere;
 }
-
+.workspace-file-kind {
+  display: block;
+  margin-top: 2px;
+  color: var(--workspace-muted);
+  font-size: 11px;
+}
 .workspace-upload-uploading,
 .workspace-upload-processing {
   color: #1d4ed8;
@@ -609,6 +614,11 @@
   width: 100%;
   flex: 1;
   overflow: hidden;
+}
+.workspace-file-row > button {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
 }
 
 .workspace-file-name {
