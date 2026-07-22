@@ -256,6 +256,13 @@ describe("WorkspacePage", () => {
             createdAt: "2026-01-01T00:00:00Z",
             updatedAt: "2026-01-01T00:00:00Z",
             processedAt: null,
+            currentStage:
+              parseStatus === "processing"
+                ? "embedding"
+                : parseStatus === "finalizing"
+                  ? "upstream-stage"
+                  : undefined,
+            currentAttempt: parseStatus === "processing" ? 1 : undefined,
           })),
         });
       return fallbackFetch(input, init);
@@ -270,14 +277,25 @@ describe("WorkspacePage", () => {
     await screen.findByText("KB 1");
     fireEvent.click(screen.getByRole("button", { name: /KB 1/ }));
     expect(screen.getByRole("img", { name: "排队等待解析" })).toBeTruthy();
-    const processingIcon = screen.getByRole("img", { name: "正在解析" });
+    const processingIcon = screen.getByRole("img", { name: "向量化" });
     expect(processingIcon.closest(".workspace-row")?.classList).toContain(
       "workspace-upload-processing",
     );
     expect(processingIcon.querySelector("svg")?.classList).toContain(
       "workspace-upload-status-icon-active",
     );
-    expect(screen.getByRole("img", { name: "解析收尾" })).toBeTruthy();
+    expect(screen.getByText("向量化")).toBeTruthy();
+    expect(screen.getByText("第 1 次")).toBeTruthy();
+    const processingRow = processingIcon.closest(".workspace-row");
+    expect(processingRow?.querySelectorAll(".workspace-file-lines")).toHaveLength(1);
+    expect(processingRow?.querySelector(".workspace-file-name")?.classList).not.toContain(
+      "workspace-upload-processing",
+    );
+    const processingButton = processingIcon.closest("button");
+    if (!processingButton) throw new Error("Processing icon must be inside a file button");
+    fireEvent.click(processingButton);
+    expect(processingIcon.classList).toContain("workspace-upload-status-icon-selected");
+    expect(screen.getByRole("img", { name: "upstream-stage" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "解析完成" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "解析失败" })).toBeTruthy();
     expect(screen.getByText("解析器无法读取文件")).toBeTruthy();

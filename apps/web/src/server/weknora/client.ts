@@ -2,6 +2,7 @@ import {
   type CurrentUserData,
   type Knowledge,
   type TokenProvider,
+  type KnowledgeProcessingSpan as UpstreamKnowledgeProcessingSpan,
   type WeKnoraApiError,
   type WeKnoraClient,
   WeKnoraSession,
@@ -10,6 +11,7 @@ import type {
   KnowledgeCatalog,
   KnowledgeFileStatus,
   KnowledgeFileSummary,
+  KnowledgeProcessingSpan,
   WorkspaceBootstrap,
   WorkspaceRecord,
 } from "@/shared/contracts";
@@ -76,6 +78,23 @@ export function toKnowledgeFileStatus(knowledge: Knowledge): KnowledgeFileStatus
 
 function toSummary(knowledge: Knowledge): KnowledgeFileSummary {
   return { ...toKnowledgeFileStatus(knowledge), filePath: knowledge.file_path };
+}
+
+function toKnowledgeProcessingSpan(span: UpstreamKnowledgeProcessingSpan): KnowledgeProcessingSpan {
+  return {
+    knowledgeId: span.knowledge_id,
+    attempt: span.attempt,
+    spanId: span.span_id,
+    ...(span.parent_span_id === undefined ? {} : { parentSpanId: span.parent_span_id }),
+    name: span.name,
+    kind: span.kind,
+    status: span.status,
+    ...(span.input === undefined ? {} : { input: span.input }),
+    ...(span.output === undefined ? {} : { output: span.output }),
+    ...(span.started_at === undefined ? {} : { startedAt: span.started_at }),
+    ...(span.ended_at === undefined ? {} : { endedAt: span.ended_at }),
+    children: span.children.map(toKnowledgeProcessingSpan),
+  };
 }
 
 async function requireWorkspaceKnowledgeBase(
@@ -167,7 +186,18 @@ export function createService(
         knowledge.type !== "file"
       )
         throw new Error(`Document not found: ${knowledgeId}`);
-      return toKnowledgeFileStatus(knowledge);
+      const status = toKnowledgeFileStatus(knowledge);
+      try {
+        const spans = await client.knowledge.getSpans(knowledgeId);
+        return {
+          ...status,
+          currentAttempt: spans.current_attempt,
+          currentStage: spans.current_stage,
+          trace: toKnowledgeProcessingSpan(spans.trace),
+        };
+      } catch {
+        return status;
+      }
     },
   };
 }

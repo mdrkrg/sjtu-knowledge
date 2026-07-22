@@ -210,7 +210,8 @@ export function createWorkspaceController(
     workspaceId: string,
     localId: string,
     status: KnowledgeFileStatus,
-  ) =>
+  ) => {
+    const current = currentUpload(workspaceId, localId);
     patchUpload(workspaceId, localId, {
       parseStatus: status.parseStatus,
       enableStatus: status.enableStatus,
@@ -218,7 +219,11 @@ export function createWorkspaceController(
       statusCheckError: "",
       updatedAt: status.updatedAt,
       processedAt: status.processedAt,
+      currentStage: status.currentStage ?? current?.currentStage ?? null,
+      currentAttempt: status.currentAttempt ?? current?.currentAttempt ?? null,
+      trace: status.trace ?? current?.trace,
     });
+  };
   const schedulePoll = (workspaceId: string, localId: string) => {
     const resource = uploadResources.get(localId);
     const upload = currentUpload(workspaceId, localId);
@@ -357,6 +362,9 @@ export function createWorkspaceController(
           createdAt: file.createdAt,
           updatedAt: file.updatedAt,
           processedAt: file.processedAt,
+          currentStage: file.currentStage ?? null,
+          currentAttempt: file.currentAttempt ?? null,
+          ...(file.trace === undefined ? {} : { trace: file.trace }),
         }));
       setState("workspaces", wi, "knowledgeBases", catalog.knowledgeBases);
       setState("workspaces", wi, "files", files);
@@ -365,6 +373,42 @@ export function createWorkspaceController(
         items.filter((item) => !item.knowledgeId || !knowledgeIds.has(item.knowledgeId)),
       );
       setState("workspaces", wi, "fileStatus", "idle");
+      const details = await Promise.all(
+        files
+          .filter((file) => !isTerminal(file.parseStatus))
+          .map(async (file) => {
+            try {
+              return await client.getKnowledgeFileStatus(
+                workspaceId,
+                file.knowledgeBaseId,
+                file.id,
+              );
+            } catch {
+              return undefined;
+            }
+          }),
+      );
+      if (!isCurrentLoad(workspaceId, generation)) return false;
+      const detailedById = new Map<string, KnowledgeFileStatus>();
+      for (const detail of details) if (detail) detailedById.set(detail.id, detail);
+      setState("workspaces", wi, "files", (items) =>
+        items.map((file) => {
+          const detail = detailedById.get(file.id);
+          return detail
+            ? {
+                ...file,
+                parseStatus: detail.parseStatus,
+                enableStatus: detail.enableStatus,
+                errorMessage: detail.errorMessage,
+                updatedAt: detail.updatedAt,
+                processedAt: detail.processedAt,
+                currentStage: detail.currentStage ?? file.currentStage,
+                currentAttempt: detail.currentAttempt ?? file.currentAttempt,
+                trace: detail.trace ?? file.trace,
+              }
+            : file;
+        }),
+      );
       return true;
     } catch (error) {
       if (!isCurrentLoad(workspaceId, generation)) return false;
@@ -866,6 +910,8 @@ export function createWorkspaceController(
         createdAt: batchCreatedAt,
         updatedAt: "",
         processedAt: null,
+        currentStage: null,
+        currentAttempt: null,
         pollStartedAt: null,
         pollState: "idle",
       }));

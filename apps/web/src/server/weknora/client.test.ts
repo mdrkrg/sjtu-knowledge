@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createService } from "./client";
 
 const loginResponse = {
   success: true,
@@ -125,5 +126,91 @@ describe("getWorkspaceService", () => {
 
     memberships = [];
     await expect(getWorkspaceService(1)).rejects.toThrow("Workspace not found: 1");
+  });
+});
+
+describe("knowledge-file status service", () => {
+  const knowledge = {
+    id: "doc-a",
+    tenant_id: 1,
+    knowledge_base_id: "kb-a",
+    type: "file",
+    title: "document",
+    file_name: "document.txt",
+    file_type: "Text",
+    file_size: 1,
+    parse_status: "processing" as const,
+    enable_status: "enabled",
+    error_message: "",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    processed_at: null,
+  };
+
+  it("checks ownership before requesting spans and tolerates spans failures", async () => {
+    const getSpans = vi.fn(async () => {
+      throw new Error("upstream spans unavailable");
+    });
+    const service = createService(
+      {
+        knowledgeBases: { get: vi.fn(async () => ({ id: "kb-a", tenant_id: 1 })) },
+        knowledge: {
+          get: vi.fn(async () => ({ ...knowledge, tenant_id: 2 })),
+          getSpans,
+        },
+      } as never,
+      1,
+      async () => ({}) as never,
+    );
+
+    await expect(service.getKnowledgeFileStatus("kb-a", "doc-a")).rejects.toThrow(
+      "Document not found",
+    );
+    expect(getSpans).not.toHaveBeenCalled();
+  });
+
+  it("returns camel-case spans metadata and nested children", async () => {
+    const service = createService(
+      {
+        knowledgeBases: { get: vi.fn(async () => ({ id: "kb-a", tenant_id: 1 })) },
+        knowledge: {
+          get: vi.fn(async () => knowledge),
+          getSpans: vi.fn(async () => ({
+            current_attempt: 1,
+            current_stage: "embedding",
+            knowledge_id: "doc-a",
+            parse_status: "processing",
+            trace: {
+              knowledge_id: "doc-a",
+              attempt: 1,
+              span_id: "root",
+              name: "parse",
+              kind: "root",
+              status: "running",
+              children: [
+                {
+                  knowledge_id: "doc-a",
+                  attempt: 1,
+                  span_id: "embedding",
+                  parent_span_id: "root",
+                  name: "embedding",
+                  kind: "stage",
+                  status: "running",
+                  children: [],
+                },
+              ],
+            },
+          })),
+        },
+      } as never,
+      1,
+      async () => ({}) as never,
+    );
+
+    await expect(service.getKnowledgeFileStatus("kb-a", "doc-a")).resolves.toMatchObject({
+      currentAttempt: 1,
+      currentStage: "embedding",
+      trace: { children: [{ parentSpanId: "root", spanId: "embedding" }] },
+    });
   });
 });

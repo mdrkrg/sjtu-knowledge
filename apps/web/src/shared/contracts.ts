@@ -16,6 +16,26 @@ export type ParseStatus =
   | "completed"
   | "failed"
   | "cancelled";
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
+export interface JsonObject {
+  [key: string]: JsonValue;
+}
+export interface KnowledgeProcessingSpan {
+  knowledgeId: string;
+  attempt: number;
+  spanId: string;
+  parentSpanId?: string;
+  name: string;
+  kind: string;
+  status: string;
+  input?: JsonObject;
+  output?: JsonObject;
+  startedAt?: string;
+  endedAt?: string;
+  children: KnowledgeProcessingSpan[];
+}
+export interface KnowledgeProcessingTrace extends KnowledgeProcessingSpan {}
 export interface KnowledgeFileStatus {
   id: string;
   knowledgeBaseId: string;
@@ -28,6 +48,9 @@ export interface KnowledgeFileStatus {
   createdAt: string;
   updatedAt: string;
   processedAt: string | null;
+  currentAttempt?: number;
+  currentStage?: string;
+  trace?: KnowledgeProcessingTrace;
 }
 export interface KnowledgeFileSummary extends KnowledgeFileStatus {
   filePath: string;

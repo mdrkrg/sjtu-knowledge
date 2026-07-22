@@ -29,6 +29,31 @@ export interface KnowledgeArtifact {
   content: string;
 }
 
+/** Detailed document-processing trace returned by WeKnora. */
+export interface KnowledgeProcessingSpan {
+  knowledge_id: string;
+  attempt: number;
+  span_id: string;
+  parent_span_id?: string;
+  name: string;
+  kind: "root" | "stage" | string;
+  status: "pending" | "running" | "done" | "failed" | string;
+  input?: JsonObject;
+  output?: JsonObject;
+  started_at?: string;
+  ended_at?: string;
+  children: KnowledgeProcessingSpan[];
+}
+
+/** Current document-processing stage and complete trace returned by WeKnora. */
+export interface KnowledgeProcessingSpans {
+  current_attempt: number;
+  current_stage: string;
+  knowledge_id: string;
+  parse_status: ParseStatus;
+  trace: KnowledgeProcessingSpan;
+}
+
 /** Knowledge metadata, file information, and current processing state. */
 export interface Knowledge {
   id: string;
@@ -342,6 +367,11 @@ export class KnowledgeApi {
    */
   get(id: string, options?: RequestOptions): Promise<Knowledge> {
     return this.http.data(`knowledge/${encodePath(id)}`, options);
+  }
+
+  /** Fetch current document-processing stage and its complete trace. */
+  getSpans(id: string, options?: RequestOptions): Promise<KnowledgeProcessingSpans> {
+    return this.http.data(`knowledge/${encodePath(id)}/spans`, options);
   }
 
   /**

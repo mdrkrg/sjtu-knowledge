@@ -121,6 +121,34 @@ async function loadedController(overrides: Partial<WorkspaceApiClient> = {}) {
   return controller;
 }
 describe("workspace controller", () => {
+  it("keeps persisted files visible when optional detailed status lookup fails", async () => {
+    const controller = createWorkspaceController(
+      undefined,
+      client({
+        listDocuments: async () => ({
+          knowledgeBases: [{ id: "kb-A", name: "KB A" }],
+          files: [
+            {
+              ...catalog("A").files[0]!,
+              id: "doc-processing",
+              knowledgeBaseId: "kb-A",
+              parseStatus: "processing",
+            },
+          ],
+        }),
+        getKnowledgeFileStatus: async () => {
+          throw new Error("spans unavailable");
+        },
+      }),
+    );
+
+    await controller.initializeSessions();
+
+    expect(controller.activeWorkspace()?.files).toEqual([
+      expect.objectContaining({ id: "doc-processing", currentStage: null, currentAttempt: null }),
+    ]);
+    controller.dispose();
+  });
   it("loads catalog only for the active SDK workspace and clears selection on switch", async () => {
     const controller = createWorkspaceController(undefined, client());
     await controller.initializeSessions();
@@ -555,6 +583,48 @@ describe("knowledge-base uploads", () => {
       expect(getStatus).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(getStatus).toHaveBeenCalledTimes(1);
+      controller.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("applies stage metadata while retaining a known stage when a response omits it", async () => {
+    vi.useFakeTimers();
+    try {
+      const getStatus = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ...status("doc-stage"),
+          currentAttempt: 2,
+          currentStage: "embedding",
+          trace: {
+            knowledgeId: "doc-stage",
+            attempt: 2,
+            spanId: "root",
+            name: "parse",
+            kind: "root",
+            status: "running",
+            children: [],
+          },
+        })
+        .mockResolvedValueOnce(status("doc-stage", "completed"));
+      const controller = await loadedController({
+        uploadKnowledgeFile: async () => status("doc-stage"),
+        getKnowledgeFileStatus: getStatus,
+      });
+
+      await controller.uploadFiles("kb-A", [new File(["stage"], "stage.txt")]);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(controller.activeWorkspace()?.uploads[0]).toMatchObject({
+        currentAttempt: 2,
+        currentStage: "embedding",
+      });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(controller.activeWorkspace()?.uploads[0]).toMatchObject({
+        currentAttempt: 2,
+        currentStage: "embedding",
+      });
       controller.dispose();
     } finally {
       vi.useRealTimers();

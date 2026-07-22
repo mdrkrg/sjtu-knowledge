@@ -10,6 +10,7 @@ import {
   Folder,
   GitFork,
   ListChecks,
+  LoaderCircle,
   MoreHorizontal,
   Plus,
   Trash2,
@@ -47,30 +48,42 @@ type UploadStage = {
   Icon: typeof FileText;
 };
 
+const stageTitle = (currentStage: string | null, fallback: string): string =>
+  currentStage
+    ? ({
+        docreader: "文件读取",
+        chunking: "文本切分",
+        embedding: "向量化",
+        multimodal: "多模态处理",
+        postprocess: "后处理",
+      }[currentStage] ?? currentStage)
+    : fallback;
+
 const parseStage = (
   parseStatus: FileAsset["parseStatus"] | null,
   enableStatus: string | null,
+  currentStage: string | null,
 ): UploadStage => {
   switch (parseStatus) {
     case "pending":
-      return { key: "waiting", title: "排队等待解析", Icon: Clock };
+      return { key: "waiting", title: stageTitle(currentStage, "排队等待解析"), Icon: Clock };
     case "processing":
-      return { key: "processing", title: "正在解析", Icon: FileText };
+      return { key: "processing", title: stageTitle(currentStage, "正在解析"), Icon: LoaderCircle };
     case "finalizing":
-      return { key: "processing", title: "解析收尾", Icon: FileText };
+      return { key: "processing", title: stageTitle(currentStage, "解析收尾"), Icon: LoaderCircle };
     case "completed":
       return {
         key: "complete",
-        title: "解析完成",
+        title: stageTitle(currentStage, "解析完成"),
         detail: enableStatus === "enabled" ? "已启用" : "未启用",
         Icon: CircleCheck,
       };
     case "failed":
-      return { key: "failed", title: "解析失败", Icon: CircleX };
+      return { key: "failed", title: stageTitle(currentStage, "解析失败"), Icon: CircleX };
     case "cancelled":
-      return { key: "cancelled", title: "已取消", Icon: CircleX };
+      return { key: "cancelled", title: stageTitle(currentStage, "已取消"), Icon: CircleX };
     default:
-      return { key: "waiting", title: "已上传，等待解析", Icon: Clock };
+      return { key: "waiting", title: stageTitle(currentStage, "已上传，等待解析"), Icon: Clock };
   }
 };
 
@@ -93,7 +106,7 @@ const uploadStage = (upload: UploadItem): UploadStage => {
       detail: "可重新检查最新状态",
       Icon: TriangleAlert,
     };
-  return parseStage(upload.parseStatus, upload.enableStatus);
+  return parseStage(upload.parseStatus, upload.enableStatus, upload.currentStage);
 };
 
 function Metadata(props: { workspace: Workspace }) {
@@ -161,8 +174,9 @@ export function LibraryPanel(props: Props) {
   const expanded = (id: string) => Boolean(normalizedSearch()) || expandedKnowledgeBases().has(id);
 
   const fileRow = (file: FileAsset) => {
-    const stage = parseStage(file.parseStatus, file.enableStatus);
+    const stage = parseStage(file.parseStatus, file.enableStatus, file.currentStage);
     const StageIcon = stage.Icon;
+    const selected = () => props.controller.state.selectedFileId === file.id;
     return (
       <article
         class={`workspace-row workspace-file-row workspace-upload-${stage.key}`}
@@ -170,7 +184,7 @@ export function LibraryPanel(props: Props) {
       >
         <button type="button" onClick={() => void props.controller.selectFile(file.id)}>
           <span
-            class="workspace-upload-status-icon"
+            class={`workspace-upload-status-icon${selected() ? " workspace-upload-status-icon-selected" : ""}`}
             role="img"
             aria-label={stage.title}
             title={stage.title}
@@ -180,16 +194,21 @@ export function LibraryPanel(props: Props) {
               size={16}
             />
           </span>
-          <span class="min-w-0 flex-1">
-            <span class="workspace-file-name block font-medium">{file.name}</span>
-            <span class="workspace-file-kind">{file.kind}</span>
-            <span class="workspace-upload-status block">{stage.title}</span>
-            <Show when={stage.detail}>
-              <span class="workspace-upload-detail block">{stage.detail}</span>
-            </Show>
-            <Show when={file.errorMessage}>
-              <span class="workspace-upload-error block">{file.errorMessage}</span>
-            </Show>
+          <span class="workspace-file-lines min-w-0 flex-1">
+            <span class="workspace-file-name font-medium">{file.name}</span>
+            <span class="workspace-file-meta">
+              <span class="workspace-file-kind">{file.kind}</span>
+              <span class="workspace-upload-status">{stage.title}</span>
+              <Show when={file.currentAttempt !== null}>
+                <span class="workspace-upload-detail">第 {file.currentAttempt} 次</span>
+              </Show>
+              <Show when={stage.detail}>
+                <span class="workspace-upload-detail">{stage.detail}</span>
+              </Show>
+              <Show when={file.errorMessage}>
+                <span class="workspace-upload-error">{file.errorMessage}</span>
+              </Show>
+            </span>
           </span>
         </button>
       </article>
@@ -219,18 +238,24 @@ export function LibraryPanel(props: Props) {
             size={16}
           />
         </span>
-        <div class="min-w-0 flex-1">
-          <p class="workspace-file-name font-medium">{upload.name}</p>
-          <p class="workspace-upload-status">{stage.title}</p>
-          <Show when={stage.detail}>
-            <p class="workspace-upload-detail">{stage.detail}</p>
-          </Show>
-          <Show when={upload.errorMessage}>
-            <p class="workspace-upload-error">{upload.errorMessage}</p>
-          </Show>
-          <Show when={upload.statusCheckError}>
-            <p class="workspace-upload-error">状态检查失败：{upload.statusCheckError}</p>
-          </Show>
+        <div class="workspace-file-lines min-w-0 flex-1">
+          <span class="workspace-file-name font-medium">{upload.name}</span>
+          <span class="workspace-file-meta">
+            <span class="workspace-file-kind">{upload.mimeType || "文件"}</span>
+            <span class="workspace-upload-status">{stage.title}</span>
+            <Show when={upload.currentAttempt !== null}>
+              <span class="workspace-upload-detail">第 {upload.currentAttempt} 次</span>
+            </Show>
+            <Show when={stage.detail}>
+              <span class="workspace-upload-detail">{stage.detail}</span>
+            </Show>
+            <Show when={upload.errorMessage}>
+              <span class="workspace-upload-error">{upload.errorMessage}</span>
+            </Show>
+            <Show when={upload.statusCheckError}>
+              <span class="workspace-upload-error">状态检查失败：{upload.statusCheckError}</span>
+            </Show>
+          </span>
         </div>
         <Show when={upload.pollState === "paused" && upload.knowledgeId}>
           <button

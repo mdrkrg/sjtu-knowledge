@@ -61,6 +61,45 @@ describe("KnowledgeApi", () => {
     });
   });
 
+  describe("getSpans", () => {
+    it("fetches encoded spans and preserves the response envelope data", async () => {
+      const spans = {
+        current_attempt: 1,
+        current_stage: "embedding",
+        knowledge_id: "k/a",
+        parse_status: "processing",
+        trace: {
+          knowledge_id: "k/a",
+          attempt: 1,
+          span_id: "root",
+          name: "parse",
+          kind: "root",
+          status: "running",
+          input: { source: "file" },
+          children: [
+            {
+              knowledge_id: "k/a",
+              attempt: 1,
+              span_id: "embedding",
+              parent_span_id: "root",
+              name: "embedding",
+              kind: "stage",
+              status: "running",
+              output: { chunks: 4 },
+              children: [],
+            },
+          ],
+        },
+      };
+      const { client, requests } = mockClient(() => json({ success: true, data: spans }));
+
+      await expect(client.knowledge.getSpans("k/a")).resolves.toEqual(spans);
+
+      expect(requests[0]!.url).toBe("https://weknora.test/api/v1/knowledge/k%2Fa/spans");
+      expect(requests[0]!.method).toBe("GET");
+    });
+  });
+
   describe("createFromUrl", () => {
     it("creates knowledge from a URL", async () => {
       const { client, requests } = mockClient(() =>

@@ -263,29 +263,63 @@
   gap: 8px;
 }
 
+.workspace-file-row > button {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: flex-start;
+  gap: 8px;
+  color: inherit;
+  text-align: left;
+}
+
 .workspace-upload-status-icon {
   flex: none;
   margin-top: 2px;
 }
 
-.workspace-upload-status {
-  margin: 4px 0 0;
-  font-size: 12px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+.workspace-file-lines {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
 }
 
-.workspace-upload-detail {
-  margin: 2px 0 0;
-  color: var(--workspace-muted);
-  font-size: 11px;
-  overflow-wrap: anywhere;
+.workspace-file-name,
+.workspace-file-meta {
+  overflow: hidden;
+  color: var(--workspace-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.workspace-file-kind {
-  display: block;
-  margin-top: 2px;
-  color: var(--workspace-muted);
+
+.workspace-file-meta {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
   font-size: 11px;
+}
+
+.workspace-file-meta > * + *::before {
+  margin-right: 6px;
+  color: var(--workspace-muted);
+  content: "·";
+}
+
+.workspace-file-kind,
+.workspace-upload-detail {
+  min-width: 0;
+  color: var(--workspace-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-upload-status {
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .workspace-upload-uploading,
 .workspace-upload-processing {
@@ -310,6 +344,10 @@
 
 .workspace-upload-paused {
   color: #c2410c;
+}
+
+.workspace-upload-status-icon-selected {
+  color: #2563eb;
 }
 
 .workspace-upload-status-icon-active {

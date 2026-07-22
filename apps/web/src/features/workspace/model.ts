@@ -1,4 +1,9 @@
-import type { KnowledgeBaseSummary, ParseStatus, WorkspaceUser } from "@/shared/contracts";
+import type {
+  KnowledgeBaseSummary,
+  KnowledgeProcessingTrace,
+  ParseStatus,
+  WorkspaceUser,
+} from "@/shared/contracts";
 
 export type WorkspaceId = string;
 export type SessionId = string;
@@ -57,6 +62,9 @@ export interface FileAsset {
   createdAt: string;
   updatedAt: string;
   processedAt: string | null;
+  currentStage: string | null;
+  currentAttempt: number | null;
+  trace?: KnowledgeProcessingTrace;
   knowledgeBaseId: string;
   backendDocumentId?: string;
   documentLoadStatus?: "loading" | "loaded" | "failed";
@@ -78,6 +86,9 @@ export interface UploadItem {
   createdAt: string;
   updatedAt: string;
   processedAt: string | null;
+  currentStage: string | null;
+  currentAttempt: number | null;
+  trace?: KnowledgeProcessingTrace;
   pollStartedAt: number | null;
   pollState: "idle" | "polling" | "paused";
 }
