@@ -517,6 +517,29 @@ describe("knowledge-base uploads", () => {
     );
     controller.dispose();
   });
+  it("places later upload batches first while preserving each selected-file order", async () => {
+    const controller = await loadedController({
+      uploadKnowledgeFile: async (_workspaceId, _knowledgeBaseId, file) =>
+        status(`doc-${file.name}`, "completed"),
+    });
+
+    await controller.uploadFiles("kb-A", [
+      new File(["first"], "first.txt"),
+      new File(["second"], "second.txt"),
+    ]);
+    await controller.uploadFiles("kb-A", [
+      new File(["third"], "third.txt"),
+      new File(["fourth"], "fourth.txt"),
+    ]);
+
+    expect(controller.activeWorkspace()?.uploads.map((upload) => upload.name)).toEqual([
+      "third.txt",
+      "fourth.txt",
+      "first.txt",
+      "second.txt",
+    ]);
+    controller.dispose();
+  });
   it("waits two seconds between status checks and stops at a terminal status", async () => {
     vi.useFakeTimers();
     try {

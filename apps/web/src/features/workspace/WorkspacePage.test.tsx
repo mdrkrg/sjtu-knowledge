@@ -228,6 +228,87 @@ describe("WorkspacePage", () => {
     await screen.findByText("KB 2");
     expect(screen.queryByLabelText("上传到 KB 2")).toBeNull();
   });
+  it("shows newest uploads first with distinct accessible status stages", async () => {
+    const fetchMock = mockFetch();
+    let uploadCount = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/workspaces") return json(bootstrap);
+      if (url.pathname === "/api/documents")
+        return json({ knowledgeBases: [{ id: "kb-1", name: "KB 1" }], files: [] });
+      if (url.pathname === "/api/sessions" && request.method === "GET") return json([]);
+      if (url.pathname === "/api/sessions" && request.method === "POST") {
+        const body = JSON.parse(await request.clone().text()) as {
+          workspace_id: string;
+          title?: string;
+          workflow_id?: string;
+        };
+        return json({
+          id: "blank-1",
+          workspace_id: body.workspace_id,
+          title: body.title ?? "新对话",
+          workflow_id: body.workflow_id ?? "blank",
+          message_count: 0,
+          messages: [],
+          created_at: "",
+          updated_at: "",
+        });
+      }
+      if (url.pathname === "/api/knowledge-bases/kb-1/documents") {
+        const fileName =
+          ["old.txt", "completed.txt", "failed.txt", "newest.txt"][uploadCount++] ?? "unknown.txt";
+        if (fileName === "failed.txt") return new Response("conflict", { status: 409 });
+        return json({
+          id: `doc-${fileName}`,
+          knowledgeBaseId: "kb-1",
+          name: fileName,
+          fileType: "Text",
+          sizeBytes: 1,
+          parseStatus: fileName === "completed.txt" ? "completed" : "processing",
+          enableStatus: "enabled",
+          errorMessage: "",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+          processedAt: null,
+        });
+      }
+      if (url.pathname.includes("/cards")) return json([]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    await screen.findByText("KB 1");
+    const input = screen.getByLabelText("上传到 KB 1");
+    fireEvent.change(input, {
+      target: { files: [new File(["old"], "old.txt", { type: "text/plain" })] },
+    });
+    await screen.findByText("正在解析");
+    fireEvent.change(input, {
+      target: { files: [new File(["done"], "completed.txt", { type: "text/plain" })] },
+    });
+    await screen.findByText("解析完成");
+    fireEvent.change(input, {
+      target: { files: [new File(["bad"], "failed.txt", { type: "text/plain" })] },
+    });
+    await screen.findByText("上传失败");
+    expect(screen.getByText("解析完成")).toBeTruthy();
+    expect(screen.getByText("上传失败")).toBeTruthy();
+
+    fireEvent.change(input, {
+      target: { files: [new File(["new"], "newest.txt", { type: "text/plain" })] },
+    });
+    await screen.findByText("newest.txt");
+    const uploadNames = Array.from(
+      document.querySelectorAll(".workspace-upload-row .workspace-file-name"),
+    ).map((element) => element.textContent);
+    expect(uploadNames).toEqual(["newest.txt", "failed.txt", "completed.txt", "old.txt"]);
+  });
   it("switches isolated catalogs and makes unknown roles read-only", async () => {
     const fetchMock = mockFetch();
     vi.stubGlobal("fetch", fetchMock);

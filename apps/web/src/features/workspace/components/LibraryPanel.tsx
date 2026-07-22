@@ -2,6 +2,9 @@ import { Menu, Tabs } from "@ark-ui/solid";
 import {
   ChevronDown,
   ChevronRight,
+  CircleCheck,
+  CircleX,
+  Clock,
   FileText,
   FileUp,
   Folder,
@@ -10,6 +13,7 @@ import {
   MoreHorizontal,
   Plus,
   Trash2,
+  TriangleAlert,
   Zap,
 } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
@@ -34,6 +38,55 @@ const formatBytes = (value: number) => {
     index += 1;
   }
   return `${size.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[index]}`;
+};
+
+type UploadStage = {
+  key: "uploading" | "waiting" | "processing" | "complete" | "failed" | "cancelled" | "paused";
+  title: string;
+  detail?: string;
+  Icon: typeof FileText;
+};
+
+const uploadStage = (upload: UploadItem): UploadStage => {
+  if (upload.uploadState === "failed") return { key: "failed", title: "上传失败", Icon: CircleX };
+  if (upload.uploadState === "uploading")
+    return {
+      key: "uploading",
+      title: "正在上传",
+      detail: "文件已提交，等待服务器响应",
+      Icon: FileUp,
+    };
+  if (
+    upload.pollState === "paused" &&
+    !["completed", "failed", "cancelled"].includes(upload.parseStatus ?? "")
+  )
+    return {
+      key: "paused",
+      title: "解析进行中，状态检查已暂停",
+      detail: "可重新检查最新状态",
+      Icon: TriangleAlert,
+    };
+  switch (upload.parseStatus) {
+    case "pending":
+      return { key: "waiting", title: "排队等待解析", Icon: Clock };
+    case "processing":
+      return { key: "processing", title: "正在解析", Icon: FileText };
+    case "finalizing":
+      return { key: "processing", title: "解析收尾", Icon: FileText };
+    case "completed":
+      return {
+        key: "complete",
+        title: "解析完成",
+        detail: upload.enableStatus === "enabled" ? "已启用" : "未启用",
+        Icon: CircleCheck,
+      };
+    case "failed":
+      return { key: "failed", title: "解析失败", Icon: CircleX };
+    case "cancelled":
+      return { key: "cancelled", title: "已取消", Icon: CircleX };
+    default:
+      return { key: "waiting", title: "已上传，等待解析", Icon: Clock };
+  }
 };
 
 function Metadata(props: { workspace: Workspace }) {
@@ -73,11 +126,21 @@ export function LibraryPanel(props: Props) {
             (!query ||
               [file.name, file.kind, ...file.tags].join(" ").toLowerCase().includes(query)),
         ),
-        uploads: (workspaceValue?.uploads ?? []).filter(
-          (upload) =>
-            upload.knowledgeBaseId === knowledgeBase.id &&
-            (!query || [upload.name, upload.mimeType].join(" ").toLowerCase().includes(query)),
-        ),
+        uploads: (workspaceValue?.uploads ?? [])
+          .map((upload, index) => ({ upload, index }))
+          .filter(
+            ({ upload }) =>
+              upload.knowledgeBaseId === knowledgeBase.id &&
+              (!query || [upload.name, upload.mimeType].join(" ").toLowerCase().includes(query)),
+          )
+          .sort((left, right) => {
+            const createdAt =
+              Date.parse(right.upload.createdAt) - Date.parse(left.upload.createdAt);
+            return Number.isNaN(createdAt) || createdAt === 0
+              ? left.index - right.index
+              : createdAt;
+          })
+          .map(({ upload }) => upload),
       }))
       .filter((group) => !query || group.files.length || group.uploads.length);
   };
@@ -106,55 +169,62 @@ export function LibraryPanel(props: Props) {
     </article>
   );
 
-  const parseStatusLabel = (status: NonNullable<UploadItem["parseStatus"]>) =>
-    ({
-      pending: "待解析",
-      processing: "解析中",
-      finalizing: "解析收尾中",
-      completed: "解析完成",
-      failed: "解析失败",
-      cancelled: "解析已取消",
-    })[status];
-  const uploadRow = (upload: UploadItem) => (
-    <article class="workspace-row workspace-upload-row" aria-live="polite">
-      <FileText size={16} />
-      <div class="min-w-0 flex-1">
-        <p class="workspace-file-name font-medium">{upload.name}</p>
-        <p class="mt-1 text-xs text-slate-500">
-          {upload.uploadState === "uploading"
-            ? "上传中"
-            : upload.uploadState === "failed"
-              ? "上传失败"
-              : upload.parseStatus
-                ? `${parseStatusLabel(upload.parseStatus)} · ${upload.enableStatus === "enabled" ? "已启用" : "未启用"}`
-                : "上传完成"}
-        </p>
-        <Show when={upload.errorMessage}>
-          <p class="workspace-upload-error">{upload.errorMessage}</p>
+  const uploadRow = (upload: UploadItem) => {
+    const stage = uploadStage(upload);
+    const StageIcon = stage.Icon;
+    return (
+      <article
+        class={`workspace-row workspace-upload-row workspace-upload-${stage.key}`}
+        aria-live="polite"
+      >
+        <span
+          class="workspace-upload-status-icon"
+          role="img"
+          aria-label={stage.title}
+          title={stage.title}
+        >
+          <StageIcon
+            class={
+              stage.key === "uploading" || stage.key === "processing"
+                ? "workspace-upload-status-icon-active"
+                : ""
+            }
+            size={16}
+          />
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="workspace-file-name font-medium">{upload.name}</p>
+          <p class="workspace-upload-status">{stage.title}</p>
+          <Show when={stage.detail}>
+            <p class="workspace-upload-detail">{stage.detail}</p>
+          </Show>
+          <Show when={upload.errorMessage}>
+            <p class="workspace-upload-error">{upload.errorMessage}</p>
+          </Show>
+          <Show when={upload.statusCheckError}>
+            <p class="workspace-upload-error">状态检查失败：{upload.statusCheckError}</p>
+          </Show>
+        </div>
+        <Show when={upload.pollState === "paused" && upload.knowledgeId}>
+          <button
+            class="workspace-upload-action"
+            type="button"
+            onClick={() => void props.controller.retryUploadStatus(upload.localId)}
+          >
+            重新检查
+          </button>
         </Show>
-        <Show when={upload.statusCheckError}>
-          <p class="workspace-upload-error">状态检查失败：{upload.statusCheckError}</p>
-        </Show>
-      </div>
-      <Show when={upload.pollState === "paused" && upload.knowledgeId}>
         <button
           class="workspace-upload-action"
           type="button"
-          onClick={() => void props.controller.retryUploadStatus(upload.localId)}
+          aria-label={`移除 ${upload.name}`}
+          onClick={() => props.controller.removeUpload(upload.localId)}
         >
-          重新检查
+          <Trash2 size={14} />
         </button>
-      </Show>
-      <button
-        class="workspace-upload-action"
-        type="button"
-        aria-label={`移除 ${upload.name}`}
-        onClick={() => props.controller.removeUpload(upload.localId)}
-      >
-        <Trash2 size={14} />
-      </button>
-    </article>
-  );
+      </article>
+    );
+  };
   return (
     <aside class="workspace-card min-h-0 flex flex-col">
       <header class="workspace-library-header">

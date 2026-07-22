@@ -263,6 +263,66 @@
   gap: 8px;
 }
 
+.workspace-upload-status-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.workspace-upload-status {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.workspace-upload-detail {
+  margin: 2px 0 0;
+  color: var(--workspace-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.workspace-upload-uploading,
+.workspace-upload-processing {
+  color: #1d4ed8;
+}
+
+.workspace-upload-waiting {
+  color: #a16207;
+}
+
+.workspace-upload-complete {
+  color: #15803d;
+}
+
+.workspace-upload-failed {
+  color: #b42318;
+}
+
+.workspace-upload-cancelled {
+  color: #6b7280;
+}
+
+.workspace-upload-paused {
+  color: #c2410c;
+}
+
+.workspace-upload-status-icon-active {
+  animation: workspace-upload-spin 1.1s linear infinite;
+}
+
+@keyframes workspace-upload-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-upload-status-icon-active {
+    animation: none;
+  }
+}
+
 .workspace-upload-error {
   margin: 3px 0 0;
   color: #b42318;

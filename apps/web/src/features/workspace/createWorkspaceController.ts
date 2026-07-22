@@ -216,7 +216,6 @@ export function createWorkspaceController(
       enableStatus: status.enableStatus,
       errorMessage: status.errorMessage,
       statusCheckError: "",
-      createdAt: status.createdAt,
       updatedAt: status.updatedAt,
       processedAt: status.processedAt,
     });
@@ -850,6 +849,7 @@ export function createWorkspaceController(
         return;
       const workspaceId = workspace.id;
       const generation = workspaceLoadGeneration;
+      const batchCreatedAt = new Date().toISOString();
       const uploads = files.map<UploadItem>((file) => ({
         localId: crypto.randomUUID(),
         workspaceId,
@@ -863,14 +863,14 @@ export function createWorkspaceController(
         enableStatus: null,
         errorMessage: "",
         statusCheckError: "",
-        createdAt: "",
+        createdAt: batchCreatedAt,
         updatedAt: "",
         processedAt: null,
         pollStartedAt: null,
         pollState: "idle",
       }));
       const wi = index(workspaceId);
-      setState("workspaces", wi, "uploads", (items) => [...items, ...uploads]);
+      setState("workspaces", wi, "uploads", (items) => [...uploads, ...items]);
       await Promise.all(
         uploads.map(async (upload, position) => {
           const file = files[position];
