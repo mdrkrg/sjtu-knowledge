@@ -1,30 +1,28 @@
 sync:
     pnpm install
+    pnpm hooks:install
 
-codegen:
-    pnpm codegen
+dev: sync
+    pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    pnpm --filter @sjtu-knowledge/web run codegen
+    pnpm --filter @sjtu-knowledge/web run cssgen
+    pnpm --filter @sjtu-knowledge/web run dev
 
-dev:
-    pnpm dev
-
-build:
-    pnpm build
-
-start:
-    pnpm start
-
-db-generate:
-    pnpm db:generate
-
-db-migrate:
-    pnpm db:migrate
-
-test:
-    pnpm test
+start: sync
+    pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    pnpm --filter @sjtu-knowledge/web run codegen
+    pnpm --filter @sjtu-knowledge/web run cssgen
+    pnpm --filter @sjtu-knowledge/web run build
+    pnpm --filter @sjtu-knowledge/web run start
 
 verify:
-    pnpm verify
-
-fix:
-    pnpm biome format --write
-    pnpm biome check --write
+    pnpm --filter @sjtu-knowledge/weknora-sdk exec biome check .
+    pnpm --filter @sjtu-knowledge/weknora-sdk run typecheck
+    pnpm --filter @sjtu-knowledge/weknora-sdk run test
+    pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    pnpm --filter @sjtu-knowledge/web run codegen
+    pnpm --filter @sjtu-knowledge/web run cssgen
+    pnpm --filter @sjtu-knowledge/web exec biome check .
+    pnpm --filter @sjtu-knowledge/web run typecheck
+    pnpm --filter @sjtu-knowledge/web run test
+    pnpm --filter @sjtu-knowledge/web run build

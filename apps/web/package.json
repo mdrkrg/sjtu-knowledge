@@ -4,10 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "codegen": "panda codegen && pnpm run cssgen",
+    "codegen": "panda codegen",
     "cssgen": "panda cssgen --outfile styled-system/styles.css",
-    "dev": "pnpm run codegen && vinxi dev --host 0.0.0.0",
-    "build": "pnpm run codegen && vinxi build",
+    "dev": "vinxi dev --host 0.0.0.0",
+    "build": "vinxi build",
     "start": "node server.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
@@ -16,8 +16,7 @@
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest",
-    "verify": "pnpm run codegen && biome check . && pnpm run typecheck && pnpm run test && pnpm run build"
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@ark-ui/solid": "5.37.1",

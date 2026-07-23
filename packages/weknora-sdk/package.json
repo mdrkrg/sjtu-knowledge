@@ -21,8 +21,7 @@
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:watch": "vitest --passWithNoTests",
-    "verify": "biome check . && pnpm run typecheck && pnpm run test && pnpm run build"
+    "test:watch": "vitest --passWithNoTests"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",

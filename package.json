@@ -7,15 +7,6 @@
     "pnpm": ">=11.10.0 <12"
   },
   "scripts": {
-    "codegen": "pnpm --filter @sjtu-knowledge/web run codegen",
-    "dev": "pnpm --filter @sjtu-knowledge/weknora-sdk run build && pnpm --filter @sjtu-knowledge/web run dev",
-    "build": "pnpm --filter @sjtu-knowledge/weknora-sdk run build && pnpm --filter @sjtu-knowledge/web run build",
-    "start": "pnpm --filter @sjtu-knowledge/web run start",
-    "db:generate": "pnpm --filter @sjtu-knowledge/web run db:generate",
-    "db:migrate": "pnpm --filter @sjtu-knowledge/web run db:migrate",
-    "typecheck": "pnpm -r --if-present run typecheck",
-    "test": "pnpm --filter @sjtu-knowledge/weknora-sdk run build && pnpm -r --if-present run test",
-    "verify": "pnpm --filter @sjtu-knowledge/weknora-sdk run verify && pnpm --filter @sjtu-knowledge/web run verify",
     "hooks:install": "prek install",
     "hooks:check": "prek validate-config prek.toml && prek run --all-files"
   },
