@@ -1,5 +1,6 @@
 import { Dialog } from "@ark-ui/solid";
 import { createSignal, Show } from "solid-js";
+import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
 
@@ -28,30 +29,32 @@ export function ManagementDialogs(props: Props) {
       open={Boolean(props.sessionAction)}
       onOpenChange={(details) => !details.open && props.close()}
     >
-      <Dialog.Backdrop class="workspace-drawer-backdrop" />
-      <Dialog.Positioner>
-        <Dialog.Content class="workspace-dialog">
-          <Dialog.Title>
-            {props.sessionAction?.action === "delete" ? "删除会话" : "重命名会话"}
-          </Dialog.Title>
-          <Show when={props.sessionAction?.action === "rename"}>
-            <input
-              class="workspace-input mt-3"
-              value={name()}
-              onInput={(event) => setName(event.currentTarget.value)}
-            />
-          </Show>
-          <Show when={error()}>{(value) => <p role="alert">{value()}</p>}</Show>
-          <div class="mt-4 flex justify-end gap-2">
-            <Button variant="outline" onClick={props.close}>
-              取消
-            </Button>
-            <Button variant="solid" onClick={() => void submit()}>
-              确认
-            </Button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Positioner>
+      <Portal>
+        <Dialog.Backdrop class="workspace-drawer-backdrop" />
+        <Dialog.Positioner class="workspace-dialog-positioner">
+          <Dialog.Content class="workspace-dialog">
+            <Dialog.Title>
+              {props.sessionAction?.action === "delete" ? "删除会话" : "重命名会话"}
+            </Dialog.Title>
+            <Show when={props.sessionAction?.action === "rename"}>
+              <input
+                class="workspace-input mt-3"
+                value={name()}
+                onInput={(event) => setName(event.currentTarget.value)}
+              />
+            </Show>
+            <Show when={error()}>{(value) => <p role="alert">{value()}</p>}</Show>
+            <div class="mt-4 flex justify-end gap-2">
+              <Button variant="outline" onClick={props.close}>
+                取消
+              </Button>
+              <Button variant="solid" onClick={() => void submit()}>
+                确认
+              </Button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
     </Dialog.Root>
   );
 }
