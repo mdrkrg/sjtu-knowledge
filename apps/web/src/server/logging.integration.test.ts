@@ -1,0 +1,141 @@
+import type { KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { retrieve } from "./chat/retrieval";
+import { ChatService, type CitationParseDiagnostics } from "./chat/service";
+import { setLogSinkForTests } from "./logging";
+
+const records: Array<Record<string, unknown>> = [];
+
+afterEach(() => {
+  setLogSinkForTests();
+  records.length = 0;
+  vi.clearAllMocks();
+});
+
+describe("retrieval and citation observability", () => {
+  it("logs a content-free no-scope retrieval terminal", async () => {
+    setLogSinkForTests((record) => records.push(record as Record<string, unknown>));
+    const retrieveMock = vi.fn();
+    const context = await retrieve(
+      "private question",
+      {
+        listKnowledgeFiles: vi.fn().mockResolvedValue([]),
+        client: { search: { retrieve: retrieveMock } },
+      } as never,
+      [],
+    );
+
+    expect(context).toEqual({
+      rewriteQuery: "private question",
+      intent: "no_scope",
+      sentences: [],
+    });
+    expect(retrieveMock).not.toHaveBeenCalled();
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        event: "retrieval.completed",
+        outcome: "no_scope",
+        query_chars: 16,
+        result_count: 0,
+        evidence_sentence_count: 0,
+      }),
+    );
+    expect(JSON.stringify(records)).not.toContain("private question");
+  });
+
+  it("logs resolved and rejected retrieval candidates without source text", async () => {
+    setLogSinkForTests((record) => records.push(record as Record<string, unknown>));
+    const markdown = "# Heading\nExact evidence.";
+    const results = [
+      { id: "valid", knowledge_id: "knowledge-1", score: 1 },
+      { id: "foreign", knowledge_id: "knowledge-foreign", score: 0.5 },
+    ] as KnowledgeRetrieveResult[];
+    await retrieve(
+      "question",
+      {
+        workspaceId: 1,
+        listKnowledgeFiles: vi.fn().mockResolvedValue([
+          {
+            id: "knowledge-1",
+            knowledgeBaseId: "kb-1",
+            parseStatus: "completed",
+            enableStatus: "enabled",
+          },
+        ]),
+        client: {
+          search: {
+            retrieve: vi.fn().mockResolvedValue({
+              rewrite_query: "rewritten",
+              intent: "kb_search",
+              results,
+            }),
+          },
+          knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
+          knowledge: {
+            get: vi.fn().mockResolvedValue({
+              id: "knowledge-1",
+              title: "Document",
+              tenant_id: 1,
+              knowledge_base_id: "kb-1",
+            }),
+            getArtifact: vi.fn((_: string, type: string) =>
+              Promise.resolve({
+                knowledge_id: "knowledge-1",
+                content: type === "markdown" ? markdown : "{}",
+              }),
+            ),
+            getChunk: vi.fn().mockResolvedValue({
+              content: "Exact evidence.",
+              start_at: markdown.indexOf("Exact"),
+              end_at: markdown.length,
+            }),
+          },
+        },
+      } as never,
+      [],
+    );
+
+    const terminal = records.find((record) => record.event === "retrieval.completed");
+    expect(terminal).toMatchObject({
+      outcome: "evidence_ready",
+      result_count: 2,
+      resolved_chunk_count: 1,
+      rejected_chunk_count: 1,
+      evidence_sentence_count: 1,
+      rejection_counts: expect.objectContaining({ outside_workspace_scope: 1 }),
+    });
+    expect(JSON.stringify(terminal)).not.toContain("Exact evidence");
+  });
+
+  it("classifies citation tags while preserving the parse result contract", () => {
+    const diagnostics = {} as CitationParseDiagnostics;
+    const evidence = [
+      {
+        id: 1,
+        chunkId: "chunk",
+        documentId: "document",
+        sectionId: "section",
+        text: "Evidence.",
+        start: 0,
+        end: 9,
+        score: 1,
+      },
+    ];
+    const parsed = new ChatService().parseAnswer(
+      'Fact.<cite id="1"/><cite id="1"/> Unknown.<cite id="9"/>',
+      evidence,
+      diagnostics,
+    );
+
+    expect(parsed.references).toHaveLength(1);
+    expect(diagnostics).toMatchObject({
+      available_evidence_sentence_count: 1,
+      observed_cite_tag_count: 3,
+      syntactically_valid_tag_count: 3,
+      resolved_citation_occurrence_count: 2,
+      unknown_sentence_id_count: 1,
+      duplicate_tag_count: 1,
+      unique_reference_count: 1,
+    });
+  });
+});

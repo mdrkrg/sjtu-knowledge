@@ -1,4 +1,5 @@
 import { CardService } from "@/server/cards/service";
+import { logger, runWithLogContext } from "@/server/logging";
 import {
   errorResponse,
   parseJson,
@@ -16,8 +17,16 @@ export async function PUT({
   try {
     const workspaceId = parseWorkspaceId(params.workspaceId);
     const input = await parseJson(request, reorderCardsSchema);
-    await getWorkspaceService(workspaceId);
-    return Response.json(new CardService().reorder(workspaceId, input.card_ids));
+    return await runWithLogContext({ workspace_id: String(workspaceId) }, async () => {
+      const startedAt = performance.now();
+      await getWorkspaceService(workspaceId);
+      const cards = new CardService().reorder(workspaceId, input.card_ids);
+      logger.info("card.reordered", {
+        card_count: input.card_ids.length,
+        duration_ms: performance.now() - startedAt,
+      });
+      return Response.json(cards);
+    });
   } catch (error) {
     return errorResponse(error);
   }

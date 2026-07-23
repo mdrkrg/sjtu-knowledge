@@ -6,6 +6,7 @@ import UnoCSS from "unocss/vite";
 const directory = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  middleware: "src/middleware/index.ts",
   server: { preset: "node" },
   vite: {
     plugins: [UnoCSS()],

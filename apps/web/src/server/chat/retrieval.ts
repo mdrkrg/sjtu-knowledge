@@ -7,6 +7,7 @@ import {
   WeKnoraApiError,
 } from "@sjtu-knowledge/weknora-sdk";
 import { type DocumentArtifact, getDocumentArtifact } from "../documents/catalog";
+import { errorFields, logger } from "../logging";
 import type { WeKnoraService } from "../weknora/client";
 
 export interface CitableChunk {
@@ -28,29 +29,66 @@ export interface RetrievalContext {
   intent: KnowledgeRetrieveIntent | "no_scope";
   sentences: EvidenceSentence[];
 }
+interface SentenceSplitDiagnostics {
+  candidate_sentence_count: number;
+  empty_fragment_count: number;
+  duplicate_sentence_count: number;
+  unsplittable_chunk_count: number;
+  sentence_limit_reached: boolean;
+}
+
+const emptySplitDiagnostics = (): SentenceSplitDiagnostics => ({
+  candidate_sentence_count: 0,
+  empty_fragment_count: 0,
+  duplicate_sentence_count: 0,
+  unsplittable_chunk_count: 0,
+  sentence_limit_reached: false,
+});
+type RetrievalRejectionReason =
+  | "outside_workspace_scope"
+  | "document_artifact_load_failed"
+  | "chunk_load_failed"
+  | "invalid_source_range"
+  | "source_text_mismatch"
+  | "section_mapping_missing"
+  | "rendered_range_mapping_failed"
+  | "rendered_text_mismatch";
+interface RetrievalResolutionDiagnostics {
+  rejection_counts: Record<RetrievalRejectionReason, number>;
+}
+const emptyResolutionDiagnostics = (): RetrievalResolutionDiagnostics => ({
+  rejection_counts: {
+    outside_workspace_scope: 0,
+    document_artifact_load_failed: 0,
+    chunk_load_failed: 0,
+    invalid_source_range: 0,
+    source_text_mismatch: 0,
+    section_mapping_missing: 0,
+    rendered_range_mapping_failed: 0,
+    rendered_text_mismatch: 0,
+  },
+});
 
 function locateEvidence(
   artifact: DocumentArtifact,
   chunk: Chunk,
   result: KnowledgeRetrieveResult,
-): CitableChunk | undefined {
+): CitableChunk | RetrievalRejectionReason {
   const markdown = artifact.markdown;
-  if (
-    chunk.start_at < 0 ||
-    chunk.end_at <= chunk.start_at ||
-    markdown.slice(chunk.start_at, chunk.end_at) !== chunk.content
-  )
-    return undefined;
+  if (chunk.start_at < 0 || chunk.end_at <= chunk.start_at || chunk.end_at > markdown.length)
+    return "invalid_source_range";
+  if (markdown.slice(chunk.start_at, chunk.end_at) !== chunk.content) return "source_text_mismatch";
   const mapping = artifact.sectionMappings.find(
     (candidate) => chunk.start_at >= candidate.sourceStart && chunk.end_at <= candidate.sourceEnd,
   );
-  if (!mapping) return undefined;
+  if (!mapping) return "section_mapping_missing";
   const range = mapping.mapSourceRange(chunk.start_at, chunk.end_at);
+  if (!range) return "rendered_range_mapping_failed";
   const section = artifact.document.sections.find(
     (candidate) => candidate.id === mapping.sectionId,
   );
-  if (!range || !section || section.markdown.slice(range.start, range.end) !== chunk.content)
-    return undefined;
+  if (!section || section.markdown.slice(range.start, range.end) !== chunk.content)
+    return "rendered_text_mismatch";
   return {
     chunkId: result.id,
     documentId: artifact.document.id,
@@ -67,6 +105,7 @@ export async function resolveRetrievedChunks(
   allowedKnowledgeIds: ReadonlySet<string>,
   service: WeKnoraService,
   signal?: AbortSignal,
+  diagnostics = emptyResolutionDiagnostics(),
 ): Promise<Array<CitableChunk | undefined>> {
   const documents = new Map<string, Promise<DocumentArtifact>>();
   const loadDocument = (knowledgeId: string) => {
@@ -79,18 +118,32 @@ export async function resolveRetrievedChunks(
   };
   return Promise.all(
     results.map(async (result) => {
-      if (!allowedKnowledgeIds.has(result.knowledge_id)) return undefined;
-      try {
-        const [artifact, chunk] = await Promise.all([
-          loadDocument(result.knowledge_id),
-          signal
-            ? service.client.knowledge.getChunk(result.id, { signal })
-            : service.client.knowledge.getChunk(result.id),
-        ]);
-        return locateEvidence(artifact, chunk, result);
-      } catch {
+      if (!allowedKnowledgeIds.has(result.knowledge_id)) {
+        diagnostics.rejection_counts.outside_workspace_scope += 1;
         return undefined;
       }
+      let artifact: DocumentArtifact;
+      try {
+        artifact = await loadDocument(result.knowledge_id);
+      } catch {
+        diagnostics.rejection_counts.document_artifact_load_failed += 1;
+        return undefined;
+      }
+      let chunk: Chunk;
+      try {
+        chunk = await (signal
+          ? service.client.knowledge.getChunk(result.id, { signal })
+          : service.client.knowledge.getChunk(result.id));
+      } catch {
+        diagnostics.rejection_counts.chunk_load_failed += 1;
+        return undefined;
+      }
+      const located = locateEvidence(artifact, chunk, result);
+      if (typeof located === "string") {
+        diagnostics.rejection_counts[located] += 1;
+        return undefined;
+      }
+      return located;
     }),
   );
 }
@@ -106,12 +159,14 @@ const isWholeUnsplittableChunk = (chunk: CitableChunk, start: number, end: numbe
 export function splitEvidenceSentences(
   chunks: readonly CitableChunk[],
   limit = 60,
+  diagnostics: SentenceSplitDiagnostics = emptySplitDiagnostics(),
 ): EvidenceSentence[] {
   const segmenter = new Intl.Segmenter(["zh-CN", "en"], { granularity: "sentence" });
   const sentences: EvidenceSentence[] = [];
   const seen = new Set<string>();
   for (const chunk of chunks) {
     const segments = [...segmenter.segment(chunk.text)];
+    diagnostics.candidate_sentence_count += segments.length;
     for (let index = 0; index < segments.length; index += 1) {
       const first = segments[index];
       if (!first) continue;
@@ -125,15 +180,27 @@ export function splitEvidenceSentences(
         const raw = line[0];
         const leading = raw.length - raw.trimStart().length;
         const text = raw.trim();
-        if (!text) continue;
+        if (!text) {
+          diagnostics.empty_fragment_count += 1;
+          continue;
+        }
         const start = chunk.start + segmentStart + (line.index ?? 0) + leading;
         const end = start + text.length;
-        if (isWholeUnsplittableChunk(chunk, start, end, text)) continue;
+        if (isWholeUnsplittableChunk(chunk, start, end, text)) {
+          diagnostics.unsplittable_chunk_count += 1;
+          continue;
+        }
         const key = `${chunk.documentId}\u0000${chunk.sectionId}\u0000${start}\u0000${end}`;
-        if (seen.has(key)) continue;
+        if (seen.has(key)) {
+          diagnostics.duplicate_sentence_count += 1;
+          continue;
+        }
+        if (sentences.length === limit) {
+          diagnostics.sentence_limit_reached = true;
+          return sentences;
+        }
         seen.add(key);
         sentences.push({ ...chunk, text, start, end, id: sentences.length + 1 });
-        if (sentences.length === limit) return sentences;
       }
     }
   }
@@ -149,51 +216,174 @@ export async function retrieve(
   history: KnowledgeRetrieveHistoryMessage[],
   signal?: AbortSignal,
 ): Promise<RetrievalContext> {
-  const files = (await service.listKnowledgeFiles()).filter(
-    (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
-  );
-  const knowledgeIds = [...new Set(files.map((file) => file.id))];
-  const knowledgeBaseIds = [...new Set(files.map((file) => file.knowledgeBaseId))];
-  if (!knowledgeIds.length) return { rewriteQuery: query, intent: "no_scope", sentences: [] };
-  const input = {
-    query,
-    knowledge_base_ids: knowledgeBaseIds,
-    knowledge_ids: knowledgeIds,
-    history,
-    enable_query_understand: true,
-    enable_query_expansion: true,
-  };
-  let response: KnowledgeRetrieveData;
+  const startedAt = performance.now();
+  let upstreamDuration = 0;
+  let attemptCount = 0;
+  let queryUnderstandingFallback = false;
   try {
-    response = await (signal
-      ? service.client.search.retrieve(input, { signal })
-      : service.client.search.retrieve(input));
+    const files = (await service.listKnowledgeFiles()).filter(
+      (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
+    );
+    const knowledgeIds = [...new Set(files.map((file) => file.id))];
+    const knowledgeBaseIds = [...new Set(files.map((file) => file.knowledgeBaseId))];
+    if (!knowledgeIds.length) {
+      logger.info("retrieval.completed", {
+        outcome: "no_scope",
+        intent: "no_scope",
+        query_chars: Array.from(query).length,
+        rewrite_query_chars: Array.from(query).length,
+        query_rewritten: false,
+        query_understanding_enabled: false,
+        query_understanding_fallback: false,
+        query_expansion_enabled: false,
+        attempt_count: 0,
+        scoped_knowledge_base_count: 0,
+        scoped_document_count: 0,
+        result_count: 0,
+        distinct_result_document_count: 0,
+        ignored_result_count: 0,
+        resolved_chunk_count: 0,
+        rejected_chunk_count: 0,
+        input_chunk_count: 0,
+        candidate_sentence_count: 0,
+        evidence_sentence_count: 0,
+        empty_fragment_count: 0,
+        duplicate_sentence_count: 0,
+        unsplittable_chunk_count: 0,
+        sentence_limit: 60,
+        sentence_limit_reached: false,
+        upstream_duration_ms: 0,
+        artifact_resolution_duration_ms: 0,
+        sentence_split_duration_ms: 0,
+        duration_ms: performance.now() - startedAt,
+      });
+      return { rewriteQuery: query, intent: "no_scope", sentences: [] };
+    }
+    const input = {
+      query,
+      knowledge_base_ids: knowledgeBaseIds,
+      knowledge_ids: knowledgeIds,
+      history,
+      enable_query_understand: true,
+      enable_query_expansion: true,
+    };
+    let response: KnowledgeRetrieveData;
+    const upstreamStartedAt = performance.now();
+    try {
+      attemptCount = 1;
+      response = await (signal
+        ? service.client.search.retrieve(input, { signal })
+        : service.client.search.retrieve(input));
+    } catch (error) {
+      if (!queryUnderstandingUnavailable(error)) throw error;
+      queryUnderstandingFallback = true;
+      attemptCount = 2;
+      response = await (signal
+        ? service.client.search.retrieve({ ...input, enable_query_understand: false }, { signal })
+        : service.client.search.retrieve({ ...input, enable_query_understand: false }));
+    }
+    upstreamDuration = performance.now() - upstreamStartedAt;
+    const citableIntents: Readonly<Record<string, true>> = {
+      kb_search: true,
+      clarification: true,
+      summarize: true,
+      follow_up: true,
+      doc_only: true,
+    };
+    if (!citableIntents[response.intent]) {
+      logger.info("retrieval.completed", {
+        outcome: "non_citable_intent",
+        intent: response.intent,
+        query_chars: Array.from(query).length,
+        rewrite_query_chars: Array.from(response.rewrite_query).length,
+        query_rewritten: response.rewrite_query !== query,
+        query_understanding_enabled: !queryUnderstandingFallback,
+        query_understanding_fallback: queryUnderstandingFallback,
+        query_expansion_enabled: true,
+        attempt_count: attemptCount,
+        scoped_knowledge_base_count: knowledgeBaseIds.length,
+        scoped_document_count: knowledgeIds.length,
+        result_count: response.results.length,
+        distinct_result_document_count: new Set(
+          response.results.map((result) => result.knowledge_id),
+        ).size,
+        ignored_result_count: response.results.length,
+        resolved_chunk_count: 0,
+        rejected_chunk_count: 0,
+        input_chunk_count: 0,
+        candidate_sentence_count: 0,
+        evidence_sentence_count: 0,
+        empty_fragment_count: 0,
+        duplicate_sentence_count: 0,
+        unsplittable_chunk_count: 0,
+        sentence_limit: 60,
+        sentence_limit_reached: false,
+        upstream_duration_ms: upstreamDuration,
+        artifact_resolution_duration_ms: 0,
+        sentence_split_duration_ms: 0,
+        duration_ms: performance.now() - startedAt,
+      });
+      return { rewriteQuery: response.rewrite_query, intent: response.intent, sentences: [] };
+    }
+    const resolutionStartedAt = performance.now();
+    const resolutionDiagnostics = emptyResolutionDiagnostics();
+    const chunks = await resolveRetrievedChunks(
+      response.results,
+      new Set(knowledgeIds),
+      service,
+      signal,
+      resolutionDiagnostics,
+    );
+    const artifactResolutionDuration = performance.now() - resolutionStartedAt;
+    const resolvedChunks = chunks.filter((chunk): chunk is CitableChunk => chunk !== undefined);
+    const splitDiagnostics = emptySplitDiagnostics();
+    const splitStartedAt = performance.now();
+    const sentences = splitEvidenceSentences(resolvedChunks, 60, splitDiagnostics);
+    const sentenceSplitDuration = performance.now() - splitStartedAt;
+    logger.info("retrieval.completed", {
+      outcome: "evidence_ready",
+      intent: response.intent,
+      query_chars: Array.from(query).length,
+      rewrite_query_chars: Array.from(response.rewrite_query).length,
+      query_rewritten: response.rewrite_query !== query,
+      query_understanding_enabled: !queryUnderstandingFallback,
+      query_understanding_fallback: queryUnderstandingFallback,
+      query_expansion_enabled: true,
+      attempt_count: attemptCount,
+      scoped_knowledge_base_count: knowledgeBaseIds.length,
+      scoped_document_count: knowledgeIds.length,
+      result_count: response.results.length,
+      distinct_result_document_count: new Set(response.results.map((result) => result.knowledge_id))
+        .size,
+      ignored_result_count: 0,
+      resolved_chunk_count: resolvedChunks.length,
+      rejected_chunk_count: response.results.length - resolvedChunks.length,
+      rejection_counts: resolutionDiagnostics.rejection_counts,
+      input_chunk_count: resolvedChunks.length,
+      ...splitDiagnostics,
+      evidence_sentence_count: sentences.length,
+      sentence_limit: 60,
+      upstream_duration_ms: upstreamDuration,
+      artifact_resolution_duration_ms: artifactResolutionDuration,
+      sentence_split_duration_ms: sentenceSplitDuration,
+      duration_ms: performance.now() - startedAt,
+    });
+    return { rewriteQuery: response.rewrite_query, intent: response.intent, sentences };
   } catch (error) {
-    if (!queryUnderstandingUnavailable(error)) throw error;
-    response = await (signal
-      ? service.client.search.retrieve({ ...input, enable_query_understand: false }, { signal })
-      : service.client.search.retrieve({ ...input, enable_query_understand: false }));
+    if (!signal?.aborted)
+      logger.error("retrieval.failed", {
+        ...errorFields(error, "retrieval_failed", true),
+        attempt_count: attemptCount,
+        upstream: {
+          service: "weknora",
+          operation: "search.retrieve",
+          duration_ms: upstreamDuration || performance.now() - startedAt,
+          attempt: attemptCount,
+          timed_out: false,
+          cancelled: false,
+        },
+        duration_ms: performance.now() - startedAt,
+      });
+    throw error;
   }
-  const citableIntents = new Set<KnowledgeRetrieveIntent>([
-    "kb_search",
-    "clarification",
-    "summarize",
-    "follow_up",
-    "doc_only",
-  ]);
-  if (!citableIntents.has(response.intent))
-    return { rewriteQuery: response.rewrite_query, intent: response.intent, sentences: [] };
-  const chunks = await resolveRetrievedChunks(
-    response.results,
-    new Set(knowledgeIds),
-    service,
-    signal,
-  );
-  return {
-    rewriteQuery: response.rewrite_query,
-    intent: response.intent,
-    sentences: splitEvidenceSentences(
-      chunks.filter((chunk): chunk is CitableChunk => chunk !== undefined),
-    ),
-  };
 }

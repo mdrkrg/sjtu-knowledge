@@ -1,7 +1,7 @@
 import { WeKnoraApiError } from "@sjtu-knowledge/weknora-sdk";
 import { isTimeoutError } from "ky";
-
 import { z } from "zod";
+import { errorFields, logger } from "./logging";
 
 const title = z.string().trim().min(1).max(80);
 export const workspaceIdTextSchema = z
@@ -80,5 +80,9 @@ export function errorResponse(error: unknown): Response {
     message === "Share already exists"
   )
     return Response.json({ success: false, error: message }, { status: 409 });
+  logger.error("request.unhandled_error", {
+    ...errorFields(error, "internal_error"),
+    failure_stage: "request_handler",
+  });
   throw error;
 }

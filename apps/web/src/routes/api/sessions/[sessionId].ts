@@ -1,3 +1,4 @@
+import { logger, runWithLogContext } from "@/server/logging";
 import { authorizeSession } from "@/server/sessions/access";
 import { SessionService } from "@/server/sessions/service";
 import { errorResponse, parseJson, parseUuid, updateSessionSchema } from "@/server/validation";
@@ -19,8 +20,19 @@ export async function PATCH({
   try {
     const input = await parseJson(request, updateSessionSchema);
     const sessionId = parseUuid(params.sessionId);
-    await authorizeSession(sessionId);
-    return Response.json(new SessionService().rename(sessionId, input.title));
+    const authorized = await authorizeSession(sessionId);
+    return runWithLogContext(
+      { workspace_id: authorized.workspace_id, session_id: sessionId },
+      () => {
+        const startedAt = performance.now();
+        const session = new SessionService().rename(sessionId, input.title);
+        logger.info("session.renamed", {
+          title_chars: Array.from(input.title).length,
+          duration_ms: performance.now() - startedAt,
+        });
+        return Response.json(session);
+      },
+    );
   } catch (error) {
     return errorResponse(error);
   }
