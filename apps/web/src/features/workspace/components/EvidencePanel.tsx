@@ -85,7 +85,9 @@ export function EvidencePanel(props: EvidencePanelProps) {
                         highlighted() ? activeCitation()?.evidence : undefined;
                       const evidenceKey = () => {
                         const active = props.controller.state.activeReference;
-                        return active ? `${active.messageId}:${active.citation.key}` : "";
+                        return highlighted() && active
+                          ? `${active.messageId}:${active.citation.key}`
+                          : undefined;
                       };
                       return (
                         <article

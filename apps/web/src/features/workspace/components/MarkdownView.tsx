@@ -153,9 +153,17 @@ export function MarkdownView(props: {
   onEvidenceStatus?(key: string, status: EvidenceLocationStatus): void;
 }) {
   let element: HTMLDivElement | undefined;
+  let registeredEvidenceKey: string | undefined;
   const clear = () => {
-    if (props.evidenceKey) props.evidenceRef?.(props.evidenceKey, undefined);
+    if (registeredEvidenceKey) {
+      props.evidenceRef?.(registeredEvidenceKey, undefined);
+      registeredEvidenceKey = undefined;
+    }
     props.onEvidenceStatus?.(props.evidenceKey ?? "", "idle");
+  };
+  const registerEvidence = (key: string, highlighted: HTMLElement) => {
+    registeredEvidenceKey = key;
+    props.evidenceRef?.(key, highlighted);
   };
   const reportFailure = (status: "source-mismatch" | "rendering-failed") =>
     props.onEvidenceStatus?.(props.evidenceKey ?? "", status);
@@ -213,7 +221,7 @@ export function MarkdownView(props: {
     const endCell = end.node.parentElement?.closest("th, td");
     if (startCell && endCell && startCell !== endCell) {
       scopes.actual.classList.add("workspace-evidence-highlight");
-      props.evidenceRef?.(props.evidenceKey, scopes.actual);
+      registerEvidence(props.evidenceKey, scopes.actual);
       props.onEvidenceStatus?.(props.evidenceKey, "highlighted");
       return;
     }
@@ -228,7 +236,7 @@ export function MarkdownView(props: {
       mark.className = "workspace-evidence-highlight";
       mark.append(fragment);
       range.insertNode(mark);
-      props.evidenceRef?.(props.evidenceKey, mark);
+      registerEvidence(props.evidenceKey, mark);
       props.onEvidenceStatus?.(props.evidenceKey, "highlighted");
     } catch {
       reportFailure("rendering-failed");

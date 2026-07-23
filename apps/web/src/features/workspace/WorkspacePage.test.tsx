@@ -478,8 +478,8 @@ describe("WorkspacePage", () => {
                   id: "later-reference",
                   ordinal: 2,
                   document_id: "doc-1",
-                  section_id: "section-1",
-                  evidence: { start: 64, end: 79, text: "Later evidence." },
+                  section_id: "section-2",
+                  evidence: { start: 0, end: 15, text: "Later evidence." },
                 },
               ],
             },
@@ -495,8 +495,12 @@ describe("WorkspacePage", () => {
             {
               id: "section-1",
               heading: "Section",
-              markdown:
-                "Exact evidence. Unrelated content that must not be highlighted. Later evidence.",
+              markdown: "Exact evidence. Unrelated content that must not be highlighted.",
+            },
+            {
+              id: "section-2",
+              heading: "Later section",
+              markdown: "Later evidence.",
             },
           ],
         });
