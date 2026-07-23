@@ -1,8 +1,10 @@
-import type {
-  Chunk,
-  KnowledgeRetrieveHistoryMessage,
-  KnowledgeRetrieveIntent,
-  KnowledgeRetrieveResult,
+import {
+  type Chunk,
+  type KnowledgeRetrieveData,
+  type KnowledgeRetrieveHistoryMessage,
+  type KnowledgeRetrieveIntent,
+  type KnowledgeRetrieveResult,
+  WeKnoraApiError,
 } from "@sjtu-knowledge/weknora-sdk";
 import { type DocumentArtifact, getDocumentArtifact } from "../documents/catalog";
 import type { WeKnoraService } from "../weknora/client";
@@ -129,6 +131,9 @@ export function splitEvidenceSentences(
   return sentences;
 }
 
+const queryUnderstandingUnavailable = (error: unknown): boolean =>
+  error instanceof WeKnoraApiError && /exactly one default KnowledgeQA model/i.test(error.message);
+
 export async function retrieve(
   query: string,
   service: WeKnoraService,
@@ -149,9 +154,17 @@ export async function retrieve(
     enable_query_understand: true,
     enable_query_expansion: true,
   };
-  const response = await (signal
-    ? service.client.search.retrieve(input, { signal })
-    : service.client.search.retrieve(input));
+  let response: KnowledgeRetrieveData;
+  try {
+    response = await (signal
+      ? service.client.search.retrieve(input, { signal })
+      : service.client.search.retrieve(input));
+  } catch (error) {
+    if (!queryUnderstandingUnavailable(error)) throw error;
+    response = await (signal
+      ? service.client.search.retrieve({ ...input, enable_query_understand: false }, { signal })
+      : service.client.search.retrieve({ ...input, enable_query_understand: false }));
+  }
   const citableIntents = new Set<KnowledgeRetrieveIntent>([
     "kb_search",
     "clarification",

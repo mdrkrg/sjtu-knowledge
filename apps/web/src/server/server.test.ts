@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, rmSync } from "node:fs";
-import type { KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
+import { type KnowledgeRetrieveResult, WeKnoraApiError } from "@sjtu-knowledge/weknora-sdk";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CardService } from "./cards/service";
@@ -485,6 +485,34 @@ describe("server domain", () => {
       [1, "Dr. Li released v1.2."],
       [2, "Visit https://example.test/a."],
     ]);
+  });
+  it("retries without query understanding when no default KnowledgeQA model exists", async () => {
+    const retrieveMock = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new WeKnoraApiError("tenant must have exactly one default KnowledgeQA model", 400),
+      )
+      .mockResolvedValueOnce({ rewrite_query: "question", intent: "greeting", results: [] });
+    const service = {
+      listKnowledgeFiles: vi.fn().mockResolvedValue([
+        {
+          id: "knowledge-1",
+          knowledgeBaseId: "kb-1",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+        },
+      ]),
+      client: { search: { retrieve: retrieveMock } },
+    };
+    await expect(retrieve("question", service as never, [])).resolves.toEqual({
+      rewriteQuery: "question",
+      intent: "greeting",
+      sentences: [],
+    });
+    expect(retrieveMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ enable_query_understand: false }),
+    );
   });
   it("does not invoke enhanced retrieval without enabled scope", async () => {
     const retrieveMock = vi.fn();
