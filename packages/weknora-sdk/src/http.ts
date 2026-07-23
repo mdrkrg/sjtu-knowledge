@@ -168,6 +168,7 @@ export class HttpClient {
   }
 
   private async envelope<T>(path: string, options: Options): Promise<ApiEnvelope<T>> {
+    if (options.signal?.aborted) throw new DOMException("The operation was aborted", "AbortError");
     const response = await this.ky(path, options);
     const body = await this.parseBody(response);
     if (!response.ok || (isEnvelope(body) && body.success === false)) {
