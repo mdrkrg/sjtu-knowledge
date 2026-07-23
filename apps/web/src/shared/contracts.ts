@@ -73,7 +73,7 @@ export interface EvidenceSpan {
 }
 export interface SourceReference {
   id: string;
-  ordinal: number;
+  ordinal?: number;
   document_id: string;
   section_id: string;
   evidence: EvidenceSpan;

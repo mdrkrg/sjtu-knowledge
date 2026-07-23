@@ -3,13 +3,14 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
+import type { CitationPoint } from "../model";
 
 interface ConversationPanelProps {
   controller: WorkspaceController;
   composerRef(element: HTMLTextAreaElement): void;
   claimRef(id: string, element: HTMLButtonElement | undefined): void;
   messageRef(id: string, element: HTMLElement | undefined): void;
-  onClaim(messageId: string, referenceId: string): void;
+  onClaim(messageId: string, citation: CitationPoint): void;
   onCardCreated(): void;
 }
 export function ConversationPanel(props: ConversationPanelProps) {
@@ -104,36 +105,38 @@ export function ConversationPanel(props: ConversationPanelProps) {
                             part.type === "text" ? (
                               <span>{part.text}</span>
                             ) : (
-                              (() => {
-                                const references = part.referenceIds.flatMap((id) => {
-                                  const reference = message.references?.find(
-                                    (item) => item.id === id,
-                                  );
-                                  return reference ? [reference] : [];
-                                });
-                                return (
-                                  <>
-                                    <span>{part.text}</span>
-                                    <For each={references}>
-                                      {(reference) => (
+                              (() => (
+                                <>
+                                  <span>{part.text}</span>
+                                  <For each={part.citations}>
+                                    {(citation) => {
+                                      const active = () =>
+                                        citation.key ===
+                                          props.controller.state.activeReference?.citation.key &&
+                                        message.id ===
+                                          props.controller.state.activeReference?.messageId;
+                                      const sentenceLabel =
+                                        citation.referenceIds.length > 1
+                                          ? `，${citation.referenceIds.length}句证据`
+                                          : "";
+                                      return (
                                         <button
-                                          ref={(element) => props.claimRef(reference.id, element)}
-                                          type="button"
-                                          class={`workspace-citation select-none ${reference.id === props.controller.state.activeReference?.referenceId ? "workspace-citation-active" : ""}`}
-                                          aria-label={`查看引用 ${reference.ordinal}：${part.text}`}
-                                          aria-pressed={
-                                            reference.id ===
-                                            props.controller.state.activeReference?.referenceId
+                                          ref={(element) =>
+                                            props.claimRef(`${message.id}:${citation.key}`, element)
                                           }
-                                          onClick={() => props.onClaim(message.id, reference.id)}
+                                          type="button"
+                                          class={`workspace-citation select-none ${active() ? "workspace-citation-active" : ""}`}
+                                          aria-label={`查看引用 ${citation.ordinal}：${part.text}${sentenceLabel}`}
+                                          aria-pressed={active()}
+                                          onClick={() => props.onClaim(message.id, citation)}
                                         >
-                                          {reference.ordinal}
+                                          {citation.ordinal}
                                         </button>
-                                      )}
-                                    </For>
-                                  </>
-                                );
-                              })()
+                                      );
+                                    }}
+                                  </For>
+                                </>
+                              ))()
                             )
                           }
                         </For>

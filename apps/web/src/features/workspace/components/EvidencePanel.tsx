@@ -1,11 +1,12 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { WorkspaceController } from "../createWorkspaceController";
+import type { CitationPoint } from "../model";
 import { type EvidenceLocationStatus, MarkdownView } from "./MarkdownView";
 
 export interface EvidencePanelProps {
   controller: WorkspaceController;
   evidenceRef(key: string, element: HTMLElement | undefined): void;
-  onSection(messageId: string, referenceId: string): void;
+  onSection(messageId: string, citation: CitationPoint): void;
 }
 
 export function EvidencePanel(props: EvidencePanelProps) {
@@ -15,14 +16,7 @@ export function EvidencePanel(props: EvidencePanelProps) {
       .activeWorkspace()
       ?.files.find((file) => file.id === props.controller.state.selectedFileId),
   );
-  const activeReference = () =>
-    props.controller.state.activeReference &&
-    props.controller
-      .activeSession()
-      ?.messages.find((message) => message.id === props.controller.state.activeReference?.messageId)
-      ?.references?.find(
-        (reference) => reference.id === props.controller.state.activeReference?.referenceId,
-      );
+  const activeCitation = () => props.controller.state.activeReference?.citation;
   return (
     <section class="min-h-0 flex h-full flex-col">
       <header class="border-b border-slate-200 p-4">
@@ -71,26 +65,27 @@ export function EvidencePanel(props: EvidencePanelProps) {
                   </Show>
                   <For each={file().document?.sections ?? []}>
                     {(section) => {
-                      const reference = () =>
+                      const citation = () =>
                         props.controller
                           .activeSession()
                           ?.messages.flatMap((message) =>
-                            (message.references ?? []).map((item) => ({
-                              ...item,
-                              messageId: message.id,
-                            })),
+                            message.content.flatMap((part) =>
+                              part.type === "claim"
+                                ? part.citations.map((item) => ({ ...item, messageId: message.id }))
+                                : [],
+                            ),
                           )
                           .find(
                             (item) => item.fileId === file().id && item.sectionId === section.id,
                           );
                       const highlighted = () =>
-                        activeReference()?.fileId === file().id &&
-                        activeReference()?.sectionId === section.id;
+                        activeCitation()?.fileId === file().id &&
+                        activeCitation()?.sectionId === section.id;
                       const activeEvidence = () =>
-                        highlighted() ? activeReference()?.evidence : undefined;
+                        highlighted() ? activeCitation()?.evidence : undefined;
                       const evidenceKey = () => {
                         const active = props.controller.state.activeReference;
-                        return active ? `${active.messageId}:${active.referenceId}` : "";
+                        return active ? `${active.messageId}:${active.citation.key}` : "";
                       };
                       return (
                         <article
@@ -100,8 +95,8 @@ export function EvidencePanel(props: EvidencePanelProps) {
                             type="button"
                             class="workspace-source-button"
                             onClick={() => {
-                              const source = reference();
-                              if (source) props.onSection(source.messageId, source.id);
+                              const source = citation();
+                              if (source) props.onSection(source.messageId, source);
                             }}
                           >
                             <h3>{section.heading}</h3>

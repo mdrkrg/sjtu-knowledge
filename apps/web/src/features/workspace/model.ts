@@ -22,14 +22,21 @@ export interface EvidenceSpan {
 }
 export interface ChatReference {
   id: ReferenceId;
+  fileId: FileId;
+  sectionId: string;
+  evidence: EvidenceSpan;
+}
+export interface CitationPoint {
+  key: string;
   ordinal: number;
+  referenceIds: ReferenceId[];
   fileId: FileId;
   sectionId: string;
   evidence: EvidenceSpan;
 }
 export type MessagePart =
   | { type: "text"; text: string }
-  | { type: "claim"; text: string; referenceIds: ReferenceId[] };
+  | { type: "claim"; text: string; referenceIds: ReferenceId[]; citations: CitationPoint[] };
 export interface ChatMessage {
   id: MessageId;
   role: "user" | "assistant";
@@ -139,6 +146,6 @@ export interface WorkspaceState {
     workspaceId: WorkspaceId;
     sessionId: SessionId;
     messageId: MessageId;
-    referenceId: ReferenceId;
+    citation: CitationPoint;
   } | null;
 }

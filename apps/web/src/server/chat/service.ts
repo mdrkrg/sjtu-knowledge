@@ -129,7 +129,6 @@ export class ChatService {
     const references: SourceReference[] = [];
     const evidenceById = new Map(sentences.map((sentence) => [sentence.id, sentence]));
     const referencesByEvidenceId = new Map<number, string>();
-    let nextDisplayOrdinal = 1;
     const appendText = (text: string) => {
       const stripped = text.replace(anyCitationTagPattern, "");
       if (!stripped) return;
@@ -152,7 +151,6 @@ export class ChatService {
         referencesByEvidenceId.set(evidenceId, id);
         references.push({
           id,
-          ordinal: nextDisplayOrdinal++,
           document_id: sentence.documentId,
           section_id: sentence.sectionId,
           evidence: { start: sentence.start, end: sentence.end, text: sentence.text },

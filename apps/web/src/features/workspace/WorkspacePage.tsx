@@ -44,13 +44,10 @@ export function WorkspacePage() {
     documentRevision();
     const active = controller.state.activeReference;
     if (!active) return;
-    const session = controller.activeSession();
-    const reference = session?.messages
-      .find((message) => message.id === active.messageId)
-      ?.references?.find((item) => item.id === active.referenceId);
-    if (!reference) return;
     controller.setRightPaneView("evidence");
-    const file = controller.activeWorkspace()?.files.find((item) => item.id === reference.fileId);
+    const file = controller
+      .activeWorkspace()
+      ?.files.find((item) => item.id === active.citation.fileId);
     if (!file) return;
     if (!file.document?.sections.length) {
       void controller.loadDocument(file.id).then(() => setDocumentRevision((value) => value + 1));
@@ -58,7 +55,7 @@ export function WorkspacePage() {
     }
     queueMicrotask(() =>
       evidenceElements
-        .get(`${active.messageId}:${active.referenceId}`)
+        .get(`${active.messageId}:${active.citation.key}`)
         ?.scrollIntoView({ block: "center", behavior: behavior() }),
     );
   });
@@ -77,8 +74,8 @@ export function WorkspacePage() {
         if (element) evidenceElements.set(key, element);
         else evidenceElements.delete(key);
       }}
-      onSection={(messageId, referenceId) => {
-        if (controller.activateReference(messageId, referenceId))
+      onSection={(messageId, citation) => {
+        if (controller.activateReference(messageId, citation))
           messageElements
             .get(messageId)
             ?.scrollIntoView({ block: "nearest", behavior: behavior() });
@@ -97,8 +94,8 @@ export function WorkspacePage() {
         if (element) messageElements.set(id, element);
         else messageElements.delete(id);
       }}
-      onClaim={(messageId, referenceId) => {
-        if (controller.activateReference(messageId, referenceId) && !isDesktop())
+      onClaim={(messageId, citation) => {
+        if (controller.activateReference(messageId, citation) && !isDesktop())
           setEvidenceOpen(true);
       }}
       onCardCreated={() => {

@@ -15,7 +15,9 @@ import type {
 } from "./api";
 import * as backend from "./api";
 import { WorkspaceRequestError } from "./api";
+import { citationDocumentIds, deriveCitationPoints } from "./citationPoints";
 import type {
+  CitationPoint,
   FileId,
   RightPaneView,
   Session,
@@ -90,7 +92,7 @@ export interface WorkspaceController {
   loadDocument(fileId: FileId): Promise<boolean>;
   documentStatus(fileId: FileId): "idle" | "loading" | "loaded" | "failed";
   sendMessage(): Promise<boolean>;
-  activateReference(messageId: string, referenceId: string): boolean;
+  activateReference(messageId: string, citation: CitationPoint): boolean;
   clearActiveReference(): void;
   uploadFiles(knowledgeBaseId: string, files: readonly File[]): Promise<void>;
   retryUploadStatus(localId: string): Promise<boolean>;
@@ -281,7 +283,12 @@ export function createWorkspaceController(
     content: message.parts.map((part) =>
       part.type === "text"
         ? { type: "text" as const, text: part.text }
-        : { type: "claim" as const, text: part.text, referenceIds: part.reference_ids },
+        : {
+            type: "claim" as const,
+            text: part.text,
+            referenceIds: part.reference_ids,
+            citations: [],
+          },
     ),
     references: message.references
       .map((reference) => {
@@ -291,7 +298,6 @@ export function createWorkspaceController(
         return fileId
           ? {
               id: reference.id,
-              ordinal: reference.ordinal,
               fileId,
               sectionId: reference.section_id,
               evidence: reference.evidence,
@@ -310,14 +316,41 @@ export function createWorkspaceController(
     responseError: null,
     messages: detail.messages.map((message) => mapMessage(detail.workspace_id, message)),
   });
+  const applyCitationPoints = (workspaceId: string, sessionId: string): void => {
+    const wi = index(workspaceId);
+    const files = state.workspaces[wi]?.files;
+    if (wi < 0 || !files) return;
+    setState("workspaces", wi, "sessions", (sessions) =>
+      sessions.map((session) =>
+        session.id === sessionId
+          ? {
+              ...session,
+              messages: session.messages.map((message) => deriveCitationPoints(message, files)),
+            }
+          : session,
+      ),
+    );
+  };
+  const hydrateCitationPoints = async (
+    workspaceId: string,
+    sessionId: string,
+    generation: number,
+  ): Promise<void> => {
+    applyCitationPoints(workspaceId, sessionId);
+    const session = state.workspaces[index(workspaceId)]?.sessions.find(
+      (item) => item.id === sessionId,
+    );
+    if (!session) return;
+    if (session.messages.every((message) => citationDocumentIds(message).length === 0)) return;
+    const fileIds = new Set(session.messages.flatMap(citationDocumentIds));
+    await Promise.all([...fileIds].map((fileId) => controller.loadDocument(fileId)));
+    if (isCurrentLoad(workspaceId, generation)) applyCitationPoints(workspaceId, sessionId);
+  };
   const isCurrentLoad = (workspaceId: string, generation: number) =>
     state.activeWorkspaceId === workspaceId && workspaceLoadGeneration === generation;
   const loadWorkspaceData = async (workspaceId: string, generation: number) => {
-    await Promise.all([
-      loadFiles(workspaceId, generation),
-      loadSessions(workspaceId, generation),
-      loadCards(workspaceId, generation),
-    ]);
+    await loadFiles(workspaceId, generation);
+    await Promise.all([loadSessions(workspaceId, generation), loadCards(workspaceId, generation)]);
   };
   const loadFiles = async (workspaceId: string, generation: number): Promise<boolean> => {
     const wi = index(workspaceId);
@@ -453,6 +486,11 @@ export function createWorkspaceController(
         setState("workspaces", wi, "sessions", sessions);
         setState("workspaces", wi, "activeSessionId", sessions[0]?.id ?? null);
       }
+      const sessionIds = state.workspaces[wi]?.sessions.map((session) => session.id) ?? [];
+      await Promise.all(
+        sessionIds.map((sessionId) => hydrateCitationPoints(workspaceId, sessionId, generation)),
+      );
+      if (!isCurrentLoad(workspaceId, generation)) return false;
       setState("workspaces", wi, "sessionStatus", "idle");
       return true;
     } catch (error) {
@@ -576,9 +614,12 @@ export function createWorkspaceController(
         const detail = await client.fetchSession(id);
         if (!isCurrentLoad(workspaceId, generation) || detail.workspace_id !== workspaceId)
           return false;
+        const mapped = mapSession(detail);
         setState("workspaces", index(workspaceId), "sessions", (items) =>
-          items.map((item) => (item.id === id ? mapSession(detail) : item)),
+          items.map((item) => (item.id === id ? mapped : item)),
         );
+        await hydrateCitationPoints(workspaceId, id, generation);
+        if (!isCurrentLoad(workspaceId, generation)) return false;
         setState("workspaces", index(workspaceId), "activeSessionId", id);
         return true;
       } catch (error) {
@@ -728,7 +769,15 @@ export function createWorkspaceController(
             );
             return true;
           },
-          () => false,
+          () => {
+            if (state.activeWorkspaceId !== workspace.id) return false;
+            setState("workspaces", index(workspace.id), "files", (items) =>
+              items.map((item) =>
+                item.id === fileId ? { ...item, documentLoadStatus: "failed" as const } : item,
+              ),
+            );
+            return false;
+          },
         )
         .finally(() => requests.delete(requestKey));
       requests.set(requestKey, request);
@@ -839,6 +888,18 @@ export function createWorkspaceController(
                     : [...messages, mapMessage(workspaceId, response)],
                 };
               });
+              applyCitationPoints(workspaceId, sessionId);
+              const current = state.workspaces[index(workspaceId)]?.sessions.find(
+                (item) => item.id === sessionId,
+              );
+              const responseMessage = current?.messages.find(
+                (message) => message.id === response.id,
+              );
+              if (responseMessage)
+                for (const fileId of citationDocumentIds(responseMessage))
+                  void controller
+                    .loadDocument(fileId)
+                    .then(() => applyCitationPoints(workspaceId, sessionId));
             },
             error: ({ detail }) => {
               throw new Error(detail);
@@ -858,25 +919,26 @@ export function createWorkspaceController(
         updateSession((item) => ({ ...item, responseStatus: "idle" }));
       }
     },
-    activateReference(messageId, referenceId) {
+    activateReference(messageId, citation) {
       const workspace = activeWorkspace();
       const session = activeSession();
-      const reference = session?.messages
+      const current = session?.messages
         .find((message) => message.id === messageId)
-        ?.references?.find((item) => item.id === referenceId);
+        ?.content.flatMap((part) => (part.type === "claim" ? part.citations : []))
+        .find((point) => point.key === citation.key || point === citation);
       if (
         !workspace ||
         !session ||
-        !reference ||
-        !workspace.files.some((file) => file.id === reference.fileId)
+        !current ||
+        !workspace.files.some((file) => file.id === current.fileId)
       )
         return false;
-      setState("selectedFileId", reference.fileId);
+      setState("selectedFileId", current.fileId);
       setState("activeReference", {
         workspaceId: workspace.id,
         sessionId: session.id,
         messageId,
-        referenceId,
+        citation: current,
       });
       return true;
     },

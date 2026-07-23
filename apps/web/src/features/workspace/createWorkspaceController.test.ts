@@ -454,20 +454,46 @@ describe("workspace controller", () => {
         id: "assistant-message",
         role: "assistant",
         content: [
-          { type: "claim", text: "First", referenceIds: ["reference-one"] },
-          { type: "claim", text: "Second", referenceIds: ["reference-two"] },
+          {
+            type: "claim",
+            text: "First",
+            referenceIds: ["reference-one"],
+            citations: [
+              {
+                key: JSON.stringify(["reference-one"]),
+                ordinal: 1,
+                referenceIds: ["reference-one"],
+                fileId: "doc-A",
+                sectionId: "section",
+                evidence: { start: 0, end: 5, text: "First" },
+              },
+            ],
+          },
+          {
+            type: "claim",
+            text: "Second",
+            referenceIds: ["reference-two"],
+            citations: [
+              {
+                key: JSON.stringify(["reference-two"]),
+                ordinal: 2,
+                referenceIds: ["reference-two"],
+                fileId: "doc-A",
+                sectionId: "section",
+                evidence: { start: 6, end: 12, text: "Second" },
+              },
+            ],
+          },
         ],
         references: [
           {
             id: "reference-one",
-            ordinal: 1,
             fileId: "doc-A",
             sectionId: "section",
             evidence: { start: 0, end: 5, text: "First" },
           },
           {
             id: "reference-two",
-            ordinal: 2,
             fileId: "doc-A",
             sectionId: "section",
             evidence: { start: 6, end: 12, text: "Second" },

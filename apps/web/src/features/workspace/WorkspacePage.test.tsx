@@ -496,8 +496,27 @@ describe("WorkspacePage", () => {
       </Router>
     ));
 
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input instanceof Request ? input.url : input).includes("/api/documents/doc-1"),
+      ),
+    ).toBe(false);
     fireEvent.click(await screen.findByRole("tab", { name: "会话" }));
-    fireEvent.click(await screen.findByRole("button", { name: "查看引用 1：Exact claim." }));
+    (await screen.findByRole("button", { name: "查看引用 1：Exact claim." })).click();
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "查看引用 1：Exact claim." })
+          .getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input instanceof Request ? input.url : input).includes("/api/documents/doc-1"),
+        ),
+      ).toBe(true),
+    );
 
     await waitFor(() => {
       const section = document.querySelector(".workspace-source-section.workspace-highlight");
@@ -507,6 +526,103 @@ describe("WorkspacePage", () => {
       expect(mark?.textContent).toBe("Exact evidence.");
       expect(mark).not.toBe(section);
       expect(section?.textContent).toContain("Unrelated content that must not be highlighted.");
+    });
+  });
+
+  it("renders one merged citation button and highlights the complete source range", async () => {
+    const markdown = "First **evidence**.\n\nSecond [evidence](https://example.test).";
+    const first = "First **evidence**.";
+    const second = "Second [evidence](https://example.test).";
+    const secondStart = markdown.indexOf(second);
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      if (url.pathname === "/api/workspaces") return json(bootstrap);
+      if (url.pathname === "/api/documents") return json(catalog("1"));
+      if (url.pathname === "/api/sessions")
+        return json([
+          {
+            id: "session",
+            workspace_id: "1",
+            title: "Merged citation",
+            workflow_id: "blank",
+            message_count: 1,
+            created_at: "",
+            updated_at: "",
+          },
+        ]);
+      if (url.pathname === "/api/sessions/session")
+        return json({
+          id: "session",
+          workspace_id: "1",
+          title: "Merged citation",
+          workflow_id: "blank",
+          messages: [
+            {
+              id: "assistant-message",
+              role: "assistant",
+              parts: [
+                {
+                  type: "claim",
+                  text: "Merged claim.",
+                  reference_ids: ["second", "first"],
+                },
+              ],
+              references: [
+                {
+                  id: "first",
+                  ordinal: 9,
+                  document_id: "doc-1",
+                  section_id: "section-1",
+                  evidence: { start: 0, end: first.length, text: first },
+                },
+                {
+                  id: "second",
+                  ordinal: 9,
+                  document_id: "doc-1",
+                  section_id: "section-1",
+                  evidence: {
+                    start: secondStart,
+                    end: secondStart + second.length,
+                    text: second,
+                  },
+                },
+              ],
+            },
+          ],
+          created_at: "",
+          updated_at: "",
+        });
+      if (url.pathname === "/api/documents/doc-1")
+        return json({
+          id: "doc-1",
+          name: "Evidence",
+          sections: [{ id: "section-1", heading: "Section", markdown }],
+        });
+      if (url.pathname.includes("/cards")) return json([]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    fireEvent.click(await screen.findByRole("tab", { name: "会话" }));
+    const button = await screen.findByRole("button", {
+      name: "查看引用 1：Merged claim.，2句证据",
+    });
+    expect(screen.getAllByText("1")).toContain(button);
+    expect(screen.queryByText("9")).toBeNull();
+    button.focus();
+    fireEvent.keyDown(button, { key: "Enter" });
+    button.click();
+
+    await waitFor(() => {
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+      const mark = document.querySelector("mark.workspace-evidence-highlight");
+      expect(mark?.textContent).toBe("First evidence.\nSecond evidence.");
     });
   });
 

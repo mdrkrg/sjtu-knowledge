@@ -682,7 +682,7 @@ describe("server domain", () => {
       { type: "text", text: " Invalid" },
     ]);
     expect(parsed.references).toHaveLength(1);
-    expect(parsed.references[0]?.ordinal).toBe(1);
+    expect(parsed.references[0]).not.toHaveProperty("ordinal");
     expect(parsed.parts[0]).toMatchObject({ reference_ids: [parsed.references[0]?.id] });
     expect(parsed.parts[1]).toMatchObject({ reference_ids: [parsed.references[0]?.id] });
   });
@@ -731,7 +731,8 @@ describe("server domain", () => {
       { type: "claim", text: "- 迭代名称 ", reference_ids: [parsed.references[2]?.id] },
     ]);
     expect(parsed.parts.every((part) => !part.text.includes("<cite"))).toBe(true);
-    expect(parsed.references.map((reference) => reference.ordinal)).toEqual([1, 2, 3]);
+    expect(parsed.references).toHaveLength(3);
+    expect(parsed.references.every((reference) => !("ordinal" in reference))).toBe(true);
   });
   it("initializes the clean three-table migration baseline", () => {
     path = `/tmp/sjtu-migration-${crypto.randomUUID()}.db`;
