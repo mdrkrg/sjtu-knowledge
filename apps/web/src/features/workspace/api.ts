@@ -101,6 +101,18 @@ export function getKnowledgeFileStatus(
   );
 }
 
+export function deleteKnowledgeFile(
+  workspaceId: string,
+  knowledgeBaseId: string,
+  knowledgeId: string,
+): Promise<void> {
+  return workspaceRequest(
+    api.delete(
+      `api/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents/${encodeURIComponent(knowledgeId)}?${workspaceQuery(workspaceId)}`,
+    ),
+  ).then(() => undefined);
+}
+
 export function listDocuments(workspaceId: string): Promise<KnowledgeCatalog> {
   return api.get(`api/documents?${workspaceQuery(workspaceId)}`).json<KnowledgeCatalog>();
 }

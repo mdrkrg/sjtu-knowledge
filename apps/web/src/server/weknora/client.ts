@@ -35,6 +35,7 @@ export interface WeKnoraService {
   listKnowledgeCatalog(): Promise<KnowledgeCatalog>;
   listKnowledgeFiles(): Promise<KnowledgeFileSummary[]>;
   uploadKnowledgeFile(knowledgeBaseId: string, file: File): Promise<KnowledgeFileStatus>;
+  deleteKnowledgeFile(knowledgeBaseId: string, knowledgeId: string): Promise<void>;
   getKnowledgeFileStatus(
     knowledgeBaseId: string,
     knowledgeId: string,
@@ -253,6 +254,18 @@ export function createService(
       )
         throw new Error("Invalid WeKnora upload ownership response");
       return toKnowledgeFileStatus(knowledge);
+    },
+    async deleteKnowledgeFile(knowledgeBaseId, knowledgeId): Promise<void> {
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "editor"]);
+      await requireWorkspaceKnowledgeBase(knowledgeBaseId, { client, workspaceId });
+      const knowledge = await client.knowledge.get(knowledgeId);
+      if (
+        knowledge.tenant_id !== workspaceId ||
+        knowledge.knowledge_base_id !== knowledgeBaseId ||
+        knowledge.type !== "file"
+      )
+        throw new Error(`Document not found: ${knowledgeId}`);
+      await client.knowledge.delete(knowledgeId);
     },
     async getKnowledgeFileStatus(knowledgeBaseId, knowledgeId): Promise<KnowledgeFileStatus> {
       await requireWorkspaceKnowledgeBase(knowledgeBaseId, { client, workspaceId });

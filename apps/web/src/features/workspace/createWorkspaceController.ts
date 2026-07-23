@@ -79,6 +79,11 @@ export interface WorkspaceApiClient {
     input: UpdateKnowledgeBaseRequest,
   ): Promise<KnowledgeBaseDetail>;
   deleteKnowledgeBase(workspaceId: string, id: string): Promise<void>;
+  deleteKnowledgeFile(
+    workspaceId: string,
+    knowledgeBaseId: string,
+    knowledgeId: string,
+  ): Promise<void>;
   toggleKnowledgeBasePin(workspaceId: string, id: string): Promise<KnowledgeBaseDetail>;
 }
 export interface WorkspaceController {
@@ -111,6 +116,7 @@ export interface WorkspaceController {
   uploadFiles(knowledgeBaseId: string, files: readonly File[]): Promise<void>;
   retryUploadStatus(localId: string): Promise<boolean>;
   removeUpload(localId: string): boolean;
+  deleteKnowledgeFile(id: FileId): Promise<boolean>;
   syncWorkspace(): boolean;
   canManageWorkspace(): boolean;
   canWriteWorkspace(): boolean;
@@ -1186,6 +1192,33 @@ export function createWorkspaceController(
         items.filter((item) => item.localId !== localId),
       );
       return true;
+    },
+    async deleteKnowledgeFile(id) {
+      const workspace = activeWorkspace();
+      const file = workspace?.files.find((item) => item.id === id);
+      if (!workspace || !file || !canWrite()) return false;
+      const workspaceId = workspace.id;
+      const generation = workspaceLoadGeneration;
+      try {
+        await client.deleteKnowledgeFile(workspaceId, file.knowledgeBaseId, id);
+        setState("workspaces", index(workspaceId), "files", (items) =>
+          items.filter((item) => item.id !== id),
+        );
+        if (state.selectedFileId === id) {
+          setState("selectedFileId", null);
+          setState("activeReference", null);
+        }
+        return true;
+      } catch (error) {
+        if (isCurrentLoad(workspaceId, generation))
+          setState(
+            "workspaces",
+            index(workspaceId),
+            "fileError",
+            error instanceof Error ? error.message : "删除文件失败。",
+          );
+        return false;
+      }
     },
     async createKnowledgeBase(input) {
       const context = beginKnowledgeBaseMutation(null);

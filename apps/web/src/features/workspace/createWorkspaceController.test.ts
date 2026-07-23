@@ -92,6 +92,7 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
       throw new Error("unused");
     },
     deleteKnowledgeBase: async () => undefined,
+    deleteKnowledgeFile: async () => undefined,
     toggleKnowledgeBasePin: async () => {
       throw new Error("unused");
     },
