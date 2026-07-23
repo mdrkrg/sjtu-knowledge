@@ -263,6 +263,30 @@
   gap: 8px;
 }
 
+.workspace-file-retrieval-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding-top: 2px;
+}
+
+.workspace-file-retrieval-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: #2563eb;
+}
+
+.workspace-file-row-main-previewed {
+  border-radius: 6px;
+  background: #eff6ff;
+  outline: 1px solid #bfdbfe;
+}
+
+.workspace-file-unavailable {
+  color: #a16207;
+  font-weight: 600;
+}
+
 .workspace-file-row-main {
   display: flex;
   min-width: 0;

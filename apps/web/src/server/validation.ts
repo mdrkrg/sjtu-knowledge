@@ -20,6 +20,7 @@ export const createCardSchema = z.object({ content: z.string().trim().min(1).max
 export const reorderCardsSchema = z.object({ card_ids: z.array(z.string().uuid()) });
 export const chatRequestSchema = z.object({
   message: z.string().min(1),
+  knowledge_ids: z.array(z.string().trim().min(1)).optional(),
 });
 export const uuidSchema = z.string().uuid();
 export const knowledgeBaseNameSchema = z.string().trim().min(1).max(120);

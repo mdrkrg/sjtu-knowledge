@@ -63,6 +63,42 @@ describe("workspace API", () => {
     expect(events).toEqual(["start", "ZooKeeper 协调机制", "Hi", "complete"]);
   });
 
+  it("serializes multiple and empty knowledge scopes exactly", async () => {
+    const requests: Request[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(
+          input instanceof Request
+            ? input
+            : new Request(new URL(String(input), "http://localhost"), init),
+        );
+        return new Response(
+          'event: complete\ndata: {"id":"a","role":"assistant","parts":[],"references":[]}\n\n',
+        );
+      }),
+    );
+    const handlers = {
+      start: () => undefined,
+      title: () => undefined,
+      delta: () => undefined,
+      complete: () => undefined,
+      error: () => undefined,
+    };
+
+    await streamChat("session", { message: "Scoped", knowledge_ids: ["a", "b"] }, handlers);
+    await streamChat("session", { message: "Empty", knowledge_ids: [] }, handlers);
+
+    await expect(requests[0]?.clone().json()).resolves.toEqual({
+      message: "Scoped",
+      knowledge_ids: ["a", "b"],
+    });
+    await expect(requests[1]?.clone().json()).resolves.toEqual({
+      message: "Empty",
+      knowledge_ids: [],
+    });
+  });
+
   it("ignores ping blocks and rejects a stream without a terminal event", async () => {
     const encoder = new TextEncoder();
     const stream = new ReadableStream({

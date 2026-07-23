@@ -75,6 +75,7 @@ export interface FileAsset {
   trace?: KnowledgeProcessingTrace;
   knowledgeBaseId: string;
   backendDocumentId?: string;
+  retrievalSelected: boolean;
   documentLoadStatus?: "loading" | "loaded" | "failed";
   document?: { sections: { id: string; heading: string; level: number; markdown: string }[] };
 }
@@ -145,7 +146,7 @@ export interface WorkspaceState {
   activeWorkspaceId: WorkspaceId | null;
   sidebarView: SidebarView;
   rightPaneView: RightPaneView;
-  selectedFileId: FileId | null;
+  previewFileId: FileId | null;
   activeReference: {
     workspaceId: WorkspaceId;
     sessionId: SessionId;

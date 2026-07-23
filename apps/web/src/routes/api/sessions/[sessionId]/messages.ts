@@ -43,6 +43,7 @@ export async function POST({
             for await (const event of new ChatService().streamAnswer(
               sessionId,
               input.message,
+              input.knowledge_ids,
               abortController.signal,
             ))
               emit(event.name, event.data);

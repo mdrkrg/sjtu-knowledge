@@ -176,6 +176,7 @@ export interface SessionDetail extends SessionSummary {
 }
 export interface ChatRequest {
   message: string;
+  knowledge_ids?: string[];
 }
 export interface StreamHandlers {
   start(data: { message_id: string }): void;
@@ -183,7 +184,7 @@ export interface StreamHandlers {
   delta(data: { text: string }): void;
   complete(data: ChatResponse): void;
   error(data: {
-    code: "configuration_error" | "provider_error" | "empty_answer";
+    code: "configuration_error" | "provider_error" | "empty_answer" | "invalid_knowledge_scope";
     detail: string;
   }): void;
 }

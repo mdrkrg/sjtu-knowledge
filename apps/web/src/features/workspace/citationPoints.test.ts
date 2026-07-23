@@ -32,6 +32,7 @@ const file = (id: string, sectionId: string, markdown?: string): FileAsset => ({
   currentAttempt: null,
   knowledgeBaseId: "kb",
   backendDocumentId: id,
+  retrievalSelected: true,
   ...(markdown === undefined
     ? {}
     : {

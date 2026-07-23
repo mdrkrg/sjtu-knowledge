@@ -531,10 +531,9 @@ describe("server domain", () => {
         },
       },
     };
-    const context = await retrieve("question", service as never);
+    const context = await retrieve("question", service as never, ["knowledge-1"]);
     expect(searchMock).toHaveBeenCalledWith({
       query: "question",
-      knowledge_base_ids: ["kb-1"],
       knowledge_ids: ["knowledge-1"],
     });
     expect(getChunk).toHaveBeenCalledWith("chunk-1");
@@ -556,20 +555,24 @@ describe("server domain", () => {
       ...retrieveResult("Search context.", "missing", { start_at: 0, end_at: 15 }),
       matched_content: "Matched search context.",
     } as SearchResult;
-    const context = await retrieve("question", {
-      listKnowledgeFiles: vi.fn().mockResolvedValue([
-        {
-          id: "knowledge-1",
-          knowledgeBaseId: "kb-1",
-          parseStatus: "completed",
-          enableStatus: "enabled",
+    const context = await retrieve(
+      "question",
+      {
+        listKnowledgeFiles: vi.fn().mockResolvedValue([
+          {
+            id: "knowledge-1",
+            knowledgeBaseId: "kb-1",
+            parseStatus: "completed",
+            enableStatus: "enabled",
+          },
+        ]),
+        client: {
+          search: { knowledge: vi.fn().mockResolvedValue([result]) },
+          knowledge: { getChunk: vi.fn().mockRejectedValue(new Error("missing chunk")) },
         },
-      ]),
-      client: {
-        search: { knowledge: vi.fn().mockResolvedValue([result]) },
-        knowledge: { getChunk: vi.fn().mockRejectedValue(new Error("missing chunk")) },
-      },
-    } as never);
+      } as never,
+      ["knowledge-1"],
+    );
 
     expect(context.retrievedChunks).toEqual([
       { chunkId: "missing", text: "Search context.", score: 1 },

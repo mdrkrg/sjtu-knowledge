@@ -251,52 +251,72 @@ export function splitEvidenceSentences(
   return sentences;
 }
 
+export class InvalidKnowledgeScopeError extends Error {
+  constructor() {
+    super("Invalid knowledge scope");
+  }
+}
+
+export function withoutRetrieval(query: string): RetrievalContext {
+  const startedAt = performance.now();
+  logger.info("retrieval.completed", {
+    outcome: "no_scope",
+    query_chars: Array.from(query).length,
+    attempt_count: 0,
+    scoped_knowledge_base_count: 0,
+    scoped_document_count: 0,
+    result_count: 0,
+    distinct_result_document_count: 0,
+    resolved_chunk_count: 0,
+    rejected_chunk_count: 0,
+    citation_resolved_chunk_count: 0,
+    uncitable_chunk_count: 0,
+    citation_resolution_counts: emptyResolutionDiagnostics().citation_resolution_counts,
+    input_chunk_count: 0,
+    candidate_sentence_count: 0,
+    evidence_sentence_count: 0,
+    empty_fragment_count: 0,
+    duplicate_sentence_count: 0,
+    unsplittable_chunk_count: 0,
+    sentence_limit: 60,
+    sentence_limit_reached: false,
+    upstream_duration_ms: 0,
+    artifact_resolution_duration_ms: 0,
+    sentence_split_duration_ms: 0,
+    duration_ms: performance.now() - startedAt,
+  });
+  return { retrievedChunks: [], sentences: [] };
+}
+
 export async function retrieve(
   query: string,
   service: WeKnoraService,
+  requestedKnowledgeIds?: readonly string[],
   signal?: AbortSignal,
 ): Promise<RetrievalContext> {
   const startedAt = performance.now();
   let upstreamDuration = 0;
   let attemptCount = 0;
+  const files = (await service.listKnowledgeFiles()).filter(
+    (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
+  );
+  const availableKnowledgeIds = [...new Set(files.map((file) => file.id))];
+  const availableKnowledgeIdSet = new Set(availableKnowledgeIds);
+  const knowledgeIds =
+    requestedKnowledgeIds === undefined
+      ? availableKnowledgeIds
+      : [...new Set(requestedKnowledgeIds)];
+  if (knowledgeIds.some((id) => !availableKnowledgeIdSet.has(id)))
+    throw new InvalidKnowledgeScopeError();
+  const knowledgeBaseIds = [
+    ...new Set(
+      files.filter((file) => knowledgeIds.includes(file.id)).map((file) => file.knowledgeBaseId),
+    ),
+  ];
   try {
-    const files = (await service.listKnowledgeFiles()).filter(
-      (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
-    );
-    const knowledgeIds = [...new Set(files.map((file) => file.id))];
-    const knowledgeBaseIds = [...new Set(files.map((file) => file.knowledgeBaseId))];
-    if (!knowledgeIds.length) {
-      logger.info("retrieval.completed", {
-        outcome: "no_scope",
-        query_chars: Array.from(query).length,
-        attempt_count: 0,
-        scoped_knowledge_base_count: 0,
-        scoped_document_count: 0,
-        result_count: 0,
-        distinct_result_document_count: 0,
-        resolved_chunk_count: 0,
-        rejected_chunk_count: 0,
-        citation_resolved_chunk_count: 0,
-        uncitable_chunk_count: 0,
-        citation_resolution_counts: emptyResolutionDiagnostics().citation_resolution_counts,
-        input_chunk_count: 0,
-        candidate_sentence_count: 0,
-        evidence_sentence_count: 0,
-        empty_fragment_count: 0,
-        duplicate_sentence_count: 0,
-        unsplittable_chunk_count: 0,
-        sentence_limit: 60,
-        sentence_limit_reached: false,
-        upstream_duration_ms: 0,
-        artifact_resolution_duration_ms: 0,
-        sentence_split_duration_ms: 0,
-        duration_ms: performance.now() - startedAt,
-      });
-      return { retrievedChunks: [], sentences: [] };
-    }
+    if (!knowledgeIds.length) return withoutRetrieval(query);
     const input = {
       query,
-      knowledge_base_ids: knowledgeBaseIds,
       knowledge_ids: knowledgeIds,
     };
     const upstreamStartedAt = performance.now();

@@ -219,6 +219,48 @@ describe("WorkspacePage", () => {
     expect(screen.queryByText("Alpha notes")).toBeNull();
     expect(screen.getByRole("button", { name: "新建 Session" })).toBeTruthy();
   });
+  it("selects every persisted file for retrieval by default and toggles files independently", async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/documents")
+        return json({
+          knowledgeBases: [{ id: "kb-1", name: "KB 1" }],
+          files: [
+            { ...catalog("1").files[0], id: "ready", name: "Ready file" },
+            {
+              ...catalog("1").files[0],
+              id: "processing",
+              name: "Processing file",
+              parseStatus: "processing",
+            },
+          ],
+        });
+      return mockFetch()(input, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("KB 1");
+    fireEvent.click(screen.getByRole("button", { name: /KB 1/ }));
+
+    const ready = screen.getByRole("checkbox", { name: "检索 Ready file" });
+    const processing = screen.getByRole("checkbox", { name: "检索 Processing file" });
+    expect(ready).toHaveProperty("checked", true);
+    expect(processing).toHaveProperty("checked", true);
+    expect(screen.getByText("当前不可检索")).toBeTruthy();
+
+    fireEvent.click(ready);
+    expect(ready).toHaveProperty("checked", false);
+    expect(processing).toHaveProperty("checked", true);
+    fireEvent.click(screen.getByRole("button", { name: "预览 Ready file" }));
+    expect(ready).toHaveProperty("checked", false);
+  });
+
   it("requires confirmation before deleting a persisted file", async () => {
     const fetchMock = mockFetch();
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -341,7 +383,7 @@ describe("WorkspacePage", () => {
     const processingButton = processingIcon.closest("button");
     if (!processingButton) throw new Error("Processing icon must be inside a file button");
     fireEvent.click(processingButton);
-    expect(processingIcon.classList).toContain("workspace-upload-status-icon-selected");
+    expect(processingButton.classList).toContain("workspace-file-row-main-previewed");
     expect(screen.getByRole("img", { name: "upstream-stage" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "解析完成" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "解析失败" })).toBeTruthy();
@@ -793,7 +835,10 @@ describe("WorkspacePage", () => {
           : new Request(new URL(String(request), "http://localhost"), init),
       )
       .find((request) => request.url.includes("/api/sessions/session/messages"));
-    await expect(streamRequest?.clone().json()).resolves.toEqual({ message: "ZooKeeper?" });
+    await expect(streamRequest?.clone().json()).resolves.toEqual({
+      message: "ZooKeeper?",
+      knowledge_ids: ["doc-1"],
+    });
 
     await screen.findByText("partial");
     expect(document.querySelector(".workspace-assistant-bubble strong")?.textContent).toBe(

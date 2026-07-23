@@ -179,19 +179,31 @@ export function LibraryPanel(props: Props) {
   const fileRow = (file: FileAsset) => {
     const stage = parseStage(file.parseStatus, file.enableStatus, file.currentStage);
     const StageIcon = stage.Icon;
-    const selected = () => props.controller.state.selectedFileId === file.id;
+    const previewed = () => props.controller.state.previewFileId === file.id;
     return (
       <article
         class={`workspace-row workspace-file-row workspace-upload-${stage.key}`}
         aria-live="polite"
       >
+        <label class="workspace-file-retrieval-toggle">
+          <input
+            type="checkbox"
+            aria-label={`检索 ${file.name}`}
+            checked={file.retrievalSelected}
+            onChange={() => props.controller.toggleFileRetrieval(file.id)}
+          />
+          <span class="sr-only">
+            {file.retrievalSelected ? "已选择用于检索" : "未选择用于检索"}
+          </span>
+        </label>
         <button
-          class="workspace-file-row-main"
+          class={`workspace-file-row-main${previewed() ? " workspace-file-row-main-previewed" : ""}`}
           type="button"
+          aria-label={`预览 ${file.name}`}
           onClick={() => void props.controller.selectFile(file.id)}
         >
           <span
-            class={`workspace-upload-status-icon${selected() ? " workspace-upload-status-icon-selected" : ""}`}
+            class="workspace-upload-status-icon"
             role="img"
             aria-label={stage.title}
             title={stage.title}
@@ -211,6 +223,9 @@ export function LibraryPanel(props: Props) {
               </Show>
               <Show when={stage.detail}>
                 <span class="workspace-upload-detail">{stage.detail}</span>
+              </Show>
+              <Show when={file.retrievalSelected && file.status !== "ready"}>
+                <span class="workspace-file-unavailable">当前不可检索</span>
               </Show>
               <Show when={file.errorMessage}>
                 <span class="workspace-upload-error">{file.errorMessage}</span>

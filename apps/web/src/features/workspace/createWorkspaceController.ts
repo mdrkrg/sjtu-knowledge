@@ -53,7 +53,7 @@ export interface WorkspaceApiClient {
   reorderCards(workspaceId: string, cardIds: string[]): Promise<WorkspaceCardContract[]>;
   streamChat(
     sessionId: string,
-    request: { message: string },
+    request: { message: string; knowledge_ids: string[] },
     handlers: StreamHandlers,
     signal?: AbortSignal,
   ): Promise<void>;
@@ -108,6 +108,7 @@ export interface WorkspaceController {
   setRightPaneView(view: RightPaneView): void;
   setDraft(text: string): void;
   selectFile(fileId: FileId): Promise<boolean>;
+  toggleFileRetrieval(fileId: FileId): boolean;
   loadDocument(fileId: FileId): Promise<boolean>;
   documentStatus(fileId: FileId): "idle" | "loading" | "loaded" | "failed";
   sendMessage(): Promise<boolean>;
@@ -162,7 +163,7 @@ const initialState = (): WorkspaceState => ({
   activeWorkspaceId: "",
   sidebarView: "files",
   rightPaneView: "evidence",
-  selectedFileId: null,
+  previewFileId: null,
   activeReference: null,
 });
 export function createWorkspaceController(
@@ -398,11 +399,15 @@ export function createWorkspaceController(
       const catalog = await client.listDocuments(workspaceId);
       if (!isCurrentLoad(workspaceId, generation)) return false;
       const kbIds = new Set(catalog.knowledgeBases.map((kb) => kb.id));
+      const previousSelections = new Map(
+        state.workspaces[wi]?.files.map((file) => [file.id, file.retrievalSelected]) ?? [],
+      );
       const files = catalog.files
         .filter((file) => kbIds.has(file.knowledgeBaseId))
         .map((file) => ({
           id: file.id,
           backendDocumentId: file.id,
+          retrievalSelected: previousSelections.get(file.id) ?? true,
           name: file.name,
           kind: file.fileType || "File",
           sizeBytes: file.sizeBytes,
@@ -655,7 +660,7 @@ export function createWorkspaceController(
       try {
         await client.switchWorkspace(id);
         setState("activeWorkspaceId", id);
-        setState("selectedFileId", null);
+        setState("previewFileId", null);
         setState("activeReference", null);
         const wi = index(id);
         setState("workspaces", wi, "files", []);
@@ -802,8 +807,19 @@ export function createWorkspaceController(
           items.map((item) => (item.id === session.id ? { ...item, draft: text } : item)),
         );
     },
+    toggleFileRetrieval(fileId) {
+      const workspace = activeWorkspace();
+      const wi = workspace ? index(workspace.id) : -1;
+      if (!workspace || wi < 0 || !workspace.files.some((file) => file.id === fileId)) return false;
+      setState("workspaces", wi, "files", (files) =>
+        files.map((file) =>
+          file.id === fileId ? { ...file, retrievalSelected: !file.retrievalSelected } : file,
+        ),
+      );
+      return true;
+    },
     async selectFile(fileId) {
-      setState("selectedFileId", fileId);
+      setState("previewFileId", fileId);
       setState("activeReference", null);
       return controller.loadDocument(fileId);
     },
@@ -870,6 +886,19 @@ export function createWorkspaceController(
 
       const workspaceId = workspace.id;
       const sessionId = session.id;
+      const knowledgeIds = [
+        ...new Set(
+          workspace.files
+            .filter(
+              (file) =>
+                file.retrievalSelected &&
+                file.parseStatus === "completed" &&
+                file.enableStatus === "enabled" &&
+                file.backendDocumentId,
+            )
+            .map((file) => file.backendDocumentId as string),
+        ),
+      ];
       const updateSession = (update: (item: Session) => Session) => {
         const workspaceIndex = index(workspaceId);
         if (workspaceIndex < 0) return;
@@ -953,7 +982,7 @@ export function createWorkspaceController(
       try {
         await client.streamChat(
           sessionId,
-          { message: submittedText },
+          { message: submittedText, knowledge_ids: knowledgeIds },
           {
             start: ({ message_id }) => {
               started = true;
@@ -1036,7 +1065,7 @@ export function createWorkspaceController(
         !workspace.files.some((file) => file.id === current.fileId)
       )
         return false;
-      setState("selectedFileId", current.fileId);
+      setState("previewFileId", current.fileId);
       setState("activeReference", {
         workspaceId: workspace.id,
         sessionId: session.id,
@@ -1204,8 +1233,8 @@ export function createWorkspaceController(
         setState("workspaces", index(workspaceId), "files", (items) =>
           items.filter((item) => item.id !== id),
         );
-        if (state.selectedFileId === id) {
-          setState("selectedFileId", null);
+        if (state.previewFileId === id) {
+          setState("previewFileId", null);
           setState("activeReference", null);
         }
         return true;
@@ -1281,10 +1310,10 @@ export function createWorkspaceController(
           items.filter((item) => item.knowledgeBaseId !== id),
         );
         if (
-          state.selectedFileId &&
-          !state.workspaces[context.wi]?.files.some((file) => file.id === state.selectedFileId)
+          state.previewFileId &&
+          !state.workspaces[context.wi]?.files.some((file) => file.id === state.previewFileId)
         ) {
-          setState("selectedFileId", null);
+          setState("previewFileId", null);
           setState("activeReference", null);
         }
         return true;

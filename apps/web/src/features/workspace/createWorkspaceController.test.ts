@@ -160,17 +160,52 @@ describe("workspace controller", () => {
     ]);
     controller.dispose();
   });
-  it("loads catalog only for the active SDK workspace and clears selection on switch", async () => {
+  it("loads catalog only for the active SDK workspace and resets preview on switch", async () => {
     const controller = createWorkspaceController(undefined, client());
     await controller.initializeSessions();
-    expect(controller.activeWorkspace()?.files[0]?.backendDocumentId).toBe("doc-A");
+    expect(controller.activeWorkspace()?.files[0]).toMatchObject({
+      backendDocumentId: "doc-A",
+      retrievalSelected: true,
+    });
     await controller.selectWorkspace("B");
-    expect(controller.state.selectedFileId).toBeNull();
-    expect(controller.activeWorkspace()?.files[0]?.backendDocumentId).toBe("doc-B");
+    expect(controller.state.previewFileId).toBeNull();
+    expect(controller.activeWorkspace()?.files[0]).toMatchObject({
+      backendDocumentId: "doc-B",
+      retrievalSelected: true,
+    });
     expect(
       controller.state.workspaces.find((workspace) => workspace.id === "A")?.files[0]
         ?.backendDocumentId,
     ).toBe("doc-A");
+  });
+
+  it("preserves per-file retrieval selection across refresh and selects new files", async () => {
+    let load = 0;
+    const controller = createWorkspaceController(
+      undefined,
+      client({
+        listDocuments: async () => {
+          load += 1;
+          const first = catalog("A");
+          return load === 1
+            ? first
+            : {
+                knowledgeBases: first.knowledgeBases,
+                files: [...first.files, { ...first.files[0]!, id: "doc-new", name: "new" }],
+              };
+        },
+      }),
+    );
+    await controller.initializeSessions();
+    expect(controller.toggleFileRetrieval("doc-A")).toBe(true);
+    expect(controller.activeWorkspace()?.files[0]?.retrievalSelected).toBe(false);
+
+    await controller.refreshFiles();
+
+    expect(controller.activeWorkspace()?.files).toEqual([
+      expect.objectContaining({ id: "doc-A", retrievalSelected: false }),
+      expect.objectContaining({ id: "doc-new", retrievalSelected: true }),
+    ]);
   });
 
   it("does not commit stale A loaders after switching A to B to A", async () => {
@@ -399,7 +434,7 @@ describe("workspace controller", () => {
     const controller = await loadedController({
       streamChat: async (sessionId, request, receivedHandlers) => {
         expect(sessionId).toBe("session");
-        expect(request).toEqual({ message: "ZooKeeper?" });
+        expect(request).toEqual({ message: "ZooKeeper?", knowledge_ids: ["doc-A"] });
         handlers = receivedHandlers;
         await new Promise<void>((resolve) => {
           resolveStream = resolve;
@@ -544,6 +579,54 @@ describe("workspace controller", () => {
         ],
       },
     ]);
+  });
+
+  it("sends an explicit empty scope after every ready file is unchecked", async () => {
+    const requests: Array<{ message: string; knowledge_ids: string[] }> = [];
+    const controller = await loadedController({
+      streamChat: async (_sessionId, request, handlers) => {
+        requests.push(request);
+        handlers.start({ message_id: "user-message" });
+        handlers.complete({ id: "assistant", role: "assistant", parts: [], references: [] });
+      },
+    });
+    expect(controller.toggleFileRetrieval("doc-A")).toBe(true);
+    controller.setDraft("No evidence");
+
+    await expect(controller.sendMessage()).resolves.toBe(true);
+
+    expect(requests).toEqual([{ message: "No evidence", knowledge_ids: [] }]);
+  });
+
+  it("opens referenced files for preview without changing retrieval selection", async () => {
+    const controller = await loadedController({
+      fetchSession: async () =>
+        sessionDetail([
+          {
+            id: "assistant",
+            role: "assistant",
+            parts: [{ type: "claim", text: "Claim", reference_ids: ["reference"] }],
+            references: [
+              {
+                id: "reference",
+                ordinal: 1,
+                document_id: "doc-A",
+                section_id: "section",
+                evidence: { start: 0, end: 5, text: "Claim" },
+              },
+            ],
+          },
+        ]),
+    });
+    expect(controller.toggleFileRetrieval("doc-A")).toBe(true);
+
+    const part = controller.activeSession()?.messages[0]?.content[0];
+    const citation = part?.type === "claim" ? part.citations[0] : undefined;
+    expect(citation).toBeDefined();
+    expect(controller.activateReference("assistant", citation!)).toBe(true);
+
+    expect(controller.state.previewFileId).toBe("doc-A");
+    expect(controller.activeWorkspace()?.files[0]?.retrievalSelected).toBe(false);
   });
 
   it("restores an unaccepted submission after a transport failure", async () => {

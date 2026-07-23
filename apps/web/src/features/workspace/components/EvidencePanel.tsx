@@ -14,7 +14,7 @@ export function EvidencePanel(props: EvidencePanelProps) {
   const selectedFile = createMemo(() =>
     props.controller
       .activeWorkspace()
-      ?.files.find((file) => file.id === props.controller.state.selectedFileId),
+      ?.files.find((file) => file.id === props.controller.state.previewFileId),
   );
   const activeCitation = () => props.controller.state.activeReference?.citation;
   return (

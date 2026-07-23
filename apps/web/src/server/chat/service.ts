@@ -9,7 +9,12 @@ import {
   CitationStreamFilter,
   getAnswerGenerator,
 } from "./generator";
-import { type EvidenceSentence, retrieve } from "./retrieval";
+import {
+  type EvidenceSentence,
+  InvalidKnowledgeScopeError,
+  retrieve,
+  withoutRetrieval,
+} from "./retrieval";
 
 const exactCitationPattern = /<cite\s+id="([1-9]\d*)"\s*\/>/g;
 const citationGroupPattern = /(?:[ \t]*<cite\s+id="[1-9]\d*"\s*\/>)+/g;
@@ -63,11 +68,12 @@ export class ChatService {
   async *streamAnswer(
     sessionId: string,
     message: string,
+    knowledgeIds?: readonly string[],
     signal?: AbortSignal,
   ): AsyncGenerator<ChatEvent> {
     const operationId = createOperationId();
     const iterator = runWithLogContext({ operation_id: operationId, session_id: sessionId }, () =>
-      this.streamAnswerWithLogging(sessionId, message, signal),
+      this.streamAnswerWithLogging(sessionId, message, knowledgeIds, signal),
     );
     for (;;) {
       const next = await runWithLogContext(
@@ -82,6 +88,7 @@ export class ChatService {
   private async *streamAnswerWithLogging(
     sessionId: string,
     message: string,
+    knowledgeIds?: readonly string[],
     signal?: AbortSignal,
   ): AsyncGenerator<ChatEvent> {
     const startedAt = performance.now();
@@ -107,7 +114,6 @@ export class ChatService {
       yield { name: "start", data: { message_id: userMessage.id } };
       if (signal?.aborted) return;
       failureStage = "retrieval";
-      const service = this.service ?? (await getWorkspaceService(workspaceId));
       const history: KnowledgeRetrieveHistoryMessage[] = this.sessions
         .messages(sessionId, 21)
         .filter((item) => item.id !== userMessage.id)
@@ -125,7 +131,15 @@ export class ChatService {
           yield { name: "title", data: { title } };
         }
       }
-      const context = await retrieve(message, service, signal);
+      const context =
+        knowledgeIds?.length === 0
+          ? withoutRetrieval(message)
+          : await retrieve(
+              message,
+              this.service ?? (await getWorkspaceService(workspaceId)),
+              knowledgeIds,
+              signal,
+            );
       if (signal?.aborted) return;
       failureStage = "generation";
       const filter = new CitationStreamFilter();
@@ -185,11 +199,13 @@ export class ChatService {
     } catch (error) {
       if (isAbortError(error, signal)) return;
       const code =
-        error instanceof EmptyAnswerError
-          ? "empty_answer"
-          : error instanceof AnswerConfigurationError || isWeKnoraConfigurationError(error)
-            ? "configuration_error"
-            : "provider_error";
+        error instanceof InvalidKnowledgeScopeError
+          ? "invalid_knowledge_scope"
+          : error instanceof EmptyAnswerError
+            ? "empty_answer"
+            : error instanceof AnswerConfigurationError || isWeKnoraConfigurationError(error)
+              ? "configuration_error"
+              : "provider_error";
       logger.error("message.generation.failed", {
         workspace_id: workspaceId ? String(workspaceId) : undefined,
         session_id: sessionId,
