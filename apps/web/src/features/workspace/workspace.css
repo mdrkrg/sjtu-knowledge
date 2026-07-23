@@ -1012,6 +1012,31 @@
 .workspace-drawer-right .workspace-drawer-content {
   width: 400px;
 }
+
+.workspace-dialog-positioner {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+}
+
+.workspace-dialog {
+  width: min(100%, 480px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  pointer-events: auto;
+  border-radius: 12px;
+  background: #fff;
+  padding: 24px;
+  box-shadow: 0 16px 40px rgb(15 23 42 / 30%);
+}
+
+.workspace-dialog textarea {
+  min-height: 96px;
+  resize: vertical;
+}
 .workspace-close {
   border-radius: 6px;
   padding: 2px 8px;
