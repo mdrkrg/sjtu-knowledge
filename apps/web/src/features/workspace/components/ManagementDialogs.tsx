@@ -127,6 +127,7 @@ export function ManagementDialogs(props: Props) {
                   </select>
                 </label>
               </Show>
+
             </Show>
             <Show when={kbAction()?.action === "delete"}>
               <p class="mt-3">删除知识库后，其中的知识可能同时被删除。此操作无法撤销。</p>

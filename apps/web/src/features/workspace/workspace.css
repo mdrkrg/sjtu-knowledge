@@ -1037,6 +1037,28 @@
   min-height: 96px;
   resize: vertical;
 }
+
+.workspace-kb-form-field {
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.workspace-kb-form-field .workspace-input {
+  border-color: #94a3b8;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.workspace-kb-form-field .workspace-input:hover {
+  border-color: #64748b;
+}
+
+.workspace-kb-form-field .workspace-input:focus-visible {
+  border-color: #2563eb;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgb(37 99 235 / 18%);
+}
 .workspace-close {
   border-radius: 6px;
   padding: 2px 8px;
