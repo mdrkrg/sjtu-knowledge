@@ -3,6 +3,7 @@ import { createEffect, createSignal, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
+import type { FileAsset } from "../model";
 
 interface Props {
   controller: WorkspaceController;
@@ -12,12 +13,14 @@ interface Props {
     workspaceId: string;
     id?: string;
   } | null;
+  fileAction?: FileAsset | null;
   close(): void;
 }
 export function ManagementDialogs(props: Props) {
   const [name, setName] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [type, setType] = createSignal<"document" | "faq">("document");
+  const [deletingFile, setDeletingFile] = createSignal(false);
   const [error, setError] = createSignal("");
   createEffect(() => {
     const action = props.knowledgeBaseAction;
@@ -30,8 +33,23 @@ export function ManagementDialogs(props: Props) {
     setType(base?.type ?? "document");
     setError("");
   });
+  createEffect(() => {
+    if (!props.fileAction) return;
+    setError("");
+  });
   const saving = () => props.controller.activeWorkspace()?.knowledgeBaseMutationStatus === "saving";
   const submit = async () => {
+    const fileAction = props.fileAction;
+    if (fileAction) {
+      setDeletingFile(true);
+      try {
+        if (await props.controller.deleteKnowledgeFile(fileAction.id)) props.close();
+        else setError(props.controller.activeWorkspace()?.fileError || "删除文件失败");
+      } finally {
+        setDeletingFile(false);
+      }
+      return;
+    }
     const kbAction = props.knowledgeBaseAction;
     if (kbAction) {
       const ok =
@@ -71,12 +89,13 @@ export function ManagementDialogs(props: Props) {
     if (action === "create") return "新建知识库";
     if (action === "edit") return "编辑知识库";
     if (action === "delete") return "删除知识库";
+    if (props.fileAction) return "删除文件";
     return props.sessionAction?.action === "delete" ? "删除会话" : "重命名会话";
   };
   return (
     <Dialog.Root
-      open={Boolean(props.sessionAction || kbAction())}
-      onOpenChange={(details) => !details.open && !saving() && props.close()}
+      open={Boolean(props.sessionAction || kbAction() || props.fileAction)}
+      onOpenChange={(details) => !details.open && !saving() && !deletingFile() && props.close()}
     >
       <Portal>
         <Dialog.Backdrop class="workspace-drawer-backdrop" />
@@ -132,13 +151,20 @@ export function ManagementDialogs(props: Props) {
             <Show when={kbAction()?.action === "delete"}>
               <p class="mt-3">删除知识库后，其中的知识可能同时被删除。此操作无法撤销。</p>
             </Show>
+            <Show when={props.fileAction}>
+              {(file) => <p class="mt-3">确定删除“{file().name}”吗？删除后无法恢复。</p>}
+            </Show>
             <Show when={error()}>{(value) => <p role="alert">{value()}</p>}</Show>
             <div class="mt-4 flex justify-end gap-2">
-              <Button variant="outline" disabled={saving()} onClick={props.close}>
+              <Button variant="outline" disabled={saving() || deletingFile()} onClick={props.close}>
                 取消
               </Button>
-              <Button variant="solid" disabled={saving()} onClick={() => void submit()}>
-                {saving() ? "保存中" : "确认"}
+              <Button
+                variant="solid"
+                disabled={saving() || deletingFile()}
+                onClick={() => void submit()}
+              >
+                {deletingFile() ? "删除中" : saving() ? "保存中" : "确认"}
               </Button>
             </div>
           </Dialog.Content>

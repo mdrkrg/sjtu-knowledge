@@ -263,7 +263,7 @@
   gap: 8px;
 }
 
-.workspace-file-row > button {
+.workspace-file-row-main {
   display: flex;
   min-width: 0;
   flex: 1;
@@ -376,6 +376,32 @@
 .workspace-upload-action {
   flex: none;
   font-size: 11px;
+}
+
+.workspace-file-delete-action {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  align-self: center;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  opacity: 0.72;
+}
+
+.workspace-file-row:hover .workspace-file-delete-action,
+.workspace-file-delete-action:focus-visible {
+  border-color: #fecaca;
+  background: #fff1f2;
+  color: #be123c;
+  opacity: 1;
+}
+
+.workspace-file-delete-action:focus-visible {
+  outline: 2px solid #93b4f7;
+  outline-offset: 2px;
 }
 
 .workspace-kb-upload:focus-within,
@@ -653,7 +679,7 @@
   box-sizing: border-box;
 }
 
-.workspace-knowledge-base-content .workspace-row > button {
+.workspace-knowledge-base-content .workspace-file-row-main {
   min-width: 0;
   width: 100%;
   flex: 1;

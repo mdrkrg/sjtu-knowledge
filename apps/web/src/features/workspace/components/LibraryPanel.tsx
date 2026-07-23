@@ -27,6 +27,7 @@ interface Props {
   setFileSearch(value: string): void;
   onSessionManage(action: "rename" | "delete", id: string): void;
   onKnowledgeBaseManage(action: "create" | "edit" | "delete", id?: string): void;
+  onFileDelete(file: FileAsset): void;
 }
 
 const roleLabel = (role: string) =>
@@ -184,7 +185,11 @@ export function LibraryPanel(props: Props) {
         class={`workspace-row workspace-file-row workspace-upload-${stage.key}`}
         aria-live="polite"
       >
-        <button type="button" onClick={() => void props.controller.selectFile(file.id)}>
+        <button
+          class="workspace-file-row-main"
+          type="button"
+          onClick={() => void props.controller.selectFile(file.id)}
+        >
           <span
             class={`workspace-upload-status-icon${selected() ? " workspace-upload-status-icon-selected" : ""}`}
             role="img"
@@ -213,6 +218,17 @@ export function LibraryPanel(props: Props) {
             </span>
           </span>
         </button>
+        <Show when={props.controller.canWriteWorkspace()}>
+          <button
+            class="workspace-file-delete-action"
+            type="button"
+            aria-label={`删除 ${file.name}`}
+            title="删除文件"
+            onClick={() => props.onFileDelete(file)}
+          >
+            <Trash2 size={12} stroke-width={2} />
+          </button>
+        </Show>
       </article>
     );
   };

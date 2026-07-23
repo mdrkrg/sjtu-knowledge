@@ -8,6 +8,7 @@ import { ManagementDialogs } from "./components/ManagementDialogs";
 import { RightPanel } from "./components/RightPanel";
 import { WorkspaceShell } from "./components/WorkspaceShell";
 import { createWorkspaceController } from "./createWorkspaceController";
+import type { FileAsset } from "./model";
 import "./workspace.css";
 
 export function WorkspacePage() {
@@ -28,6 +29,7 @@ export function WorkspacePage() {
     workspaceId: string;
     id?: string;
   } | null>(null);
+  const [fileAction, setFileAction] = createSignal<FileAsset | null>(null);
   createEffect(() => {
     const action = knowledgeBaseAction();
     if (action && action.workspaceId !== controller.state.activeWorkspaceId)
@@ -81,6 +83,7 @@ export function WorkspacePage() {
         const workspaceId = controller.state.activeWorkspaceId;
         if (workspaceId) setKnowledgeBaseAction({ action, workspaceId, id });
       }}
+      onFileDelete={setFileAction}
     />
   );
   const rightPanel = () => (
@@ -189,9 +192,11 @@ export function WorkspacePage() {
         controller={controller}
         sessionAction={sessionAction()}
         knowledgeBaseAction={knowledgeBaseAction()}
+        fileAction={fileAction()}
         close={() => {
           setSessionAction(null);
           setKnowledgeBaseAction(null);
+          setFileAction(null);
         }}
       />
     </>

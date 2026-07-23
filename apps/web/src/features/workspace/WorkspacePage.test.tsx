@@ -219,6 +219,48 @@ describe("WorkspacePage", () => {
     expect(screen.queryByText("Alpha notes")).toBeNull();
     expect(screen.getByRole("button", { name: "新建 Session" })).toBeTruthy();
   });
+  it("requires confirmation before deleting a persisted file", async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (
+        url.pathname === "/api/knowledge-bases/kb-1/documents/doc-1" &&
+        request.method === "DELETE"
+      )
+        return new Response(null, { status: 204 });
+      return mockFetch()(input, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    await screen.findByText("KB 1");
+    fireEvent.click(screen.getByRole("button", { name: /KB 1/ }));
+    await screen.findByText("Document 1");
+    fireEvent.click(screen.getByRole("button", { name: "删除 Document 1" }));
+
+    expect(await screen.findByRole("button", { name: "取消" })).toBeTruthy();
+    expect(screen.getByText("确定删除“Document 1”吗？删除后无法恢复。")).toBeTruthy();
+    expect(screen.getByText("删除文件")).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.some(([input]) => input instanceof Request && input.method === "DELETE"),
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.getByText("Document 1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "删除 Document 1" }));
+    await screen.findByRole("button", { name: "确认" });
+    fireEvent.click(screen.getByRole("button", { name: "确认" }));
+
+    await waitFor(() => expect(screen.queryByText("Document 1")).toBeNull());
+    expect(
+      fetchMock.mock.calls.some(([input]) => input instanceof Request && input.method === "DELETE"),
+    ).toBe(true);
+  });
   it("places a multiple-file upload control beside writable knowledge bases only", async () => {
     vi.stubGlobal("fetch", mockFetch());
     render(() => (
