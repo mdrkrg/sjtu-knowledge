@@ -63,12 +63,23 @@
 ### 4.1 检索范围与 Knowledge Search
 
 - **FR-1**：聊天服务 **MUST** 只把当前 Workspace 中 `parseStatus = "completed"` 且 `enableStatus = "enabled"` 的 Knowledge 纳入检索范围。
-- **FR-2**：存在至少一个可检索 Knowledge 时，服务端 **MUST** 调用 `client.search.knowledge()`，传入原始问题、去重后的 `knowledge_base_ids` 和 `knowledge_ids`。对话历史只进入回答生成，不发送给 Knowledge Search。
+1: - **FR-2**：存在至少一个经服务端校验的可检索 Knowledge 时，服务端 **MUST** 调用 `client.search.knowledge()`，传入原始问题和精确、稳定去重后的 `knowledge_ids`；应用调用 **MUST NOT** 传入 `knowledge_base_id` 或 `knowledge_base_ids`。对话历史只进入回答生成，不发送给 Knowledge Search。
 - **FR-3**：不存在可检索 Knowledge 时，服务端 **MUST NOT** 调用无范围的 `search.knowledge()`；必须直接进入无证据生成路径。
 - **FR-4**：历史消息 **MUST** 排除当前刚持久化的用户消息，只允许 `user` 和 `assistant` 角色，并使用消息各 `part.text` 顺序拼接为纯文本；历史消息仅供回答生成使用。
 - **FR-5**：Knowledge Search 不提供应用所需的查询改写契约。生成阶段 **MUST** 使用数据库中保存的原始用户问题，不得伪造改写查询或上游意图。
-- **FR-6**：应用 **MUST** 采用 `search.knowledge()` 返回的全部结果作为本地检索上下文，并保留其排序；本规格不在应用层重新计算分数、Rerank 或 MMR。
+- **FR-6**：应用 **MUST** 采用 `search.knowledge()` 返回的全部范围内结果作为本地检索上下文，并保留其排序；本规格不在应用层重新计算分数、Rerank 或 MMR。
 - **FR-7**：每个 Search Result **MUST** 使用 `knowledge.getChunk(result.id)` 加载 canonical Chunk。只有 canonical Chunk 的 `content/start_at/end_at` 可用于引用映射；Search Result 的 `content` 只用于生成上下文，`matched_content` 不替代正文。
+2: interface SearchResult {
+  id: string;
+  knowledge_id: string;
+  content: string;
+  matched_content?: string;
+  score: number;
+}
+```
+
+`KnowledgeSearchInput` 是通用 SDK 契约，仍保留 KB 字段供其他消费者使用；`apps/*` 的检索调用只能设置 `knowledge_ids`。`SearchResult` 提供排序和生成上下文；引用解析必须再以 `id` 调用 `knowledge.getChunk()`，并仅信任 canonical `Chunk.content/start_at/end_at`。文件面板的多文档选择、默认全选和空数组语义以 [`file-pane-retrieval-selection-spec.md`](./file-pane-retrieval-selection-spec.md) 为准。
+3: Given 当前 Workspace 有两个 `completed + enabled` Knowledge 和一条已存在的助手历史消息，When 用户提交问题，Then 服务端调用一次 `search.knowledge()`，包含原始问题和两个经校验、稳定去重后的 Knowledge ID，And 不包含 `knowledge_base_id` 或 `knowledge_base_ids`，And 不把历史消息发送给检索端点，And 数据库和生成请求仍使用原始问题。
 
 ### 4.2 Chunk 解析与句子编号
 
@@ -209,7 +220,13 @@ interface KnowledgeSearchInput {
   knowledge_ids?: string[];
 }
 
-interface SearchResult {
+1: - **FR-2**：存在至少一个经服务端校验的可检索 Knowledge 时，服务端 **MUST** 调用 `client.search.knowledge()`，传入原始问题和精确、稳定去重后的 `knowledge_ids`；应用调用 **MUST NOT** 传入 `knowledge_base_id` 或 `knowledge_base_ids`。对话历史只进入回答生成，不发送给 Knowledge Search。
+- **FR-3**：不存在可检索 Knowledge 时，服务端 **MUST NOT** 调用无范围的 `search.knowledge()`；必须直接进入无证据生成路径。
+- **FR-4**：历史消息 **MUST** 排除当前刚持久化的用户消息，只允许 `user` 和 `assistant` 角色，并使用消息各 `part.text` 顺序拼接为纯文本；历史消息仅供回答生成使用。
+- **FR-5**：Knowledge Search 不提供应用所需的查询改写契约。生成阶段 **MUST** 使用数据库中保存的原始用户问题，不得伪造改写查询或上游意图。
+- **FR-6**：应用 **MUST** 采用 `search.knowledge()` 返回的全部范围内结果作为本地检索上下文，并保留其排序；本规格不在应用层重新计算分数、Rerank 或 MMR。
+- **FR-7**：每个 Search Result **MUST** 使用 `knowledge.getChunk(result.id)` 加载 canonical Chunk。只有 canonical Chunk 的 `content/start_at/end_at` 可用于引用映射；Search Result 的 `content` 只用于生成上下文，`matched_content` 不替代正文。
+2: interface SearchResult {
   id: string;
   knowledge_id: string;
   content: string;
@@ -218,7 +235,8 @@ interface SearchResult {
 }
 ```
 
-`SearchResult` 提供排序和生成上下文。引用解析必须再以 `id` 调用 `knowledge.getChunk()`，并仅信任 canonical `Chunk.content/start_at/end_at`。
+`KnowledgeSearchInput` 是通用 SDK 契约，仍保留 KB 字段供其他消费者使用；`apps/*` 的检索调用只能设置 `knowledge_ids`。`SearchResult` 提供排序和生成上下文；引用解析必须再以 `id` 调用 `knowledge.getChunk()`，并仅信任 canonical `Chunk.content/start_at/end_at`。文件面板的多文档选择、默认全选和空数组语义以 [`file-pane-retrieval-selection-spec.md`](./file-pane-retrieval-selection-spec.md) 为准。
+3: Given 当前 Workspace 有两个 `completed + enabled` Knowledge 和一条已存在的助手历史消息，When 用户提交问题，Then 服务端调用一次 `search.knowledge()`，包含原始问题和两个经校验、稳定去重后的 Knowledge ID，And 不包含 `knowledge_base_id` 或 `knowledge_base_ids`，And 不把历史消息发送给检索端点，And 数据库和生成请求仍使用原始问题。
 ### 7.2 服务端证据模型
 
 ```ts
@@ -433,7 +451,23 @@ Citation Point 不持久化。每次加载消息均从权威的 `AnswerPart[] + 
 
 ### AC-1：Knowledge Search 请求完整（FR-1、FR-2、FR-4、FR-5）
 
-Given 当前 Workspace 有两个 `completed + enabled` Knowledge 和一条已存在的助手历史消息，When 用户提交问题，Then 服务端调用一次 `search.knowledge()`，包含原始问题、去重后的 KB ID 和两个 Knowledge ID，And 不把历史消息发送给检索端点，And 数据库和生成请求仍使用原始问题。
+1: - **FR-2**：存在至少一个经服务端校验的可检索 Knowledge 时，服务端 **MUST** 调用 `client.search.knowledge()`，传入原始问题和精确、稳定去重后的 `knowledge_ids`；应用调用 **MUST NOT** 传入 `knowledge_base_id` 或 `knowledge_base_ids`。对话历史只进入回答生成，不发送给 Knowledge Search。
+- **FR-3**：不存在可检索 Knowledge 时，服务端 **MUST NOT** 调用无范围的 `search.knowledge()`；必须直接进入无证据生成路径。
+- **FR-4**：历史消息 **MUST** 排除当前刚持久化的用户消息，只允许 `user` 和 `assistant` 角色，并使用消息各 `part.text` 顺序拼接为纯文本；历史消息仅供回答生成使用。
+- **FR-5**：Knowledge Search 不提供应用所需的查询改写契约。生成阶段 **MUST** 使用数据库中保存的原始用户问题，不得伪造改写查询或上游意图。
+- **FR-6**：应用 **MUST** 采用 `search.knowledge()` 返回的全部范围内结果作为本地检索上下文，并保留其排序；本规格不在应用层重新计算分数、Rerank 或 MMR。
+- **FR-7**：每个 Search Result **MUST** 使用 `knowledge.getChunk(result.id)` 加载 canonical Chunk。只有 canonical Chunk 的 `content/start_at/end_at` 可用于引用映射；Search Result 的 `content` 只用于生成上下文，`matched_content` 不替代正文。
+2: interface SearchResult {
+  id: string;
+  knowledge_id: string;
+  content: string;
+  matched_content?: string;
+  score: number;
+}
+```
+
+`KnowledgeSearchInput` 是通用 SDK 契约，仍保留 KB 字段供其他消费者使用；`apps/*` 的检索调用只能设置 `knowledge_ids`。`SearchResult` 提供排序和生成上下文；引用解析必须再以 `id` 调用 `knowledge.getChunk()`，并仅信任 canonical `Chunk.content/start_at/end_at`。文件面板的多文档选择、默认全选和空数组语义以 [`file-pane-retrieval-selection-spec.md`](./file-pane-retrieval-selection-spec.md) 为准。
+3: Given 当前 Workspace 有两个 `completed + enabled` Knowledge 和一条已存在的助手历史消息，When 用户提交问题，Then 服务端调用一次 `search.knowledge()`，包含原始问题和两个经校验、稳定去重后的 Knowledge ID，And 不包含 `knowledge_base_id` 或 `knowledge_base_ids`，And 不把历史消息发送给检索端点，And 数据库和生成请求仍使用原始问题。
 
 ### AC-2：无检索范围不发非法请求（FR-3、FR-23、EC-1）
 
