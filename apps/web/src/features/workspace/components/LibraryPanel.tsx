@@ -26,6 +26,7 @@ interface Props {
   fileSearch: string;
   setFileSearch(value: string): void;
   onSessionManage(action: "rename" | "delete", id: string): void;
+  onKnowledgeBaseManage(action: "create" | "edit" | "delete", id?: string): void;
 }
 
 const roleLabel = (role: string) =>
@@ -138,6 +139,8 @@ export function LibraryPanel(props: Props) {
     const query = normalizedSearch();
     const workspaceValue = workspace();
     return (workspaceValue?.knowledgeBases ?? [])
+      .slice()
+      .sort((left, right) => Number(Boolean(right.is_pinned)) - Number(Boolean(left.is_pinned)))
       .map((knowledgeBase) => ({
         knowledgeBase,
         files: (workspaceValue?.files ?? []).filter(
@@ -161,8 +164,7 @@ export function LibraryPanel(props: Props) {
               : createdAt;
           })
           .map(({ upload }) => upload),
-      }))
-      .filter((group) => !query || group.files.length || group.uploads.length);
+      }));
   };
   const toggleKnowledgeBase = (id: string) =>
     setExpandedKnowledgeBases((expanded) => {
@@ -347,6 +349,16 @@ export function LibraryPanel(props: Props) {
               onInput={(event) => props.setFileSearch(event.currentTarget.value)}
               placeholder="搜索标题、标签、类型"
             />
+            <Show when={props.controller.canWriteWorkspace()}>
+              <button
+                class="workspace-new-session-button"
+                type="button"
+                disabled={workspace()?.knowledgeBaseMutationStatus === "saving"}
+                onClick={() => props.onKnowledgeBaseManage("create")}
+              >
+                <Plus size={16} /> 新建知识库
+              </button>
+            </Show>
             <Show when={workspace()?.fileStatus === "loading"}>
               <p class="workspace-empty">正在加载文件</p>
             </Show>
@@ -380,7 +392,52 @@ export function LibraryPanel(props: Props) {
                           <span class="workspace-knowledge-base-name">
                             {group.knowledgeBase.name}
                           </span>
+                          <Show when={group.knowledgeBase.is_pinned}>
+                            <span class="workspace-kb-pin">置顶</span>
+                          </Show>
                         </button>
+                        <Show when={props.controller.canWriteWorkspace()}>
+                          <Menu.Root>
+                            <Menu.Trigger
+                              class="workspace-session-card-menu"
+                              aria-label="管理知识库"
+                            >
+                              <MoreHorizontal size={16} />
+                            </Menu.Trigger>
+                            <Menu.Positioner>
+                              <Menu.Content class="workspace-session-menu">
+                                <Menu.Item
+                                  value="edit"
+                                  onSelect={() =>
+                                    props.onKnowledgeBaseManage("edit", group.knowledgeBase.id)
+                                  }
+                                >
+                                  编辑
+                                </Menu.Item>
+                                <Menu.Item
+                                  value="pin"
+                                  onSelect={() =>
+                                    void props.controller.toggleKnowledgeBasePin(
+                                      group.knowledgeBase.id,
+                                    )
+                                  }
+                                >
+                                  {group.knowledgeBase.is_pinned ? "取消置顶" : "置顶"}
+                                </Menu.Item>
+                                <Show when={props.controller.canManageWorkspace()}>
+                                  <Menu.Item
+                                    value="delete"
+                                    onSelect={() =>
+                                      props.onKnowledgeBaseManage("delete", group.knowledgeBase.id)
+                                    }
+                                  >
+                                    删除
+                                  </Menu.Item>
+                                </Show>
+                              </Menu.Content>
+                            </Menu.Positioner>
+                          </Menu.Root>
+                        </Show>
                         <Show when={props.controller.canWriteWorkspace()}>
                           <label class="workspace-kb-upload">
                             <span class="sr-only">上传到 {group.knowledgeBase.name}</span>

@@ -1,8 +1,11 @@
 import { createMemo } from "solid-js";
 import { createStore } from "solid-js/store";
 import type {
+  CreateKnowledgeBaseRequest,
+  KnowledgeBaseDetail,
   KnowledgeCatalog,
   KnowledgeFileStatus,
+  UpdateKnowledgeBaseRequest,
   WorkspaceBootstrap,
   WorkspaceRecord,
 } from "@/shared/contracts";
@@ -66,6 +69,17 @@ export interface WorkspaceApiClient {
     knowledgeId: string,
     signal?: AbortSignal,
   ): Promise<KnowledgeFileStatus>;
+  createKnowledgeBase(
+    workspaceId: string,
+    input: CreateKnowledgeBaseRequest,
+  ): Promise<KnowledgeBaseDetail>;
+  updateKnowledgeBase(
+    workspaceId: string,
+    id: string,
+    input: UpdateKnowledgeBaseRequest,
+  ): Promise<KnowledgeBaseDetail>;
+  deleteKnowledgeBase(workspaceId: string, id: string): Promise<void>;
+  toggleKnowledgeBasePin(workspaceId: string, id: string): Promise<KnowledgeBaseDetail>;
 }
 export interface WorkspaceController {
   readonly state: WorkspaceState;
@@ -101,6 +115,10 @@ export interface WorkspaceController {
   canManageWorkspace(): boolean;
   canWriteWorkspace(): boolean;
   dispose(): void;
+  createKnowledgeBase(input: CreateKnowledgeBaseRequest): Promise<boolean>;
+  updateKnowledgeBase(id: string, input: UpdateKnowledgeBaseRequest): Promise<boolean>;
+  deleteKnowledgeBase(id: string): Promise<boolean>;
+  toggleKnowledgeBasePin(id: string): Promise<boolean>;
 }
 const labels: Record<WorkflowId, string> = {
   blank: "新对话",
@@ -124,6 +142,9 @@ const emptyWorkspace = (record: WorkspaceRecord): Workspace => ({
   uploads: [],
   syncStatus: "idle",
   lastSyncedLabel: "未同步",
+  knowledgeBaseMutationStatus: "idle",
+  knowledgeBaseMutationId: null,
+  knowledgeBaseError: null,
 });
 const initialState = (): WorkspaceState => ({
   user: null,
@@ -188,6 +209,15 @@ export function createWorkspaceController(
                 : { ...item, uploadState: "failed", errorMessage: "上传已取消" },
           ),
         );
+      }
+  };
+  const cancelKnowledgeBaseUploads = (workspaceId: string, knowledgeBaseId: string) => {
+    for (const [localId, resource] of uploadResources)
+      if (resource.workspaceId === workspaceId) {
+        const upload = state.workspaces[index(workspaceId)]?.uploads.find(
+          (item) => item.localId === localId,
+        );
+        if (upload?.knowledgeBaseId === knowledgeBaseId) cancelUpload(localId);
       }
   };
   const activeWorkspace = createMemo(() =>
@@ -545,6 +575,41 @@ export function createWorkspaceController(
       );
       return false;
     }
+  };
+  const beginKnowledgeBaseMutation = (id: string | null) => {
+    const workspace = activeWorkspace();
+    if (
+      disposed ||
+      !workspace ||
+      !canWrite() ||
+      workspace.knowledgeBaseMutationStatus === "saving" ||
+      (id !== null && !workspace.knowledgeBases.some((base) => base.id === id))
+    )
+      return;
+    const workspaceId = workspace.id;
+    const generation = workspaceLoadGeneration;
+    const wi = index(workspaceId);
+    setState("workspaces", wi, "knowledgeBaseMutationStatus", "saving");
+    setState("workspaces", wi, "knowledgeBaseMutationId", id);
+    setState("workspaces", wi, "knowledgeBaseError", null);
+    return { workspaceId, generation, wi };
+  };
+  const finishKnowledgeBaseMutation = (
+    workspaceId: string,
+    generation: number,
+    error?: unknown,
+  ) => {
+    if (!isCurrentLoad(workspaceId, generation)) return;
+    const wi = index(workspaceId);
+    if (!error && state.workspaces[wi]?.knowledgeBaseMutationStatus !== "saving") return;
+    setState("workspaces", wi, "knowledgeBaseMutationStatus", error ? "error" : "idle");
+    setState("workspaces", wi, "knowledgeBaseMutationId", null);
+    setState(
+      "workspaces",
+      wi,
+      "knowledgeBaseError",
+      error ? (error instanceof Error ? error.message : "知识库操作失败。") : null,
+    );
   };
   const controller: WorkspaceController = {
     get state() {
@@ -1121,6 +1186,104 @@ export function createWorkspaceController(
         items.filter((item) => item.localId !== localId),
       );
       return true;
+    },
+    async createKnowledgeBase(input) {
+      const context = beginKnowledgeBaseMutation(null);
+      if (!context) return false;
+      try {
+        const base = await client.createKnowledgeBase(context.workspaceId, input);
+        if (
+          !isCurrentLoad(context.workspaceId, context.generation) ||
+          base.tenant_id !== Number(context.workspaceId) ||
+          !base.id
+        )
+          return false;
+        setState("workspaces", context.wi, "knowledgeBases", (items) => [...items, base]);
+        return true;
+      } catch (error) {
+        finishKnowledgeBaseMutation(context.workspaceId, context.generation, error);
+        return false;
+      } finally {
+        finishKnowledgeBaseMutation(context.workspaceId, context.generation);
+      }
+    },
+    async updateKnowledgeBase(id, input) {
+      const context = beginKnowledgeBaseMutation(id);
+      if (!context) return false;
+      try {
+        const base = await client.updateKnowledgeBase(context.workspaceId, id, input);
+        if (
+          !isCurrentLoad(context.workspaceId, context.generation) ||
+          base.tenant_id !== Number(context.workspaceId) ||
+          base.id !== id
+        )
+          return false;
+        setState("workspaces", context.wi, "knowledgeBases", (items) =>
+          items.map((item) => (item.id === id ? base : item)),
+        );
+        return true;
+      } catch (error) {
+        finishKnowledgeBaseMutation(context.workspaceId, context.generation, error);
+        return false;
+      } finally {
+        finishKnowledgeBaseMutation(context.workspaceId, context.generation);
+      }
+    },
+    async deleteKnowledgeBase(id) {
+      const workspace = activeWorkspace();
+      if (!workspace || !controller.canManageWorkspace()) return false;
+      const context = beginKnowledgeBaseMutation(id);
+      if (!context) return false;
+      try {
+        await client.deleteKnowledgeBase(context.workspaceId, id);
+        if (!isCurrentLoad(context.workspaceId, context.generation)) return false;
+        cancelKnowledgeBaseUploads(context.workspaceId, id);
+        setState("workspaces", context.wi, "knowledgeBases", (items) =>
+          items.filter((item) => item.id !== id),
+        );
+        setState("workspaces", context.wi, "files", (items) =>
+          items.filter((item) => item.knowledgeBaseId !== id),
+        );
+        setState("workspaces", context.wi, "uploads", (items) =>
+          items.filter((item) => item.knowledgeBaseId !== id),
+        );
+        if (
+          state.selectedFileId &&
+          !state.workspaces[context.wi]?.files.some((file) => file.id === state.selectedFileId)
+        ) {
+          setState("selectedFileId", null);
+          setState("activeReference", null);
+        }
+        return true;
+      } catch (error) {
+        finishKnowledgeBaseMutation(context.workspaceId, context.generation, error);
+        return false;
+      } finally {
+        finishKnowledgeBaseMutation(context.workspaceId, context.generation);
+      }
+    },
+    async toggleKnowledgeBasePin(id) {
+      const context = beginKnowledgeBaseMutation(id);
+      if (!context) return false;
+      try {
+        const base = await client.toggleKnowledgeBasePin(context.workspaceId, id);
+        if (
+          !isCurrentLoad(context.workspaceId, context.generation) ||
+          base.tenant_id !== Number(context.workspaceId) ||
+          base.id !== id ||
+          base.is_pinned === undefined
+        )
+          return false;
+        setState("workspaces", context.wi, "knowledgeBases", (items) =>
+          items.map((item) => (item.id === id ? base : item)),
+        );
+        return true;
+      } catch (error) {
+        finishKnowledgeBaseMutation(context.workspaceId, context.generation, error);
+        return false;
+      } finally {
+        finishKnowledgeBaseMutation(context.workspaceId, context.generation);
+      }
     },
     syncWorkspace: () => false,
     canManageWorkspace: () => activeWorkspace()?.role === "owner",

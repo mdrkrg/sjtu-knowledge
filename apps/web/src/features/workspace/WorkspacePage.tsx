@@ -23,6 +23,16 @@ export function WorkspacePage() {
     action: "rename" | "delete";
     id: string;
   } | null>(null);
+  const [knowledgeBaseAction, setKnowledgeBaseAction] = createSignal<{
+    action: "create" | "edit" | "delete";
+    workspaceId: string;
+    id?: string;
+  } | null>(null);
+  createEffect(() => {
+    const action = knowledgeBaseAction();
+    if (action && action.workspaceId !== controller.state.activeWorkspaceId)
+      setKnowledgeBaseAction(null);
+  });
   const claimElements = new Map<string, HTMLButtonElement>();
   const evidenceElements = new Map<string, HTMLElement>();
   const messageElements = new Map<string, HTMLElement>();
@@ -67,6 +77,10 @@ export function WorkspacePage() {
       fileSearch={fileSearch()}
       setFileSearch={setFileSearch}
       onSessionManage={(action, id) => setSessionAction({ action, id })}
+      onKnowledgeBaseManage={(action, id) => {
+        const workspaceId = controller.state.activeWorkspaceId;
+        if (workspaceId) setKnowledgeBaseAction({ action, workspaceId, id });
+      }}
     />
   );
   const rightPanel = () => (
@@ -174,7 +188,11 @@ export function WorkspacePage() {
       <ManagementDialogs
         controller={controller}
         sessionAction={sessionAction()}
-        close={() => setSessionAction(null)}
+        knowledgeBaseAction={knowledgeBaseAction()}
+        close={() => {
+          setSessionAction(null);
+          setKnowledgeBaseAction(null);
+        }}
       />
     </>
   );

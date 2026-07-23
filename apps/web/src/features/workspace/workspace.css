@@ -620,6 +620,12 @@
   white-space: nowrap;
 }
 
+.workspace-kb-pin {
+  color: #9a3412;
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .workspace-knowledge-base-header:not(:disabled):hover {
   background: var(--workspace-soft);
 }

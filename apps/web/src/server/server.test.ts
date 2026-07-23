@@ -205,8 +205,8 @@ describe("server domain", () => {
 
     await expect(service.listKnowledgeCatalog()).resolves.toEqual({
       knowledgeBases: [
-        { id: "kb-a", name: "Alpha" },
-        { id: "kb-b", name: "Beta" },
+        { id: "kb-a", name: "Alpha", tenant_id: 1 },
+        { id: "kb-b", name: "Beta", tenant_id: 1 },
       ],
       files: [
         {

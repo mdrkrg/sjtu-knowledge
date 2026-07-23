@@ -2,12 +2,15 @@ import { isHTTPError } from "ky";
 import { api, apiUrl } from "@/lib/http";
 import type {
   ChatRequest,
+  CreateKnowledgeBaseRequest,
   DocumentResponse,
+  KnowledgeBaseDetail,
   KnowledgeCatalog,
   KnowledgeFileStatus,
   SessionDetail,
   SessionSummary,
   StreamHandlers,
+  UpdateKnowledgeBaseRequest,
   WorkspaceBootstrap,
   WorkspaceCard,
   WorkspaceRecord,
@@ -100,6 +103,57 @@ export function getKnowledgeFileStatus(
 
 export function listDocuments(workspaceId: string): Promise<KnowledgeCatalog> {
   return api.get(`api/documents?${workspaceQuery(workspaceId)}`).json<KnowledgeCatalog>();
+}
+
+export function listKnowledgeBases(workspaceId: string): Promise<KnowledgeBaseDetail[]> {
+  return workspaceRequest(
+    api.get(`api/knowledge-bases?${workspaceQuery(workspaceId)}`).json<KnowledgeBaseDetail[]>(),
+  );
+}
+export function getKnowledgeBase(workspaceId: string, id: string): Promise<KnowledgeBaseDetail> {
+  return workspaceRequest(
+    api
+      .get(`api/knowledge-bases/${encodeURIComponent(id)}?${workspaceQuery(workspaceId)}`)
+      .json<KnowledgeBaseDetail>(),
+  );
+}
+export function createKnowledgeBase(
+  workspaceId: string,
+  input: CreateKnowledgeBaseRequest,
+): Promise<KnowledgeBaseDetail> {
+  return workspaceRequest(
+    api
+      .post(`api/knowledge-bases?${workspaceQuery(workspaceId)}`, { json: input })
+      .json<KnowledgeBaseDetail>(),
+  );
+}
+export function updateKnowledgeBase(
+  workspaceId: string,
+  id: string,
+  input: UpdateKnowledgeBaseRequest,
+): Promise<KnowledgeBaseDetail> {
+  return workspaceRequest(
+    api
+      .put(`api/knowledge-bases/${encodeURIComponent(id)}?${workspaceQuery(workspaceId)}`, {
+        json: input,
+      })
+      .json<KnowledgeBaseDetail>(),
+  );
+}
+export function deleteKnowledgeBase(workspaceId: string, id: string): Promise<void> {
+  return workspaceRequest(
+    api.delete(`api/knowledge-bases/${encodeURIComponent(id)}?${workspaceQuery(workspaceId)}`),
+  ).then(() => undefined);
+}
+export function toggleKnowledgeBasePin(
+  workspaceId: string,
+  id: string,
+): Promise<KnowledgeBaseDetail> {
+  return workspaceRequest(
+    api
+      .put(`api/knowledge-bases/${encodeURIComponent(id)}/pin?${workspaceQuery(workspaceId)}`)
+      .json<KnowledgeBaseDetail>(),
+  );
 }
 
 export function fetchDocument(workspaceId: string, documentId: string): Promise<DocumentResponse> {

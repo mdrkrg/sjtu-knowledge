@@ -85,6 +85,16 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
     getKnowledgeFileStatus: async () => {
       throw new Error("unused");
     },
+    createKnowledgeBase: async () => {
+      throw new Error("unused");
+    },
+    updateKnowledgeBase: async () => {
+      throw new Error("unused");
+    },
+    deleteKnowledgeBase: async () => undefined,
+    toggleKnowledgeBasePin: async () => {
+      throw new Error("unused");
+    },
     ...overrides,
   };
 }

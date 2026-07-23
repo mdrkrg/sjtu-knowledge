@@ -58,9 +58,37 @@ export interface KnowledgeFileStatus {
 export interface KnowledgeFileSummary extends KnowledgeFileStatus {
   filePath: string;
 }
+export type KnowledgeBaseType = "document" | "faq";
 export interface KnowledgeBaseSummary {
   id: string;
   name: string;
+  type?: KnowledgeBaseType;
+  description?: string;
+  tenant_id?: number;
+  is_pinned?: boolean;
+  pinned_at?: string | null;
+  knowledge_count?: number;
+  chunk_count?: number;
+  processing_count?: number;
+  my_permission?: "viewer" | "editor";
+  created_at?: string;
+  updated_at?: string;
+}
+export interface KnowledgeBaseDetail extends KnowledgeBaseSummary {
+  type: KnowledgeBaseType;
+  description: string;
+  tenant_id: number;
+  created_at: string;
+  updated_at: string;
+}
+export interface CreateKnowledgeBaseRequest {
+  name: string;
+  description?: string;
+  type?: KnowledgeBaseType;
+}
+export interface UpdateKnowledgeBaseRequest {
+  name?: string;
+  description?: string;
 }
 export interface KnowledgeCatalog {
   knowledgeBases: KnowledgeBaseSummary[];

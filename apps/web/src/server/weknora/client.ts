@@ -1,6 +1,7 @@
 import {
   type CurrentUserData,
   type Knowledge,
+  type KnowledgeBase,
   type TokenProvider,
   type KnowledgeProcessingSpan as UpstreamKnowledgeProcessingSpan,
   type WeKnoraApiError,
@@ -8,10 +9,13 @@ import {
   WeKnoraSession,
 } from "@sjtu-knowledge/weknora-sdk";
 import type {
+  CreateKnowledgeBaseRequest,
+  KnowledgeBaseDetail,
   KnowledgeCatalog,
   KnowledgeFileStatus,
   KnowledgeFileSummary,
   KnowledgeProcessingSpan,
+  UpdateKnowledgeBaseRequest,
   WorkspaceBootstrap,
   WorkspaceRecord,
 } from "@/shared/contracts";
@@ -22,6 +26,12 @@ export interface WeKnoraService {
   client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search">;
   workspaceId: number;
   authMe(): Promise<CurrentUserData>;
+  listKnowledgeBases(): Promise<KnowledgeBaseDetail[]>;
+  getKnowledgeBase(id: string): Promise<KnowledgeBaseDetail>;
+  createKnowledgeBase(input: CreateKnowledgeBaseRequest): Promise<KnowledgeBaseDetail>;
+  updateKnowledgeBase(id: string, input: UpdateKnowledgeBaseRequest): Promise<KnowledgeBaseDetail>;
+  deleteKnowledgeBase(id: string): Promise<void>;
+  toggleKnowledgeBasePin(id: string): Promise<KnowledgeBaseDetail>;
   listKnowledgeCatalog(): Promise<KnowledgeCatalog>;
   listKnowledgeFiles(): Promise<KnowledgeFileSummary[]>;
   uploadKnowledgeFile(knowledgeBaseId: string, file: File): Promise<KnowledgeFileStatus>;
@@ -69,15 +79,32 @@ export function toKnowledgeFileStatus(knowledge: Knowledge): KnowledgeFileStatus
     knowledgeBaseId: knowledge.knowledge_base_id,
     parseStatus: knowledge.parse_status,
     enableStatus: knowledge.enable_status,
-    errorMessage: knowledge.error_message,
-    createdAt: knowledge.created_at,
-    updatedAt: knowledge.updated_at,
-    processedAt: knowledge.processed_at,
-  };
+    ...(knowledge.error_message === undefined ? {} : { errorMessage: knowledge.error_message }),
+    ...(knowledge.created_at === undefined ? {} : { createdAt: knowledge.created_at }),
+    ...(knowledge.updated_at === undefined ? {} : { updatedAt: knowledge.updated_at }),
+    ...(knowledge.processed_at === undefined ? {} : { processedAt: knowledge.processed_at }),
+  } as KnowledgeFileStatus;
 }
-
 function toSummary(knowledge: Knowledge): KnowledgeFileSummary {
   return { ...toKnowledgeFileStatus(knowledge), filePath: knowledge.file_path };
+}
+
+export function toKnowledgeBaseDetail(base: KnowledgeBase): KnowledgeBaseDetail {
+  return {
+    id: base.id,
+    name: base.name,
+    ...(base.type === undefined ? {} : { type: base.type }),
+    ...(base.description === undefined ? {} : { description: base.description }),
+    ...(base.tenant_id === undefined ? {} : { tenant_id: base.tenant_id }),
+    ...(base.is_pinned === undefined ? {} : { is_pinned: base.is_pinned }),
+    ...(base.pinned_at === undefined ? {} : { pinned_at: base.pinned_at }),
+    ...(base.knowledge_count === undefined ? {} : { knowledge_count: base.knowledge_count }),
+    ...(base.chunk_count === undefined ? {} : { chunk_count: base.chunk_count }),
+    ...(base.processing_count === undefined ? {} : { processing_count: base.processing_count }),
+    ...(base.my_permission === undefined ? {} : { my_permission: base.my_permission }),
+    ...(base.created_at === undefined ? {} : { created_at: base.created_at }),
+    ...(base.updated_at === undefined ? {} : { updated_at: base.updated_at }),
+  } as KnowledgeBaseDetail;
 }
 
 function toKnowledgeProcessingSpan(span: UpstreamKnowledgeProcessingSpan): KnowledgeProcessingSpan {
@@ -103,11 +130,21 @@ function toKnowledgeProcessingSpan(span: UpstreamKnowledgeProcessingSpan): Knowl
 async function requireWorkspaceKnowledgeBase(
   knowledgeBaseId: string,
   service: Pick<WeKnoraService, "client" | "workspaceId">,
-) {
+): Promise<KnowledgeBase> {
   const base = await service.client.knowledgeBases.get(knowledgeBaseId);
   if (base.id !== knowledgeBaseId || base.tenant_id !== service.workspaceId)
     throw new Error(`Knowledge base not found: ${knowledgeBaseId}`);
   return base;
+}
+
+async function requireWorkspaceRole(
+  service: Pick<WeKnoraService, "authMe" | "workspaceId">,
+  allowedRoles: readonly string[],
+): Promise<void> {
+  const membership = (await service.authMe()).memberships.find(
+    ({ tenant_id }) => tenant_id === service.workspaceId,
+  );
+  if (!membership || !allowedRoles.includes(membership.role)) throw new Error("Forbidden");
 }
 
 async function loadKnowledgeCatalog(
@@ -146,7 +183,7 @@ async function loadKnowledgeCatalog(
   }
 
   return {
-    knowledgeBases: knowledgeBases.map(({ id, name }) => ({ id, name })),
+    knowledgeBases: knowledgeBases.map(toKnowledgeBaseDetail),
     files,
   };
 }
@@ -162,6 +199,43 @@ export function createService(
     client,
     workspaceId,
     authMe,
+    listKnowledgeBases: async () =>
+      (await client.knowledgeBases.list())
+        .filter((base) => base.tenant_id === workspaceId)
+        .map(toKnowledgeBaseDetail),
+    async getKnowledgeBase(id) {
+      return toKnowledgeBaseDetail(
+        await requireWorkspaceKnowledgeBase(id, { client, workspaceId }),
+      );
+    },
+    async createKnowledgeBase(input) {
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "editor"]);
+      const base = await client.knowledgeBases.create({ ...input });
+      if (base.tenant_id !== workspaceId)
+        throw new Error("Invalid WeKnora knowledge base ownership response");
+      return toKnowledgeBaseDetail(base);
+    },
+    async updateKnowledgeBase(id, input) {
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "editor"]);
+      await requireWorkspaceKnowledgeBase(id, { client, workspaceId });
+      const base = await client.knowledgeBases.update(id, { ...input });
+      if (base.id !== id || base.tenant_id !== workspaceId)
+        throw new Error("Invalid WeKnora knowledge base ownership response");
+      return toKnowledgeBaseDetail(base);
+    },
+    async deleteKnowledgeBase(id) {
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner"]);
+      await requireWorkspaceKnowledgeBase(id, { client, workspaceId });
+      await client.knowledgeBases.delete(id);
+    },
+    async toggleKnowledgeBasePin(id) {
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "editor"]);
+      await requireWorkspaceKnowledgeBase(id, { client, workspaceId });
+      const base = await client.knowledgeBases.togglePin(id);
+      if (base.id !== id || base.tenant_id !== workspaceId || base.is_pinned === undefined)
+        throw new Error("Invalid WeKnora knowledge base ownership response");
+      return toKnowledgeBaseDetail(base);
+    },
     listKnowledgeCatalog: () => loadKnowledgeCatalog(client, workspaceId),
     async listKnowledgeFiles(): Promise<KnowledgeFileSummary[]> {
       return (await loadKnowledgeCatalog(client, workspaceId)).files;

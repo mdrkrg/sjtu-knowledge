@@ -121,6 +121,9 @@ export interface Workspace {
   knowledgeBases: KnowledgeBaseSummary[];
   fileStatus: "loading" | "idle" | "error";
   fileError: string | null;
+  knowledgeBaseMutationStatus: "idle" | "saving" | "error";
+  knowledgeBaseMutationId: string | null;
+  knowledgeBaseError: string | null;
   sessions: Session[];
   activeSessionId: SessionId | null;
   sessionStatus: "loading" | "idle" | "error";

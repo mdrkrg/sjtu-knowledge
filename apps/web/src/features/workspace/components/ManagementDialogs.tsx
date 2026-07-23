@@ -1,5 +1,5 @@
 import { Dialog } from "@ark-ui/solid";
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
@@ -7,12 +7,52 @@ import type { WorkspaceController } from "../createWorkspaceController";
 interface Props {
   controller: WorkspaceController;
   sessionAction: { action: "rename" | "delete"; id: string } | null;
+  knowledgeBaseAction?: {
+    action: "create" | "edit" | "delete";
+    workspaceId: string;
+    id?: string;
+  } | null;
   close(): void;
 }
 export function ManagementDialogs(props: Props) {
   const [name, setName] = createSignal("");
+  const [description, setDescription] = createSignal("");
+  const [type, setType] = createSignal<"document" | "faq">("document");
   const [error, setError] = createSignal("");
+  createEffect(() => {
+    const action = props.knowledgeBaseAction;
+    if (!action) return;
+    const base = action.id
+      ? props.controller.activeWorkspace()?.knowledgeBases.find((item) => item.id === action.id)
+      : undefined;
+    setName(base?.name ?? "");
+    setDescription(base?.description ?? "");
+    setType(base?.type ?? "document");
+    setError("");
+  });
+  const saving = () => props.controller.activeWorkspace()?.knowledgeBaseMutationStatus === "saving";
   const submit = async () => {
+    const kbAction = props.knowledgeBaseAction;
+    if (kbAction) {
+      const ok =
+        kbAction.action === "create"
+          ? await props.controller.createKnowledgeBase({
+              name: name(),
+              description: description(),
+              type: type(),
+            })
+          : kbAction.action === "edit" && kbAction.id
+            ? await props.controller.updateKnowledgeBase(kbAction.id, {
+                name: name(),
+                description: description(),
+              })
+            : kbAction.id
+              ? await props.controller.deleteKnowledgeBase(kbAction.id)
+              : false;
+      if (ok) props.close();
+      else setError(props.controller.activeWorkspace()?.knowledgeBaseError || "知识库操作失败");
+      return;
+    }
     const action = props.sessionAction;
     if (!action) return;
     if (action.action === "delete") {
@@ -24,32 +64,80 @@ export function ManagementDialogs(props: Props) {
     if (result === "renamed") props.close();
     else setError(result === "empty-name" ? "请输入会话名称" : "会话名称最多 80 个字符");
   };
+  const kbAction = () => props.knowledgeBaseAction;
+  const isKnowledgeBase = () => Boolean(kbAction());
+  const title = () => {
+    const action = kbAction()?.action;
+    if (action === "create") return "新建知识库";
+    if (action === "edit") return "编辑知识库";
+    if (action === "delete") return "删除知识库";
+    return props.sessionAction?.action === "delete" ? "删除会话" : "重命名会话";
+  };
   return (
     <Dialog.Root
-      open={Boolean(props.sessionAction)}
-      onOpenChange={(details) => !details.open && props.close()}
+      open={Boolean(props.sessionAction || kbAction())}
+      onOpenChange={(details) => !details.open && !saving() && props.close()}
     >
       <Portal>
         <Dialog.Backdrop class="workspace-drawer-backdrop" />
         <Dialog.Positioner class="workspace-dialog-positioner">
           <Dialog.Content class="workspace-dialog">
-            <Dialog.Title>
-              {props.sessionAction?.action === "delete" ? "删除会话" : "重命名会话"}
-            </Dialog.Title>
-            <Show when={props.sessionAction?.action === "rename"}>
-              <input
-                class="workspace-input mt-3"
-                value={name()}
-                onInput={(event) => setName(event.currentTarget.value)}
-              />
+            <Dialog.Title>{title()}</Dialog.Title>
+            <Show
+              when={isKnowledgeBase() && kbAction()?.action !== "delete"}
+              fallback={
+                <Show when={props.sessionAction?.action === "rename"}>
+                  <label class="mt-3 block">
+                    名称
+                    <input
+                      class="workspace-input mt-1"
+                      value={name()}
+                      onInput={(event) => setName(event.currentTarget.value)}
+                    />
+                  </label>
+                </Show>
+              }
+            >
+              <label class="mt-3 block">
+                名称
+                <input
+                  class="workspace-input mt-1"
+                  value={name()}
+                  onInput={(event) => setName(event.currentTarget.value)}
+                />
+              </label>
+              <label class="mt-3 block">
+                描述
+                <textarea
+                  class="workspace-input mt-1"
+                  value={description()}
+                  onInput={(event) => setDescription(event.currentTarget.value)}
+                />
+              </label>
+              <Show when={kbAction()?.action === "create"}>
+                <label class="mt-3 block">
+                  类型
+                  <select
+                    class="workspace-input mt-1"
+                    value={type()}
+                    onChange={(event) => setType(event.currentTarget.value as "document" | "faq")}
+                  >
+                    <option value="document">document</option>
+                    <option value="faq">faq</option>
+                  </select>
+                </label>
+              </Show>
+            </Show>
+            <Show when={kbAction()?.action === "delete"}>
+              <p class="mt-3">删除知识库后，其中的知识可能同时被删除。此操作无法撤销。</p>
             </Show>
             <Show when={error()}>{(value) => <p role="alert">{value()}</p>}</Show>
             <div class="mt-4 flex justify-end gap-2">
-              <Button variant="outline" onClick={props.close}>
+              <Button variant="outline" disabled={saving()} onClick={props.close}>
                 取消
               </Button>
-              <Button variant="solid" onClick={() => void submit()}>
-                确认
+              <Button variant="solid" disabled={saving()} onClick={() => void submit()}>
+                {saving() ? "保存中" : "确认"}
               </Button>
             </div>
           </Dialog.Content>

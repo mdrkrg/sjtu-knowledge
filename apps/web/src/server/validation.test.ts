@@ -2,10 +2,12 @@ import { WeKnoraApiError } from "@sjtu-knowledge/weknora-sdk";
 import { TimeoutError } from "ky";
 import { describe, expect, it } from "vitest";
 import {
+  createKnowledgeBaseSchema,
   createSessionSchema,
   errorResponse,
   parseWorkspaceId,
   switchWorkspaceSchema,
+  updateKnowledgeBaseSchema,
 } from "./validation";
 
 describe("workspace ID validation", () => {
@@ -33,6 +35,32 @@ describe("workspace ID validation", () => {
     for (const workspace_id of [0, -1, 1.1, Number.MAX_SAFE_INTEGER + 1, "1"]) {
       expect(switchWorkspaceSchema.safeParse({ workspace_id }).success).toBe(false);
     }
+  });
+});
+
+describe("knowledge base validation", () => {
+  it("trims names and defaults the type", () => {
+    expect(createKnowledgeBaseSchema.parse({ name: "  图书馆  " })).toEqual({
+      name: "图书馆",
+      type: "document",
+    });
+    expect(createKnowledgeBaseSchema.parse({ name: "FAQ", type: "faq" }).type).toBe("faq");
+  });
+
+  it.each(["", " ", "a".repeat(121)])("rejects invalid name %j", (name) => {
+    expect(createKnowledgeBaseSchema.safeParse({ name }).success).toBe(false);
+    expect(updateKnowledgeBaseSchema.safeParse({ name }).success).toBe(false);
+  });
+
+  it("accepts one through 120 name characters", () => {
+    expect(createKnowledgeBaseSchema.safeParse({ name: "a" }).success).toBe(true);
+    expect(createKnowledgeBaseSchema.safeParse({ name: "a".repeat(120) }).success).toBe(true);
+  });
+
+  it("rejects unknown writes, immutable types, and empty updates", () => {
+    expect(createKnowledgeBaseSchema.safeParse({ name: "x", extra: true }).success).toBe(false);
+    expect(updateKnowledgeBaseSchema.safeParse({ type: "faq" }).success).toBe(false);
+    expect(updateKnowledgeBaseSchema.safeParse({}).success).toBe(false);
   });
 });
 

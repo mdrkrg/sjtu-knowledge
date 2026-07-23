@@ -3,11 +3,9 @@
 **规格编号：** SPEC-TKB-001
 **作者：** 项目工程团队
 **日期：** 2026-07-23
-**状态：** In Review
-**评审人：** 待指定
+**状态：** Approved
+**评审人：** 项目工程团队
 **相关规格：** [`workspace-isolation-boundaries.md`](./workspace-isolation-boundaries.md)、[`weknora-auth-guide.md`](./weknora-auth-guide.md)
-
-> 本文是实现前规格。状态变为 `Approved` 前不得根据本文开始实现。
 
 ## 1. 背景与目标
 
@@ -345,25 +343,16 @@ interface KnowledgeBaseDetail extends KnowledgeBaseSummary {
 interface CreateKnowledgeBaseRequest {
   name: string; // trim 后 1..120 个字符
   description?: string;
-  type?: KnowledgeBaseType; // 默认 document
-  is_temporary?: boolean;
-  chunking_config?: Record<string, unknown>;
-  image_processing_config?: Record<string, unknown>;
-  embedding_model_id?: string;
-  summary_model_id?: string;
-  vlm_config?: Record<string, unknown>;
-  asr_config?: Record<string, unknown>;
-  extract_config?: Record<string, unknown> | null;
-  faq_config?: Record<string, unknown> | null;
-  question_generation_config?: Record<string, unknown> | null;
-  storage_provider_config?: Record<string, unknown>;
-  storage_config?: Record<string, unknown>;
-  vector_store_id?: string;
+  type?: KnowledgeBaseType; // 默认 document；仅创建时可设置
 }
 
-type UpdateKnowledgeBaseRequest = Partial<Omit<CreateKnowledgeBaseRequest, "type">> & {
-  config?: Record<string, unknown>;
-};
+interface UpdateKnowledgeBaseRequest {
+  name?: string;
+  description?: string;
+}
+```
+
+第一阶段 Web API 只接受以上基础字段。`owner` 与 `editor` 可创建、编辑、置顶及上传；只有 `owner` 可删除。不得提交或代理 Chunk、模型、存储、配置、复制、迁移、标签、Tenant CRUD、成员或 Shared Space 字段。
 
 // GET /api/knowledge-bases?workspace_id=...
 // 200: KnowledgeBaseSummary[]

@@ -22,6 +22,21 @@ export const chatRequestSchema = z.object({
   message: z.string().min(1),
 });
 export const uuidSchema = z.string().uuid();
+export const knowledgeBaseNameSchema = z.string().trim().min(1).max(120);
+export const createKnowledgeBaseSchema = z
+  .object({
+    name: knowledgeBaseNameSchema,
+    description: z.string().optional(),
+    type: z.enum(["document", "faq"]).default("document"),
+  })
+  .strict();
+export const updateKnowledgeBaseSchema = z
+  .object({
+    name: knowledgeBaseNameSchema.optional(),
+    description: z.string().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, "Provide at least one field");
 export class ValidationError extends Error {}
 export async function parseJson<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
   let value: unknown;
@@ -59,7 +74,13 @@ export function errorResponse(error: unknown): Response {
       { success: false, error: error instanceof Error ? error.message : "Gateway timeout" },
       { status: 504 },
     );
-  if (error instanceof Error && error.message === "Invalid WeKnora upload ownership response")
+  if (
+    error instanceof Error &&
+    [
+      "Invalid WeKnora upload ownership response",
+      "Invalid WeKnora knowledge base ownership response",
+    ].includes(error.message)
+  )
     return Response.json({ success: false, error: error.message }, { status: 502 });
   const message = error instanceof Error ? error.message : "Internal server error";
   if (
