@@ -379,10 +379,14 @@
 }
 
 .workspace-file-delete-action {
+  display: inline-flex;
   width: 24px;
   height: 24px;
   flex: none;
   align-self: center;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
