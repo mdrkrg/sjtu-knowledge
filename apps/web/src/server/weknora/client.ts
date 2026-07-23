@@ -19,7 +19,7 @@ import type {
 export type { WeKnoraApiError };
 
 export interface WeKnoraService {
-  client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search" | "chat">;
+  client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "chat">;
   workspaceId: number;
   authMe(): Promise<CurrentUserData>;
   listKnowledgeCatalog(): Promise<KnowledgeCatalog>;

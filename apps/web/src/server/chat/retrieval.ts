@@ -157,13 +157,13 @@ export async function retrieve(
   let response: KnowledgeRetrieveData;
   try {
     response = await (signal
-      ? service.client.search.retrieve(input, { signal })
-      : service.client.search.retrieve(input));
+      ? service.client.chat.retrieve(input, { signal })
+      : service.client.chat.retrieve(input));
   } catch (error) {
     if (!queryUnderstandingUnavailable(error)) throw error;
     response = await (signal
-      ? service.client.search.retrieve({ ...input, enable_query_understand: false }, { signal })
-      : service.client.search.retrieve({ ...input, enable_query_understand: false }));
+      ? service.client.chat.retrieve({ ...input, enable_query_understand: false }, { signal })
+      : service.client.chat.retrieve({ ...input, enable_query_understand: false }));
   }
   const citableIntents = new Set<KnowledgeRetrieveIntent>([
     "kb_search",

@@ -13,10 +13,10 @@
 
 | 能力 | 当前实现 | 目标结论 |
 | --- | --- | --- |
-| 查询理解、查询扩展、检索 | SDK 已提供 `client.search.retrieve()`，返回 `rewrite_query`、`intent` 和排序后的 `results`；应用聊天尚未调用 | MUST 切换到增强检索，并显式开启查询理解和查询扩展 |
+| 查询理解、查询扩展、检索 | SDK 已提供 `client.chat.retrieve()`，返回 `rewrite_query`、`intent` 和排序后的 `results`；应用聊天尚未调用 | MUST 切换到增强检索，并显式开启查询理解和查询扩展 |
 | 回溯检索结果到原文 | `resolveRetrievedChunks()` 会校验 Knowledge 范围、Chunk 精确偏移、Markdown 原文和章节归属 | MUST 复用；无法精确回溯的结果不得成为可点击引用 |
 | 句子切分与句子 ID | 当前仅在回答完成后按句解析 `<cite id="N"/>`；`N` 指向 WeKnora `final_answer.references` 的 Chunk 序号 | MUST 在生成前把可引用 Chunk 切成句子并分配请求内稳定 ID |
-| 回答生成 | 当前调用 WeKnora `chat.stateless()`，检索和 LLM 生成一体化 | MUST 改为应用服务端调用 OpenAI-compatible client；WeKnora 只负责查询理解、扩展和检索 |
+| 回答生成 | 应用服务端调用 OpenAI-compatible client；WeKnora 只负责查询理解、扩展和检索 | MUST 保持生成应用自有 |
 | 模型引用协议 | 已使用 `<cite id="N"/>`；后端会移除非法标签并映射成 `AnswerPart` 和 `SourceReference` | SHOULD 延续标签语法，但 `N` 改为检索证据句子 ID |
 | 回答中的引用按钮 | `ConversationPanel` 已在 `claim` 后渲染可访问的上标引用按钮 | MUST 复用现有 UI 和外部响应契约 |
 | 原文高亮与滚动 | `EvidencePanel`、`MarkdownView`、`WorkspacePage` 已支持选择文档、章节定位、唯一文本高亮和滚动 | MUST 复用；高亮范围改为被引用的句子，而不是整个 Chunk |
@@ -34,7 +34,7 @@
 
 ## 3. 术语与端到端流程
 
-- **检索结果（Retrieved Result）**：`search.retrieve()` 返回的一个排序结果，仍携带 WeKnora Chunk ID、Knowledge ID、分数和原始偏移。
+- **检索结果（Retrieved Result）**：`chat.retrieve()` 返回的一个排序结果，仍携带 WeKnora Chunk ID、Knowledge ID、分数和原始偏移。
 - **可引用 Chunk（Citable Chunk）**：通过 Workspace 范围、Knowledge 状态、`getChunk()`、Markdown 字符偏移和章节归属全部校验的检索结果。
 - **证据句（Evidence Sentence）**：从可引用 Chunk 的正文切出的非空句子，携带原文章节内的精确 `[start, end)` 偏移。
 - **句子 ID（Sentence ID）**：从 `1` 开始的连续正整数；只在一次回答生成请求中有效。
@@ -46,7 +46,7 @@
 
 1. 服务端校验会话及其 Workspace，先持久化用户消息并发送 SSE `start`。
 2. 服务端加载该 Workspace 中 `completed + enabled` 的 Knowledge，并构造最多 20 条历史消息。
-3. 存在检索范围时，调用 `client.search.retrieve()`，启用查询理解和查询扩展。
+3. 存在检索范围时，调用 `client.chat.retrieve()`，启用查询理解和查询扩展。
 4. 服务端只保留 `intent` 需要知识检索时返回的结果，并按上游顺序解析为可引用 Chunk。
 5. 每个可引用 Chunk 按句切分；句子按“检索结果顺序、Chunk 内原文顺序”编号。
 6. 服务端将用户问题、历史和带 ID 的证据句发送给 OpenAI-compatible client，并流式接收回答。
@@ -59,12 +59,12 @@
 ### 4.1 检索范围与查询理解
 
 - **FR-1**：聊天服务 **MUST** 只把当前 Workspace 中 `parseStatus = "completed"` 且 `enableStatus = "enabled"` 的 Knowledge 纳入检索范围。
-- **FR-2**：存在至少一个可检索 Knowledge 时，服务端 **MUST** 调用 `client.search.retrieve()`，传入原始问题、去重后的 `knowledge_base_ids`、`knowledge_ids`、最多 20 条历史消息、`enable_query_understand: true` 和 `enable_query_expansion: true`。
-- **FR-3**：不存在可检索 Knowledge 时，服务端 **MUST NOT** 调用无范围的 `search.retrieve()`；必须直接进入无证据生成路径。
+- **FR-2**：存在至少一个可检索 Knowledge 时，服务端 **MUST** 调用 `client.chat.retrieve()`，传入原始问题、去重后的 `knowledge_base_ids`、`knowledge_ids`、最多 20 条历史消息、`enable_query_understand: true` 和 `enable_query_expansion: true`。
+- **FR-3**：不存在可检索 Knowledge 时，服务端 **MUST NOT** 调用无范围的 `chat.retrieve()`；必须直接进入无证据生成路径。
 - **FR-4**：历史消息 **MUST** 排除当前刚持久化的用户消息，只允许 `user` 和 `assistant` 角色，并使用消息各 `part.text` 顺序拼接为纯文本。
-- **FR-5**：`search.retrieve()` 返回的 `rewrite_query` 和 `intent` **MUST** 作为本次生成阶段的查询理解结果使用；`rewrite_query` 不得覆盖或修改数据库中保存的原始用户消息。
+- **FR-5**：`chat.retrieve()` 返回的 `rewrite_query` 和 `intent` **MUST** 作为本次生成阶段的查询理解结果使用；`rewrite_query` 不得覆盖或修改数据库中保存的原始用户消息。
 - **FR-6**：`intent = "kb_search" | "clarification" | "summarize" | "follow_up" | "doc_only"` 时 **MAY** 使用检索结果；`greeting | chitchat | image_only | web_search` 时 **MUST** 忽略知识检索结果并按无本地证据路径生成。`web_search` 不得被误认为已执行网页搜索。
-- **FR-7**：应用 **MUST** 保留 `search.retrieve()` 返回结果的排序；本规格不在应用层重新计算分数、Rerank 或 MMR。
+- **FR-7**：应用 **MUST** 保留 `chat.retrieve()` 返回结果的排序；本规格不在应用层重新计算分数、Rerank 或 MMR。
 
 ### 4.2 Chunk 解析与句子编号
 
@@ -122,7 +122,7 @@
 - **NFR-SEC-2**：检索结果和最终引用 **MUST** 限于会话所属 Workspace 的 enabled Knowledge；即使上游错误返回其他 Workspace 的结果也必须丢弃。
 - **NFR-SEC-3**：模型输出 **MUST** 被当作不可信文本；引用标签只能由服务端解析，最终文本继续按现有 Solid 文本节点方式渲染，不得使用模型 HTML。
 - **NFR-REL-1**：一个 Chunk 无法加载或无法精确回溯 **MUST NOT** 使整次回答失败；所有候选均不可引用时进入无证据生成路径。
-- **NFR-REL-2**：`search.retrieve()` 或 OpenAI-compatible 请求失败时 **MUST** 返回 `provider_error`；缺少任一必要配置时 **MUST** 返回 `configuration_error`。失败后用户消息保留，助手消息不持久化。
+- **NFR-REL-2**：`chat.retrieve()` 或 OpenAI-compatible 请求失败时 **MUST** 返回 `provider_error`；缺少任一必要配置时 **MUST** 返回 `configuration_error`。失败后用户消息保留，助手消息不持久化。
 - **NFR-PERF-1**：同一 Knowledge 的 Markdown artifact **MUST** 在一次请求内只加载一次；重复检索结果不得重复下载同一文档产物。
 - **NFR-PERF-2**：一次生成最多注入 60 个证据句；上下文预算超限时必须按既定排序丢弃尾部证据，不得随机采样或截断 UTF-16 代理对。
 - **NFR-PERF-3**：句子化和引用解析应为输入字符数的线性处理；实现不得为每个句子重复扫描完整文档。
@@ -382,15 +382,15 @@ type AnswerPart =
 
 ### AC-1：增强检索请求完整（FR-1、FR-2、FR-4、FR-5）
 
-Given 当前 Workspace 有两个 `completed + enabled` Knowledge 和一条已存在的助手历史消息，When 用户提交问题，Then 服务端调用一次 `search.retrieve()`，包含原始问题、去重后的 KB ID、两个 Knowledge ID、排除当前消息的历史、`enable_query_understand: true` 与 `enable_query_expansion: true`，And 数据库仍保存原始问题而不是 `rewrite_query`。
+Given 当前 Workspace 有两个 `completed + enabled` Knowledge 和一条已存在的助手历史消息，When 用户提交问题，Then 服务端调用一次 `chat.retrieve()`，包含原始问题、去重后的 KB ID、两个 Knowledge ID、排除当前消息的历史、`enable_query_understand: true` 与 `enable_query_expansion: true`，And 数据库仍保存原始问题而不是 `rewrite_query`。
 
 ### AC-2：无检索范围不发非法请求（FR-3、FR-23、EC-1）
 
-Given 当前 Workspace 没有 enabled Knowledge，When 用户发送问候，Then 服务端不调用 `search.retrieve()`，And 生成器收到空证据，And 完成一个没有 `SourceReference` 的普通文本回答。
+Given 当前 Workspace 没有 enabled Knowledge，When 用户发送问候，Then 服务端不调用 `chat.retrieve()`，And 生成器收到空证据，And 完成一个没有 `SourceReference` 的普通文本回答。
 
 ### AC-3：无需本地检索的意图不制造引用（FR-6、EC-2、EC-3）
 
-Given `search.retrieve()` 返回 `intent = "greeting"` 或 `"web_search"`，When 生成完成，Then 本地 `results` 不生成证据句，And 最终回答没有本地引用按钮。
+Given `chat.retrieve()` 返回 `intent = "greeting"` 或 `"web_search"`，When 生成完成，Then 本地 `results` 不生成证据句，And 最终回答没有本地引用按钮。
 
 ### AC-4：不可引用结果相互隔离（FR-7、FR-8、FR-9、NFR-REL-1、NFR-SEC-2）
 
@@ -430,7 +430,7 @@ Given 模型返回空白/纯引用标签，或检索/模型流失败，When 聊�
 
 ### AC-13：取消请求贯穿整个链路（FR-24、EC-14、EC-15）
 
-Given 用户在检索或模型生成尚未结束时取消 SSE reader，When取消传播，Then `search.retrieve()` 或生成请求观察到 aborted signal，And模型流停止，And不持久化助手消息，And不向已关闭流继续 enqueue。
+Given 用户在检索或模型生成尚未结束时取消 SSE reader，When取消传播，Then `chat.retrieve()` 或生成请求观察到 aborted signal，And模型流停止，And不持久化助手消息，And不向已关闭流继续 enqueue。
 
 ### AC-14：点击引用定位句级原文（FR-38、FR-39、FR-40、FR-41、FR-42）
 
@@ -460,8 +460,8 @@ Given服务端配置 OpenAI-compatible 凭据且模型输出 HTML/script 或伪�
 
 规格获批后的实现至少涉及：
 
-- `apps/web/src/server/chat/retrieval.ts`：调用 `search.retrieve()`、保留查询理解结果、精确回溯 Chunk、句子切分、去重和编号；
-- `apps/web/src/server/chat/service.ts`：用独立生成器替代 `chat.stateless()`、构造引用协议、流式净化、终态引用解析和持久化；
+- `apps/web/src/server/chat/retrieval.ts`：调用 `chat.retrieve()`、保留查询理解结果、精确回溯 Chunk、句子切分、去重和编号；
+- `apps/web/src/server/chat/service.ts`：构造引用协议、流式净化、终态引用解析和持久化；
 - 新增或现有 `apps/web/src/server/chat/*` 模块：OpenAI-compatible client 与配置隔离；
 - `apps/web/.env.example`：新增服务端 OpenAI-compatible 配置键；
 - `apps/web/src/features/workspace/components/MarkdownView.tsx`：按持久化范围进行跨 Text Node 精确高亮和原文变化降级；
@@ -491,10 +491,10 @@ Given服务端配置 OpenAI-compatible 凭据且模型输出 HTML/script 或伪�
 
 ### 13.1 代码依据
 
-- 当前聊天入口：`apps/web/src/server/chat/service.ts` 使用 `client.chat.stateless()`，把现有 `<cite id="N"/>` system prompt 传给 WeKnora，并从终态 `final_answer.references` 回溯 Chunk。
+- 当前聊天入口：`apps/web/src/server/chat/service.ts` 使用独立生成器和现有 `<cite id="N"/>` system prompt；WeKnora 只提供查询理解、扩展和检索。
 - 当前引用解析：同文件 `parseAnswer()` 已支持中英文回答切句、精确 cite 标签、非法/越界 ID 丢弃、Claim/Text 分段和 reference UUID 去重；实现时需把查表对象由 Chunk 位置改为 `EvidenceSentence.id`，并移除会将无标签单句推断为全部引用的 fallback。
-- 当前检索基础：`apps/web/src/server/chat/retrieval.ts` 已用 `getChunk()`、Markdown artifact 和章节边界验证精确 Chunk 坐标，但聊天主链路尚未调用其 `retrieve()`；该函数当前使用简化 `search.knowledge()`。
-- SDK 增强检索：`packages/weknora-sdk/src/search.ts` 已实现 `search.retrieve()`，支持查询理解、查询扩展、历史、Knowledge/KB 范围，并返回 `rewrite_query`、`intent` 和稳定结果字段。
+- 当前检索基础：`apps/web/src/server/chat/retrieval.ts` 已用 `getChunk()`、Markdown artifact 和章节边界验证精确 Chunk 坐标，并在聊天主链路调用 `chat.retrieve()`。
+- SDK 增强检索：`packages/weknora-sdk/src/chat.ts` 已实现 `chat.retrieve()`，支持查询理解、查询扩展、历史、Knowledge/KB 范围，并返回 `rewrite_query`、`intent` 和稳定结果字段。
 - 当前持久化契约：`apps/web/src/shared/contracts.ts` 与 `apps/web/src/server/db/schema.ts` 已用 `AnswerPart[]` 和 `SourceReference[]` 持久化可点击引用，无需迁移。
 - 当前 UI：`ConversationPanel.tsx` 已渲染引用按钮；`WorkspacePage.tsx` 已处理激活、文档加载和滚动；`EvidencePanel.tsx` 与 `MarkdownView.tsx` 已能高亮唯一且位于单个 Text Node 的 `evidence.text`，但尚不能按 offset 处理重复文本或跨 Text Node 证据。
 - 当前项目依赖与配置：`apps/web/package.json` 没有 OpenAI 客户端；`.env.example` 只有数据库和 WeKnora 配置。
