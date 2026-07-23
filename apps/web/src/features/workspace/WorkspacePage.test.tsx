@@ -18,6 +18,7 @@ Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 const bootstrap = {
   user: {
@@ -459,6 +460,11 @@ describe("WorkspacePage", () => {
                   text: "Exact claim.",
                   reference_ids: ["reference"],
                 },
+                {
+                  type: "claim",
+                  text: "Later claim.",
+                  reference_ids: ["later-reference"],
+                },
               ],
               references: [
                 {
@@ -467,6 +473,13 @@ describe("WorkspacePage", () => {
                   document_id: "doc-1",
                   section_id: "section-1",
                   evidence: { start: 0, end: 15, text: "Exact evidence." },
+                },
+                {
+                  id: "later-reference",
+                  ordinal: 2,
+                  document_id: "doc-1",
+                  section_id: "section-1",
+                  evidence: { start: 64, end: 79, text: "Later evidence." },
                 },
               ],
             },
@@ -482,7 +495,8 @@ describe("WorkspacePage", () => {
             {
               id: "section-1",
               heading: "Section",
-              markdown: "Exact evidence. Unrelated content that must not be highlighted.",
+              markdown:
+                "Exact evidence. Unrelated content that must not be highlighted. Later evidence.",
             },
           ],
         });
@@ -490,6 +504,7 @@ describe("WorkspacePage", () => {
       throw new Error(`Unexpected ${url}`);
     });
     vi.stubGlobal("fetch", fetchMock);
+    const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
     render(() => (
       <Router>
         <Route path="/" component={WorkspacePage} />
@@ -527,6 +542,29 @@ describe("WorkspacePage", () => {
       expect(mark).not.toBe(section);
       expect(section?.textContent).toContain("Unrelated content that must not be highlighted.");
     });
+
+    const laterButton = screen.getByRole("button", { name: "查看引用 2：Later claim." });
+    laterButton.click();
+    await waitFor(() =>
+      expect(document.querySelector("mark.workspace-evidence-highlight")?.textContent).toBe(
+        "Later evidence.",
+      ),
+    );
+
+    const firstButton = screen.getByRole("button", { name: "查看引用 1：Exact claim." });
+    firstButton.click();
+    await waitFor(() => {
+      expect(document.querySelector("mark.workspace-evidence-highlight")?.textContent).toBe(
+        "Exact evidence.",
+      );
+      const lastTarget = scrollIntoView.mock.instances.at(-1) as HTMLElement | undefined;
+      expect(lastTarget?.isConnected).toBe(true);
+      expect(lastTarget?.textContent).toBe("Exact evidence.");
+    });
+
+    const scrollCount = scrollIntoView.mock.calls.length;
+    firstButton.click();
+    await waitFor(() => expect(scrollIntoView.mock.calls.length).toBeGreaterThan(scrollCount));
   });
 
   it("renders one merged citation button and highlights the complete source range", async () => {

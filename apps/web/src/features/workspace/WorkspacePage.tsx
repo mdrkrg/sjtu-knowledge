@@ -17,6 +17,7 @@ export function WorkspacePage() {
   const [libraryOpen, setLibraryOpen] = createSignal(false);
   const [evidenceOpen, setEvidenceOpen] = createSignal(false);
   const [documentRevision, setDocumentRevision] = createSignal(0);
+  const [evidenceNavigationRevision, setEvidenceNavigationRevision] = createSignal(0);
   const [fileSearch, setFileSearch] = createSignal("");
   const [sessionAction, setSessionAction] = createSignal<{
     action: "rename" | "delete";
@@ -42,6 +43,7 @@ export function WorkspacePage() {
   onCleanup(() => controller.dispose());
   createEffect(() => {
     documentRevision();
+    evidenceNavigationRevision();
     const active = controller.state.activeReference;
     if (!active) return;
     controller.setRightPaneView("evidence");
@@ -95,8 +97,9 @@ export function WorkspacePage() {
         else messageElements.delete(id);
       }}
       onClaim={(messageId, citation) => {
-        if (controller.activateReference(messageId, citation) && !isDesktop())
-          setEvidenceOpen(true);
+        if (!controller.activateReference(messageId, citation)) return;
+        setEvidenceNavigationRevision((value) => value + 1);
+        if (!isDesktop()) setEvidenceOpen(true);
       }}
       onCardCreated={() => {
         if (!isDesktop()) setEvidenceOpen(true);
