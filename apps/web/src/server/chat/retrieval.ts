@@ -95,6 +95,14 @@ export async function resolveRetrievedChunks(
   );
 }
 
+const sentenceTerminalPattern = /[.!?。！？]["'”’）)\]】》」』]*\s*$/u;
+const hasLineBoundary = (value: string) => /\S[^\r\n]*[\r\n]+[^\r\n]*\S/u.test(value);
+const isWholeUnsplittableChunk = (chunk: CitableChunk, start: number, end: number, text: string) =>
+  start === chunk.start &&
+  end === chunk.end &&
+  !sentenceTerminalPattern.test(text) &&
+  !hasLineBoundary(chunk.text);
+
 export function splitEvidenceSentences(
   chunks: readonly CitableChunk[],
   limit = 60,
@@ -120,6 +128,7 @@ export function splitEvidenceSentences(
         if (!text) continue;
         const start = chunk.start + segmentStart + (line.index ?? 0) + leading;
         const end = start + text.length;
+        if (isWholeUnsplittableChunk(chunk, start, end, text)) continue;
         const key = `${chunk.documentId}\u0000${chunk.sectionId}\u0000${start}\u0000${end}`;
         if (seen.has(key)) continue;
         seen.add(key);

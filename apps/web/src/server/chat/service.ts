@@ -10,8 +10,9 @@ import {
 } from "./generator";
 import { type EvidenceSentence, retrieve } from "./retrieval";
 
-const citationPattern = /<cite\s+id="([1-9]\d*)"\s*\/>/g;
-const citationTagPattern = /<\/?cite\b[^>]*>/gi;
+const exactCitationPattern = /<cite\s+id="([1-9]\d*)"\s*\/>/g;
+const citationGroupPattern = /(?:[ \t]*<cite\s+id="[1-9]\d*"\s*\/>)+/g;
+const anyCitationTagPattern = /<\/?cite\b[^>]*>/gi;
 const isAbortError = (error: unknown, signal?: AbortSignal): boolean =>
   Boolean(signal?.aborted) || (error instanceof DOMException && error.name === "AbortError");
 const isWeKnoraConfigurationError = (error: unknown): boolean =>
@@ -99,7 +100,7 @@ export class ChatService {
       const tail = filter.finish();
       if (tail) yield { name: "delta", data: { text: tail } };
       const output = filter.output();
-      if (!output.replace(citationTagPattern, "").trim())
+      if (!output.replace(anyCitationTagPattern, "").trim())
         throw new EmptyAnswerError("回答服务未返回内容，请重试。");
       const { parts, references } = this.parseAnswer(output, context.sentences);
       if (signal?.aborted) return;
@@ -127,23 +128,31 @@ export class ChatService {
     const parts: AnswerPart[] = [];
     const references: SourceReference[] = [];
     const evidenceById = new Map(sentences.map((sentence) => [sentence.id, sentence]));
-    const referenceIds = new Map<number, string>();
+    const referencesByEvidenceId = new Map<number, string>();
+    let nextDisplayOrdinal = 1;
     const appendText = (text: string) => {
-      if (!text) return;
+      const stripped = text.replace(anyCitationTagPattern, "");
+      if (!stripped) return;
       const previous = parts.at(-1);
-      if (previous?.type === "text") previous.text += text;
-      else parts.push({ type: "text", text });
+      if (previous?.type === "text") previous.text += stripped;
+      else parts.push({ type: "text", text: stripped });
     };
-    const addReference = (ordinal: number) => {
-      const sentence = evidenceById.get(ordinal);
+    const appendClaim = (text: string, referenceIds: string[]) => {
+      const stripped = text.replace(anyCitationTagPattern, "");
+      if (stripped && referenceIds.length)
+        parts.push({ type: "claim", text: stripped, reference_ids: referenceIds });
+      else appendText(stripped);
+    };
+    const addReference = (evidenceId: number) => {
+      const sentence = evidenceById.get(evidenceId);
       if (!sentence) return undefined;
-      let id = referenceIds.get(ordinal);
+      let id = referencesByEvidenceId.get(evidenceId);
       if (!id) {
         id = crypto.randomUUID();
-        referenceIds.set(ordinal, id);
+        referencesByEvidenceId.set(evidenceId, id);
         references.push({
           id,
-          ordinal,
+          ordinal: nextDisplayOrdinal++,
           document_id: sentence.documentId,
           section_id: sentence.sectionId,
           evidence: { start: sentence.start, end: sentence.end, text: sentence.text },
@@ -151,21 +160,41 @@ export class ChatService {
       }
       return id;
     };
-    const sentencePattern =
-      /([\s\S]*?[.!?。！？])((?:\s*<cite\s+id="[1-9]\d*"\s*\/>)+)|([\s\S]+$)/g;
     let cursor = 0;
-    for (const match of output.matchAll(sentencePattern)) {
-      const content = match[1] ?? match[3] ?? "";
-      const cited = [...match[0].matchAll(citationPattern)].map((citation) => Number(citation[1]));
-      const ids = [...new Set(cited)].map(addReference).filter((id): id is string => Boolean(id));
-      if (ids.length && content.trim())
-        parts.push({ type: "claim", text: content, reference_ids: ids });
-      else appendText(content.replace(citationTagPattern, ""));
-      cursor += match[0].length;
+    for (const match of output.matchAll(citationGroupPattern)) {
+      const textBeforeGroup = output.slice(cursor, match.index);
+      const groupText = match[0];
+      const referenceIds = [
+        ...new Set(
+          [...groupText.matchAll(exactCitationPattern)].map((citation) => Number(citation[1])),
+        ),
+      ]
+        .map(addReference)
+        .filter((id): id is string => Boolean(id));
+      if (!referenceIds.length) {
+        appendText(textBeforeGroup);
+        cursor = match.index + groupText.length;
+        continue;
+      }
+      const lineStart = textBeforeGroup.lastIndexOf("\n") + 1;
+      const terminalRuns = [...textBeforeGroup.matchAll(/[.!?。！？]["'”’）)\]】》」』]*/g)];
+      const sentenceStart =
+        terminalRuns.length <= 1
+          ? 0
+          : (terminalRuns.at(-2)?.index ?? 0) + (terminalRuns.at(-2)?.[0].length ?? 0);
+      const claimStart = Math.max(lineStart, sentenceStart);
+      if (!textBeforeGroup.slice(claimStart).trim()) appendText(textBeforeGroup);
+      else {
+        appendText(textBeforeGroup.slice(0, claimStart));
+        appendClaim(
+          `${textBeforeGroup.slice(claimStart)}${groupText.replace(exactCitationPattern, "")}`,
+          referenceIds,
+        );
+      }
+      cursor = match.index + groupText.length;
     }
-    if (cursor < output.length) appendText(output.slice(cursor).replace(citationTagPattern, ""));
-    if (!parts.length) appendText(output.replace(citationTagPattern, ""));
-    references.sort((left, right) => left.ordinal - right.ordinal);
+    appendText(output.slice(cursor));
+    if (!parts.length) appendText(output);
     return { parts, references };
   }
 }

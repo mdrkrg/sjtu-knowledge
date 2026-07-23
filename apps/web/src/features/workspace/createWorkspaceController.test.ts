@@ -414,14 +414,24 @@ describe("workspace controller", () => {
     handlers?.complete({
       id: "assistant-message",
       role: "assistant",
-      parts: [{ type: "claim", text: "Answer", reference_ids: ["reference"] }],
+      parts: [
+        { type: "claim", text: "First", reference_ids: ["reference-one"] },
+        { type: "claim", text: "Second", reference_ids: ["reference-two"] },
+      ],
       references: [
         {
-          id: "reference",
+          id: "reference-one",
           ordinal: 1,
           document_id: "doc-A",
           section_id: "section",
-          evidence: { start: 0, end: 6, text: "Answer" },
+          evidence: { start: 0, end: 5, text: "First" },
+        },
+        {
+          id: "reference-two",
+          ordinal: 2,
+          document_id: "doc-A",
+          section_id: "section",
+          evidence: { start: 6, end: 12, text: "Second" },
         },
       ],
     });
@@ -443,14 +453,24 @@ describe("workspace controller", () => {
       {
         id: "assistant-message",
         role: "assistant",
-        content: [{ type: "claim", text: "Answer", referenceIds: ["reference"] }],
+        content: [
+          { type: "claim", text: "First", referenceIds: ["reference-one"] },
+          { type: "claim", text: "Second", referenceIds: ["reference-two"] },
+        ],
         references: [
           {
-            id: "reference",
+            id: "reference-one",
             ordinal: 1,
             fileId: "doc-A",
             sectionId: "section",
-            evidence: { start: 0, end: 6, text: "Answer" },
+            evidence: { start: 0, end: 5, text: "First" },
+          },
+          {
+            id: "reference-two",
+            ordinal: 2,
+            fileId: "doc-A",
+            sectionId: "section",
+            evidence: { start: 6, end: 12, text: "Second" },
           },
         ],
       },

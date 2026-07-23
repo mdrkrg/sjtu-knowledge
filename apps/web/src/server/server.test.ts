@@ -602,6 +602,31 @@ describe("server domain", () => {
       [2, 9, "Same."],
     ]);
   });
+  it("rejects unsplittable whole chunks without dropping precise sentences", () => {
+    const sentences = splitEvidenceSentences([
+      {
+        chunkId: "whole",
+        documentId: "doc",
+        sectionId: "section",
+        text: "Whole chunk without sentence boundary",
+        start: 0,
+        end: 37,
+        score: 1,
+      },
+      {
+        chunkId: "precise",
+        documentId: "doc",
+        sectionId: "section",
+        text: "Exact evidence.",
+        start: 40,
+        end: 55,
+        score: 1,
+      },
+    ]);
+    expect(sentences.map((sentence) => [sentence.id, sentence.text])).toEqual([
+      [1, "Exact evidence."],
+    ]);
+  });
   it("streams sanitized citations and persists sentence references", async () => {
     useDatabase();
     const sessions = new SessionService();
@@ -657,7 +682,56 @@ describe("server domain", () => {
       { type: "text", text: " Invalid" },
     ]);
     expect(parsed.references).toHaveLength(1);
-    expect(parsed.references[0]?.ordinal).toBe(12);
+    expect(parsed.references[0]?.ordinal).toBe(1);
+    expect(parsed.parts[0]).toMatchObject({ reference_ids: [parsed.references[0]?.id] });
+    expect(parsed.parts[1]).toMatchObject({ reference_ids: [parsed.references[0]?.id] });
+  });
+  it("places citations at list item boundaries and strips raw tags", () => {
+    const evidence = [
+      {
+        id: 19,
+        chunkId: "one",
+        documentId: "doc",
+        sectionId: "section",
+        text: "Date.",
+        start: 0,
+        end: 5,
+        score: 1,
+      },
+      {
+        id: 20,
+        chunkId: "two",
+        documentId: "doc",
+        sectionId: "section",
+        text: "Group.",
+        start: 6,
+        end: 12,
+        score: 1,
+      },
+      {
+        id: 22,
+        chunkId: "three",
+        documentId: "doc",
+        sectionId: "section",
+        text: "Iteration.",
+        start: 13,
+        end: 23,
+        score: 1,
+      },
+    ];
+    const parsed = new ChatService().parseAnswer(
+      '- 评估日期 <cite id="19"/>\n- 组号 <cite id="20"/>\n- 迭代名称 <cite id="22"/>',
+      evidence,
+    );
+    expect(parsed.parts).toEqual([
+      { type: "claim", text: "- 评估日期 ", reference_ids: [parsed.references[0]?.id] },
+      { type: "text", text: "\n" },
+      { type: "claim", text: "- 组号 ", reference_ids: [parsed.references[1]?.id] },
+      { type: "text", text: "\n" },
+      { type: "claim", text: "- 迭代名称 ", reference_ids: [parsed.references[2]?.id] },
+    ]);
+    expect(parsed.parts.every((part) => !part.text.includes("<cite"))).toBe(true);
+    expect(parsed.references.map((reference) => reference.ordinal)).toEqual([1, 2, 3]);
   });
   it("initializes the clean three-table migration baseline", () => {
     path = `/tmp/sjtu-migration-${crypto.randomUUID()}.db`;
