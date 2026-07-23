@@ -1,12 +1,23 @@
 sync:
     pnpm install
 
-build: migrate
-    pnpm --filter @sjtu-knowledge/weknora-sdk build
+codegen:
+    pnpm codegen
+
+dev:
+    pnpm dev
+
+build:
     pnpm build
 
-dev: build
-    pnpm dev
+start:
+    pnpm start
+
+db-generate:
+    pnpm db:generate
+
+db-migrate:
+    pnpm db:migrate
 
 test:
     pnpm test
@@ -17,8 +28,3 @@ verify:
 fix:
     pnpm biome format --write
     pnpm biome check --write
-
-migrate: sync
-    - mkdir apps/web/data
-    pnpm --filter @sjtu-knowledge/web db:generate
-    cd apps/web && pnpm --filter @sjtu-knowledge/web db:migrate
