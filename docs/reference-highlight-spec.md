@@ -21,15 +21,15 @@
 | 服务端终态解析 | 完整模型输出、证据句表 | 校验标签、确定引用落点、生成引用 UUID、保存精确句子范围；不决定 UI 显示编号或合并引用 |
 | 前端引用整理与渲染 | 有序 `AnswerPart[]`、`SourceReference[]`、引用章节原文 | 校验引用是否对应源文档中的连续句子，将每个最大连续序列合并为一个 Citation Point，并按正文首次出现顺序连续编号 |
 
-该协议保持现有同源 SSE 事件和数据库表不变，但修订 `SourceReference` 语义：服务端不再以 Sentence ID 充当显示序号，前端不得信任旧 `ordinal`。连续性必须基于源章节和规范分句器验证，不能仅以引用数组相邻、Sentence ID 相邻或字符偏移接近推断。
+该协议保持现有同源 SSE 事件和数据库表不变，但修订 `SourceReference` 语义：服务端不再以 Sentence ID 充当显示序号，前端不得信任旧 `ordinal`。连续性基于当前章节中的精确引用范围及两者之间的原文判定：允许任意空白，不允许夹有未引用的非空白正文。
 
 ## 2. 背景与目标
 
-检索排序、证据寻址、模型引用和 UI 引用点解决的是不同问题。Sentence ID 是一次生成请求内的查表键；Reference UUID 是持久化句级证据键；Citation Point 是前端根据 Claim 引用和源文档派生的显示与点击单元。一个 Citation Point 可以对应一个句级 Reference，也可以对应同一章节内一个最大连续句子序列。
+检索排序、证据寻址、模型引用和 UI 引用点解决的是不同问题。Sentence ID 是一次生成请求内的查表键；Reference UUID 是持久化句级证据键；Citation Point 是前端根据同一 Claim 的引用范围派生的显示与点击单元。一个 Citation Point 可以对应一个句级 Reference，也可以对应原文中逻辑连续的多个句级 Reference。
 
-本功能将链路固定为：WeKnora 返回有序 Chunk，应用后端精确回溯并分句，AI 使用 Sentence ID 生成回答和引用标签，后端净化并持久化句级 UUID 引用，前端加载所需章节、复用同一分句算法校验连续性，再把连续句子合并为一个原地 Citation Point。浏览器不得解析模型原始标签；服务端不得预先决定用户所见编号或引用点边界。
+本功能将链路固定为：WeKnora 返回有序 Chunk，应用后端精确回溯并分句，AI 使用 Sentence ID 生成回答和引用标签，后端净化并持久化句级 UUID 引用，前端按章节偏移校验引用范围，再把中间只含空白的相邻引用合并为一个原地 Citation Point。浏览器不得解析模型原始标签；服务端不得预先决定用户所见编号或引用点边界。
 
-成功标准：事实引用紧跟其支持的 Claim；同一 Claim 中属于同一文档、同一章节且在规范句子序列中严格相邻的引用合并为一个引用点；非连续引用保持独立引用点；每条助手消息的实际引用点从 `1` 连续编号；点击合并引用点可高亮完整连续原文；刷新后可确定性重建相同结果。
+成功标准：事实引用紧跟其支持的 Claim；同一 Claim 中属于同一文档与章节、且相邻引用范围之间只含空白的句子合并为一个引用点；间隔存在任何未引用非空白正文时保持独立引用点；每条助手消息的实际引用点从 `1` 连续编号；点击合并引用点可高亮包含句间原始空白的完整原文；刷新后可确定性重建相同结果。
 
 ## 3. 术语与端到端流程
 
@@ -38,9 +38,9 @@
 - **证据句（Evidence Sentence）**：从可引用 Chunk 原文切出的非空句子，携带章节内精确 `[start, end)` 偏移。
 - **句子 ID（Sentence ID）**：服务端从 `1` 连续分配的临时正整数，仅在一次生成与终态解析期间有效。
 - **引用 UUID（Reference ID）**：服务端为实际被引用证据句生成的稳定 UUID，用于持久化和 Claim 关联。
-- **规范句子序列（Canonical Sentence Sequence）**：对完整章节 Markdown 使用与后端相同的纯分句算法得到的有序句子范围；是前端判定源句连续性的唯一依据。
-- **连续引用（Consecutive References）**：同一 Claim 内引用的证据句属于同一 `documentId + sectionId`，均能精确映射到规范句子序列，且按原文排序后的句子索引为 $k,k+1,\ldots,k+n$。
-- **引用点（Citation Point）**：前端从一个有效单句 Reference 或一个最大连续引用序列派生的单个显示、点击和高亮单元。
+- **逻辑连续引用（Logically Consecutive References）**：同一 Claim 内的证据属于同一 `documentId + sectionId`；按 `evidence.start` 排序后，每对相邻范围均不重叠，且 `section.markdown.slice(previous.end, next.start)` 仅包含 Unicode 空白字符或为空。
+- **引用间隔（Reference Gap）**：前一个 EvidenceSpan 的 `end` 到后一个 EvidenceSpan 的 `start` 之间的章节原文；空字符串、空格、制表符、换行和空行均属于可合并空白间隔。
+- **引用点（Citation Point）**：前端从一个有效句级 Reference 或一个最大逻辑连续引用序列派生的单个显示、点击和高亮单元。
 - **显示序号（Display Ordinal）**：前端按 Citation Point 在一条助手消息正文中的首次出现顺序派生的 `1..N`，不持久化、不由模型或检索结果指定。
 - **事实句（Claim）**：最终回答中至少带一个有效 Reference ID 的原地文本单元，对外映射为 `AnswerPart.type = "claim"`。
 
@@ -53,8 +53,8 @@
 5. 服务端按 Chunk 原文分句、按坐标去重，并依“检索结果顺序、Chunk 内原文顺序”分配 Sentence ID。
 6. 服务端将问题、历史和 `<sentence id="N">` 证据发送给 AI，并接收带原地 `<cite id="N"/>` 的流式回答。
 7. 服务端在完整输出上校验 cite 标签，将其绑定到紧邻 Claim，以 Reference UUID 替换临时 Sentence ID，持久化 `AnswerPart[]` 与句级 `SourceReference[]`。
-8. 前端解析每个 Claim 的 Reference UUID；有多个有效引用时加载涉及的章节原文并生成规范句子序列。
-9. 前端按源坐标排序同一章节的引用，将句子索引严格相邻的最大序列合并成 Citation Point；跨文档、跨章节、无法验证或索引不相邻的引用保持独立点。
+8. 前端解析每个 Claim 的 Reference UUID；有多个有效引用时加载涉及的章节原文并逐一验证持久化范围。
+9. 前端按源坐标排序同一章节的引用；相邻范围之间仅含空白时合并进同一最大逻辑连续序列，间隔含非空白正文、跨文档、跨章节、范围重叠或无法验证时保持独立点。
 10. 前端按 Citation Point 在回答正文中的首次出现顺序分配连续显示号，并在 Claim 原位置渲染单个或多个独立按钮。
 11. 点击 Citation Point 后，前端使用其派生的合并证据范围选择文档、章节、高亮并滚动到原文。
 
@@ -113,11 +113,11 @@
 
 - **FR-38**：前端 **MUST** 对每条助手消息独立遍历有序 `AnswerPart[]`。遍历 Claim 的 `reference_ids` 时，只保留能在该消息 `SourceReference[]` 中解析的 UUID，并在同一 Claim 内去重；无法解析的 UUID 不得形成引用点或占用显示号。
 - **FR-39**：当一个 Claim 只有一个有效 Reference 时，前端 **MUST** 直接派生一个单句 Citation Point，不得为其加载无关章节或创建引用组容器。
-- **FR-40**：当一个 Claim 有多个有效 Reference 时，前端 **MUST** 加载各 Reference 对应的章节 Markdown，并使用与后端一致的规范分句函数重新得到句子范围。仅当 `section.markdown.slice(start, end) === evidence.text` 且范围精确匹配一个规范句子时，该 Reference 才可参与连续性合并。
-- **FR-41**：前端 **MUST** 先按 `documentId + sectionId` 分区，再按 `evidence.start` 升序排列；只有规范句子索引严格相邻的 Reference 才连续。引用 UUID 顺序、Sentence ID、旧 `ordinal`、字符距离或“间隔仅为空白”均 **MUST NOT** 单独作为连续依据。
-- **FR-42**：每个分区内，前端 **MUST** 将连续 Reference 划分为最大连续序列。长度大于 `1` 的序列合并为一个 Citation Point；长度为 `1`、跨文档、跨章节、索引不相邻、源文档加载失败或原文校验失败的 Reference 各自形成独立 Citation Point，禁止猜测合并。
-- **FR-43**：合并 Citation Point **MUST** 保留按原文顺序排列的全部 `referenceIds`，其派生证据范围为第一句 `start` 到最后一句 `end`，其显示/高亮文本必须等于 `section.markdown.slice(start, end)`；不得拼接句子文本后伪造不存在于原文中的范围。
-- **FR-44**：前端 **MUST** 按 Citation Point 在有序 `AnswerPart[]` 中首次出现的顺序分配从 `1` 开始的连续 Display Ordinal。相同 Citation Point 的身份由按原文顺序排列的 Reference UUID 序列确定；同一序列再次出现时复用同号，子集、超集或不同顺序规范化后得到的不同序列使用不同号。
+- **FR-40**：当一个 Claim 有多个有效 Reference 时，前端 **MUST** 加载各 Reference 对应的章节 Markdown。仅当每个 Reference 均满足 `section.markdown.slice(evidence.start, evidence.end) === evidence.text` 时，才可参与连续性合并；不要求前端重新运行分句器。
+- **FR-41**：前端 **MUST** 先按 `documentId + sectionId` 分区，再按 `evidence.start` 升序排列。若两个相邻、非重叠 EvidenceSpan 满足 `section.markdown.slice(previous.end, next.start).trim() === ""`，则两者在文本逻辑上连续；空字符串、空格、制表符、换行与空行均允许合并。
+- **FR-42**：引用 UUID 顺序、Sentence ID、旧 `ordinal` 或字符距离 **MUST NOT** 单独作为连续依据。若引用间隔包含任何非空白字符、范围重叠、顺序非法、跨文档、跨章节、源文档加载失败或原文校验失败，相关 Reference 必须各自形成独立 Citation Point，禁止猜测合并。
+- **FR-43**：每个分区内，前端 **MUST** 将逻辑连续 Reference 划分为最大连续序列。长度大于 `1` 的序列合并为一个 Citation Point；合并点保留按原文顺序排列的全部 `referenceIds`，其 EvidenceSpan 从第一句 `start` 到最后一句 `end`，`text` 必须等于该完整章节切片并保留句间空白。
+- **FR-44**：前端 **MUST** 按 Citation Point 在有序 `AnswerPart[]` 中首次出现的顺序分配从 `1` 开始的连续 Display Ordinal。相同 Citation Point 的身份由按原文顺序排列的 Reference UUID 序列确定；同一序列再次出现时复用同号，子集或超集使用不同号。
 - **FR-45**：每个 Citation Point **MUST** 在对应 Claim 的 `part.text` 之后、下一 AnswerPart 之前原地渲染为一个独立引用按钮，例如 `[1]`。同一 Claim 有多个非连续点时渲染 `[1][2]`；不得创建包裹多个点的 Citation Group，不得将引用移动到段落或回答末尾。
 - **FR-46**：点击单句或合并 Citation Point **MUST** 激活整个点，选择对应文件与章节，并以派生 EvidenceSpan 高亮完整范围。按钮必须可独立键盘聚焦，通过可访问名称说明序号、Claim 和引用句数，并以 `aria-pressed` 暴露激活状态。
 - **FR-47**：高亮必须支持 EvidenceSpan 跨多个 Markdown Text Node，不得使用整个文件中的首个同文字符串代替精确范围。若当前章节与任一组成 Reference 的持久化范围不一致，UI 必须保留独立引用点但不得合并或高亮错误文本，并显示非阻塞定位失败提示。
@@ -132,11 +132,11 @@
 - **NFR-REL-2**：`search.retrieve()` 或 OpenAI-compatible 请求失败时 **MUST** 返回 `provider_error`；缺少任一必要配置时 **MUST** 返回 `configuration_error`。失败后用户消息保留，助手消息不持久化。
 - **NFR-PERF-1**：同一 Knowledge 的 Markdown artifact **MUST** 在一次请求内只加载一次；重复检索结果不得重复下载同一文档产物。
 - **NFR-PERF-2**：一次生成最多注入 60 个证据句；上下文预算超限时必须按既定排序丢弃尾部证据，不得随机采样或截断 UTF-16 代理对。
-- **NFR-PERF-3**：句子化、终态引用解析和前端 Citation Point 派生均应为输入字符数与引用数的线性处理；同一消息内同一章节 Markdown **MUST** 最多加载并分句一次，前端不得为每个 Claim 重复扫描完整章节或完整引用数组。
+- **NFR-PERF-3**：句子化、终态引用解析和前端 Citation Point 派生均应为输入字符数与引用数的线性处理；同一消息内同一章节 Markdown **MUST** 最多加载一次，前端不得为每个 Claim 重复扫描完整章节或完整引用数组。
 - **NFR-A11Y-1**：每个 Citation Point 按钮 **MUST** 可通过键盘独立聚焦和触发，聚焦样式不得被移除；合并点的可访问名称必须包含覆盖句数；证据高亮颜色之外还必须保留章节边框/选中状态。
 - **NFR-A11Y-2**：滚动 **MUST** 遵守 `prefers-reduced-motion: reduce`，使用即时滚动而不是平滑动画。
 - **NFR-COMP-1**：`ChatRequest`、SSE 事件、`AnswerPart`、数据库表结构和 Reference UUID 关联方式 **MUST** 保持向后兼容。`SourceReference.ordinal` 仅作为可选旧字段继续接受；新消息可以省略，前端必须忽略其值。
-- **NFR-COMP-2**：现有已持久化的 Chunk 级 `SourceReference` 和带 `ordinal` 的旧引用 **MUST** 继续可渲染；非句级旧范围无法精确映射到规范句子时必须作为独立 Citation Point，不得强制合并。
+- **NFR-COMP-2**：现有已持久化的 Chunk 级 `SourceReference` 和带 `ordinal` 的旧引用 **MUST** 继续可渲染；范围能与当前章节精确匹配时可按空白间隔规则参与合并，否则必须作为独立 Citation Point。
 
 ## 6. 引用协议
 
@@ -173,10 +173,10 @@ ZooKeeper 提供分布式协调能力。<cite id="2"/><cite id="5"/><cite id="8"
 
 服务端仍只执行句级映射：Sentence `2/5/8` 分别变成 `ref-a/ref-b/ref-c`，并按模型落点保存到同一 Claim。Sentence ID 随后失效。
 
-前端加载三个 Reference 对应的章节并校验规范句子索引：
+前端加载三个 Reference 对应的章节并检查引用间隔：
 
-- 若 `ref-a/ref-b` 位于同一章节且索引为 `10/11`，两者合并为一个 Citation Point，派生范围覆盖两句；
-- 若 `ref-c` 位于索引 `15` 或另一个章节，则保持独立 Citation Point；
+- 若 `ref-a.end` 到 `ref-b.start` 之间仅含空白，两者合并为一个 Citation Point，派生范围覆盖两句及句间空白；
+- 若 `ref-b` 到 `ref-c` 之间含有未引用非空白正文，或 `ref-c` 属于另一章节，则 `ref-c` 保持独立 Citation Point；
 - 该 Claim 原地显示两个独立按钮 `[1][2]`，而不是引用组 `[1,2]`；`[1]` 点击后高亮连续两句，`[2]` 点击后高亮单句。
 
 ### 6.3 非法输出及净化
@@ -190,11 +190,11 @@ ZooKeeper 提供分布式协调能力。<cite id="2"/><cite id="5"/><cite id="8"
 | 单独一行或回答末尾汇总的 `<cite id="1"/>` | 标签移除，不回绑上一段或整篇回答 |
 | 正文中的 `<sentence id="1">` | 作为不可信模型文本净化或转义，不得影响引用表 |
 
-### 6.4 前端连续性判定与引用点渲染
+### 6.4 前端逻辑连续判定与引用点渲染
 
-连续性判定必须使用共享的纯函数 `splitEvidenceText(section.markdown)` 或语义等价的单一实现。函数输出章节内有序 `[start,end,text]`；后端从 Chunk 分句和前端从完整章节复核必须共享相同边界规则。若工程约束暂时不能共享代码，前后端测试向量和输出必须完全一致，任一差异均视为不可合并。
+对一个 Claim：先去重并解析 UUID，再按文档/章节分区、按 `evidence.start` 排序并验证每个范围。对每对相邻范围读取章节原文间隔；`gap.trim() === ""` 时并入同一序列，间隔含任何非空白字符时断开。每个最大序列生成一个 Citation Point。不同点之间不设 Citation Group，直接在 Claim 后依次渲染独立按钮。
 
-对一个 Claim：先去重并解析 UUID，再按文档/章节分区，按规范句子索引排序并划分最大连续序列。每个序列生成一个 Citation Point。不同序列之间不设 Citation Group；直接在 Claim 后依次渲染独立按钮。显示序号按 Citation Point 首次出现顺序分配。
+前端不需要重新分句。后端已保证新引用是句级范围；前端只裁决这些范围在当前原文中是否逻辑连续。合并范围必须使用章节原文从首个 `start` 到末个 `end` 的完整切片，以保留句间空白。
 
 ## 7. 内部 API 与数据契约
 
@@ -363,15 +363,13 @@ interface CitationPoint {
 ```
 
 该视图模型只存在于浏览器内存或响应式派生状态中，**MUST NOT** 回写 API 或数据库。核心不变量：
-
 ```ts
 citationPointOrdinals.every((value, index) => value === index + 1);
 point.referenceIds.length > 0;
 point.evidence.text === section.markdown.slice(point.evidence.start, point.evidence.end);
 ```
 
-对于 `referenceIds.length > 1` 的点，还必须满足所有 Reference 属于同一文档与章节，且规范句子索引严格连续。
-
+对于 `referenceIds.length > 1` 的点，还必须满足所有 Reference 属于同一文档与章节、范围按原文排序且不重叠，并且每个相邻引用间隔满足 `gap.trim() === ""`。
 ## 8. 数据模型
 
 ### 8.1 `EvidenceSentence`
@@ -407,7 +405,7 @@ point.evidence.text === section.markdown.slice(point.evidence.start, point.evide
 | --- | --- | --- |
 | `key` | `string` | 由按原文顺序排列的 Reference UUID 序列派生；仅用于前端身份 |
 | `ordinal` | `number` | 当前消息内从 1 连续递增；同一 key 始终同号 |
-| `referenceIds` | `string[]` | 至少一项；多项时必须对应同章节规范句子最大连续序列 |
+| `referenceIds` | `string[]` | 至少一项；多项时必须属于同章节、范围不重叠且相邻间隔仅含空白的最大逻辑连续序列 |
 | `documentId` | `string` | 全部组成 Reference 的共同文档 |
 | `sectionId` | `string` | 全部组成 Reference 的共同章节 |
 | `evidence` | `EvidenceSpan` | 第一条证据 start 到最后一条证据 end 的原文切片 |
@@ -432,17 +430,17 @@ Citation Point 不持久化。每次加载消息均从权威的 `AnswerPart[] + 
 - **EC-14**：用户在检索阶段、生成阶段或流式响应阶段取消请求时，所有上游请求接收 abort；不发送 `complete`，不持久化助手消息。
 - **EC-15**：OpenAI-compatible 流在标签中间断开时，不向用户显示半个标签，返回 `provider_error`，不持久化助手消息。
 - **EC-16**：证据句包含类似 `<cite id="2"/>` 的原文时，序列化必须转义；模型不能借此制造协议级引用。
-- **EC-17**：同一 Claim 引用同章节规范句子索引 `4,5,6` 时，无论 UUID 输入顺序如何，按原文排序后合并成一个三句 Citation Point。
-- **EC-18**：同一 Claim 引用索引 `4,6` 时，因为缺少索引 `5`，必须生成两个独立 Citation Point；字符间隔仅为空白也不能改变结果。
+- **EC-17**：同一 Claim 的三个引用在同一章节按偏移依次出现，引用间隔分别为 `""` 和 `"\n\n  \t"` 时，无论 UUID 输入顺序如何，都按原文排序并合并成一个 Citation Point。
+- **EC-18**：同一 Claim 的两个引用之间存在第三个未引用句子、Markdown 标记或任意其他非空白字符时，必须生成两个独立 Citation Point。
 - **EC-19**：引用分别属于不同文档或不同章节时，即使 `end === next.start` 或 Sentence ID 相邻，也不得合并。
-- **EC-20**：Reference 的持久化范围无法精确匹配当前规范句子，或章节加载失败时，该 Reference 保持独立点并标记不可精确定位；不得与其他引用合并。
+- **EC-20**：Reference 的持久化范围与当前章节不一致、范围重叠或章节加载失败时，该 Reference 保持独立点并标记不可精确定位；不得与其他引用合并。
 - **EC-21**：Claim 包含未知 UUID 或重复 UUID 时，未知项忽略，重复项去重；若没有有效 UUID，则只显示 Claim 文本，不渲染空引用点。
-- **EC-22**：同一连续 UUID 序列在多个 Claim 中出现时复用同一 Display Ordinal，但每个 Claim 在自己的原位置渲染按钮；连续序列的子集或超集是不同 Citation Point。
+- **EC-22**：同一逻辑连续 UUID 序列在多个 Claim 中出现时复用同一 Display Ordinal，但每个 Claim 在自己的原位置渲染按钮；连续序列的子集或超集是不同 Citation Point。
 - **EC-23**：旧消息的 `SourceReference.ordinal` 为重复、非连续或与正文顺序相反时，前端忽略它并按派生 Citation Point 的正文首次出现顺序重建连续显示号。
-- **EC-24**：合并两句之间包含原始换行、Markdown 标记或句间空白时，合并 `EvidenceSpan.text` 必须保留完整原始切片，不得折叠或重新拼接。
-- **EC-25**：原文章节含两个相同文本时，前端依据持久化偏移映射规范句子；不得用 `indexOf(text)` 选择错误实例。
+- **EC-24**：合并引用之间包含换行、空行、空格或制表符时，合并 `EvidenceSpan.text` 必须保留完整原始切片，不得折叠或重新拼接。
+- **EC-25**：原文章节含两个相同文本时，前端依据持久化偏移验证范围；不得用 `indexOf(text)` 选择错误实例。
 - **EC-26**：Markdown 渲染把合并范围拆成多个 Text Node 时，高亮必须构造跨节点 Range；若渲染文本与源偏移不可对应，则展示不可定位提示，不高亮其他文本。
-- **EC-27**：旧会话中的 Chunk 级引用若无法匹配单个规范句子，继续作为独立 Citation Point 使用既有 `evidence.text` 展示；不要求迁移或拆分。
+- **EC-27**：旧会话中的 Chunk 级引用若范围与当前原文精确匹配，可按同一空白间隔规则参与合并；若无法精确验证，则继续作为独立 Citation Point，不要求迁移或拆分。
 ## 10. 验收标准
 
 ### AC-1：增强检索请求完整（FR-1、FR-2、FR-4、FR-5）
@@ -497,17 +495,17 @@ Given 模型返回空白/纯引用标签，或检索/模型流失败，When 聊�
 
 Given 用户在检索或模型生成尚未结束时取消 SSE reader，When 取消传播，Then `search.retrieve()` 或生成请求观察到 aborted signal，And 模型流停止，And 不持久化助手消息，And 不向已关闭流继续 enqueue。
 
-### AC-14：连续源句合并为单个引用点（FR-38、FR-40、FR-41、FR-42、FR-43、EC-17、EC-24）
+### AC-14：仅空白间隔的引用合并为单个点（FR-38、FR-40、FR-41、FR-43、EC-17、EC-24）
 
-Given 一个 Claim 引用 `ref-c/ref-a/ref-b`，三者属于同一章节且规范句子索引分别为 `12/10/11`，When 前端构建消息视图，Then 引用先按原文规范化为 `ref-a/ref-b/ref-c`，And 只派生一个 Citation Point `[1]`，And 其 EvidenceSpan 从索引 10 的 `start` 到索引 12 的 `end`，And `text` 等于包含全部句间原始字符的章节切片。
+Given 一个 Claim 引用 `ref-c/ref-a/ref-b`，三者属于同一章节，按原文排序为 `ref-a/ref-b/ref-c`，相邻引用间隔分别为空字符串和 `"\n\n  \t"`，When 前端构建消息视图，Then 只派生一个 Citation Point `[1]`，And 其 EvidenceSpan 从 `ref-a.start` 到 `ref-c.end`，And `text` 等于保留全部句间空白的章节切片。
 
-### AC-15：非连续或跨章节引用保持独立点（FR-41、FR-42、FR-45、EC-18、EC-19）
+### AC-15：夹有未引用正文或跨章节时保持独立点（FR-41、FR-42、FR-45、EC-18、EC-19）
 
-Given 同一 Claim 引用同章节索引 `4/6` 和另一章节索引 `1`，When 前端验证连续性，Then 生成三个独立 Citation Point，并在 Claim 原位置显示 `[1][2][3]`，And 不存在 Citation Group，And 任意两个点都未因 UUID 顺序、Sentence ID、空白间隔或字符距离被合并。
+Given 同一 Claim 的 `ref-a/ref-b` 之间夹有一个未引用句子的非空白正文，另有 `ref-c` 属于另一章节，When 前端验证逻辑连续性，Then 生成三个独立 Citation Point 并在 Claim 原位置显示 `[1][2][3]`，And 不存在 Citation Group，And 任意两个点都未因 UUID 顺序、Sentence ID 或字符距离被合并。
 
-### AC-16：源文档不可验证时禁止合并（FR-40、FR-42、FR-47、EC-20）
+### AC-16：源文档或范围不可验证时禁止合并（FR-40、FR-42、FR-47、EC-20）
 
-Given 一个 Claim 引用两个 Reference，其中章节加载失败或一个 `EvidenceSpan` 与当前规范句子不匹配，When 前端整理引用，Then 两个 Reference 均不参与连续合并，And 各自保持独立 Citation Point，And 激活不可定位点时显示非阻塞提示而不高亮错误文本。
+Given 一个 Claim 引用两个 Reference，其中章节加载失败、范围重叠或一个 `EvidenceSpan` 与当前原文不匹配，When 前端整理引用，Then 两个 Reference 均不参与连续合并，And 各自保持独立 Citation Point，And 激活不可定位点时显示非阻塞提示而不高亮错误文本。
 
 ### AC-17：引用点连续编号、单引用快速路径与稳定复用（FR-38、FR-39、FR-44、FR-45、EC-21、EC-22）
 
@@ -527,7 +525,7 @@ Given 带单句点、连续三句点和非连续点的助手消息已保存，Wh
 
 ### AC-21：旧引用向后兼容但旧序号不权威（NFR-COMP-2、EC-23、EC-27）
 
-Given 旧会话保存完整 Chunk 范围且旧 `ordinal` 为 `9`，When 加载后该范围无法匹配单个规范句子，Then 它仍作为一个独立 Citation Point 显示并可点击，And 前端按正文顺序显示派生编号 `[1]`，And 不拆分、不合并、不重写旧数据库记录。
+Given 旧会话保存两个完整 Chunk 范围且旧 `ordinal` 为 `9`，When 加载后两个范围都与当前章节精确匹配且间隔仅含空白，Then 前端将它们合并为一个 Citation Point 并按正文顺序显示派生编号 `[1]`，And 忽略旧 `ordinal`，And 不拆分或重写旧数据库记录；若任一范围无法精确验证，则分别保留为独立点。
 
 ### AC-22：凭据和不可信输出不进入浏览器（FR-17、FR-18、NFR-SEC-1、NFR-SEC-3）
 
@@ -538,18 +536,17 @@ Given 服务端配置 OpenAI-compatible 凭据且模型输出 HTML/script 或伪
 规格获批后的实现至少涉及：
 
 - `apps/web/src/server/chat/retrieval.ts`：调用 `search.retrieve()`、保留查询理解结果、精确回溯 Chunk、句子切分、去重和 Sentence ID 编号；
-- 共享的纯分句模块：同时支持后端 Chunk 分句与前端章节规范句子序列，保证相同 Markdown 范围产生相同边界；
 - `apps/web/src/server/chat/service.ts`：构造引用协议、流式净化、终态引用落点解析、Reference UUID 去重和句级持久化；
 - 新增或现有 `apps/web/src/server/chat/*` 模块：OpenAI-compatible client 与配置隔离；
 - `apps/web/.env.example`：新增服务端 OpenAI-compatible 配置键；
 - `apps/web/src/shared/contracts.ts` 与前端模型映射：将 `SourceReference.ordinal` 降为只读旧数据的可选兼容字段；
-- `apps/web/src/features/workspace/createWorkspaceController.ts` 或等价派生层：按需加载章节、校验规范句子连续性、派生 Citation Point 与连续 Display Ordinal；
+- `apps/web/src/features/workspace/createWorkspaceController.ts` 或等价派生层：按需加载章节、验证 EvidenceSpan 和引用间隔、派生 Citation Point 与连续 Display Ordinal；
 - `apps/web/src/features/workspace/components/ConversationPanel.tsx`：在 Claim 原位置为每个 Citation Point 渲染一个独立按钮，不引入 Citation Group；
 - `apps/web/src/features/workspace/components/MarkdownView.tsx`：按单句或合并 EvidenceSpan 进行跨 Text Node 精确高亮和原文变化降级；
 - `apps/web/src/features/workspace/components/EvidencePanel.tsx`：不可定位提示；
 - 现有 service、route、controller 和 UI 测试：覆盖 AC-1 至 AC-22 对应层级。
 
-必须按复杂逻辑 TDD：先为共享句子边界、偏移不变量、证据去重、协议注入、流式标签分片、非法引用、取消传播、前端连续性判定、最大连续序列、Citation Point 编号、旧 `ordinal` 忽略和合并范围跨节点高亮补充失败测试，再实现。最终验证至少包含：
+必须按复杂逻辑 TDD：先为句子边界、偏移不变量、证据去重、协议注入、流式标签分片、非法引用、取消传播、空白间隔合并、非空白间隔断开、最大逻辑连续序列、Citation Point 编号、旧 `ordinal` 忽略和合并范围跨节点高亮补充失败测试，再实现。最终验证至少包含：
 
 1. `pnpm --filter @sjtu-knowledge/web test`；
 2. `pnpm --filter @sjtu-knowledge/web typecheck`；
@@ -574,7 +571,7 @@ Given 服务端配置 OpenAI-compatible 凭据且模型输出 HTML/script 或伪
 
 - 当前聊天入口：`apps/web/src/server/chat/service.ts` 使用独立生成器和现有 `<cite id="N"/>` system prompt；WeKnora 只提供查询理解、扩展和检索。
 - 当前引用解析：`apps/web/src/server/chat/service.ts` 的 `parseAnswer()` 已支持中英文回答切句、精确 cite 标签、非法/越界 ID 丢弃、Claim/Text 原地分段和 Reference UUID 去重；当前仍将首次有效引用分配为服务端 `ordinal`，实现时必须停止写入该显示字段。
-- 当前检索基础：`apps/web/src/server/chat/retrieval.ts` 已用 `getChunk()`、Markdown artifact 和章节边界验证精确 Chunk 坐标，在聊天主链路调用 `search.retrieve()`，并在生成前完成分句与 Sentence ID 编号。当前分句函数位于服务端文件内，需抽成前后端可复用纯模块。
+- 当前检索基础：`apps/web/src/server/chat/retrieval.ts` 已用 `getChunk()`、Markdown artifact 和章节边界验证精确 Chunk 坐标，在聊天主链路调用 `search.retrieve()`，并在生成前完成分句与 Sentence ID 编号。
 - SDK 增强检索：`packages/weknora-sdk/src/search.ts` 已实现 `search.retrieve()`，支持查询理解、查询扩展、历史、Knowledge/KB 范围，并返回 `rewrite_query`、`intent` 和稳定结果字段。
 - 当前持久化契约：`apps/web/src/shared/contracts.ts` 与 `apps/web/src/server/db/schema.ts` 已用 `AnswerPart[]` 和 `SourceReference[]` 持久化句级引用；`ordinal` 当前为必填，需要降为旧数据可选字段，但 JSON 列无需迁移。
 - 当前 UI：`ConversationPanel.tsx` 直接渲染服务端 `reference.ordinal`，同一 Claim 的多个引用是多个独立按钮，但尚未基于章节原文校验连续性或合并点击范围。`createWorkspaceController.ts` 可按需加载完整章节 Markdown；`WorkspacePage.tsx` 已处理激活、文档加载和滚动；`EvidencePanel.tsx` 与 `MarkdownView.tsx` 已支持精确 EvidenceSpan 与跨 Text Node 高亮，可承载派生合并范围。
@@ -587,7 +584,7 @@ Given 服务端配置 OpenAI-compatible 凭据且模型输出 HTML/script 或伪
 1. **检索意图范围**：默认仅 `kb_search`、`clarification`、`summarize`、`follow_up`、`doc_only` 使用本地证据；其余意图忽略结果。
 2. **证据上限**：默认每次最多 60 个完整句子，按增强检索顺序截尾。
 3. **生成协议**：继续使用严格 `<cite id="N"/>`；Sentence ID 指向证据句，只在生成与后端解析期间有效，引用必须位于 Claim 原位置。
-4. **连续性协议**：仅同一 Claim、同一文档、同一章节、精确匹配规范分句且句子索引严格相邻的最大序列可合并；其他情况保守地保持独立点。
+4. **连续性协议**：同一 Claim、同一文档、同一章节内，按偏移排序且精确验证的非重叠引用，只要相邻范围之间为空或仅含 Unicode 空白就合并为最大逻辑连续序列；间隔含任何未引用非空白正文则断开。
 5. **前端显示协议**：每个最大连续序列形成一个独立 Citation Point 和按钮 `[N]`；非连续引用显示为多个点 `[1][2]`，不引入 Citation Group。
 6. **OpenAI 接入**：使用服务端固定 `OPENAI_API_KEY`、`OPENAI_MODEL` 和可选 `OPENAI_BASE_URL`，不对浏览器暴露模型选择。
-7. **兼容策略**：保持同源 SSE 事件、AnswerPart 形状和数据库表；`SourceReference.ordinal` 降为可选旧字段，新记录不写，前端忽略；旧 Chunk 引用无法验证为单句时保留为独立点，不迁移。
+7. **兼容策略**：保持同源 SSE 事件、AnswerPart 形状和数据库表；`SourceReference.ordinal` 降为可选旧字段，新记录不写，前端忽略；旧 Chunk 引用范围能精确验证时可按空白间隔规则参与合并，否则保留为独立点，不迁移。
