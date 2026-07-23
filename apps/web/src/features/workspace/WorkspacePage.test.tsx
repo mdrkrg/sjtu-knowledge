@@ -11,6 +11,10 @@ Object.defineProperty(window, "matchMedia", {
     removeEventListener: () => undefined,
   }),
 });
+Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+  configurable: true,
+  value: () => undefined,
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -421,6 +425,91 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(screen.getByText(/当前账号没有可用工作区/)).toBeTruthy());
     expect(screen.getByText(/请先在 WeKnora 中创建或加入工作区/)).toBeTruthy();
   });
+  it("keeps section selection distinct from precise evidence highlighting", async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      if (url.pathname === "/api/workspaces") return json(bootstrap);
+      if (url.pathname === "/api/documents") return json(catalog("1"));
+      if (url.pathname === "/api/sessions")
+        return json([
+          {
+            id: "session",
+            workspace_id: "1",
+            title: "Citation",
+            workflow_id: "blank",
+            message_count: 1,
+            created_at: "",
+            updated_at: "",
+          },
+        ]);
+      if (url.pathname === "/api/sessions/session")
+        return json({
+          id: "session",
+          workspace_id: "1",
+          title: "Citation",
+          workflow_id: "blank",
+          messages: [
+            {
+              id: "assistant-message",
+              role: "assistant",
+              parts: [
+                {
+                  type: "claim",
+                  text: "Exact claim.",
+                  reference_ids: ["reference"],
+                },
+              ],
+              references: [
+                {
+                  id: "reference",
+                  ordinal: 1,
+                  document_id: "doc-1",
+                  section_id: "section-1",
+                  evidence: { start: 0, end: 15, text: "Exact evidence." },
+                },
+              ],
+            },
+          ],
+          created_at: "",
+          updated_at: "",
+        });
+      if (url.pathname === "/api/documents/doc-1")
+        return json({
+          id: "doc-1",
+          name: "Evidence",
+          sections: [
+            {
+              id: "section-1",
+              heading: "Section",
+              markdown: "Exact evidence. Unrelated content that must not be highlighted.",
+            },
+          ],
+        });
+      if (url.pathname.includes("/cards")) return json([]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    fireEvent.click(await screen.findByRole("tab", { name: "会话" }));
+    fireEvent.click(await screen.findByRole("button", { name: "查看引用 1：Exact claim." }));
+
+    await waitFor(() => {
+      const section = document.querySelector(".workspace-source-section.workspace-highlight");
+      const mark = document.querySelector("mark.workspace-evidence-highlight");
+      expect(section).not.toBeNull();
+      expect(section?.classList.contains("workspace-highlight")).toBe(true);
+      expect(mark?.textContent).toBe("Exact evidence.");
+      expect(mark).not.toBe(section);
+      expect(section?.textContent).toContain("Unrelated content that must not be highlighted.");
+    });
+  });
+
   it("renders streamed messages and title without switching sessions", async () => {
     const fetchMock = mockFetch();
     let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
