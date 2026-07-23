@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import type { WorkspaceController } from "../createWorkspaceController";
-import { MarkdownView } from "./MarkdownView";
+import { type EvidenceLocationStatus, MarkdownView } from "./MarkdownView";
 
 export interface EvidencePanelProps {
   controller: WorkspaceController;
@@ -9,9 +9,7 @@ export interface EvidencePanelProps {
 }
 
 export function EvidencePanel(props: EvidencePanelProps) {
-  const [evidenceStatus, setEvidenceStatus] = createSignal<"idle" | "highlighted" | "unlocatable">(
-    "idle",
-  );
+  const [evidenceStatus, setEvidenceStatus] = createSignal<EvidenceLocationStatus>("idle");
   const selectedFile = createMemo(() =>
     props.controller
       .activeWorkspace()
@@ -116,9 +114,14 @@ export function EvidencePanel(props: EvidencePanelProps) {
                                 if (key === evidenceKey()) setEvidenceStatus(status);
                               }}
                             />
-                            <Show when={highlighted() && evidenceStatus() === "unlocatable"}>
+                            <Show when={highlighted() && evidenceStatus() === "source-mismatch"}>
                               <p class="workspace-evidence-unlocatable">
                                 原文已变更，无法定位精确引用
+                              </p>
+                            </Show>
+                            <Show when={highlighted() && evidenceStatus() === "rendering-failed"}>
+                              <p class="workspace-evidence-unlocatable">
+                                当前格式暂无法精确定位引用
                               </p>
                             </Show>
                           </button>

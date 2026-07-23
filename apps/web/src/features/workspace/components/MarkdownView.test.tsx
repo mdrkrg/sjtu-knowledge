@@ -1,0 +1,99 @@
+import { cleanup, render, waitFor } from "@solidjs/testing-library";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type EvidenceLocationStatus, MarkdownView } from "./MarkdownView";
+
+afterEach(cleanup);
+
+const renderEvidence = (markdown: string, start: number, text: string) => {
+  const statuses: EvidenceLocationStatus[] = [];
+  const evidenceRef = vi.fn();
+  const view = render(() => (
+    <MarkdownView
+      markdown={markdown}
+      evidence={{ start, end: start + text.length, text }}
+      evidenceKey="message:reference"
+      evidenceRef={evidenceRef}
+      onEvidenceStatus={(_, status) => statuses.push(status)}
+    />
+  ));
+  return { ...view, evidenceRef, statuses };
+};
+
+describe("MarkdownView evidence positioning", () => {
+  it("highlights exact table body rows without changing Markdown parsing", async () => {
+    const markdown =
+      "**迭代评估报告**\n\n评估日期：\n\n| 组号 |  | 项目名称 |  |\n| --- | --- | --- | --- |\n|  | 迭代名称 |  | 实际起止日期 |\n| 任务达成情况：（完成的任务和实现的需求等） |  |  |  |\n| 经验和教训： |  |  |  |";
+    const text = "| 迭代名称 |  | 实际起止日期 |";
+    const result = renderEvidence(markdown, markdown.indexOf(text), text);
+
+    await waitFor(() => expect(result.statuses.at(-1)).toBe("highlighted"));
+
+    const highlighted = result.container.querySelector(".workspace-evidence-highlight");
+    expect(highlighted?.textContent).toContain("迭代名称");
+    expect(highlighted?.textContent).toContain("实际起止日期");
+    expect(result.container.querySelector("table")).not.toBeNull();
+    expect(result.container.textContent).not.toMatch(/[\uE000\uE001]/u);
+    expect(result.evidenceRef).toHaveBeenLastCalledWith("message:reference", highlighted);
+  });
+
+  it("highlights evidence spanning multiple rendered text nodes without leaking markers", async () => {
+    const markdown = "Before **strong** and [linked](https://example.test) after.";
+    const text = "Before **strong** and [linked](https://example.test) after.";
+    const result = renderEvidence(markdown, 0, text);
+
+    await waitFor(() => expect(result.statuses.at(-1)).toBe("highlighted"));
+
+    const highlighted = result.container.querySelector("mark.workspace-evidence-highlight");
+    expect(highlighted?.textContent).toBe("Before strong and linked after.");
+    expect(result.container.textContent).not.toMatch(/[\uE000\uE001]/u);
+  });
+
+  it.each([
+    {
+      name: "table header",
+      markdown: "| Header | Value |\n| --- | --- |\n| Cell | Other |",
+      text: "| Header | Value |",
+      expected: "Header",
+    },
+    {
+      name: "table last row",
+      markdown: "| Header | Value |\n| --- | --- |\n| First | Row |\n| Last | Row |",
+      text: "| Last | Row |",
+      expected: "Last",
+    },
+    {
+      name: "list item",
+      markdown: "- First item\n- Second **item**",
+      text: "Second **item**",
+      expected: "Second item",
+    },
+    {
+      name: "blockquote",
+      markdown: "> Quoted **evidence**.",
+      text: "Quoted **evidence**.",
+      expected: "Quoted evidence.",
+    },
+  ])("highlights $name evidence", async ({ markdown, text, expected }) => {
+    const result = renderEvidence(markdown, markdown.indexOf(text), text);
+
+    await waitFor(() => expect(result.statuses.at(-1)).toBe("highlighted"));
+
+    const highlighted = result.container.querySelector(".workspace-evidence-highlight");
+    expect(highlighted?.textContent).toContain(expected);
+    expect(result.container.textContent).not.toMatch(/[\uE000\uE001]/u);
+  });
+
+  it("reports source mismatch separately from rendering failures", async () => {
+    const statuses: EvidenceLocationStatus[] = [];
+    render(() => (
+      <MarkdownView
+        markdown="Current source."
+        evidence={{ start: 0, end: 15, text: "Previous source." }}
+        evidenceKey="message:reference"
+        onEvidenceStatus={(_, status) => statuses.push(status)}
+      />
+    ));
+
+    await waitFor(() => expect(statuses.at(-1)).toBe("source-mismatch"));
+  });
+});
