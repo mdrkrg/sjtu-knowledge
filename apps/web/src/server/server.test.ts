@@ -446,7 +446,7 @@ describe("server domain", () => {
         },
       ]),
       client: {
-        chat: { retrieve: retrieveMock },
+        search: { retrieve: retrieveMock },
         knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
         knowledge: {
           get: vi.fn().mockResolvedValue({
@@ -502,7 +502,7 @@ describe("server domain", () => {
           enableStatus: "enabled",
         },
       ]),
-      client: { chat: { retrieve: retrieveMock } },
+      client: { search: { retrieve: retrieveMock } },
     };
     await expect(retrieve("question", service as never, [])).resolves.toEqual({
       rewriteQuery: "question",
@@ -521,7 +521,7 @@ describe("server domain", () => {
         "hello",
         {
           listKnowledgeFiles: vi.fn().mockResolvedValue([]),
-          client: { chat: { retrieve: retrieveMock } },
+          client: { search: { retrieve: retrieveMock } },
         } as never,
         [],
       ),
@@ -640,7 +640,7 @@ describe("server domain", () => {
     const service = {
       workspaceId: 10000,
       listKnowledgeFiles: vi.fn().mockResolvedValue([]),
-      client: { chat: { retrieve: vi.fn() } },
+      client: { search: { retrieve: vi.fn() } },
     };
     const events = [];
     for await (const event of new ChatService(sessions, service as never, generator).streamAnswer(

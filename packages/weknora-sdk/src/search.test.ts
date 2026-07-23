@@ -25,7 +25,7 @@ function mockClient(responder: (request: Request) => Response | Promise<Response
   };
 }
 
-describe("ChatApi.retrieve", () => {
+describe("SearchApi.retrieve", () => {
   it("posts the complete enhanced retrieval request and unwraps stable results", async () => {
     const data = {
       rewrite_query: "login authentication failure",
@@ -81,7 +81,7 @@ describe("ChatApi.retrieve", () => {
       ],
     };
 
-    const result = await client.chat.retrieve(input, { headers: { "X-Request-ID": "req-1" } });
+    const result = await client.search.retrieve(input, { headers: { "X-Request-ID": "req-1" } });
 
     expect(result).toEqual(data);
     expect(requests[0]?.method).toBe("POST");
@@ -99,7 +99,7 @@ describe("ChatApi.retrieve", () => {
     );
 
     await expect(
-      client.chat.retrieve({ query: "hello", knowledge_base_id: "kb-1" }),
+      client.search.retrieve({ query: "hello", knowledge_base_id: "kb-1" }),
     ).resolves.toEqual({ rewrite_query: "hello", intent: "greeting", results: [] });
   });
 
@@ -108,7 +108,7 @@ describe("ChatApi.retrieve", () => {
     controller.abort();
     const { client } = mockClient(() => json({ success: true, data: {} }));
 
-    const error = await client.chat
+    const error = await client.search
       .retrieve({ query: "q", knowledge_base_id: "kb-1" }, { signal: controller.signal })
       .catch((caught: unknown) => caught);
 

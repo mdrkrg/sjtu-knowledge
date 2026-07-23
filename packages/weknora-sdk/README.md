@@ -138,7 +138,7 @@ await sharedSpaceClient.sharedSpaces.updateKnowledgeBasePermission("kb-id", shar
 | --- | --- |
 | `search.hybrid` | 支持文档、标签、跨库范围和阈值的混合检索 |
 | `search.knowledge` | 简化知识检索 |
-| `chat.retrieve` | 聊天查询理解与查询扩展增强检索 |
+| `search.retrieve` | 带查询理解、查询扩展、Rerank 和 MMR 的增强检索 |
 
 ### 混合检索
 
@@ -169,10 +169,10 @@ const results = await client.search.knowledge({
 
 ### 增强检索
 
-`chat.retrieve` 执行聊天查询理解与检索管线，但不调用 LLM 生成答案。调用方可以使用返回的意图、改写查询和 Chunk 自行组织 prompt 与引用：
+`search.retrieve` 执行查询理解与增强检索管线，但不调用 LLM 生成答案。调用方可以使用返回的意图、改写查询和 Chunk 自行组织 prompt 与引用：
 
 ```ts
-const retrieval = await client.chat.retrieve({
+const retrieval = await client.search.retrieve({
   query: "这个登录问题怎么修？",
   knowledge_base_ids: ["kb-1", "kb-2"],
   knowledge_ids: ["knowledge-1"],
