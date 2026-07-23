@@ -816,6 +816,11 @@
   color: #78350f;
   padding: 1px 0;
 }
+.workspace-evidence-unlocatable {
+  margin-top: 8px;
+  color: #64748b;
+  font-size: 12px;
+}
 
 .workspace-drawer-backdrop {
   position: fixed;

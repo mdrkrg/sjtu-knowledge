@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { WorkspaceController } from "../createWorkspaceController";
 import { MarkdownView } from "./MarkdownView";
 
@@ -9,6 +9,9 @@ export interface EvidencePanelProps {
 }
 
 export function EvidencePanel(props: EvidencePanelProps) {
+  const [evidenceStatus, setEvidenceStatus] = createSignal<"idle" | "highlighted" | "unlocatable">(
+    "idle",
+  );
   const selectedFile = createMemo(() =>
     props.controller
       .activeWorkspace()
@@ -106,10 +109,18 @@ export function EvidencePanel(props: EvidencePanelProps) {
                             <h3>{section.heading}</h3>
                             <MarkdownView
                               markdown={section.markdown}
-                              evidence={activeEvidence()?.text}
+                              evidence={activeEvidence()}
                               evidenceKey={evidenceKey()}
                               evidenceRef={props.evidenceRef}
+                              onEvidenceStatus={(key, status) => {
+                                if (key === evidenceKey()) setEvidenceStatus(status);
+                              }}
                             />
+                            <Show when={highlighted() && evidenceStatus() === "unlocatable"}>
+                              <p class="workspace-evidence-unlocatable">
+                                原文已变更，无法定位精确引用
+                              </p>
+                            </Show>
                           </button>
                         </article>
                       );

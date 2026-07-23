@@ -85,48 +85,101 @@ export function resolveArtifactImages(
   }
   return resolved;
 }
+interface SectionMapping {
+  sectionId: string;
+  sourceStart: number;
+  sourceEnd: number;
+  mapSourceRange(start: number, end: number): { start: number; end: number } | undefined;
+}
+
+const rewriteSection = (
+  documentId: string,
+  workspaceId: number,
+  source: string,
+  sourceStart: number,
+  images: Map<string, string>,
+): { markdown: string; mapping: SectionMapping } => {
+  const edits: Array<{ start: number; end: number; replacement: string }> = [];
+  for (const match of source.matchAll(imagePattern)) {
+    const path = images.get(match[2]);
+    const query = path ? new URLSearchParams({ file_path: path }) : undefined;
+    if (query && workspaceId > 0) query.set("workspace_id", String(workspaceId));
+    edits.push({
+      start: sourceStart + (match.index ?? 0),
+      end: sourceStart + (match.index ?? 0) + match[0].length,
+      replacement: query
+        ? `![${match[1]}](/api/documents/${encodeURIComponent(documentId)}/images?${query}${match[3] ?? ""})`
+        : "",
+    });
+  }
+  let markdown = "";
+  let cursor = 0;
+  for (const edit of edits) {
+    markdown += source.slice(cursor, edit.start - sourceStart) + edit.replacement;
+    cursor = edit.end - sourceStart;
+  }
+  markdown += source.slice(cursor);
+  return {
+    markdown,
+    mapping: {
+      sectionId: "",
+      sourceStart,
+      sourceEnd: sourceStart + source.length,
+      mapSourceRange(start, end) {
+        if (start < sourceStart || end > sourceStart + source.length || end <= start)
+          return undefined;
+        let delta = 0;
+        for (const edit of edits) {
+          if (end <= edit.start) break;
+          if (start < edit.end && end > edit.start) return undefined;
+          delta += edit.replacement.length - (edit.end - edit.start);
+        }
+        return { start: start - sourceStart + delta, end: end - sourceStart + delta };
+      },
+    },
+  };
+};
+
 function sectionsFromArtifact(
   documentId: string,
   workspaceId: number,
   markdown: string,
   images: Map<string, string>,
-): DocumentSection[] {
-  const rewrite = (value: string) =>
-    value.replace(imagePattern, (_node, alt: string, destination: string, title = "") => {
-      const path = images.get(destination);
-      if (!path) return "";
-      const query = new URLSearchParams({ file_path: path });
-      if (workspaceId > 0) query.set("workspace_id", String(workspaceId));
-      return `![${alt}](/api/documents/${encodeURIComponent(documentId)}/images?${query}${title})`;
-    });
-  const headings = [...markdown.matchAll(headingPattern)];
-  if (!headings.length)
-    return markdown
-      ? [{ id: `${documentId}-0`, heading: "", level: 0, markdown: rewrite(markdown) }]
-      : [];
+): { sections: DocumentSection[]; mappings: SectionMapping[] } {
   const sections: DocumentSection[] = [];
-  if (headings[0].index)
-    sections.push({
-      id: `${documentId}-0`,
-      heading: "",
-      level: 0,
-      markdown: rewrite(markdown.slice(0, headings[0].index)),
-    });
-  for (const [index, match] of headings.entries()) {
-    const start = match.index ?? 0;
-    const end = headings[index + 1]?.index ?? markdown.length;
-    sections.push({
-      id: `${documentId}-${sections.length}`,
-      heading: match[2],
-      level: match[1].length,
-      markdown: rewrite(markdown.slice(start, end)),
-    });
+  const mappings: SectionMapping[] = [];
+  const append = (heading: string, level: number, start: number, end: number) => {
+    const id = `${documentId}-${sections.length}`;
+    const rewritten = rewriteSection(
+      documentId,
+      workspaceId,
+      markdown.slice(start, end),
+      start,
+      images,
+    );
+    rewritten.mapping.sectionId = id;
+    sections.push({ id, heading, level, markdown: rewritten.markdown });
+    mappings.push(rewritten.mapping);
+  };
+  const headings = [...markdown.matchAll(headingPattern)];
+  if (!headings.length) {
+    if (markdown) append("", 0, 0, markdown.length);
+    return { sections, mappings };
   }
-  return sections;
+  if (headings[0].index) append("", 0, 0, headings[0].index);
+  for (const [index, match] of headings.entries())
+    append(
+      match[2],
+      match[1].length,
+      match.index ?? 0,
+      headings[index + 1]?.index ?? markdown.length,
+    );
+  return { sections, mappings };
 }
 export interface DocumentArtifact {
   document: DocumentResponse;
   markdown: string;
+  sectionMappings: readonly SectionMapping[];
 }
 export async function requireWorkspaceDocument(documentId: string, service: WeKnoraService) {
   const knowledge = await service.client.knowledge.get(documentId);
@@ -159,12 +212,14 @@ export async function getDocumentArtifact(
     imageManifest?.knowledge_id === documentId && typeof imageManifest.content === "string"
       ? resolveArtifactImages(artifact.content, imageManifest.content)
       : new Map<string, string>();
+  const sections = sectionsFromArtifact(documentId, service.workspaceId, artifact.content, images);
   return {
     markdown: artifact.content,
+    sectionMappings: sections.mappings,
     document: {
       id: knowledge.id,
       name: knowledge.title || knowledge.file_name || knowledge.id,
-      sections: sectionsFromArtifact(documentId, service.workspaceId, artifact.content, images),
+      sections: sections.sections,
     },
   };
 }
