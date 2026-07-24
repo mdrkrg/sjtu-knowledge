@@ -214,6 +214,11 @@
   box-shadow: 0 0 0 3px rgb(37 99 235 / 12%);
 }
 
+.workspace-file-toolbar {
+  display: flex;
+  gap: 8px;
+}
+
 .workspace-file-search {
   min-width: 0;
   flex: 1;
@@ -225,6 +230,16 @@
   flex: none;
   padding-inline: 9px;
   font-size: 12px;
+}
+.workspace-page .workspace-file-selection-button {
+  height: 32px;
+  flex: none;
+  font-size: 12px;
+}
+
+.workspace-page .workspace-file-selection-button:disabled {
+  cursor: not-allowed;
+  background: #94a3b8;
 }
 
 .workspace-knowledge-base-title {
@@ -617,6 +632,7 @@
 .workspace-citation:focus-visible,
 .workspace-source-button:focus-visible,
 .workspace-trigger:focus-visible,
+.workspace-new-session-button:focus-visible,
 .workspace-close:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;

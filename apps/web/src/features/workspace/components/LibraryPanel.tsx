@@ -144,12 +144,21 @@ export function LibraryPanel(props: Props) {
       .sort((left, right) => Number(Boolean(right.is_pinned)) - Number(Boolean(left.is_pinned)))
       .map((knowledgeBase) => ({
         knowledgeBase,
-        files: (workspaceValue?.files ?? []).filter(
-          (file) =>
-            file.knowledgeBaseId === knowledgeBase.id &&
-            (!query ||
-              [file.name, file.kind, ...file.tags].join(" ").toLowerCase().includes(query)),
-        ),
+        files: (workspaceValue?.files ?? [])
+          .map((file, index) => ({ file, index }))
+          .filter(
+            ({ file }) =>
+              file.knowledgeBaseId === knowledgeBase.id &&
+              (!query ||
+                [file.name, file.kind, ...file.tags].join(" ").toLowerCase().includes(query)),
+          )
+          .sort((left, right) => {
+            const createdAt = Date.parse(right.file.createdAt) - Date.parse(left.file.createdAt);
+            return Number.isNaN(createdAt) || createdAt === 0
+              ? left.index - right.index
+              : createdAt;
+          })
+          .map(({ file }) => file),
         uploads: (workspaceValue?.uploads ?? [])
           .map((upload, index) => ({ upload, index }))
           .filter(
@@ -167,6 +176,9 @@ export function LibraryPanel(props: Props) {
           .map(({ upload }) => upload),
       }));
   };
+  const visibleFiles = () => groups().flatMap((group) => group.files);
+  const allVisibleFilesSelected = () =>
+    visibleFiles().length > 0 && visibleFiles().every((file) => file.retrievalSelected);
   const toggleKnowledgeBase = (id: string) =>
     setExpandedKnowledgeBases((expanded) => {
       const next = new Set(expanded);
@@ -373,13 +385,30 @@ export function LibraryPanel(props: Props) {
         </Tabs.List>
         <div class="min-h-0 flex-1 overflow-y-auto p-3 pt-0">
           <Tabs.Content value="files" class="space-y-3">
-            <input
-              class="workspace-input workspace-file-search"
-              aria-label="搜索文件"
-              value={props.fileSearch}
-              onInput={(event) => props.setFileSearch(event.currentTarget.value)}
-              placeholder="搜索标题、标签、类型"
-            />
+            <div class="workspace-file-toolbar">
+              <input
+                class="workspace-input workspace-file-search"
+                aria-label="搜索文件"
+                value={props.fileSearch}
+                onInput={(event) => props.setFileSearch(event.currentTarget.value)}
+                placeholder="搜索标题、标签、类型"
+              />
+              <button
+                class="workspace-new-session-button workspace-file-selection-button"
+                type="button"
+                disabled={visibleFiles().length === 0}
+                aria-label={allVisibleFilesSelected() ? "取消全选文件" : "全选文件"}
+                onClick={() => {
+                  const files = visibleFiles();
+                  props.controller.setFileRetrievalSelection(
+                    files.map((file) => file.id),
+                    !files.every((file) => file.retrievalSelected),
+                  );
+                }}
+              >
+                {allVisibleFilesSelected() ? "取消全选文件" : "全选文件"}
+              </button>
+            </div>
             <Show when={props.controller.canWriteWorkspace()}>
               <button
                 class="workspace-new-session-button"

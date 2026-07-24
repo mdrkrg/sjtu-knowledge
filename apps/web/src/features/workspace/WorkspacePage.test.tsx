@@ -260,6 +260,73 @@ describe("WorkspacePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "预览 Ready file" }));
     expect(ready).toHaveProperty("checked", false);
   });
+  it("selects only visible persisted files across knowledge bases", async () => {
+    const fallbackFetch = mockFetch();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/documents")
+        return json({
+          knowledgeBases: [
+            { id: "kb-1", name: "KB 1" },
+            { id: "kb-2", name: "KB 2" },
+          ],
+          files: [
+            { ...catalog("1").files[0], id: "alpha", name: "Alpha ready" },
+            {
+              ...catalog("1").files[0],
+              id: "beta",
+              name: "Beta processing",
+              knowledgeBaseId: "kb-2",
+              parseStatus: "processing",
+            },
+          ],
+        });
+      return fallbackFetch(input, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("KB 1");
+
+    expect(screen.getByRole("button", { name: "取消全选文件" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "取消全选文件" }));
+    fireEvent.click(screen.getByRole("button", { name: /KB 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: /KB 2/ }));
+    const alpha = screen.getByRole("checkbox", { name: "检索 Alpha ready" });
+    const beta = screen.getByRole("checkbox", { name: "检索 Beta processing" });
+    expect(alpha).toHaveProperty("checked", false);
+    expect(beta).toHaveProperty("checked", false);
+
+    fireEvent.input(screen.getByLabelText("搜索文件"), { target: { value: "Alpha" } });
+    fireEvent.click(screen.getByRole("button", { name: "全选文件" }));
+    expect(screen.getByRole("checkbox", { name: "检索 Alpha ready" })).toHaveProperty(
+      "checked",
+      true,
+    );
+    fireEvent.input(screen.getByLabelText("搜索文件"), { target: { value: "" } });
+    expect(screen.getByRole("checkbox", { name: "检索 Beta processing" })).toHaveProperty(
+      "checked",
+      false,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "全选文件" }));
+    expect(screen.getByRole("checkbox", { name: "检索 Alpha ready" })).toHaveProperty(
+      "checked",
+      true,
+    );
+    expect(screen.getByRole("checkbox", { name: "检索 Beta processing" })).toHaveProperty(
+      "checked",
+      true,
+    );
+    expect(screen.getByText("当前不可检索")).toBeTruthy();
+
+    fireEvent.input(screen.getByLabelText("搜索文件"), { target: { value: "missing" } });
+    expect(screen.getByRole("button", { name: "全选文件" })).toHaveProperty("disabled", true);
+  });
 
   it("requires confirmation before deleting a persisted file", async () => {
     const fetchMock = mockFetch();
@@ -389,6 +456,91 @@ describe("WorkspacePage", () => {
     expect(screen.getByRole("img", { name: "解析失败" })).toBeTruthy();
     expect(screen.getByText("解析器无法读取文件")).toBeTruthy();
     expect(screen.getByRole("img", { name: "已取消" })).toBeTruthy();
+  });
+  it("sorts persisted files newest first with stable catalog fallbacks", async () => {
+    const fallbackFetch = mockFetch();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/documents")
+        return json({
+          knowledgeBases: [{ id: "kb-1", name: "KB 1" }],
+          files: [
+            { ...catalog("1").files[0], id: "same-a", name: "Same A", createdAt: "2026-02-01" },
+            { ...catalog("1").files[0], id: "old", name: "Old", createdAt: "2026-01-01" },
+            { ...catalog("1").files[0], id: "same-b", name: "Same B", createdAt: "2026-02-01" },
+            { ...catalog("1").files[0], id: "invalid-a", name: "Invalid A", createdAt: "bad" },
+            { ...catalog("1").files[0], id: "invalid-b", name: "Invalid B", createdAt: "also-bad" },
+          ],
+        });
+      return fallbackFetch(input, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("KB 1");
+    fireEvent.click(screen.getByRole("button", { name: /KB 1/ }));
+
+    const names = Array.from(
+      document.querySelectorAll(".workspace-file-row .workspace-file-name"),
+    ).map((element) => element.textContent);
+    expect(names).toEqual(["Same A", "Same B", "Old", "Invalid A", "Invalid B"]);
+  });
+
+  it("replaces a completed upload stage with a selected persisted file", async () => {
+    let documentLoads = 0;
+    const fallbackFetch = mockFetch();
+    const restored = {
+      ...catalog("1").files[0],
+      id: "restored",
+      name: "restored.txt",
+      knowledgeBaseId: "kb-1",
+      createdAt: "2026-07-24T00:00:00Z",
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/documents" && request.method === "GET") {
+        documentLoads += 1;
+        return json({
+          knowledgeBases: [{ id: "kb-1", name: "KB 1" }],
+          files: documentLoads === 1 ? [] : [restored],
+        });
+      }
+      if (url.pathname === "/api/knowledge-bases/kb-1/documents" && request.method === "POST")
+        return json({
+          ...restored,
+          knowledgeBaseId: "kb-1",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+          currentStage: "application",
+        });
+      return fallbackFetch(input, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("KB 1");
+
+    fireEvent.change(screen.getByLabelText("上传到 KB 1"), {
+      target: { files: [new File(["restored"], "restored.txt", { type: "text/plain" })] },
+    });
+
+    const checkbox = await screen.findByRole("checkbox", { name: "检索 restored.txt" });
+    expect(checkbox).toHaveProperty("checked", true);
+    expect(documentLoads).toBe(2);
+    expect(
+      Array.from(document.querySelectorAll(".workspace-upload-row .workspace-file-name")).map(
+        (element) => element.textContent,
+      ),
+    ).not.toContain("restored.txt");
+    expect(screen.queryByText("application")).toBeNull();
   });
   it("shows newest uploads first with distinct accessible status stages", async () => {
     const fetchMock = mockFetch();

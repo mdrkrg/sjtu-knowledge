@@ -207,6 +207,19 @@ describe("workspace controller", () => {
       expect.objectContaining({ id: "doc-new", retrievalSelected: true }),
     ]);
   });
+  it("updates retrieval selection only for matching files in the active workspace", async () => {
+    const controller = await loadedController();
+
+    expect(controller.setFileRetrievalSelection([], false)).toBe(false);
+    expect(controller.setFileRetrievalSelection(["unknown", "doc-B"], false)).toBe(false);
+    expect(controller.activeWorkspace()?.files[0]?.retrievalSelected).toBe(true);
+
+    expect(controller.setFileRetrievalSelection(["doc-A", "doc-B"], false)).toBe(true);
+    expect(controller.activeWorkspace()?.files[0]?.retrievalSelected).toBe(false);
+    expect(controller.state.workspaces.find((workspace) => workspace.id === "B")?.files).toEqual(
+      [],
+    );
+  });
 
   it("does not commit stale A loaders after switching A to B to A", async () => {
     const pending = new Map<string, Array<(value: KnowledgeCatalog) => void>>();
@@ -823,5 +836,112 @@ describe("knowledge-base uploads", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+  it("refreshes the catalog after an upload is already completed", async () => {
+    const initial = catalog("A");
+    const restored = {
+      ...initial.files[0]!,
+      id: "doc-x",
+      name: "restored.txt",
+      knowledgeBaseId: "kb-A",
+      enableStatus: "enabled" as const,
+    };
+    const listDocuments = vi
+      .fn(async () => initial)
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce({ knowledgeBases: initial.knowledgeBases, files: [restored] });
+    const controller = await loadedController({
+      listDocuments,
+      uploadKnowledgeFile: async () => ({ ...status("doc-x", "completed"), name: "restored.txt" }),
+    });
+
+    await controller.uploadFiles("kb-A", [new File(["restored"], "restored.txt")]);
+
+    expect(listDocuments).toHaveBeenCalledTimes(2);
+    expect(controller.activeWorkspace()?.files).toEqual([
+      expect.objectContaining({
+        id: "doc-x",
+        backendDocumentId: "doc-x",
+        knowledgeBaseId: "kb-A",
+        status: "ready",
+        parseStatus: "completed",
+        enableStatus: "enabled",
+        retrievalSelected: true,
+      }),
+    ]);
+    expect(controller.activeWorkspace()?.uploads).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ knowledgeId: "doc-x" })]),
+    );
+  });
+
+  it("does not refresh the catalog for a non-terminal upload response", async () => {
+    const listDocuments = vi.fn(async () => catalog("A"));
+    const controller = await loadedController({
+      listDocuments,
+      uploadKnowledgeFile: async () => status("doc-pending"),
+    });
+
+    await controller.uploadFiles("kb-A", [new File(["pending"], "pending.txt")]);
+
+    expect(listDocuments).toHaveBeenCalledTimes(1);
+    expect(controller.activeWorkspace()?.uploads[0]).toMatchObject({
+      knowledgeId: "doc-pending",
+      pollState: "polling",
+    });
+    controller.dispose();
+  });
+
+  it("refreshes the catalog once when polling reaches completed", async () => {
+    vi.useFakeTimers();
+    try {
+      const initial = catalog("A");
+      const listDocuments = vi
+        .fn(async () => initial)
+        .mockResolvedValueOnce(initial)
+        .mockResolvedValueOnce({
+          knowledgeBases: initial.knowledgeBases,
+          files: [{ ...initial.files[0]!, id: "doc-polled", knowledgeBaseId: "kb-A" }],
+        });
+      const controller = await loadedController({
+        listDocuments,
+        uploadKnowledgeFile: async () => status("doc-polled"),
+        getKnowledgeFileStatus: async () => status("doc-polled", "completed"),
+      });
+      await controller.uploadFiles("kb-A", [new File(["poll"], "poll.txt")]);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(listDocuments).toHaveBeenCalledTimes(2);
+      expect(controller.activeWorkspace()?.files[0]?.id).toBe("doc-polled");
+      expect(controller.activeWorkspace()?.uploads).toHaveLength(0);
+      controller.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refreshes the catalog once when a retried status check reaches completed", async () => {
+    const initial = catalog("A");
+    const listDocuments = vi
+      .fn(async () => initial)
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce({
+        knowledgeBases: initial.knowledgeBases,
+        files: [{ ...initial.files[0]!, id: "doc-retry", knowledgeBaseId: "kb-A" }],
+      });
+    const controller = await loadedController({
+      listDocuments,
+      uploadKnowledgeFile: async () => status("doc-retry"),
+      getKnowledgeFileStatus: async () => status("doc-retry", "completed"),
+    });
+    await controller.uploadFiles("kb-A", [new File(["retry"], "retry.txt")]);
+    const localId = controller.activeWorkspace()?.uploads[0]?.localId;
+    if (!localId) throw new Error("Expected an upload to retry");
+
+    await expect(controller.retryUploadStatus(localId)).resolves.toBe(true);
+
+    expect(listDocuments).toHaveBeenCalledTimes(2);
+    expect(controller.activeWorkspace()?.files[0]?.id).toBe("doc-retry");
+    expect(controller.activeWorkspace()?.uploads).toHaveLength(0);
   });
 });

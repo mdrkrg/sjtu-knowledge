@@ -93,6 +93,7 @@ export interface WorkspaceController {
   initializeSessions(): Promise<void>;
   selectWorkspace(id: WorkspaceId): Promise<boolean>;
   refreshFiles(): Promise<boolean>;
+  setFileRetrievalSelection(fileIds: readonly FileId[], selected: boolean): boolean;
   loadCards(workspaceId?: WorkspaceId): Promise<boolean>;
   selectSession(id: SessionId): Promise<boolean>;
   createSession(workflowId: WorkflowId): Promise<SessionId | null>;
@@ -174,6 +175,7 @@ export function createWorkspaceController(
   const requests = new Map<string, Promise<boolean>>();
   let streamingMessageSequence = 0;
   let workspaceLoadGeneration = 0;
+  const fileRefreshes = new Map<string, { generation: number; promise: Promise<boolean> }>();
   const index = (id: string) => state.workspaces.findIndex((workspace) => workspace.id === id);
   let disposed = false;
   const uploadResources = new Map<
@@ -194,6 +196,13 @@ export function createWorkspaceController(
     resource.uploadController?.abort();
     resource.pollController?.abort();
     clearTimeout(resource.timer);
+    uploadResources.delete(localId);
+  };
+  const stopUploadPolling = (localId: string) => {
+    const resource = uploadResources.get(localId);
+    if (!resource) return;
+    clearTimeout(resource.timer);
+    resource.pollController = undefined;
     uploadResources.delete(localId);
   };
   const cancelWorkspaceUploads = (workspaceId: string) => {
@@ -290,7 +299,11 @@ export function createWorkspaceController(
         )
           return;
         applyKnowledgeStatus(workspaceId, localId, status);
-        if (isTerminal(status.parseStatus)) {
+        if (status.parseStatus === "completed") {
+          patchUpload(workspaceId, localId, { pollState: "idle" });
+          stopUploadPolling(localId);
+          await refreshFilesFor(workspaceId, resource.generation);
+        } else if (isTerminal(status.parseStatus)) {
           patchUpload(workspaceId, localId, { pollState: "idle" });
           clearTimeout(resource.timer);
         } else schedulePoll(workspaceId, localId);
@@ -497,6 +510,16 @@ export function createWorkspaceController(
       return false;
     }
   };
+  const refreshFilesFor = (workspaceId: WorkspaceId, generation: number): Promise<boolean> => {
+    if (!isCurrentLoad(workspaceId, generation)) return Promise.resolve(false);
+    const current = fileRefreshes.get(workspaceId);
+    if (current?.generation === generation) return current.promise;
+    const promise = loadFiles(workspaceId, generation).finally(() => {
+      if (fileRefreshes.get(workspaceId)?.promise === promise) fileRefreshes.delete(workspaceId);
+    });
+    fileRefreshes.set(workspaceId, { generation, promise });
+    return promise;
+  };
   const loadSessions = async (workspaceId: string, generation: number): Promise<boolean> => {
     const wi = index(workspaceId);
     if (wi < 0 || !isCurrentLoad(workspaceId, generation)) return false;
@@ -678,7 +701,7 @@ export function createWorkspaceController(
     },
     refreshFiles: () =>
       state.activeWorkspaceId
-        ? loadFiles(state.activeWorkspaceId, workspaceLoadGeneration)
+        ? refreshFilesFor(state.activeWorkspaceId, workspaceLoadGeneration)
         : Promise.resolve(false),
     loadCards,
     async selectSession(id) {
@@ -815,6 +838,17 @@ export function createWorkspaceController(
         files.map((file) =>
           file.id === fileId ? { ...file, retrievalSelected: !file.retrievalSelected } : file,
         ),
+      );
+      return true;
+    },
+    setFileRetrievalSelection(fileIds, selected) {
+      const workspace = activeWorkspace();
+      const wi = workspace ? index(workspace.id) : -1;
+      if (!workspace || wi < 0 || fileIds.length === 0) return false;
+      const ids = new Set(fileIds);
+      if (!workspace.files.some((file) => ids.has(file.id))) return false;
+      setState("workspaces", wi, "files", (files) =>
+        files.map((file) => (ids.has(file.id) ? { ...file, retrievalSelected: selected } : file)),
       );
       return true;
     },
@@ -1144,7 +1178,10 @@ export function createWorkspaceController(
               pollStartedAt: isTerminal(status.parseStatus) ? null : Date.now(),
             });
             applyKnowledgeStatus(workspaceId, upload.localId, status);
-            if (!isTerminal(status.parseStatus)) schedulePoll(workspaceId, upload.localId);
+            if (status.parseStatus === "completed") {
+              stopUploadPolling(upload.localId);
+              await refreshFilesFor(workspaceId, generation);
+            } else if (!isTerminal(status.parseStatus)) schedulePoll(workspaceId, upload.localId);
           } catch (error) {
             if (
               !isCurrentLoad(workspaceId, generation) ||
@@ -1187,7 +1224,11 @@ export function createWorkspaceController(
         )
           return false;
         applyKnowledgeStatus(workspace.id, localId, status);
-        if (isTerminal(status.parseStatus))
+        if (status.parseStatus === "completed") {
+          patchUpload(workspace.id, localId, { pollState: "idle" });
+          stopUploadPolling(localId);
+          await refreshFilesFor(workspace.id, resource.generation);
+        } else if (isTerminal(status.parseStatus))
           patchUpload(workspace.id, localId, { pollState: "idle" });
         else {
           patchUpload(workspace.id, localId, {
@@ -1355,6 +1396,7 @@ export function createWorkspaceController(
       workspaceLoadGeneration += 1;
       for (const localId of uploadResources.keys()) cancelUpload(localId);
       requests.clear();
+      fileRefreshes.clear();
     },
   };
   return controller;
