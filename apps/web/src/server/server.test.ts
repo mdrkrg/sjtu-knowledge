@@ -880,6 +880,73 @@ describe("server domain", () => {
       [1, "Exact evidence."],
     ]);
   });
+  it("returns invalid scope before invoking the answer generator", async () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const session = sessions.create(10000, "A", "blank");
+    const generator = { stream: vi.fn() };
+    const searchMock = vi.fn();
+    const service = {
+      workspaceId: 10000,
+      listKnowledgeFiles: vi.fn().mockResolvedValue([]),
+      client: { search: { knowledge: searchMock } },
+    };
+    const events = [];
+
+    for await (const event of new ChatService(
+      sessions,
+      service as never,
+      generator as never,
+    ).streamAnswer(session.id, "question", ["outside-workspace"]))
+      events.push(event);
+
+    expect(events.at(-1)).toMatchObject({
+      name: "error",
+      data: { code: "invalid_knowledge_scope", detail: "Invalid knowledge scope" },
+    });
+    expect(searchMock).not.toHaveBeenCalled();
+    expect(generator.stream).not.toHaveBeenCalled();
+  });
+  it("answers without retrieval for an explicit empty scope", async () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const session = sessions.create(10000, "A", "blank");
+    const listKnowledgeFiles = vi.fn();
+    const searchMock = vi.fn();
+    const generator = {
+      stream: vi.fn(async function* () {
+        yield "General answer.";
+      }),
+    };
+    const events = [];
+
+    for await (const event of new ChatService(
+      sessions,
+      {
+        workspaceId: 10000,
+        listKnowledgeFiles,
+        client: { search: { knowledge: searchMock } },
+      } as never,
+      generator as never,
+    ).streamAnswer(session.id, "hello", []))
+      events.push(event);
+
+    expect(listKnowledgeFiles).not.toHaveBeenCalled();
+    expect(searchMock).not.toHaveBeenCalled();
+    expect(generator.stream).toHaveBeenCalledWith(
+      {
+        query: "hello",
+        history: [],
+        retrievedChunks: [],
+        sentences: [],
+      },
+      expect.any(Object),
+    );
+    expect(events.at(-1)).toMatchObject({
+      name: "complete",
+      data: { parts: [{ type: "text", text: "General answer." }], references: [] },
+    });
+  });
   it("streams sanitized citations and persists sentence references", async () => {
     useDatabase();
     const sessions = new SessionService();
