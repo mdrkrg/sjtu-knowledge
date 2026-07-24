@@ -57,14 +57,13 @@ describe("OAuth provider relay", () => {
     ).rejects.toThrow("Invalid OIDC authorization state");
   });
 
-  it("manually intercepts and validates a successful callback payload", async () => {
+  it("defaults an omitted existing-user flag in a successful callback payload", async () => {
     process.env.WEKNORA_BASE_URL = "https://weknora.test";
     const payload = Buffer.from(
       JSON.stringify({
         success: true,
         token: "access-secret",
         refresh_token: "refresh-secret",
-        is_new_user: false,
       }),
     ).toString("base64url");
     const fetch = vi.fn().mockResolvedValue(

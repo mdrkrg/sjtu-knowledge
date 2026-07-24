@@ -135,7 +135,7 @@
 
 ### 3.9 `GET /auth/oidc/callback`
 
-由 IdP 重定向触发，后端校验 `state` 与 nonce Cookie，换取 IdP token，再 302 重定向到 `/#oidc_result=<base64url(JSON)>`（payload 同登录 + `is_new_user`，字段名为 `tenant`）或 `/#oidc_error=<reason>`。**SDK 不接管此回调**（浏览器顶层导航无法被 SDK 拦截）。
+由 IdP 重定向触发，后端校验 `state` 与 nonce Cookie，换取 IdP token，再 302 重定向到 `/#oidc_result=<base64url(JSON)>`（payload 同登录；`is_new_user` 仅在 `true` 时出现，缺失表示 `false`；字段名为 `tenant`）或 `/#oidc_error=<reason>`。**SDK 不接管此回调**（浏览器顶层导航无法被 SDK 拦截）。
 
 ## 4. AuthApi 表面
 

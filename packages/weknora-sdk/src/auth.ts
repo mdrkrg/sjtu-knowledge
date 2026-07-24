@@ -107,7 +107,7 @@ export interface OIDCCallbackPayload {
   message?: string;
   token: string;
   refresh_token: string;
-  is_new_user: boolean;
+  is_new_user?: boolean;
   tenant?: {
     id: number;
     name: string;

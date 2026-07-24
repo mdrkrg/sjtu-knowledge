@@ -13,7 +13,7 @@ const callbackPayloadSchema = z.object({
   message: z.string().optional(),
   token: z.string().min(1),
   refresh_token: z.string().min(1),
-  is_new_user: z.boolean(),
+  is_new_user: z.boolean().default(false),
   tenant: z.object({ id: z.number(), name: z.string() }).optional(),
 });
 

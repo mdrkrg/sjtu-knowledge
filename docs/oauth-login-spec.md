@@ -87,7 +87,7 @@ sequenceDiagram
 - FR-16: 若 IdP 返回 `error`，callback MUST 在验证并消费 transaction 后映射为本地稳定错误码，不向 WeKnora 转发，也不得展示或记录 `error_description`。
 - FR-17: 成功授权 callback MUST 只向固定的 WeKnora 上游 callback 发送 `code` 与原始 `state`，并将解密后的 nonce 仅作为 `Cookie: weknora_oidc_nonce=...` 发送；MUST 使用 `redirect: "manual"`，不得自动跟随上游重定向。
 - FR-18: 应用 MUST 只接受上游 callback 的单个 302/303 Location；Location MUST 为相对于 `WEKNORA_BASE_URL` 的同源 URL，且 fragment MUST 恰有一个 `oidc_result` 或 `oidc_error` 判别字段。`oidc_error` MAY 伴随一个 `oidc_error_description`，但应用必须丢弃描述；跨 Origin Location、非重定向响应、重复判别字段、同时存在 result/error、其他字段或无效 fragment MUST 视为 provider 错误。
-- FR-19: `oidc_result` MUST 按 base64url 解码并严格验证为 `OIDCCallbackPayload`：`success === true`、`token` 与 `refresh_token` 均为非空字符串、`is_new_user` 为 boolean；未知字段 MAY 忽略。payload、fragment 和 token MUST NOT 写入日志。
+- FR-19: `oidc_result` MUST 按 base64url 解码并严格验证为 `OIDCCallbackPayload`：`success === true`、`token` 与 `refresh_token` 均为非空字符串；`is_new_user` 若存在 MUST 为 boolean，缺失 MUST 规范化为 `false`。未知字段 MAY 忽略。payload、fragment 和 token MUST NOT 写入日志。
 - FR-20: 获得 token 后，应用 MUST 使用该 token pair 创建临时 `TokenProvider`，调用 `auth.me()`，并以 `auth.me().user.id` 作为主体；不得信任 callback payload、state、query 或 JWT 解码所得用户字段。
 - FR-21: `auth.me()` 成功且主体形状有效后，应用 MUST 复用密码登录的 Workspace directory 构建与 `createAppSession()` 路径，建立相同 `app_auth_sessions` 记录和应用会话 Cookie。
 - FR-22: OAuth 成功 MUST 返回 `303 See Other` 到精确的 `${APP_PUBLIC_ORIGIN}/`，同时设置应用会话 Cookie并清除 transaction Cookie；响应体和 Location MUST NOT 包含 access token、refresh token、user ID、provider payload 或授权 code。
@@ -352,7 +352,7 @@ Given：大量已过期、已消费和有效 transaction。When：执行清理�
 - OS-3: 不在浏览器解析 `oidc_result`，不把 token 放入 fragment/query 后再由前端换应用会话。
 - OS-4: 不实现 popup/iframe 静默登录、PKCE、refresh token rotation 新策略、OIDC 单点登出或 IdP 全局登出。
 - OS-5: 不改变密码登录、注册、找回密码、MFA 或现有注销语义。
-- OS-6: 不根据 `is_new_user` 增加 onboarding UI；字段仅完成 runtime validation 后忽略。
+- OS-6: 不根据 `is_new_user` 增加 onboarding UI；字段缺失按 `false` 处理，完成 runtime validation 后忽略。
 - OS-7: 不允许客户端指定登录完成后的任意 return URL；成功和失败均固定回到应用根路径。
 
 ## 12. Definition of Done

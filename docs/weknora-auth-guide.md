@@ -401,7 +401,7 @@ IdP → /auth/oidc/callback → 后端 302 → /#oidc_result=<base64url>
 | `success` | `true` | 始终为 true |
 | `token` | `string` | WeKnora JWT access_token |
 | `refresh_token` | `string` | WeKnora JWT refresh_token |
-| `is_new_user` | `boolean` | 是否首次 OIDC 登录自动创建的用户 |
+| `is_new_user` | `true?` | 首次 OIDC 登录自动创建用户时为 `true`；已有用户响应会省略该字段，等价于 `false` |
 | `message` | `string?` | 可选提示 |
 | `tenant` | `{ id: number; name: string }?` | 默认租户 |
 
