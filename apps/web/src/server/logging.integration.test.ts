@@ -1,4 +1,4 @@
-import type { KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
+import type { SearchResult } from "@sjtu-knowledge/weknora-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { retrieve } from "./chat/retrieval";
 import { ChatService, type CitationParseDiagnostics } from "./chat/service";
@@ -15,23 +15,14 @@ afterEach(() => {
 describe("retrieval and citation observability", () => {
   it("logs a content-free no-scope retrieval terminal", async () => {
     setLogSinkForTests((record) => records.push(record as Record<string, unknown>));
-    const retrieveMock = vi.fn();
-    const context = await retrieve(
-      "private question",
-      {
-        listKnowledgeFiles: vi.fn().mockResolvedValue([]),
-        client: { search: { retrieve: retrieveMock } },
-      } as never,
-      [],
-    );
+    const searchMock = vi.fn();
+    const context = await retrieve("private question", {
+      listKnowledgeFiles: vi.fn().mockResolvedValue([]),
+      client: { search: { knowledge: searchMock } },
+    } as never);
 
-    expect(context).toEqual({
-      rewriteQuery: "private question",
-      intent: "no_scope",
-      sentences: [],
-      retrievedChunks: [],
-    });
-    expect(retrieveMock).not.toHaveBeenCalled();
+    expect(context).toEqual({ sentences: [], retrievedChunks: [] });
+    expect(searchMock).not.toHaveBeenCalled();
     expect(records).toContainEqual(
       expect.objectContaining({
         event: "retrieval.completed",
@@ -65,47 +56,46 @@ describe("retrieval and citation observability", () => {
         end_at: 0,
         score: 0.5,
       },
-    ] as KnowledgeRetrieveResult[];
-    await retrieve(
-      "question",
-      {
-        workspaceId: 1,
-        listKnowledgeFiles: vi.fn().mockResolvedValue([
-          {
-            id: "knowledge-1",
-            knowledgeBaseId: "kb-1",
-            parseStatus: "completed",
-            enableStatus: "enabled",
-          },
-        ]),
-        client: {
-          search: {
-            retrieve: vi.fn().mockResolvedValue({
-              rewrite_query: "rewritten",
-              intent: "kb_search",
-              results,
-            }),
-          },
-          knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
-          knowledge: {
-            get: vi.fn().mockResolvedValue({
-              id: "knowledge-1",
-              title: "Document",
-              tenant_id: 1,
-              knowledge_base_id: "kb-1",
-            }),
-            getArtifact: vi.fn((_: string, type: string) =>
-              Promise.resolve({
-                knowledge_id: "knowledge-1",
-                content: type === "markdown" ? markdown : "{}",
-              }),
-            ),
-            getChunk: vi.fn(),
-          },
+    ] as SearchResult[];
+    await retrieve("question", {
+      workspaceId: 1,
+      listKnowledgeFiles: vi.fn().mockResolvedValue([
+        {
+          id: "knowledge-1",
+          knowledgeBaseId: "kb-1",
+          parseStatus: "completed",
+          enableStatus: "enabled",
         },
-      } as never,
-      [],
-    );
+      ]),
+      client: {
+        search: { knowledge: vi.fn().mockResolvedValue(results) },
+        knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
+        knowledge: {
+          get: vi.fn().mockResolvedValue({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact: vi.fn((_: string, type: string) =>
+            Promise.resolve({
+              knowledge_id: "knowledge-1",
+              content: type === "markdown" ? markdown : "{}",
+            }),
+          ),
+          getChunk: vi.fn((id: string) => {
+            const result = results.find((candidate) => candidate.id === id);
+            return Promise.resolve({
+              id,
+              knowledge_id: "knowledge-1",
+              content: result?.content,
+              start_at: result?.start_at,
+              end_at: result?.end_at,
+            });
+          }),
+        },
+      },
+    } as never);
 
     const terminal = records.find((record) => record.event === "retrieval.completed");
     expect(terminal).toMatchObject({
@@ -144,7 +134,7 @@ describe("retrieval and citation observability", () => {
         end_at: imageEnd,
         score: 0.9,
       },
-    ] as KnowledgeRetrieveResult[];
+    ] as SearchResult[];
     const getArtifact = vi.fn((_: string, type: string) =>
       Promise.resolve({
         knowledge_id: "knowledge-1",
@@ -162,41 +152,40 @@ describe("retrieval and citation observability", () => {
       }),
     );
 
-    const context = await retrieve(
-      "question",
-      {
-        workspaceId: 1,
-        listKnowledgeFiles: vi.fn().mockResolvedValue([
-          {
-            id: "knowledge-1",
-            knowledgeBaseId: "kb-1",
-            parseStatus: "completed",
-            enableStatus: "enabled",
-          },
-        ]),
-        client: {
-          search: {
-            retrieve: vi.fn().mockResolvedValue({
-              rewrite_query: "rewritten",
-              intent: "kb_search",
-              results,
-            }),
-          },
-          knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
-          knowledge: {
-            get: vi.fn().mockResolvedValue({
-              id: "knowledge-1",
-              title: "Document",
-              tenant_id: 1,
-              knowledge_base_id: "kb-1",
-            }),
-            getArtifact,
-            getChunk: vi.fn(),
-          },
+    const context = await retrieve("question", {
+      workspaceId: 1,
+      listKnowledgeFiles: vi.fn().mockResolvedValue([
+        {
+          id: "knowledge-1",
+          knowledgeBaseId: "kb-1",
+          parseStatus: "completed",
+          enableStatus: "enabled",
         },
-      } as never,
-      [],
-    );
+      ]),
+      client: {
+        search: { knowledge: vi.fn().mockResolvedValue(results) },
+        knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
+        knowledge: {
+          get: vi.fn().mockResolvedValue({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact,
+          getChunk: vi.fn((id: string) => {
+            const result = results.find((candidate) => candidate.id === id);
+            return Promise.resolve({
+              id,
+              knowledge_id: "knowledge-1",
+              content: result?.content,
+              start_at: result?.start_at,
+              end_at: result?.end_at,
+            });
+          }),
+        },
+      },
+    } as never);
 
     expect(context.retrievedChunks.map((chunk) => chunk.chunkId)).toEqual([
       "contained",

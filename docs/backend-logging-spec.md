@@ -65,7 +65,7 @@
 - FR-17: WeKnora、OpenAI-compatible 和 SQLite 操作失败或超时时，日志 **MUST** 标识 `upstream.service`、`upstream.operation`、`upstream.status`（若有）、`upstream.duration_ms`、`upstream.attempt`、`timed_out` 和 `cancelled`。
 - FR-18: 成功的每条 SQL 和每个模型 token **MUST NOT** 单独记录。数据库只记录打开/迁移失败、事务失败和超过可配置阈值的慢操作；模型流只记录请求级首 token 和终态统计。
 - FR-19: 下游错误正文不得直接透传到日志。应用 **MUST** 先映射稳定错误码；只有经过统一脱敏与长度限制的消息才可写入 `error.message`。
-- FR-20: 查询理解因“缺少唯一默认 KnowledgeQA 模型”而关闭后重试时，检索终态 **MUST** 写 `query_understanding_fallback: true` 和最终尝试次数；不得记录原始上游错误正文。
+- FR-20: Knowledge Search 不执行业务层降级或重试。`search.knowledge()` 失败时检索终态 **MUST** 记录 `attempt_count: 1`、稳定的上游 operation 和脱敏错误，不得记录原始上游错误正文。
 
 ### 3.4 聊天生成终态
 
@@ -77,19 +77,19 @@
 
 ### 3.5 Retrieve 返回与证据回溯
 
-- FR-26: 每次 `retrieve()` 正常返回 **MUST** 写一条 `retrieval.completed`。无可检索 Knowledge、非可引用 intent 和有可引用结果都属于正常终态，分别通过 `outcome = no_scope | non_citable_intent | evidence_ready` 区分。
-- FR-27: `retrieval.completed` **MUST** 包含：`intent`、`query_understanding_enabled`、`query_understanding_fallback`、`query_expansion_enabled`、`attempt_count`、`scoped_knowledge_base_count`、`scoped_document_count`、`result_count`、`distinct_result_document_count`、`resolved_chunk_count`、`rejected_chunk_count`、`evidence_sentence_count` 和 `duration_ms`。
-- FR-28: 检索日志 **MUST** 只用 `query_chars`、`rewrite_query_chars` 和 `query_rewritten` 表示查询变化；不得记录原始 query、`rewrite_query` 或历史消息内容。
-- FR-29: 候选结果回溯 **MUST** 按以下稳定原因聚合拒绝数量：`outside_workspace_scope`、`document_artifact_load_failed`、`chunk_load_failed`、`invalid_source_range`、`source_text_mismatch`、`section_mapping_missing`、`rendered_range_mapping_failed`、`rendered_text_mismatch`。
-- FR-30: `retrieval.completed.rejection_counts` 中所有原因计数之和 **MUST** 等于 `rejected_chunk_count`，且 `resolved_chunk_count + rejected_chunk_count` **MUST** 等于 `result_count`。非可引用 intent 在跳过回溯时必须另外记录 `ignored_result_count`，不得伪报为 rejected。
-- FR-31: 单个候选失败不得默认产生一条 `info` 或 `warn`。实现 **MAY** 在 `debug` 下采样 `retrieval.chunk_rejected`，但只能记录资源 ID、范围、长度、分数和原因，不得记录 Chunk 或文档文本。
-- FR-32: `search.retrieve()` 在重试后仍失败时 **MUST** 写 `retrieval.failed`，包含尝试次数、失败类别、上游状态和耗时；取消只由聊天取消终态表示，不得同时写错误级别的 `retrieval.failed`。
+- FR-26: 每次 `retrieve()` 正常返回 **MUST** 写一条 `retrieval.completed`。无可检索 Knowledge 与已执行 Knowledge Search 分别通过 `outcome = no_scope | evidence_ready` 区分；零结果和零可引用结果仍是 `evidence_ready`。
+- FR-27: `retrieval.completed` **MUST** 包含：`attempt_count`、`scoped_knowledge_base_count`、`scoped_document_count`、`result_count`、`distinct_result_document_count`、`resolved_chunk_count`、`rejected_chunk_count`、`citation_resolved_chunk_count`、`uncitable_chunk_count`、`evidence_sentence_count` 和 `duration_ms`。
+- FR-28: 检索日志 **MUST** 只用 `query_chars` 表示查询规模；不得记录原始 query、历史消息或 Search Result/Chunk 内容。
+- FR-29: Citation 映射失败 **MUST** 按以下稳定原因聚合：`outside_workspace_scope`、`chunk_load_failed`、`document_artifact_load_failed`、`invalid_source_range`、`source_text_mismatch`、`section_mapping_missing`、`rendered_range_mapping_failed`、`rendered_text_mismatch`。
+- FR-30: 每个 Search Result 都作为生成上下文采用，因此 `resolved_chunk_count === result_count` 且 `rejected_chunk_count === 0`。`citation_resolution_counts` 所有原因之和 **MUST** 等于 `uncitable_chunk_count`，且 `citation_resolved_chunk_count + uncitable_chunk_count === result_count`。
+- FR-31: 单个候选无法引用不得默认产生一条 `info` 或 `warn`。实现 **MAY** 在 `debug` 下采样 `retrieval.citation_unresolved`，但只能记录资源 ID、范围、长度、分数和原因，不得记录 Search Result、Chunk 或文档文本。
+- FR-32: `search.knowledge()` 失败时 **MUST** 写 `retrieval.failed`，包含尝试次数、失败类别、上游状态和耗时；取消只由聊天取消终态表示，不得同时写错误级别的 `retrieval.failed`。
 - FR-33: `retrieval.completed` **SHOULD** 分别记录 `upstream_duration_ms`、`artifact_resolution_duration_ms` 和 `sentence_split_duration_ms`，以便区分上游、工件加载和本地处理耗时。
 
 ### 3.6 分句与句级证据
 
 - FR-34: 分句统计 **MUST** 汇总进 `retrieval.completed`，至少包含 `input_chunk_count`、`candidate_sentence_count`、`evidence_sentence_count`、`duplicate_sentence_count`、`unsplittable_chunk_count`、`sentence_limit` 和 `sentence_limit_reached`。
-- FR-35: 以下不变量 **MUST** 成立：`input_chunk_count = resolved_chunk_count`；`evidence_sentence_count <= sentence_limit`；达到 60 句上限并存在未处理候选时 `sentence_limit_reached = true`。
+- FR-35: 以下不变量 **MUST** 成立：`input_chunk_count = citation_resolved_chunk_count`；`evidence_sentence_count <= sentence_limit`；达到 60 句上限并存在未处理候选时 `sentence_limit_reached = true`。
 - FR-36: 生产 `info` 日志 **MUST NOT** 逐句记录 Sentence ID、`start`、`end` 或分数。`debug` 模式 **MAY** 对每次操作最多采样 5 句，只记录 `document_id`、`section_id`、`chunk_id`、临时 `sentence_id`、偏移、字符数和分数，不得记录 `text`。
 - FR-37: 因整块缺乏可信句边界而拒绝、空白片段丢弃和坐标去重 **MUST** 使用独立计数，不得合并为泛化的 `dropped_count`。
 
@@ -114,7 +114,7 @@
 ## Non-Functional Requirements（非功能需求）
 
 - **NFR-SEC-1**：任何级别的日志均 **MUST NOT** 包含 `WEKNORA_EMAIL`、`WEKNORA_PASSWORD`、OpenAI API Key、JWT、refresh token、`Authorization`、Cookie、Set-Cookie、Session token 或数据库连接凭据。
-- **NFR-SEC-2**：任何级别的日志均 **MUST NOT** 包含用户邮箱、聊天 message/history 正文、query、`rewrite_query`、LLM prompt/output、检索证据、Chunk/文档正文、卡片 content、Session title、文件内容、完整文件路径、上游 span input/output 或原始请求/响应体。
+- **NFR-SEC-2**：任何级别的日志均 **MUST NOT** 包含用户邮箱、聊天 message/history 正文、query、LLM prompt/output、Search Result、检索证据、Chunk/文档正文、卡片 content、Session title、文件内容、完整文件路径、上游 span input/output 或原始请求/响应体。
 - **NFR-SEC-3**：统一日志接口 **MUST** 对字段名进行递归脱敏，至少覆盖大小写及常见命名变体：`authorization`、`cookie`、`set-cookie`、`password`、`token`、`api_key`、`access_token`、`refresh_token`、`request.body`、`response.body`。命中后值替换为固定文本 `[REDACTED]`，不得只部分遮盖凭据。
 - **NFR-SEC-4**：自由文本字段 **MUST** 有最大长度并移除 CR/LF 等日志注入字符；单条序列化日志 **MUST NOT** 超过 16 KiB。超限时必须丢弃或截断非关键自由文本并标记 `truncated: true`，不得截断到非法 JSON。
 - **NFR-SEC-5**：日志中的 Workspace 和资源 ID 用于关联，不构成授权依据；记录日志不得绕过现有 Workspace 隔离检查，也不得因记录另一个 Workspace 的上游异常而泄露其内容。
@@ -233,12 +233,12 @@ X-Request-ID: <server-generated UUID>
 ### 6.3 检索终态
 
 ```ts
-type RetrievalOutcome = "no_scope" | "non_citable_intent" | "evidence_ready";
+type RetrievalOutcome = "no_scope" | "evidence_ready";
 
-type RetrievalRejectionReason =
+type CitationResolutionFailure =
   | "outside_workspace_scope"
-  | "document_artifact_load_failed"
   | "chunk_load_failed"
+  | "document_artifact_load_failed"
   | "invalid_source_range"
   | "source_text_mismatch"
   | "section_mapping_missing"
@@ -247,22 +247,17 @@ type RetrievalRejectionReason =
 
 interface RetrievalCompletedFields {
   outcome: RetrievalOutcome;
-  intent: string | "no_scope";
   query_chars: number;
-  rewrite_query_chars: number;
-  query_rewritten: boolean;
-  query_understanding_enabled: boolean;
-  query_understanding_fallback: boolean;
-  query_expansion_enabled: boolean;
   attempt_count: number;
   scoped_knowledge_base_count: number;
   scoped_document_count: number;
   result_count: number;
   distinct_result_document_count: number;
-  ignored_result_count: number;
   resolved_chunk_count: number;
   rejected_chunk_count: number;
-  rejection_counts: Record<RetrievalRejectionReason, number>;
+  citation_resolved_chunk_count: number;
+  uncitable_chunk_count: number;
+  citation_resolution_counts: Record<CitationResolutionFailure, number>;
   input_chunk_count: number;
   candidate_sentence_count: number;
   evidence_sentence_count: number;
@@ -278,7 +273,7 @@ interface RetrievalCompletedFields {
 }
 ```
 
-`no_scope` 时未执行阶段的计数和耗时写 `0`。`non_citable_intent` 时 `ignored_result_count = result_count`，回溯和分句计数写 `0`。实现不得用缺失字段掩盖阶段是否执行。
+`no_scope` 时未执行阶段的计数和耗时写 `0`。`evidence_ready` 包括零 Search Result 或全部结果不可引用的情况；实现不得用缺失字段掩盖阶段是否执行。
 
 ### 6.4 引用解析终态
 
@@ -321,8 +316,8 @@ interface CitationParsedFields {
 - EC-4: 日志字段包含循环引用、BigInt、Error 或不可序列化值时，logger 必须安全规范化或丢弃该字段，不得使业务请求失败。
 - EC-5: 错误消息或 stack 含 API Key、Authorization、Cookie、用户 query 或换行时，必须在输出前脱敏或移除。
 - EC-6: 没有 enabled Knowledge 时，记录 `retrieval.completed(outcome=no_scope)`，不得调用上游，也不得记录空的 `retrieval.failed`。
-- EC-7: 上游返回结果，但 intent 不可引用时，结果计入 `ignored_result_count`，不得计入 rejected 或 evidence。
-- EC-8: 部分 Chunk 加载或映射失败时，记录聚合拒绝原因，保留其他结果；同一候选只能归入一个最终拒绝原因。
+- EC-7: Knowledge Search 返回结果后，每个 Search Result 都计入 adopted/resolved；canonical Chunk 不可加载或映射时仅增加 `citation_resolution_counts` 与 `uncitable_chunk_count`。
+- EC-8: 部分 canonical Chunk 加载或映射失败时，记录聚合 Citation 映射失败原因并保留所有结果；同一候选只能归入一个最终原因。
 - EC-9: 所有 Chunk 均不可回溯时，检索仍可正常完成并产生零证据；聊天可进入无证据生成路径。
 - EC-10: 分句达到 60 句上限时，计数不得通过继续遍历完整文档获得；`sentence_limit_reached` 必须表明存在被上限阻止的候选。
 - EC-11: 模型返回合法格式但不存在的 Sentence ID 时，标签不得形成 Reference，日志计入 `unknown_sentence_id_count`。
@@ -352,14 +347,14 @@ Given 聊天分别正常完成、provider 失败和客户端取消，When SSE �
 ### AC-6: （FR-26、FR-27、FR-28）无检索范围
 Given Workspace 没有 enabled Knowledge，When 聊天调用 retrieve，Then 不调用 WeKnora，记录 `outcome=no_scope`、零结果和零阶段耗时，只记录 query 字符数而不记录 query 内容。
 
-### AC-7: （FR-26、FR-27、FR-28、FR-29、FR-30）不可引用意图
-Given WeKnora 返回不可引用 intent 和 N 个结果，When retrieve 完成，Then `ignored_result_count=N`、resolved/rejected/evidence 均为零，且结果不被误记为失败。
+### AC-7: （FR-26、FR-27、FR-29、FR-30）不可引用结果
+Given Knowledge Search 返回 N 个结果且部分 canonical Chunk 不可加载或映射，When retrieve 完成，Then `resolved_chunk_count=N`、`rejected_chunk_count=0`，每个失败结果仅计入一个 Citation 映射原因，且未从生成上下文删除。
 
-### AC-8: （FR-29、FR-30、FR-31、FR-32、FR-33）Chunk 拒绝聚合
-Given 检索结果覆盖每种 Chunk 拒绝原因并包含可成功回溯结果，When 解析完成，Then 每个失败候选只计入一个原因，拒绝原因之和等于 rejected，resolved 加 rejected 等于 result，成功候选顺序不变。
+### AC-8: （FR-29、FR-30、FR-31、FR-32、FR-33）Citation 映射聚合
+Given Search Result 覆盖每种 Citation 映射失败原因并包含可成功回溯结果，When 解析完成，Then 原因之和等于 uncitable，citation-resolved 加 uncitable 等于 result，全部采用结果顺序不变。
 
-### AC-9: （FR-20、FR-27、FR-32）查询理解降级
-Given 首次 retrieve 因缺少默认 KnowledgeQA 模型失败且关闭查询理解后成功，When 检索结束，Then 只产生正常 `retrieval.completed`，`query_understanding_fallback=true`、`attempt_count=2`，日志不含上游错误正文。
+### AC-9: （FR-20、FR-27、FR-32）Knowledge Search 失败
+Given `search.knowledge()` 返回上游错误，When 检索结束，Then 只产生 `retrieval.failed`，`attempt_count=1`、`upstream.operation=search.knowledge`，日志不含上游错误正文。
 
 ### AC-10: （FR-34、FR-35、FR-36、FR-37）分句统计不变量
 Given Chunk 包含空白、重复坐标、无可信句界和超过 60 句的内容，When 分句完成，Then 各类计数独立且满足不变量，最多输出 60 句，`sentence_limit_reached=true`，`info` 日志不含句子文本或逐句偏移。

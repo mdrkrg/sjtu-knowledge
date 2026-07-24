@@ -38,9 +38,9 @@ WeKnora 的 Markdown artifact 使用解析阶段生成的图片地址，例如
 
 ### 3.2 Retrieved result adoption and optional citation mapping
 
-- FR-4: 系统 **MUST** 按 `search.retrieve()` 返回顺序采用每个结果的 `content` 作为生成上下文，不得因源范围、章节、图片边界或引用映射失败而拒绝该结果。
-- FR-5: 系统 **MUST NOT** 为采用检索结果额外调用 `knowledge.getChunk()`；`KnowledgeRetrieveResult.content` 是本次生成所见的权威检索文本。
-- FR-6: Workspace 检索范围 **MUST** 通过发送给 `search.retrieve()` 的 Knowledge 白名单约束；若上游返回无法通过文档所有权校验的结果，该结果文本仍可作为不带引用的检索上下文，但不得成为可引用证据。
+- FR-4: 系统 **MUST** 按 `search.knowledge()` 返回顺序采用每个结果的 `content` 作为生成上下文；`matched_content` 不替代正文。不得因源范围、章节、图片边界或引用映射失败而拒绝该结果。
+- FR-5: 系统 **MUST** 为每个 Search Result 调用 `knowledge.getChunk(result.id)`；canonical Chunk 的 `content/start_at/end_at` 是引用映射的唯一权威来源，Search Result 文本只用于生成上下文。
+- FR-6: Workspace 检索范围 **MUST** 通过发送给 `search.knowledge()` 的 Knowledge 白名单约束；若上游返回无法通过白名单或 canonical Chunk 归属校验的结果，该结果文本仍可作为不带引用的检索上下文，但不得加载跨 Workspace artifact 或成为可引用证据。
 - FR-7: 系统 **SHOULD** 尝试将 adopted result 映射为 Citable Chunk；映射前必须保持严格范围和原文校验，不得通过 HTML 解码、Unicode 归一化、模糊搜索或相似度匹配制造引用。
 - FR-8: 当结果完整包含一个或多个 Rewrite Edit 时，系统 **MUST** 按文档章节相同的顺序和 replacement 重写其可引用文本，并调整 Rendered Section Markdown 半开范围。
 - FR-9: 当结果边界切入 Rewrite Edit、跨章节、无有效源区间、源文本不一致或文档 artifact 不可用时，系统 **MUST** 保留该结果作为 uncitable retrieved context；仅放弃其 Citation 映射。
@@ -53,11 +53,11 @@ WeKnora 的 Markdown artifact 使用解析阶段生成的图片地址，例如
 - FR-13: 证据分句 **MUST** 基于重写后的 Citable Chunk，并以 Rendered Section Markdown 的坐标计算 `EvidenceSentence.start/end`。
 - FR-14: 在现有分句器的候选行片段完成首尾空白裁剪后，若整个片段恰好是 canonical image matcher 可识别的一个 Markdown 图片表达式，该片段 **MUST NOT** 生成文本证据句；混合图片与普通文本的片段仍按现有分句规则处理。
 - FR-15: 每个产出的 Evidence Sentence **MUST** 满足 `section.markdown.slice(sentence.start, sentence.end) === sentence.text`，且不得包含未重写的 artifact 图片地址。
-- FR-16: 图片 replacement 为空字符串时，系统 **MUST** 允许 Citable Chunk 的映射范围收缩；空文本 Citable Chunk 不生成 Evidence Sentence，但对应 retrieve result 仍保留其原始 `content` 作为生成上下文。
+- FR-16: 图片 replacement 为空字符串时，系统 **MUST** 允许 Citable Chunk 的映射范围收缩；空文本 Citable Chunk 不生成 Evidence Sentence，但对应 Search Result 仍保留其 `content` 作为生成上下文。
 
 ### 3.4 Diagnostics
 
-- FR-17: 每个 `search.retrieve()` 结果 **MUST** 计入 `resolved_chunk_count`；`rejected_chunk_count` 必须为 `0`，且 `resolved_chunk_count === result_count`。
+- FR-17: 每个 `search.knowledge()` 结果 **MUST** 计入 `resolved_chunk_count`；`rejected_chunk_count` 必须为 `0`，且 `resolved_chunk_count === result_count`。
 - FR-18: Citation 映射失败 **MUST** 使用独立的 `citation_resolution_counts` 与 `uncitable_chunk_count` 聚合，不得标记为 retrieval rejection。
 - FR-19: 本功能 **MUST NOT** 在 `info` 或 `warn` 日志中记录原始或重写后的 Chunk、图片地址、文档正文或 replacement。
 ## Non-Functional Requirements
@@ -66,8 +66,8 @@ WeKnora 的 Markdown artifact 使用解析阶段生成的图片地址，例如
 - **NFR-SEC-2:** Workspace Knowledge 白名单、Knowledge 所有权和 artifact 所有权校验 **MUST** 在 Chunk 成为证据前保持生效。
 - **NFR-REL-1:** 不得以模糊搜索、HTML 解码、Unicode 归一化或相似度匹配替代 FR-4、FR-7 和 FR-14 的精确相等校验。
 - **NFR-PERF-1:** 对单个章节建立 Rewrite Edit 的时间和空间复杂度 **MUST** 为 $O(S + E)$，其中 $S$ 是章节字符数、$E$ 是图片 Edit 数；不得为每个检索 Chunk 重新扫描整个 manifest。
-- **NFR-PERF-2:** 映射单个 Chunk 的处理 **SHOULD** 与其相交或位于其前方的 Edit 数线性相关；本功能 **MUST NOT** 增加 WeKnora 网络请求、artifact 下载或数据库查询。
-- **NFR-COMP-1:** `KnowledgeRetrieveResult`、`Chunk`、`CitableChunk`、`EvidenceSentence`、`SourceReference`、SSE 事件和数据库表的对外形状 **MUST NOT** 改变。
+- **NFR-PERF-2:** 映射单个 Chunk 的处理 **SHOULD** 与其相交或位于其前方的 Edit 数线性相关；除每个 Search Result 必需的一次 `knowledge.getChunk()` 外，不得增加 WeKnora 请求、artifact 下载或数据库查询。
+- **NFR-COMP-1:** `SearchResult`、`Chunk`、`CitableChunk`、`EvidenceSentence`、`SourceReference`、SSE 事件和数据库表的对外形状 **MUST NOT** 改变。
 - **NFR-COMP-2:** 不包含图片 Rewrite Edit 的现有引用结果、排序、Sentence ID 和精确偏移 **MUST** 保持不变。
 - **NFR-TEST-1:** 测试 **MUST** 使用确定性的内存 artifact、manifest 和 Chunk，不得依赖真实 WeKnora、网络图片或本地文件系统图片。
 
@@ -102,8 +102,8 @@ WeKnora 的 Markdown artifact 使用解析阶段生成的图片地址，例如
 ### AC-4: 边界切入图片时采用但不引用 (FR-4, FR-9, FR-17, FR-18)
 
 **Given** Chunk 起点或终点位于一个图片表达式内部
-**When** 系统处理该 retrieve result
-**Then** 原始 `content` 仍作为生成上下文采用
+**When** 系统处理该 Search Result 及其 canonical Chunk
+**Then** Search Result 的 `content` 仍作为生成上下文采用
 **And** 不产生 Citable Chunk 或 Evidence Sentence
 **And** `rendered_range_mapping_failed` 仅增加到 `citation_resolution_counts`
 **And** `rejected_chunk_count` 保持为 `0`。
@@ -147,12 +147,13 @@ WeKnora 的 Markdown artifact 使用解析阶段生成的图片地址，例如
 **And** Citation 映射计为 `source_text_mismatch`
 **And** 系统不通过解码或规范化制造引用。
 
-### AC-10: 无新增外部调用或内容日志 (FR-18, NFR-PERF-2, NFR-SEC-1, NFR-SEC-2)
+### AC-10: 限定外部调用与禁止内容日志 (FR-18, NFR-PERF-2, NFR-SEC-1, NFR-SEC-2)
 
-**Given** 一次包含多个同文档检索结果的聊天检索
-**When** 系统解析图片重叠 Chunk
-**Then** 同一 Knowledge 的 artifact 仍只加载一次
-**And** 不增加 WeKnora、数据库或图片网络调用
+**Given** 一次包含多个同文档 Search Result 的聊天检索
+**When** 系统加载 canonical Chunk 并解析图片重叠范围
+**Then** 每个 Search Result 恰好调用一次 `knowledge.getChunk()`
+**And** 同一 Knowledge 的 artifact 仍只加载一次
+**And** 不增加其他 WeKnora、数据库或图片网络调用
 **And** 聚合日志不包含 Chunk 文本、replacement 或图片路径
 **And** Workspace 和 artifact 所有权校验仍然执行。
 
@@ -262,7 +263,7 @@ N/A — Rewrite Edit 和 Mapped Source Range 仅在单次 artifact 解析与检�
 ## Out of Scope
 
 - OS-1: 不修改或重新处理 WeKnora 已存储的 artifact、Chunk、embedding、summary 或索引。
-- OS-2: 不新增 enhanced retrieval 失败后的 hybrid-search、相邻 Chunk 加载、parent Chunk 加载或其他二次检索。
+- OS-2: 不新增 Knowledge Search 失败后的 hybrid-search、其他检索端点、相邻 Chunk 加载、parent Chunk 加载或二次检索。
 - OS-3: 不尝试为无源 summary Chunk 创建引用，不允许引用合成摘要替代原文。
 - OS-4: 不对 `source_text_mismatch` 增加 HTML entity 解码、模糊匹配、Unicode 归一化或全文搜索修复。
 - OS-5: 不支持 Chunk 边界切入图片表达式时的引用 fragment 拆分或边界裁剪；该结果只作为 uncitable context 使用。
@@ -278,7 +279,7 @@ N/A — Rewrite Edit 和 Mapped Source Range 仅在单次 artifact 解析与检�
 | FR-4–FR-11 | `resolveRetrievedChunks` 行为测试覆盖全部采用、完整包含、边界切入、summary、源不匹配和顺序保持 |
 | FR-12–FR-16 | 生成输入与分句测试覆盖全部 adopted context、可引用坐标、纯图片行和空映射 |
 | FR-17–FR-19 | 结构化日志集成测试覆盖 `resolved=result`、`rejected=0`、Citation 映射统计与敏感内容缺失 |
-| NFR-PERF-1–2 | 代码审查确认单次 artifact 构造 Edit、无 `getChunk()`、无新增网络/数据库调用 |
+| NFR-PERF-1–2 | 代码审查确认每个结果一次 `getChunk()`、单次 artifact 构造 Edit、无其他新增网络/数据库调用 |
 | NFR-COMP-1–2 | TypeScript typecheck、相关 Vitest、现有引用回归测试通过 |
 
 本规格已由项目维护者批准为 **Approved**，实现前置条件已满足。

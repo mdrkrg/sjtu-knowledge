@@ -1,5 +1,5 @@
 import { Send } from "lucide-solid";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
@@ -16,6 +16,30 @@ interface ConversationPanelProps {
 export function ConversationPanel(props: ConversationPanelProps) {
   const workspace = () => props.controller.activeWorkspace();
   const session = () => props.controller.activeSession();
+  let messageScroller: HTMLDivElement | undefined;
+  let followedSessionId: string | undefined;
+  let followLatest = true;
+  createEffect(() => {
+    const current = session();
+    const lastMessage = current?.messages.at(-1);
+    const revision = `${current?.responseStatus ?? ""}:${lastMessage?.id ?? ""}:${
+      lastMessage?.content.reduce(
+        (value, part) =>
+          value +
+          part.text.length +
+          (part.type === "claim" ? part.citations.length + part.referenceIds.length : 0),
+        0,
+      ) ?? 0
+    }`;
+    if (current?.id !== followedSessionId) {
+      followedSessionId = current?.id;
+      followLatest = true;
+    }
+    queueMicrotask(() => {
+      if (revision && followLatest && messageScroller)
+        messageScroller.scrollTop = messageScroller.scrollHeight;
+    });
+  });
   const send = (event: SubmitEvent) => {
     event.preventDefault();
     void props.controller.sendMessage();
@@ -81,7 +105,15 @@ export function ConversationPanel(props: ConversationPanelProps) {
           {(error) => <p class="mt-3 text-sm text-red-600">{error()}</p>}
         </Show>
       </header>
-      <div class="min-h-0 flex-1 overflow-y-auto p-4 pt-0">
+      <div
+        ref={messageScroller}
+        class="min-h-0 flex-1 overflow-y-auto p-4 pt-0"
+        onScroll={(event) => {
+          dismissSelection();
+          const element = event.currentTarget;
+          followLatest = element.scrollHeight - element.scrollTop - element.clientHeight <= 48;
+        }}
+      >
         <Show when={session()}>
           {(current) => (
             <>

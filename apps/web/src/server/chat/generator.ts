@@ -1,13 +1,8 @@
-import type {
-  KnowledgeRetrieveHistoryMessage,
-  KnowledgeRetrieveIntent,
-} from "@sjtu-knowledge/weknora-sdk";
+import type { KnowledgeRetrieveHistoryMessage } from "@sjtu-knowledge/weknora-sdk";
 import type { EvidenceSentence, RetrievedChunk } from "./retrieval";
 
 export interface AnswerGenerationInput {
   query: string;
-  rewriteQuery: string;
-  intent: KnowledgeRetrieveIntent | "no_scope";
   history: KnowledgeRetrieveHistoryMessage[];
   retrievedChunks: RetrievedChunk[];
   sentences: EvidenceSentence[];
@@ -39,7 +34,7 @@ export function serializeGenerationInput(input: AnswerGenerationInput): string {
   const evidence = input.sentences
     .map((sentence) => `<sentence id="${sentence.id}">${escapeXml(sentence.text)}</sentence>`)
     .join("\n");
-  return `<query>${escapeXml(input.query)}</query>\n<rewrite_query>${escapeXml(input.rewriteQuery)}</rewrite_query>\n<intent>${input.intent}</intent>\n<history>${history}</history>\n<retrieved_chunks>${retrievedChunks}</retrieved_chunks>\n<evidence>${evidence}</evidence>`;
+  return `<query>${escapeXml(input.query)}</query>\n<history>${history}</history>\n<retrieved_chunks>${retrievedChunks}</retrieved_chunks>\n<evidence>${evidence}</evidence>`;
 }
 
 const generationError = (status?: number) =>

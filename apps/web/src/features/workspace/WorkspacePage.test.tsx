@@ -755,6 +755,12 @@ describe("WorkspacePage", () => {
 
     await screen.findByText("partial");
     expect(screen.queryByText("Terminal answer")).toBeNull();
+    const messageList = document.querySelector(".workspace-message-list");
+    const messageScroller = messageList?.parentElement;
+    Object.defineProperties(messageScroller, {
+      clientHeight: { configurable: true, value: 240 },
+      scrollHeight: { configurable: true, value: 960 },
+    });
     streamController?.enqueue(
       new TextEncoder().encode(
         'event: complete\ndata: {"id":"assistant-message","role":"assistant","parts":[{"type":"text","text":"Terminal answer"}],"references":[]}\n\n',
@@ -765,8 +771,8 @@ describe("WorkspacePage", () => {
     await screen.findByText("ZooKeeper?");
     await screen.findByText("Terminal answer");
     await screen.findAllByText("Generated title");
-    const messageList = document.querySelector(".workspace-message-list");
     expect(messageList?.querySelectorAll("article")).toHaveLength(2);
     expect(screen.getByLabelText("消息内容")).toHaveProperty("value", "");
+    await waitFor(() => expect(messageScroller?.scrollTop).toBe(960));
   });
 });

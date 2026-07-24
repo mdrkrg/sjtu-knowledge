@@ -18,8 +18,6 @@ describe("answer generator", () => {
     expect(
       serializeGenerationInput({
         query: "<x>&\"'",
-        rewriteQuery: "rewrite",
-        intent: "kb_search",
         history: [{ role: "user", content: "<history>" }],
         retrievedChunks: [{ chunkId: "chunk<&\"'", text: "<retrieved>", score: 1 }],
         sentences: [
@@ -58,8 +56,6 @@ describe("answer generator", () => {
     const values: string[] = [];
     for await (const value of getAnswerGenerator().stream({
       query: "q",
-      rewriteQuery: "r",
-      intent: "kb_search",
       history: [],
       retrievedChunks: [],
       sentences: [],

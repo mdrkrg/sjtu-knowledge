@@ -125,15 +125,13 @@ export class ChatService {
           yield { name: "title", data: { title } };
         }
       }
-      const context = await retrieve(message, service, history, signal);
+      const context = await retrieve(message, service, signal);
       if (signal?.aborted) return;
       failureStage = "generation";
       const filter = new CitationStreamFilter();
       for await (const chunk of this.generator.stream(
         {
           query: message,
-          rewriteQuery: context.rewriteQuery,
-          intent: context.intent,
           history,
           retrievedChunks: context.retrievedChunks,
           sentences: context.sentences,
