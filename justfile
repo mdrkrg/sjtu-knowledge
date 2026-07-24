@@ -27,3 +27,9 @@ verify: sync
     pnpm --filter @sjtu-knowledge/web run typecheck
     pnpm --filter @sjtu-knowledge/web run test
     pnpm --filter @sjtu-knowledge/web run build
+
+fix: sync
+    pnpm --filter @sjtu-knowledge/web exec biome check --write
+    pnpm --filter @sjtu-knowledge/weknora-sdk exec biome check --write
+    pnpm --filter @sjtu-knowledge/web exec biome format --write
+    pnpm --filter @sjtu-knowledge/weknora-sdk exec biome format --write
