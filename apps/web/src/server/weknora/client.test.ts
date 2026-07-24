@@ -226,3 +226,64 @@ describe("knowledge-file status service", () => {
     });
   });
 });
+
+describe("knowledge-file upload authorization", () => {
+  const file = new File(["notes"], "notes.txt", { type: "text/plain" });
+  const knowledge = {
+    id: "doc-a",
+    tenant_id: 1,
+    knowledge_base_id: "kb-a",
+    type: "file" as const,
+    title: "document",
+    file_name: "notes.txt",
+    file_type: "Text",
+    file_size: 5,
+    parse_status: "processing" as const,
+    enable_status: "enabled",
+    error_message: "",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    processed_at: null,
+  };
+
+  it.each(["owner", "editor"] as const)("allows %s to upload", async (role) => {
+    const getKnowledgeBase = vi.fn(async () => ({ id: "kb-a", tenant_id: 1 }));
+    const upload = vi.fn(async () => knowledge);
+    const service = createService(
+      {
+        knowledgeBases: { get: getKnowledgeBase },
+        knowledge: { upload },
+      } as never,
+      1,
+      async () => ({ memberships: [{ tenant_id: 1, role }] }) as never,
+    );
+
+    await expect(service.uploadKnowledgeFile("kb-a", file)).resolves.toMatchObject({ id: "doc-a" });
+    expect(getKnowledgeBase).toHaveBeenCalledOnce();
+    expect(upload).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    "viewer",
+    "unknown",
+    undefined,
+  ] as const)("rejects %s before reading the knowledge base", async (role) => {
+    const getKnowledgeBase = vi.fn();
+    const upload = vi.fn();
+    const service = createService(
+      {
+        knowledgeBases: { get: getKnowledgeBase },
+        knowledge: { upload },
+      } as never,
+      1,
+      async () => ({ memberships: role ? [{ tenant_id: 1, role }] : [] }) as never,
+    );
+
+    await expect(service.uploadKnowledgeFile("kb-a", file)).rejects.toMatchObject({
+      code: "WORKSPACE_FORBIDDEN",
+      status: 403,
+    });
+    expect(getKnowledgeBase).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+  });
+});

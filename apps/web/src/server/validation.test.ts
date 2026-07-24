@@ -9,6 +9,7 @@ import {
   switchWorkspaceSchema,
   updateKnowledgeBaseSchema,
 } from "./validation";
+import { WorkspaceAuthorizationError } from "./weknora/errors";
 
 describe("workspace ID validation", () => {
   it("accepts canonical positive safe-integer text", () => {
@@ -85,5 +86,18 @@ describe("WeKnora error mapping", () => {
 
   it("maps Ky timeouts to a gateway timeout", () => {
     expect(errorResponse(new TimeoutError(new Request("https://weknora.test"))).status).toBe(504);
+  });
+
+  it("separates workspace authorization from CSRF rejection", async () => {
+    const response = errorResponse(new WorkspaceAuthorizationError());
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({
+      success: false,
+      error: {
+        code: "WORKSPACE_FORBIDDEN",
+        message: "Workspace write access required",
+        retryable: false,
+      },
+    });
   });
 });

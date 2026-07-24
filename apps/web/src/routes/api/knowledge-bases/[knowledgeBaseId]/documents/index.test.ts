@@ -14,6 +14,7 @@ vi.mock("@/server/weknora/client", () => ({
   getWorkspaceServiceForPrincipal: fixture.getWorkspaceService,
 }));
 
+import { WorkspaceAuthorizationError } from "@/server/weknora/errors";
 import { POST } from "./index";
 
 beforeEach(() => {
@@ -116,6 +117,27 @@ describe("POST knowledge-base documents", () => {
     await expect(response.json()).resolves.toMatchObject({
       success: false,
       error: { code: "KNOWLEDGE_BASE_NOT_FOUND" },
+    });
+  });
+
+  it("maps viewer authorization failures to WORKSPACE_FORBIDDEN", async () => {
+    fixture.uploadKnowledgeFile.mockRejectedValue(new WorkspaceAuthorizationError());
+    const form = new FormData();
+    form.append("file", new File(["notes"], "notes.pdf"), "notes.pdf");
+    const response = await POST({
+      params: { knowledgeBaseId: "kb-a" },
+      request: {
+        url: "http://localhost?workspace_id=10001",
+        method: "POST",
+        headers: new Headers({ Origin: "http://localhost" }),
+        formData: async () => form,
+      } as Request,
+    });
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      error: { code: "WORKSPACE_FORBIDDEN", retryable: false },
     });
   });
 });

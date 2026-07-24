@@ -19,6 +19,7 @@ import type {
   WorkspaceBootstrap,
   WorkspaceRecord,
 } from "@/shared/contracts";
+import { WorkspaceAuthorizationError } from "./errors";
 
 export type { WeKnoraApiError };
 
@@ -161,7 +162,8 @@ async function requireWorkspaceRole(
   const membership = (await service.authMe()).memberships.find(
     ({ tenant_id }) => tenant_id === service.workspaceId,
   );
-  if (!membership || !allowedRoles.includes(membership.role)) throw new Error("Forbidden");
+  if (!membership || !allowedRoles.includes(membership.role))
+    throw new WorkspaceAuthorizationError();
 }
 
 async function loadKnowledgeCatalog(
@@ -258,6 +260,7 @@ export function createService(
       return (await loadKnowledgeCatalog(client, workspaceId)).files;
     },
     async uploadKnowledgeFile(knowledgeBaseId, file): Promise<KnowledgeFileStatus> {
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "editor"]);
       await requireWorkspaceKnowledgeBase(knowledgeBaseId, { client, workspaceId });
       const knowledge = await client.knowledge.upload(knowledgeBaseId, {
         file,
