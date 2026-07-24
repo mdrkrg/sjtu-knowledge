@@ -44,8 +44,7 @@ export interface WeKnoraService {
 
 export type { WorkspaceBootstrap, WorkspaceRecord } from "@/shared/contracts";
 
-const configurationError =
-  "WEKNORA_BASE_URL, WEKNORA_EMAIL, and WEKNORA_PASSWORD must be configured";
+const configurationError = "WEKNORA_BASE_URL must be configured";
 
 class MemoryTokenStore implements TokenProvider {
   private accessToken: string | null = null;
@@ -70,7 +69,24 @@ class MemoryTokenStore implements TokenProvider {
   }
 }
 
-let configuredManager: Promise<WeKnoraManager> | null = null;
+export interface WeKnoraPrincipal {
+  userId: string;
+  sessionId: string;
+  tokenProvider: TokenProvider;
+}
+
+export interface WeKnoraLoginResult {
+  currentUser: CurrentUserData;
+  accessToken: string;
+  tokenProvider: TokenProvider;
+  refreshToken: string;
+}
+
+const baseUrl = (): string => {
+  const value = process.env.WEKNORA_BASE_URL;
+  if (!value) throw new Error(configurationError);
+  return value;
+};
 export function toKnowledgeFileStatus(knowledge: Knowledge): KnowledgeFileStatus {
   return {
     id: knowledge.id,
@@ -308,51 +324,32 @@ const workspaceRecord = (
   updatedAt: tenant.updated_at,
 });
 
-class WeKnoraManager {
-  private readonly identity: WeKnoraSession;
-  private readonly services = new Map<number, Promise<WeKnoraService>>();
-  private identityReady: Promise<void> | null = null;
-  constructor(private readonly config: { baseUrl: string; email: string; password: string }) {
-    this.identity = new WeKnoraSession({
-      baseUrl: config.baseUrl,
-      tokenStore: new MemoryTokenStore(),
-    });
-  }
+export class RequestWeKnoraManager {
+  private readonly session: WeKnoraSession;
 
-  private async ensureIdentity(): Promise<void> {
-    if (!this.identityReady)
-      this.identityReady = this.identity
-        .login({ email: this.config.email, password: this.config.password })
-        .then(
-          () => undefined,
-          (error) => {
-            this.identityReady = null;
-            throw error;
-          },
-        );
-    return this.identityReady;
+  constructor(private readonly principal: WeKnoraPrincipal) {
+    this.session = createRequestWeKnoraSession(principal);
   }
 
   async getCurrentUser(): Promise<CurrentUserData> {
-    await this.ensureIdentity();
-    return this.identity.client.auth.me();
+    const current = await this.session.client.auth.me();
+    if (current.user.id !== this.principal.userId) throw new Error("Authenticated user mismatch");
+    return current;
   }
 
   async getWorkspaceService(workspaceId: number): Promise<WeKnoraService> {
     const current = await this.getCurrentUser();
     if (!current.memberships.some(({ tenant_id }) => tenant_id === workspaceId))
       throw new Error(`Workspace not found: ${workspaceId}`);
-    let service = this.services.get(workspaceId);
-    if (!service) {
-      service = this.createWorkspaceService(workspaceId);
-      this.services.set(workspaceId, service);
-    }
-    try {
-      return await service;
-    } catch (error) {
-      if (this.services.get(workspaceId) === service) this.services.delete(workspaceId);
-      throw error;
-    }
+    const client = await this.session.switchWorkspace(workspaceId);
+    const scoped = await client.auth.me();
+    if (
+      scoped.user.id !== this.principal.userId ||
+      scoped.tenant?.id !== workspaceId ||
+      !scoped.memberships.some(({ tenant_id }) => tenant_id === workspaceId)
+    )
+      throw new Error(`Workspace not found: ${workspaceId}`);
+    return createService(client, workspaceId, () => client.auth.me());
   }
 
   async getWorkspaceDirectory(): Promise<WorkspaceBootstrap> {
@@ -362,6 +359,8 @@ class WeKnoraManager {
       try {
         const service = await this.getWorkspaceService(membership.tenant_id);
         const scoped = await service.authMe();
+        if (scoped.user.id !== this.principal.userId)
+          throw new Error("Authenticated user mismatch");
         if (scoped.tenant?.id === membership.tenant_id)
           records.push(workspaceRecord(scoped.tenant, membership.role));
       } catch (error) {
@@ -387,47 +386,38 @@ class WeKnoraManager {
       canCreateWorkspace: current.capabilities.can_create_tenant,
     };
   }
-
-  private async createWorkspaceService(workspaceId: number): Promise<WeKnoraService> {
-    const session = new WeKnoraSession({
-      baseUrl: this.config.baseUrl,
-      tokenStore: new MemoryTokenStore(),
-    });
-    await session.login({ email: this.config.email, password: this.config.password });
-    const client = await session.switchWorkspace(workspaceId);
-    const scoped = await client.auth.me();
-    if (scoped.tenant?.id !== workspaceId) throw new Error(`Workspace not found: ${workspaceId}`);
-    return createService(client, workspaceId, () => client.auth.me());
-  }
 }
 
-export async function getWeKnoraManager(): Promise<WeKnoraManager> {
-  if (configuredManager) return configuredManager;
-
-  const {
-    WEKNORA_BASE_URL: baseUrl,
-    WEKNORA_EMAIL: email,
-    WEKNORA_PASSWORD: password,
-  } = process.env;
-  if (!baseUrl || !email || !password) throw new Error(configurationError);
-
-  configuredManager = Promise.resolve(new WeKnoraManager({ baseUrl, email, password }));
-  try {
-    return await configuredManager;
-  } catch (error) {
-    configuredManager = null;
-    throw error;
-  }
+export function createRequestWeKnoraSession(
+  principal: Pick<WeKnoraPrincipal, "tokenProvider">,
+): WeKnoraSession {
+  return new WeKnoraSession({ baseUrl: baseUrl(), tokenStore: principal.tokenProvider });
 }
 
-export async function getCurrentUser(): Promise<CurrentUserData> {
-  return (await getWeKnoraManager()).getCurrentUser();
+export async function loginWeKnora(email: string, password: string): Promise<WeKnoraLoginResult> {
+  const tokenStore = new MemoryTokenStore();
+  const session = new WeKnoraSession({ baseUrl: baseUrl(), tokenStore });
+  const login = await session.login({ email, password });
+  const accessToken = await tokenStore.getAccessToken();
+  const refreshToken = await tokenStore.getRefreshToken();
+  if (!login.success || !accessToken || !refreshToken) throw new Error("Invalid credentials");
+  const currentUser = await session.client.auth.me();
+  return { currentUser, accessToken, refreshToken, tokenProvider: tokenStore };
 }
 
-export async function getWorkspaceService(workspaceId: number): Promise<WeKnoraService> {
-  return (await getWeKnoraManager()).getWorkspaceService(workspaceId);
+export function createRequestWeKnoraManager(principal: WeKnoraPrincipal): RequestWeKnoraManager {
+  return new RequestWeKnoraManager(principal);
 }
 
-export async function getWorkspaceDirectory(): Promise<WorkspaceBootstrap> {
-  return (await getWeKnoraManager()).getWorkspaceDirectory();
+export async function getWorkspaceServiceForPrincipal(
+  principal: WeKnoraPrincipal,
+  workspaceId: number,
+): Promise<WeKnoraService> {
+  return createRequestWeKnoraManager(principal).getWorkspaceService(workspaceId);
+}
+
+export async function getWorkspaceDirectoryForPrincipal(
+  principal: WeKnoraPrincipal,
+): Promise<WorkspaceBootstrap> {
+  return createRequestWeKnoraManager(principal).getWorkspaceDirectory();
 }

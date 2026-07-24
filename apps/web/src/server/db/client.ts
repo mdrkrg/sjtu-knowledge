@@ -18,6 +18,7 @@ export function getDatabase(): DatabaseConnection {
   mkdirSync(path.dirname(databasePath), { recursive: true });
   const sqlite = new Database(databasePath);
   sqlite.pragma("foreign_keys = ON");
+  sqlite.pragma("busy_timeout = 5000");
   connection = { sqlite, db: drizzle(sqlite, { schema }) };
   return connection;
 }

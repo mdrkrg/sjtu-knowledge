@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import Database from "better-sqlite3";
 import { listener } from "./.output/server/index.mjs";
 
 const writeLog = (level, event, fields = {}) => {
@@ -24,6 +25,53 @@ if (!validLogLevels.includes(configuredLogLevel)) {
     error: { type: "ConfigurationError", code: "invalid_log_level" },
   });
   throw new Error(`Invalid LOG_LEVEL: ${configuredLogLevel}`);
+}
+const publicOrigin = process.env.APP_PUBLIC_ORIGIN;
+if (!publicOrigin || new URL(publicOrigin).origin !== publicOrigin) {
+  throw new Error("APP_PUBLIC_ORIGIN must be an exact URL origin");
+}
+const encryptionKey = process.env.APP_SESSION_ENCRYPTION_KEY;
+if (!encryptionKey || Buffer.from(encryptionKey, "base64").byteLength !== 32) {
+  throw new Error("APP_SESSION_ENCRYPTION_KEY must be a 32-byte base64 value");
+}
+const startupDatabase = new Database(process.env.DATABASE_PATH ?? "./data/sjtu-knowledge.db", {
+  readonly: true,
+  fileMustExist: true,
+});
+try {
+  const requiredTables = new Set([
+    "app_auth_sessions",
+    "chat_sessions",
+    "chat_messages",
+    "chat_turns",
+    "chat_session_bootstraps",
+  ]);
+  for (const { name } of startupDatabase
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+    .all()) {
+    requiredTables.delete(name);
+  }
+  const owner = startupDatabase
+    .prepare("PRAGMA table_info(chat_sessions)")
+    .all()
+    .find(({ name }) => name === "user_id");
+  const indexes = new Set(
+    startupDatabase
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+      .all()
+      .map(({ name }) => name),
+  );
+  if (
+    requiredTables.size > 0 ||
+    !owner ||
+    owner.notnull !== 1 ||
+    !indexes.has("ux_chat_messages_session_sequence") ||
+    !indexes.has("ux_chat_turns_active_session")
+  ) {
+    throw new Error("Session-management schema migration is required before startup");
+  }
+} finally {
+  startupDatabase.close();
 }
 
 const directory = path.dirname(fileURLToPath(import.meta.url));

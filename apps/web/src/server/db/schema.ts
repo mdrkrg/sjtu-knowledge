@@ -1,18 +1,48 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { AnswerPart, SourceReference } from "@/shared/contracts";
 
+export const appAuthSessions = sqliteTable(
+  "app_auth_sessions",
+  {
+    id: text("id").primaryKey(),
+    tokenHash: text("token_hash").notNull(),
+    userId: text("user_id").notNull(),
+    accessTokenCiphertext: text("access_token_ciphertext").notNull(),
+    refreshTokenCiphertext: text("refresh_token_ciphertext").notNull(),
+    tokenVersion: integer("token_version").notNull().default(1),
+    createdAt: text("created_at").notNull(),
+    lastSeenAt: text("last_seen_at").notNull(),
+    idleExpiresAt: text("idle_expires_at").notNull(),
+    absoluteExpiresAt: text("absolute_expires_at").notNull(),
+    refreshLeaseUntil: text("refresh_lease_until"),
+    revokedAt: text("revoked_at"),
+  },
+  (table) => [
+    uniqueIndex("ux_app_auth_sessions_token_hash").on(table.tokenHash),
+    index("ix_app_auth_sessions_user_expiry").on(table.userId, table.idleExpiresAt),
+  ],
+);
+
 export const chatSessions = sqliteTable(
   "chat_sessions",
   {
     id: text("id").primaryKey(),
     workspaceId: integer("workspace_id").notNull(),
+    userId: text("user_id").notNull(),
     title: text("title").notNull(),
     workflowId: text("workflow_id").notNull(),
     autoTitlePending: integer("auto_title_pending", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
-  (table) => [index("ix_chat_sessions_workspace_updated").on(table.workspaceId, table.updatedAt)],
+  (table) => [
+    index("ix_chat_sessions_owner_workspace_updated").on(
+      table.userId,
+      table.workspaceId,
+      table.updatedAt,
+      table.id,
+    ),
+  ],
 );
 
 export const chatMessages = sqliteTable(
@@ -22,12 +52,56 @@ export const chatMessages = sqliteTable(
     sessionId: text("session_id")
       .notNull()
       .references(() => chatSessions.id, { onDelete: "cascade" }),
+    sequence: integer("sequence").notNull(),
+    turnId: text("turn_id"),
     role: text("role").notNull(),
     partsJson: text("parts_json", { mode: "json" }).$type<AnswerPart[]>().notNull(),
     referencesJson: text("references_json", { mode: "json" }).$type<SourceReference[]>().notNull(),
     createdAt: text("created_at").notNull(),
   },
-  (table) => [index("ix_chat_messages_session_created").on(table.sessionId, table.createdAt)],
+  (table) => [
+    uniqueIndex("ux_chat_messages_session_sequence").on(table.sessionId, table.sequence),
+    index("ix_chat_messages_session_sequence").on(table.sessionId, table.sequence),
+  ],
+);
+
+export const chatTurns = sqliteTable(
+  "chat_turns",
+  {
+    id: text("id").primaryKey(),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: "cascade" }),
+    idempotencyKey: text("idempotency_key").notNull(),
+    status: text("status").notNull(),
+    userMessageId: text("user_message_id").notNull(),
+    assistantMessageId: text("assistant_message_id"),
+    errorCode: text("error_code"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    heartbeatAt: text("heartbeat_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("ux_chat_turns_session_idempotency").on(table.sessionId, table.idempotencyKey),
+    uniqueIndex("ux_chat_turns_user_message").on(table.userMessageId),
+    uniqueIndex("ux_chat_turns_assistant_message").on(table.assistantMessageId),
+    index("ix_chat_turns_session_updated").on(table.sessionId, table.updatedAt),
+  ],
+);
+
+export const chatSessionBootstraps = sqliteTable(
+  "chat_session_bootstraps",
+  {
+    workspaceId: integer("workspace_id").notNull(),
+    userId: text("user_id").notNull(),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => chatSessions.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    uniqueIndex("ux_chat_session_bootstraps_scope").on(table.workspaceId, table.userId),
+    uniqueIndex("ux_chat_session_bootstraps_session").on(table.sessionId),
+  ],
 );
 
 export const workspaceCards = sqliteTable(
