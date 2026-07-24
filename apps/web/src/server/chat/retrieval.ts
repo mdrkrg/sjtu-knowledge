@@ -1,9 +1,7 @@
-import {
-  type KnowledgeRetrieveData,
-  type KnowledgeRetrieveHistoryMessage,
-  type KnowledgeRetrieveIntent,
-  type KnowledgeRetrieveResult,
-  WeKnoraApiError,
+import type {
+  KnowledgeRetrieveHistoryMessage,
+  KnowledgeRetrieveIntent,
+  SearchResult,
 } from "@sjtu-knowledge/weknora-sdk";
 import {
   type DocumentArtifact,
@@ -81,8 +79,8 @@ export interface ResolvedRetrievedChunk extends RetrievedChunk {
 
 function resolveCitation(
   artifact: DocumentArtifact,
-  chunk: Pick<KnowledgeRetrieveResult, "content" | "start_at" | "end_at">,
-  result: KnowledgeRetrieveResult,
+  chunk: Pick<SearchResult, "content" | "start_at" | "end_at">,
+  result: SearchResult,
 ): CitableChunk | CitationResolutionFailure {
   const markdown = artifact.markdown;
   if (chunk.start_at < 0 || chunk.end_at <= chunk.start_at || chunk.end_at > markdown.length)
@@ -111,7 +109,7 @@ function resolveCitation(
 }
 
 export async function resolveRetrievedChunks(
-  results: readonly KnowledgeRetrieveResult[],
+  results: readonly SearchResult[],
   service: WeKnoraService,
   signal?: AbortSignal,
   diagnostics = emptyResolutionDiagnostics(),
@@ -232,19 +230,15 @@ export function splitEvidenceSentences(
   return sentences;
 }
 
-const queryUnderstandingUnavailable = (error: unknown): boolean =>
-  error instanceof WeKnoraApiError && /exactly one default KnowledgeQA model/i.test(error.message);
-
 export async function retrieve(
   query: string,
   service: WeKnoraService,
-  history: KnowledgeRetrieveHistoryMessage[],
+  _history: KnowledgeRetrieveHistoryMessage[],
   signal?: AbortSignal,
 ): Promise<RetrievalContext> {
   const startedAt = performance.now();
   let upstreamDuration = 0;
   let attemptCount = 0;
-  let queryUnderstandingFallback = false;
   try {
     const files = (await service.listKnowledgeFiles()).filter(
       (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
@@ -287,26 +281,18 @@ export async function retrieve(
       query,
       knowledge_base_ids: knowledgeBaseIds,
       knowledge_ids: knowledgeIds,
-      history,
-      enable_query_understand: true,
-      enable_query_expansion: true,
     };
-    let response: KnowledgeRetrieveData;
     const upstreamStartedAt = performance.now();
-    try {
-      attemptCount = 1;
-      response = await (signal
-        ? service.client.search.retrieve(input, { signal })
-        : service.client.search.retrieve(input));
-    } catch (error) {
-      if (!queryUnderstandingUnavailable(error)) throw error;
-      queryUnderstandingFallback = true;
-      attemptCount = 2;
-      response = await (signal
-        ? service.client.search.retrieve({ ...input, enable_query_understand: false }, { signal })
-        : service.client.search.retrieve({ ...input, enable_query_understand: false }));
-    }
+    attemptCount = 1;
+    const results = await (signal
+      ? service.client.search.knowledge(input, { signal })
+      : service.client.search.knowledge(input));
     upstreamDuration = performance.now() - upstreamStartedAt;
+    const response = {
+      rewrite_query: query,
+      intent: "kb_search" as const,
+      results,
+    };
     const retrievesKnowledgeContext: Readonly<Record<string, true>> = {
       kb_search: true,
       clarification: true,
@@ -327,9 +313,9 @@ export async function retrieve(
         query_chars: Array.from(query).length,
         rewrite_query_chars: Array.from(response.rewrite_query).length,
         query_rewritten: response.rewrite_query !== query,
-        query_understanding_enabled: !queryUnderstandingFallback,
-        query_understanding_fallback: queryUnderstandingFallback,
-        query_expansion_enabled: true,
+        query_understanding_enabled: false,
+        query_understanding_fallback: false,
+        query_expansion_enabled: false,
         attempt_count: attemptCount,
         scoped_knowledge_base_count: knowledgeBaseIds.length,
         scoped_document_count: knowledgeIds.length,
@@ -379,9 +365,9 @@ export async function retrieve(
       query_chars: Array.from(query).length,
       rewrite_query_chars: Array.from(response.rewrite_query).length,
       query_rewritten: response.rewrite_query !== query,
-      query_understanding_enabled: !queryUnderstandingFallback,
-      query_understanding_fallback: queryUnderstandingFallback,
-      query_expansion_enabled: true,
+      query_understanding_enabled: false,
+      query_understanding_fallback: false,
+      query_expansion_enabled: false,
       attempt_count: attemptCount,
       scoped_knowledge_base_count: knowledgeBaseIds.length,
       scoped_document_count: knowledgeIds.length,
@@ -416,7 +402,7 @@ export async function retrieve(
         attempt_count: attemptCount,
         upstream: {
           service: "weknora",
-          operation: "search.retrieve",
+          operation: "search.knowledge",
           duration_ms: upstreamDuration || performance.now() - startedAt,
           attempt: attemptCount,
           timed_out: false,
