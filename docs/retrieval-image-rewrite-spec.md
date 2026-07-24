@@ -32,34 +32,34 @@ WeKnora 的 Markdown artifact 使用解析阶段生成的图片地址，例如
 
 ### 3.1 Canonical rewrite plan
 
-- FR-1: 文档章节生成与检索 Chunk 解析 **MUST** 使用同一个、由 Source Markdown 和 `image_manifest` 派生的有序 Rewrite Edit 集合；检索路径不得独立重新解析 manifest 并生成另一套替换结果。
+- FR-1: 文档章节生成与检索 Chunk 的可引用范围解析 **MUST** 使用同一个、由 Source Markdown 和 `image_manifest` 派生的有序 Rewrite Edit 集合；检索路径不得独立重新解析 manifest 并生成另一套替换结果。
 - FR-2: 每个 Rewrite Edit **MUST** 使用 Source Markdown 的绝对 UTF-16 半开偏移，并包含最终 `replacement`；合法映射图片的 replacement 为现有同源图片 API Markdown，未映射、不安全、冲突或不可用图片的 replacement 为空字符串。
 - FR-3: 同一章节的 Rewrite Edit **MUST** 按源位置递增、互不重叠，并且应用全部 Edit 后的结果必须与 Rendered Section Markdown 完全相同。
 
-### 3.2 Retrieved Chunk validation and rewrite
+### 3.2 Retrieved result adoption and optional citation mapping
 
-- FR-4: 系统在执行任何图片重写前，**MUST** 保留现有源数据校验：Chunk 范围满足 `0 <= start_at < end_at <= sourceMarkdown.length`，并且 `sourceMarkdown.slice(start_at, end_at) === chunk.content`。
-- FR-5: 当 Chunk 不与 Rewrite Edit 相交时，系统 **MUST** 保持现有映射结果和 Chunk 文本不变。
-- FR-6: 当 Chunk 完整包含一个或多个 Rewrite Edit 时，系统 **MUST** 按文档章节相同的顺序和 replacement 重写 Chunk，并调整其 Rendered Section Markdown 半开范围。
-- FR-7: 重写后的 Citable Chunk **MUST** 满足：`section.markdown.slice(mapped.start, mapped.end) === mapped.text`；`mapped.text` 必须是 Rewritten Chunk，而不是原始 `chunk.content`。
-- FR-8: 当 Chunk 与任意 Rewrite Edit 构成 Boundary-cut Edit 时，系统 **MUST** 拒绝该 Chunk，并继续使用现有 `rendered_range_mapping_failed` 原因计数；系统不得猜测图片表达式内部字符在 replacement 中的对应位置。
-- FR-9: 一个候选 Chunk 的映射或重写失败 **MUST NOT** 使其他候选失败，也不得改变上游结果顺序或现有结果孔位语义。
-- FR-10: `chunk_type = "summary"` 等无有效源区间的合成 Chunk **MUST** 继续按 `invalid_source_range` 拒绝；本功能不得为其制造虚假范围。
-- FR-11: 原始 Chunk 文本与 Source Markdown 不一致时 **MUST** 继续按 `source_text_mismatch` 拒绝；图片重写不得用于掩盖 HTML entity、空白、Unicode 或其他源文本差异。
+- FR-4: 系统 **MUST** 按 `search.retrieve()` 返回顺序采用每个结果的 `content` 作为生成上下文，不得因源范围、章节、图片边界或引用映射失败而拒绝该结果。
+- FR-5: 系统 **MUST NOT** 为采用检索结果额外调用 `knowledge.getChunk()`；`KnowledgeRetrieveResult.content` 是本次生成所见的权威检索文本。
+- FR-6: Workspace 检索范围 **MUST** 通过发送给 `search.retrieve()` 的 Knowledge 白名单约束；若上游返回无法通过文档所有权校验的结果，该结果文本仍可作为不带引用的检索上下文，但不得成为可引用证据。
+- FR-7: 系统 **SHOULD** 尝试将 adopted result 映射为 Citable Chunk；映射前必须保持严格范围和原文校验，不得通过 HTML 解码、Unicode 归一化、模糊搜索或相似度匹配制造引用。
+- FR-8: 当结果完整包含一个或多个 Rewrite Edit 时，系统 **MUST** 按文档章节相同的顺序和 replacement 重写其可引用文本，并调整 Rendered Section Markdown 半开范围。
+- FR-9: 当结果边界切入 Rewrite Edit、跨章节、无有效源区间、源文本不一致或文档 artifact 不可用时，系统 **MUST** 保留该结果作为 uncitable retrieved context；仅放弃其 Citation 映射。
+- FR-10: 成功产生的 Citable Chunk **MUST** 满足 `section.markdown.slice(mapped.start, mapped.end) === mapped.text`。
+- FR-11: 一个结果的 Citation 映射失败 **MUST NOT** 影响任何结果的采用、顺序或生成上下文文本。
 
-### 3.3 Evidence sentence extraction
+### 3.3 Generation context and evidence sentence extraction
 
-- FR-12: 证据分句 **MUST** 基于 Rewritten Chunk，并以 Rendered Section Markdown 的坐标计算 `EvidenceSentence.start/end`。
-- FR-13: 在现有分句器的候选行片段完成首尾空白裁剪后，若整个片段恰好是 canonical image matcher 可识别的一个 Markdown 图片表达式，该片段 **MUST NOT** 生成文本证据句，且不得新增诊断字段或拒绝原因；混合图片与普通文本的片段仍须按现有分句规则处理。
-- FR-14: 每个产出的 Evidence Sentence **MUST** 满足 `section.markdown.slice(sentence.start, sentence.end) === sentence.text`，且不得包含 `local://`、`tenant/exports/` 或其他未重写的 artifact 图片地址。
-- FR-15: 图片 replacement 为空字符串时，系统 **MUST** 允许 Chunk 的映射范围收缩。Source-valid Chunk 即使重写后为 `""`，仍 **MUST** 输出一个 resolved `CitableChunk`：`text === ""`、`start === end`；该 Chunk 可解析但不得生成 Evidence Sentence。所有输出的 Evidence Sentence 范围仍必须非空。
+- FR-12: 生成请求 **MUST** 包含所有 adopted retrieved chunks；只有具有精确 Citable Chunk 的结果才可进一步产生带 SourceReference 的 Evidence Sentence。
+- FR-13: 证据分句 **MUST** 基于重写后的 Citable Chunk，并以 Rendered Section Markdown 的坐标计算 `EvidenceSentence.start/end`。
+- FR-14: 在现有分句器的候选行片段完成首尾空白裁剪后，若整个片段恰好是 canonical image matcher 可识别的一个 Markdown 图片表达式，该片段 **MUST NOT** 生成文本证据句；混合图片与普通文本的片段仍按现有分句规则处理。
+- FR-15: 每个产出的 Evidence Sentence **MUST** 满足 `section.markdown.slice(sentence.start, sentence.end) === sentence.text`，且不得包含未重写的 artifact 图片地址。
+- FR-16: 图片 replacement 为空字符串时，系统 **MUST** 允许 Citable Chunk 的映射范围收缩；空文本 Citable Chunk 不生成 Evidence Sentence，但对应 retrieve result 仍保留其原始 `content` 作为生成上下文。
 
 ### 3.4 Diagnostics
 
-- FR-16: 成功重写完整包含图片的 Chunk（包括完全删除后映射为空范围的 Chunk）**MUST** 计入 `resolved_chunk_count` 和 `input_chunk_count`，不得计入任何 `rejection_counts`。
-- FR-17: 现有 `retrieval.completed` 数量不变量 **MUST** 保持成立：`resolved_chunk_count + rejected_chunk_count = result_count`，且所有 `rejection_counts` 之和等于 `rejected_chunk_count`。
-- FR-18: 本功能 **MUST NOT** 在 `info` 或 `warn` 日志中记录原始或重写后的 Chunk、图片地址、文档正文或 replacement；现有聚合日志契约保持不变。
-
+- FR-17: 每个 `search.retrieve()` 结果 **MUST** 计入 `resolved_chunk_count`；`rejected_chunk_count` 必须为 `0`，且 `resolved_chunk_count === result_count`。
+- FR-18: Citation 映射失败 **MUST** 使用独立的 `citation_resolution_counts` 与 `uncitable_chunk_count` 聚合，不得标记为 retrieval rejection。
+- FR-19: 本功能 **MUST NOT** 在 `info` 或 `warn` 日志中记录原始或重写后的 Chunk、图片地址、文档正文或 replacement。
 ## Non-Functional Requirements
 
 - **NFR-SEC-1:** 图片 URL 重写 **MUST** 继续使用现有 manifest 安全校验和同源图片 API；本功能不得令任意上游 URL、文件系统路径或未授权 Workspace 图片可被浏览器访问。
@@ -99,14 +99,14 @@ WeKnora 的 Markdown artifact 使用解析阶段生成的图片地址，例如
 **And** start/end 按此前 Edit 的累计长度差平移
 **And** 精确切片校验成功。
 
-### AC-4: 边界切入图片时拒绝 (FR-8, FR-9, FR-17)
+### AC-4: 边界切入图片时采用但不引用 (FR-4, FR-9, FR-17, FR-18)
 
 **Given** Chunk 起点或终点位于一个图片表达式内部
-**When** 系统映射该 Chunk
-**Then** 该候选返回空结果
-**And** `rendered_range_mapping_failed` 增加一次
-**And** 其他候选仍按原顺序解析
-**And** 检索数量不变量保持成立。
+**When** 系统处理该 retrieve result
+**Then** 原始 `content` 仍作为生成上下文采用
+**And** 不产生 Citable Chunk 或 Evidence Sentence
+**And** `rendered_range_mapping_failed` 仅增加到 `citation_resolution_counts`
+**And** `rejected_chunk_count` 保持为 `0`。
 
 ### AC-5: 删除不可提供图片后保留正文 (FR-2, FR-6, FR-7, FR-15)
 
@@ -131,19 +131,21 @@ WeKnora 的 Markdown artifact 使用解析阶段生成的图片地址，例如
 **When** 系统解析和分句
 **Then** Citable Chunk 和 Evidence Sentence 的文本、范围、顺序及 ID 与变更前一致。
 
-### AC-8: 无源摘要继续拒绝 (FR-10)
+### AC-8: 无源摘要采用但不引用 (FR-4, FR-7, FR-9)
 
 **Given** 一个 summary Chunk 的范围为 `[0, 0)` 且内容不是 Source Markdown 的可定位切片
-**When** 系统解析该结果
-**Then** 结果按 `invalid_source_range` 拒绝
-**And** 不因图片重写获得人工范围。
+**When** 系统处理该结果
+**Then** summary `content` 进入生成上下文
+**And** Citation 映射计为 `invalid_source_range`
+**And** 不制造 SourceReference。
 
-### AC-9: 原文不一致继续拒绝 (FR-4, FR-11, NFR-REL-1)
+### AC-9: 原文不一致采用但不引用 (FR-4, FR-7, FR-9, NFR-REL-1)
 
 **Given** Chunk 内容与其 Source Markdown 范围仅在 HTML entity、空白或 Unicode 表示上不同
-**When** 系统解析该结果
-**Then** 结果按 `source_text_mismatch` 拒绝
-**And** 系统不先重写、解码或规范化以使其通过。
+**When** 系统处理该结果
+**Then** 原始 retrieve `content` 仍进入生成上下文
+**And** Citation 映射计为 `source_text_mismatch`
+**And** 系统不通过解码或规范化制造引用。
 
 ### AC-10: 无新增外部调用或内容日志 (FR-18, NFR-PERF-2, NFR-SEC-1, NFR-SEC-2)
 
@@ -156,18 +158,18 @@ WeKnora 的 Markdown artifact 使用解析阶段生成的图片地址，例如
 
 ## Edge Cases and Error Scenarios
 
-- EC-1: Chunk 起点等于 Edit 起点且终点等于 Edit 终点，属于完整包含，必须重写而非拒绝。
-- EC-2: Chunk 起点位于 Edit 内部但终点在 Edit 之后，属于 Boundary-cut Edit，必须拒绝。
-- EC-3: Chunk 起点在 Edit 之前但终点位于 Edit 内部，属于 Boundary-cut Edit，必须拒绝。
-- EC-4: Chunk 与 Edit 仅边界相接（`chunk.end === edit.start` 或 `chunk.start === edit.end`）不算相交。
-- EC-5: Chunk 完整包含连续多张图片，其中部分 replacement 为同源 URL、部分为空字符串，必须按统一 Edit 顺序映射。
+- EC-1: Chunk 起点等于 Edit 起点且终点等于 Edit 终点，可引用映射必须完整重写。
+- EC-2: Chunk 起点位于 Edit 内部但终点在 Edit 之后，结果仍采用，但不可引用。
+- EC-3: Chunk 起点在 Edit 之前但终点位于 Edit 内部，结果仍采用，但不可引用。
+- EC-4: Chunk 与 Edit 仅边界相接不算相交，可正常建立引用映射。
+- EC-5: Chunk 完整包含连续多张图片，其中部分 replacement 为同源 URL、部分为空字符串，必须按统一 Edit 顺序映射引用文本。
 - EC-6: Chunk 位于多个 Rewrite Edit 之后，mapped start/end 必须包含所有先前 Edit 的累计长度差，包括负差值。
-- EC-7: 图片重写后 Chunk 长度可以增长、缩短或不变；不得假设 replacement 比源表达式更长。
-- EC-8: Chunk 完整包含图片并跨越 Markdown 标题边界时，仍按现有 `section_mapping_missing` 拒绝；图片重写不得跨章节拼接证据。
-- EC-9: `image_manifest` 缺失或加载失败时，文档生成所采用的删除/保留语义仍是唯一权威；检索映射不得自行假定图片可提供。
-- EC-10: replacement 中含 URL 编码、query string 和可选图片 title 时，Rewritten Chunk 必须逐字符等于章节结果。
-- EC-11: 重写后的普通文本含与图片 alt 文本相同的内容时，只按坐标处理，不得通过文本搜索选择位置。
-- EC-12: `AbortSignal` 在 artifact 或 Chunk 加载期间触发时，保持现有取消语义；不得返回部分构造的 Citable Chunk。
+- EC-7: 图片重写后可引用文本长度可以增长、缩短或不变；不得假设 replacement 比源表达式更长。
+- EC-8: Chunk 跨越 Markdown 标题边界时，结果文本仍采用，但不得跨章节拼接引用证据。
+- EC-9: `image_manifest` 缺失或加载失败时，结果文本仍采用；Citation 映射使用文档生成的权威删除/保留语义。
+- EC-10: replacement 中含 URL 编码、query string 和可选图片 title 时，Citable Chunk 必须逐字符等于章节结果。
+- EC-11: 重写后的普通文本含与图片 alt 文本相同的内容时，只按坐标处理，不得通过文本搜索选择引用位置。
+- EC-12: `AbortSignal` 在 artifact 加载期间触发时，保持现有取消语义；不得返回部分构造结果。
 
 ## API Contracts
 
@@ -263,20 +265,20 @@ N/A — Rewrite Edit 和 Mapped Source Range 仅在单次 artifact 解析与检�
 - OS-2: 不新增 enhanced retrieval 失败后的 hybrid-search、相邻 Chunk 加载、parent Chunk 加载或其他二次检索。
 - OS-3: 不尝试为无源 summary Chunk 创建引用，不允许引用合成摘要替代原文。
 - OS-4: 不对 `source_text_mismatch` 增加 HTML entity 解码、模糊匹配、Unicode 归一化或全文搜索修复。
-- OS-5: 不支持 Chunk 边界切入图片表达式时的 fragment 拆分或边界裁剪；该情况继续拒绝。
+- OS-5: 不支持 Chunk 边界切入图片表达式时的引用 fragment 拆分或边界裁剪；该结果只作为 uncitable context 使用。
 - OS-6: 不改变前端引用按钮、Citation Point 合并、Markdown 高亮或定位失败 UI。
-- OS-7: 不增加图片内容理解、OCR、图像模型证据或 `image_only` intent 支持。
-- OS-8: 不改变日志事件名、拒绝原因枚举、SSE、REST 或持久化契约。
+- OS-7: 不增加图片内容理解、OCR、图像模型证据。
+- OS-8: 不改变 SSE、REST 或持久化契约；检索诊断从 rejection 语义改为 adoption 与 Citation 映射语义。
 
 ## 10. Verification Matrix
 
 | Requirement | Required verification |
 | --- | --- |
 | FR-1–FR-3 | 单元测试证明章节输出与映射使用同一 Edit 结果，多 Edit 顺序稳定 |
-| FR-4–FR-11 | `resolveRetrievedChunks` 行为测试覆盖合法、完整包含、边界切入、summary、源不匹配和候选隔离 |
-| FR-12–FR-15 | 分句测试覆盖重写坐标、纯图片行、图片删除后空文本和混合正文 |
-| FR-16–FR-18 | 结构化日志集成测试覆盖 resolved/rejected 数量与敏感内容缺失 |
-| NFR-PERF-1–2 | 代码审查确认单次 artifact 构造 Edit、无新增网络/数据库调用；现有 mock 调用次数断言通过 |
-| NFR-COMP-1–2 | TypeScript typecheck、相关 Vitest、现有无图片引用回归测试通过 |
+| FR-4–FR-11 | `resolveRetrievedChunks` 行为测试覆盖全部采用、完整包含、边界切入、summary、源不匹配和顺序保持 |
+| FR-12–FR-16 | 生成输入与分句测试覆盖全部 adopted context、可引用坐标、纯图片行和空映射 |
+| FR-17–FR-19 | 结构化日志集成测试覆盖 `resolved=result`、`rejected=0`、Citation 映射统计与敏感内容缺失 |
+| NFR-PERF-1–2 | 代码审查确认单次 artifact 构造 Edit、无 `getChunk()`、无新增网络/数据库调用 |
+| NFR-COMP-1–2 | TypeScript typecheck、相关 Vitest、现有引用回归测试通过 |
 
 本规格已由项目维护者批准为 **Approved**，实现前置条件已满足。
