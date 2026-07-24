@@ -1,3 +1,4 @@
+import "./scripts/load-env.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "@solidjs/start/config";

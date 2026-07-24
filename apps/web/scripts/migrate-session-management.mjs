@@ -1,3 +1,4 @@
+import "./load-env.mjs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { WeKnoraSession } from "@sjtu-knowledge/weknora-sdk";
