@@ -18,8 +18,8 @@ import {
   Zap,
 } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
-import type { WorkspaceController } from "../createWorkspaceController";
 import type { FileAsset, UploadItem, Workspace } from "../model";
+import type { WorkspaceController } from "../workspaceControllerTypes";
 
 interface Props {
   controller: WorkspaceController;

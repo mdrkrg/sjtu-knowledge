@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import type { WorkspaceController } from "../createWorkspaceController";
+import type { WorkspaceController } from "../workspaceControllerTypes";
 
 export function BoardPanel(props: { controller: WorkspaceController }) {
   const [draggedId, setDraggedId] = createSignal<string | null>(null);

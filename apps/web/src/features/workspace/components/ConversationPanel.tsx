@@ -2,8 +2,8 @@ import { Send } from "lucide-solid";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
-import type { WorkspaceController } from "../createWorkspaceController";
 import type { CitationPoint } from "../model";
+import type { WorkspaceController } from "../workspaceControllerTypes";
 import { AssistantMessageContent } from "./AssistantMessageContent";
 
 interface ConversationPanelProps {

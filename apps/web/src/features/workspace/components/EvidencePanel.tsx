@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import type { WorkspaceController } from "../createWorkspaceController";
 import type { CitationPoint } from "../model";
+import type { WorkspaceController } from "../workspaceControllerTypes";
 import { type EvidenceLocationStatus, MarkdownView } from "./MarkdownView";
 
 export interface EvidencePanelProps {

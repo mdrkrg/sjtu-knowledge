@@ -1,177 +1,27 @@
 import { createMemo } from "solid-js";
 import { createStore } from "solid-js/store";
-import type {
-  CreateKnowledgeBaseRequest,
-  CursorPage,
-  KnowledgeBaseDetail,
-  KnowledgeCatalog,
-  KnowledgeFileStatus,
-  UpdateKnowledgeBaseRequest,
-  WorkspaceBootstrap,
-  WorkspaceRecord,
-} from "@/shared/contracts";
-import type {
-  ChatResponse,
-  DocumentResponse,
-  SessionDetail,
-  SessionSummary,
-  StreamHandlers,
-  WorkspaceCard as WorkspaceCardContract,
-} from "./api";
+import type { KnowledgeFileStatus } from "@/shared/contracts";
 import * as backend from "./api";
 import { WorkspaceRequestError } from "./api";
 import { citationDocumentIds, deriveCitationPoints } from "./citationPoints";
-import type {
-  CitationPoint,
-  FileId,
-  RightPaneView,
-  Session,
-  SessionId,
-  SidebarView,
-  UploadItem,
-  WorkflowId,
-  Workspace,
-  WorkspaceId,
-  WorkspaceState,
-} from "./model";
+import type { Session, UploadItem, WorkflowId, WorkspaceId } from "./model";
+import {
+  emptyWorkspace,
+  initialWorkspaceState,
+  mapSessionDetail,
+  mapSessionMessage,
+  mapSessionSummary,
+} from "./workspaceControllerMappers";
+import type { WorkspaceApiClient, WorkspaceController } from "./workspaceControllerTypes";
 
-export interface WorkspaceApiClient {
-  fetchWorkspaceBootstrap(): Promise<WorkspaceBootstrap>;
-  switchWorkspace(workspaceId: string): Promise<WorkspaceRecord>;
-  fetchDocument(workspaceId: string, documentId: string): Promise<DocumentResponse>;
-  listDocuments(workspaceId: string): Promise<KnowledgeCatalog>;
-  listSessions(workspaceId: string, cursor?: string): Promise<CursorPage<SessionSummary>>;
-  bootstrapSession(workspaceId: string): Promise<SessionDetail>;
-  createSession(request: {
-    workspace_id: string;
-    title?: string;
-    workflow_id?: WorkflowId;
-  }): Promise<SessionDetail>;
-  forkSession(sessionId: string): Promise<SessionDetail>;
-  fetchSession(sessionId: string): Promise<SessionDetail>;
-  renameSession(sessionId: string, title: string): Promise<SessionSummary>;
-  deleteSession(sessionId: string): Promise<void>;
-  listCards(workspaceId: string): Promise<WorkspaceCardContract[]>;
-  createCard(workspaceId: string, content: string): Promise<WorkspaceCardContract>;
-  reorderCards(workspaceId: string, cardIds: string[]): Promise<WorkspaceCardContract[]>;
-  streamChat(
-    sessionId: string,
-    request: { message: string; knowledge_ids: string[] },
-    handlers: StreamHandlers,
-    idempotencyKey: string,
-    signal?: AbortSignal,
-  ): Promise<void>;
-  uploadKnowledgeFile(
-    workspaceId: string,
-    knowledgeBaseId: string,
-    file: File,
-    signal?: AbortSignal,
-  ): Promise<KnowledgeFileStatus>;
-  getKnowledgeFileStatus(
-    workspaceId: string,
-    knowledgeBaseId: string,
-    knowledgeId: string,
-    signal?: AbortSignal,
-  ): Promise<KnowledgeFileStatus>;
-  createKnowledgeBase(
-    workspaceId: string,
-    input: CreateKnowledgeBaseRequest,
-  ): Promise<KnowledgeBaseDetail>;
-  updateKnowledgeBase(
-    workspaceId: string,
-    id: string,
-    input: UpdateKnowledgeBaseRequest,
-  ): Promise<KnowledgeBaseDetail>;
-  deleteKnowledgeBase(workspaceId: string, id: string): Promise<void>;
-  deleteKnowledgeFile(
-    workspaceId: string,
-    knowledgeBaseId: string,
-    knowledgeId: string,
-  ): Promise<void>;
-  toggleKnowledgeBasePin(workspaceId: string, id: string): Promise<KnowledgeBaseDetail>;
-}
-export interface WorkspaceController {
-  readonly state: WorkspaceState;
-  readonly activeWorkspace: () => Workspace | undefined;
-  readonly activeSession: () => Workspace["sessions"][number] | undefined;
-  initializeSessions(): Promise<void>;
-  selectWorkspace(id: WorkspaceId): Promise<boolean>;
-  refreshFiles(): Promise<boolean>;
-  setFileRetrievalSelection(fileIds: readonly FileId[], selected: boolean): boolean;
-  loadCards(workspaceId?: WorkspaceId): Promise<boolean>;
-  selectSession(id: SessionId): Promise<boolean>;
-  createSession(workflowId: WorkflowId): Promise<SessionId | null>;
-  forkSession(id: SessionId): Promise<SessionId | null>;
-  renameSession(
-    id: SessionId,
-    title: string,
-  ): Promise<"renamed" | "empty-name" | "name-too-long" | "not-found">;
-  deleteSession(id: SessionId): Promise<boolean>;
-  createCardFromSelection(content: string): Promise<string | null>;
-  reorderCards(cardIds: string[]): Promise<boolean>;
-  setSidebarView(view: SidebarView): void;
-  setRightPaneView(view: RightPaneView): void;
-  setDraft(text: string): void;
-  selectFile(fileId: FileId): Promise<boolean>;
-  toggleFileRetrieval(fileId: FileId): boolean;
-  loadDocument(fileId: FileId): Promise<boolean>;
-  documentStatus(fileId: FileId): "idle" | "loading" | "loaded" | "failed";
-  sendMessage(): Promise<boolean>;
-  activateReference(messageId: string, citation: CitationPoint): boolean;
-  clearActiveReference(): void;
-  uploadFiles(knowledgeBaseId: string, files: readonly File[]): Promise<void>;
-  retryUploadStatus(localId: string): Promise<boolean>;
-  removeUpload(localId: string): boolean;
-  deleteKnowledgeFile(id: FileId): Promise<boolean>;
-  canManageWorkspace(): boolean;
-  canUseSessions(): boolean;
-  canWriteWorkspace(): boolean;
-  dispose(): void;
-  createKnowledgeBase(input: CreateKnowledgeBaseRequest): Promise<boolean>;
-  updateKnowledgeBase(id: string, input: UpdateKnowledgeBaseRequest): Promise<boolean>;
-  deleteKnowledgeBase(id: string): Promise<boolean>;
-  toggleKnowledgeBasePin(id: string): Promise<boolean>;
-}
 const labels: Record<WorkflowId, string> = {
   blank: "新对话",
   quiz: "Quiz 生成",
   cheatsheet: "Cheatsheet",
   "crash-course": "速通计划",
 };
-const emptyWorkspace = (record: WorkspaceRecord): Workspace => ({
-  ...record,
-  files: [],
-  knowledgeBases: [],
-  fileStatus: "loading",
-  fileError: null,
-  sessions: [],
-  nextSessionCursor: null,
-  activeSessionId: null,
-  sessionStatus: "loading",
-  sessionError: null,
-  cards: [],
-  cardStatus: "idle",
-  cardError: null,
-  uploads: [],
-  knowledgeBaseMutationStatus: "idle",
-  knowledgeBaseMutationId: null,
-  knowledgeBaseError: null,
-});
-const initialState = (): WorkspaceState => ({
-  user: null,
-  tenantRequired: false,
-  canCreateWorkspace: false,
-  workspaceStatus: "loading",
-  workspaceError: null,
-  workspaces: [],
-  activeWorkspaceId: "",
-  sidebarView: "files",
-  rightPaneView: "evidence",
-  previewFileId: null,
-  activeReference: null,
-});
 export function createWorkspaceController(
-  seed = initialState(),
+  seed = initialWorkspaceState(),
   client: WorkspaceApiClient = backend,
 ): WorkspaceController {
   const [state, setState] = createStore(seed);
@@ -343,57 +193,12 @@ export function createWorkspaceController(
       }
     }, 2_000);
   };
-  const mapMessage = (
-    workspaceId: string,
-    message: SessionDetail["messages"]["items"][number] | ChatResponse,
-  ) => ({
-    id: message.id,
-    role: message.role,
-    deliveryState: "complete" as const,
-    content: message.parts.map((part) =>
-      part.type === "text"
-        ? { type: "text" as const, text: part.text }
-        : {
-            type: "claim" as const,
-            text: part.text,
-            referenceIds: part.reference_ids,
-            citations: [],
-          },
-    ),
-    references: message.references
-      .map((reference) => {
-        const fileId = state.workspaces
-          .find((workspace) => workspace.id === workspaceId)
-          ?.files.find((file) => file.backendDocumentId === reference.document_id)?.id;
-        return fileId
-          ? {
-              id: reference.id,
-              fileId,
-              sectionId: reference.section_id,
-              evidence: reference.evidence,
-            }
-          : undefined;
-      })
-      .filter((reference): reference is NonNullable<typeof reference> => Boolean(reference)),
-  });
-  const mapSessionSummary = (summary: SessionSummary): Session => ({
-    id: summary.id,
-    workspaceId: summary.workspace_id,
-    title: summary.title,
-    workflowId: summary.workflow_id,
-    messageCount: summary.message_count,
-    messages: [],
-    messagesLoaded: false,
-    activeTurn: summary.active_turn,
-    draft: "",
-    responseStatus: summary.active_turn ? "responding" : "idle",
-    responseError: null,
-  });
-  const mapSession = (detail: SessionDetail): Session => ({
-    ...mapSessionSummary(detail),
-    messages: detail.messages.items.map((message) => mapMessage(detail.workspace_id, message)),
-    messagesLoaded: true,
-  });
+  const filesFor = (workspaceId: string) =>
+    state.workspaces.find((workspace) => workspace.id === workspaceId)?.files ?? [];
+  const mapMessage = (workspaceId: string, message: Parameters<typeof mapSessionMessage>[1]) =>
+    mapSessionMessage(filesFor(workspaceId), message);
+  const mapSession = (detail: Parameters<typeof mapSessionDetail>[0]): Session =>
+    mapSessionDetail(detail, filesFor(detail.workspace_id));
   const applyCitationPoints = (workspaceId: string, sessionId: string): void => {
     const wi = index(workspaceId);
     const files = state.workspaces[wi]?.files;

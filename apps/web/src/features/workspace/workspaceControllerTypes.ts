@@ -1,0 +1,127 @@
+import type {
+  CreateKnowledgeBaseRequest,
+  CursorPage,
+  KnowledgeBaseDetail,
+  KnowledgeCatalog,
+  KnowledgeFileStatus,
+  UpdateKnowledgeBaseRequest,
+  WorkspaceBootstrap,
+  WorkspaceRecord,
+} from "@/shared/contracts";
+import type {
+  DocumentResponse,
+  SessionDetail,
+  SessionSummary,
+  StreamHandlers,
+  WorkspaceCard as WorkspaceCardContract,
+} from "./api";
+import type {
+  CitationPoint,
+  FileId,
+  RightPaneView,
+  SessionId,
+  SidebarView,
+  WorkflowId,
+  Workspace,
+  WorkspaceId,
+  WorkspaceState,
+} from "./model";
+
+export interface WorkspaceApiClient {
+  fetchWorkspaceBootstrap(): Promise<WorkspaceBootstrap>;
+  switchWorkspace(workspaceId: string): Promise<WorkspaceRecord>;
+  fetchDocument(workspaceId: string, documentId: string): Promise<DocumentResponse>;
+  listDocuments(workspaceId: string): Promise<KnowledgeCatalog>;
+  listSessions(workspaceId: string, cursor?: string): Promise<CursorPage<SessionSummary>>;
+  bootstrapSession(workspaceId: string): Promise<SessionDetail>;
+  createSession(request: {
+    workspace_id: string;
+    title?: string;
+    workflow_id?: WorkflowId;
+  }): Promise<SessionDetail>;
+  forkSession(sessionId: string): Promise<SessionDetail>;
+  fetchSession(sessionId: string): Promise<SessionDetail>;
+  renameSession(sessionId: string, title: string): Promise<SessionSummary>;
+  deleteSession(sessionId: string): Promise<void>;
+  listCards(workspaceId: string): Promise<WorkspaceCardContract[]>;
+  createCard(workspaceId: string, content: string): Promise<WorkspaceCardContract>;
+  reorderCards(workspaceId: string, cardIds: string[]): Promise<WorkspaceCardContract[]>;
+  streamChat(
+    sessionId: string,
+    request: { message: string; knowledge_ids: string[] },
+    handlers: StreamHandlers,
+    idempotencyKey: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  uploadKnowledgeFile(
+    workspaceId: string,
+    knowledgeBaseId: string,
+    file: File,
+    signal?: AbortSignal,
+  ): Promise<KnowledgeFileStatus>;
+  getKnowledgeFileStatus(
+    workspaceId: string,
+    knowledgeBaseId: string,
+    knowledgeId: string,
+    signal?: AbortSignal,
+  ): Promise<KnowledgeFileStatus>;
+  createKnowledgeBase(
+    workspaceId: string,
+    input: CreateKnowledgeBaseRequest,
+  ): Promise<KnowledgeBaseDetail>;
+  updateKnowledgeBase(
+    workspaceId: string,
+    id: string,
+    input: UpdateKnowledgeBaseRequest,
+  ): Promise<KnowledgeBaseDetail>;
+  deleteKnowledgeBase(workspaceId: string, id: string): Promise<void>;
+  deleteKnowledgeFile(
+    workspaceId: string,
+    knowledgeBaseId: string,
+    knowledgeId: string,
+  ): Promise<void>;
+  toggleKnowledgeBasePin(workspaceId: string, id: string): Promise<KnowledgeBaseDetail>;
+}
+
+export interface WorkspaceController {
+  readonly state: WorkspaceState;
+  readonly activeWorkspace: () => Workspace | undefined;
+  readonly activeSession: () => Workspace["sessions"][number] | undefined;
+  initializeSessions(): Promise<void>;
+  selectWorkspace(id: WorkspaceId): Promise<boolean>;
+  refreshFiles(): Promise<boolean>;
+  setFileRetrievalSelection(fileIds: readonly FileId[], selected: boolean): boolean;
+  loadCards(workspaceId?: WorkspaceId): Promise<boolean>;
+  selectSession(id: SessionId): Promise<boolean>;
+  createSession(workflowId: WorkflowId): Promise<SessionId | null>;
+  forkSession(id: SessionId): Promise<SessionId | null>;
+  renameSession(
+    id: SessionId,
+    title: string,
+  ): Promise<"renamed" | "empty-name" | "name-too-long" | "not-found">;
+  deleteSession(id: SessionId): Promise<boolean>;
+  createCardFromSelection(content: string): Promise<string | null>;
+  reorderCards(cardIds: string[]): Promise<boolean>;
+  setSidebarView(view: SidebarView): void;
+  setRightPaneView(view: RightPaneView): void;
+  setDraft(text: string): void;
+  selectFile(fileId: FileId): Promise<boolean>;
+  toggleFileRetrieval(fileId: FileId): boolean;
+  loadDocument(fileId: FileId): Promise<boolean>;
+  documentStatus(fileId: FileId): "idle" | "loading" | "loaded" | "failed";
+  sendMessage(): Promise<boolean>;
+  activateReference(messageId: string, citation: CitationPoint): boolean;
+  clearActiveReference(): void;
+  uploadFiles(knowledgeBaseId: string, files: readonly File[]): Promise<void>;
+  retryUploadStatus(localId: string): Promise<boolean>;
+  removeUpload(localId: string): boolean;
+  deleteKnowledgeFile(id: FileId): Promise<boolean>;
+  canManageWorkspace(): boolean;
+  canUseSessions(): boolean;
+  canWriteWorkspace(): boolean;
+  dispose(): void;
+  createKnowledgeBase(input: CreateKnowledgeBaseRequest): Promise<boolean>;
+  updateKnowledgeBase(id: string, input: UpdateKnowledgeBaseRequest): Promise<boolean>;
+  deleteKnowledgeBase(id: string): Promise<boolean>;
+  toggleKnowledgeBasePin(id: string): Promise<boolean>;
+}

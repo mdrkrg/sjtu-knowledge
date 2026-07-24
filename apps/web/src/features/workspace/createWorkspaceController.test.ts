@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { KnowledgeCatalog } from "@/shared/contracts";
-import { createWorkspaceController, type WorkspaceApiClient } from "./createWorkspaceController";
+import { createWorkspaceController } from "./createWorkspaceController";
+import type { WorkspaceApiClient } from "./workspaceControllerTypes";
 
 const record = (id: string, role = "owner") => ({
   id,

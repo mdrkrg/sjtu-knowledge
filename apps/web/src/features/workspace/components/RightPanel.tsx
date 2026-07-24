@@ -1,5 +1,5 @@
 import { Tabs } from "@ark-ui/solid";
-import type { WorkspaceController } from "../createWorkspaceController";
+import type { WorkspaceController } from "../workspaceControllerTypes";
 import { BoardPanel } from "./BoardPanel";
 import { EvidencePanel, type EvidencePanelProps } from "./EvidencePanel";
 

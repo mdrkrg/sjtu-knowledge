@@ -2,8 +2,8 @@ import { Dialog } from "@ark-ui/solid";
 import { createEffect, createSignal, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
-import type { WorkspaceController } from "../createWorkspaceController";
 import type { FileAsset } from "../model";
+import type { WorkspaceController } from "../workspaceControllerTypes";
 
 interface Props {
   controller: WorkspaceController;
