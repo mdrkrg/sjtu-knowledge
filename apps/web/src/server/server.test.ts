@@ -10,6 +10,13 @@ import { getDocument } from "./documents/catalog";
 import { SessionService } from "./sessions/service";
 import { createRequestWeKnoraSession, createService } from "./weknora/client";
 
+const sqliteIndexNames = (rows: unknown[]): string[] =>
+  rows.flatMap((row) =>
+    row && typeof row === "object" && "name" in row && typeof row.name === "string"
+      ? [row.name]
+      : [],
+  );
+
 let path = "";
 afterEach(() => {
   closeDatabase();
@@ -1229,7 +1236,7 @@ describe("server domain", () => {
     const sqlite = new Database(path);
     sqlite.pragma("foreign_keys = ON");
     const migrations = readdirSync("drizzle").filter((file) => /^\d{4}_.+\.sql$/.test(file));
-    expect(migrations).toHaveLength(3);
+    expect(migrations).toHaveLength(4);
     for (const migration of migrations)
       sqlite.exec(
         readFileSync(`drizzle/${migration}`, "utf8").replaceAll("--> statement-breakpoint", ""),
@@ -1273,14 +1280,17 @@ describe("server domain", () => {
     ).toEqual({ count: 1 });
     expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     expect(
-      sqlite
-        .prepare("PRAGMA index_list(app_oauth_transactions)")
-        .all()
-        .map((index) => (index as { name: string }).name),
+      sqliteIndexNames(sqlite.prepare("PRAGMA index_list(app_oauth_transactions)").all()),
     ).toEqual(
       expect.arrayContaining([
         "ux_app_oauth_transactions_token_hash",
         "ix_app_oauth_transactions_expires_at",
+      ]),
+    );
+    expect(sqliteIndexNames(sqlite.prepare("PRAGMA index_list(app_auth_sessions)").all())).toEqual(
+      expect.arrayContaining([
+        "ix_app_auth_sessions_idle_expires_at",
+        "ix_app_auth_sessions_revoked_at",
       ]),
     );
     const snapshot = JSON.parse(readFileSync("drizzle/meta/0000_snapshot.json", "utf8")) as {

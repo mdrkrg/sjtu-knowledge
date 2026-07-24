@@ -43,6 +43,7 @@ describe("database migration runner", () => {
     ]);
     expect(migrated.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     expect(migrated.prepare("SELECT name FROM app_migrations ORDER BY name").all()).toEqual([
+      { name: "auth-maintenance-v1" },
       { name: "oauth-login-v1" },
       { name: "session-management-repair-v1" },
     ]);

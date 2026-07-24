@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { listener } from "./.output/server/index.mjs";
+import { startAuthMaintenanceScheduler } from "./src/server/auth/maintenance.mjs";
 
 const writeLog = (level, event, fields = {}) => {
   const record = {
@@ -35,9 +36,9 @@ if (!encryptionKey || Buffer.from(encryptionKey, "base64").byteLength !== 32) {
   throw new Error("APP_SESSION_ENCRYPTION_KEY must be a 32-byte base64 value");
 }
 const startupDatabase = new Database(process.env.DATABASE_PATH ?? "./data/sjtu-knowledge.db", {
-  readonly: true,
   fileMustExist: true,
 });
+let authMaintenance;
 try {
   const requiredTables = new Set([
     "app_auth_sessions",
@@ -69,12 +70,19 @@ try {
     !indexes.has("ux_chat_messages_session_sequence") ||
     !indexes.has("ux_chat_turns_active_session") ||
     !indexes.has("ux_app_oauth_transactions_token_hash") ||
-    !indexes.has("ix_app_oauth_transactions_expires_at")
+    !indexes.has("ix_app_oauth_transactions_expires_at") ||
+    !indexes.has("ix_app_auth_sessions_idle_expires_at") ||
+    !indexes.has("ix_app_auth_sessions_revoked_at")
   ) {
     throw new Error("Required database migrations are missing");
   }
-} finally {
+  authMaintenance = startAuthMaintenanceScheduler({
+    sqlite: startupDatabase,
+    log: writeLog,
+  });
+} catch (error) {
   startupDatabase.close();
+  throw error;
 }
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
@@ -117,3 +125,10 @@ server.on("error", (error) => {
 server.listen(port, "0.0.0.0", () => {
   writeLog("info", "service.started", { port });
 });
+const stop = () => {
+  authMaintenance?.stop();
+  startupDatabase.close();
+  server.close();
+};
+process.once("SIGTERM", stop);
+process.once("SIGINT", stop);

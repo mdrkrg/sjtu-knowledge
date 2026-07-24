@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { AnswerPart, SourceReference } from "@/shared/contracts";
 
@@ -20,6 +21,10 @@ export const appAuthSessions = sqliteTable(
   (table) => [
     uniqueIndex("ux_app_auth_sessions_token_hash").on(table.tokenHash),
     index("ix_app_auth_sessions_user_expiry").on(table.userId, table.idleExpiresAt),
+    index("ix_app_auth_sessions_idle_expires_at").on(table.idleExpiresAt),
+    index("ix_app_auth_sessions_revoked_at")
+      .on(table.revokedAt)
+      .where(sql`${table.revokedAt} IS NOT NULL`),
   ],
 );
 

@@ -47,6 +47,19 @@ try {
       for (const statement of migrationSql("0002_oauth_login.sql")) sqlite.exec(statement);
     }
 
+    const indexes = new Set(
+      sqlite
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+        .all()
+        .map(({ name }) => name),
+    );
+    if (
+      !indexes.has("ix_app_auth_sessions_idle_expires_at") ||
+      !indexes.has("ix_app_auth_sessions_revoked_at")
+    ) {
+      for (const statement of migrationSql("0003_auth_maintenance.sql")) sqlite.exec(statement);
+    }
+
     sqlite.exec(
       "CREATE TABLE IF NOT EXISTS app_migrations (name text PRIMARY KEY NOT NULL, applied_at text NOT NULL)",
     );
@@ -56,6 +69,9 @@ try {
     sqlite
       .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
       .run("oauth-login-v1", new Date().toISOString());
+    sqlite
+      .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
+      .run("auth-maintenance-v1", new Date().toISOString());
   })();
 
   process.stdout.write(`${JSON.stringify({ event: "database.migrations_applied" })}\n`);
