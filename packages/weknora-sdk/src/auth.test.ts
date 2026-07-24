@@ -241,6 +241,37 @@ describe("WeKnoraSession + AuthApi", () => {
       expect(tokenStore.access).toBe("access-2");
     });
 
+    it("refreshes once and replays auth.me with the refreshed token", async () => {
+      const { requests, session, tokenStore } = mockSession((req) => {
+        if (req.url.endsWith("/auth/refresh"))
+          return json({ success: true, access_token: "access-2", refresh_token: "refresh-2" });
+        return json(
+          {
+            success: true,
+            data: {
+              user: { ...LOGIN_RESPONSE.user },
+              tenant: { ...LOGIN_RESPONSE.active_tenant },
+              memberships: LOGIN_RESPONSE.memberships,
+              tenant_required: false,
+              capabilities: { can_create_tenant: true },
+            },
+          },
+          req.headers.get("Authorization") === "Bearer access-1" ? { status: 401 } : {},
+        );
+      });
+
+      const result = await session.client.auth.me();
+
+      expect(result.user.id).toBe("usr-1");
+      const refreshes = requests.filter((request) => request.url.endsWith("/auth/refresh"));
+      const meRequests = requests.filter((request) => request.url.endsWith("/auth/me"));
+      expect(refreshes).toHaveLength(1);
+      expect(meRequests).toHaveLength(2);
+      expect(meRequests[0]?.headers.get("Authorization")).toBe("Bearer access-1");
+      expect(meRequests[1]?.headers.get("Authorization")).toBe("Bearer access-2");
+      expect(tokenStore.access).toBe("access-2");
+    });
+
     // Scenario 7 (section 8) - two concurrent 401s share one refresh.
     // Single-flight requirement per section 6 (behavior 2).
     it("shares a single refresh across two concurrent 401s", async () => {

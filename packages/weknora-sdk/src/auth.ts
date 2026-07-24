@@ -205,8 +205,8 @@ export class AuthApi {
 /**
  * Paths whose 401 must not trigger refresh. Substring match on request.url.
  * See docs/auth-spec.md section 6.1 for the base skip-list (public endpoints +
- * refresh + logout). Section 4 extends this to all AuthApi methods, which are
- * added here so their 401s do not trigger recursive refresh/replay.
+ * refresh + logout). Other authenticated auth control endpoints remain excluded
+ * to avoid refresh/replay during explicit session-management operations.
  */
 const REFRESH_SKIP_LIST = [
   "/auth/auto-setup",
@@ -218,7 +218,6 @@ const REFRESH_SKIP_LIST = [
   "/auth/refresh",
   "/auth/logout",
   // Section 4 extension: AuthApi methods that are authenticated but must not refresh.
-  "/auth/me",
   "/auth/switch-tenant",
   "/auth/validate",
   "/auth/change-password",
