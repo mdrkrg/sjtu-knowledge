@@ -167,7 +167,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
           )}
         </Show>
       </div>
-      <Show when={props.controller.canWriteWorkspace() && session()}>
+      <Show when={props.controller.canUseSessions() && session()}>
         {(current) => (
           <form class="border-t border-slate-200 p-3" onSubmit={send}>
             <div class="flex items-end gap-3">

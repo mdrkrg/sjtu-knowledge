@@ -60,7 +60,9 @@ const bootstrap = {
   canCreateWorkspace: true,
 };
 const json = (data: unknown) =>
-  new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } });
+  new Response(JSON.stringify({ success: true, data }), {
+    headers: { "Content-Type": "application/json" },
+  });
 const catalog = (id: string) => ({
   knowledgeBases: [{ id: `kb-${id}`, name: `KB ${id}` }],
   files: [
@@ -93,22 +95,23 @@ function mockFetch() {
     }
     if (url.pathname === "/api/documents")
       return json(catalog(url.searchParams.get("workspace_id") ?? ""));
-    if (url.pathname === "/api/sessions" && request.method === "GET") return json([]);
-    if (url.pathname === "/api/sessions" && request.method === "POST") {
-      const body = JSON.parse(await request.clone().text()) as {
-        workspace_id: string;
-        title?: string;
-        workflow_id?: string;
-      };
+    if (url.pathname === "/api/sessions" && request.method === "GET")
+      return json({ items: [], next_cursor: null });
+    if (url.pathname === "/api/sessions/bootstrap" && request.method === "PUT") {
+      const body = JSON.parse(await request.clone().text()) as { workspace_id: string };
       return json({
-        id: `blank-${body.workspace_id}`,
-        workspace_id: body.workspace_id,
-        title: body.title ?? "新对话",
-        workflow_id: body.workflow_id ?? "blank",
-        message_count: 0,
-        messages: [],
-        created_at: "",
-        updated_at: "",
+        session: {
+          id: `blank-${body.workspace_id}`,
+          workspace_id: body.workspace_id,
+          title: "新对话",
+          workflow_id: "blank",
+          message_count: 0,
+          active_turn: null,
+          messages: { items: [], next_cursor: null },
+          created_at: "",
+          updated_at: "",
+        },
+        created: true,
       });
     }
     if (url.pathname.includes("/cards")) return json([]);
@@ -175,24 +178,30 @@ describe("WorkspacePage", () => {
           ],
         });
       if (url.pathname === "/api/sessions")
-        return json([
-          {
-            id: "session",
-            workspace_id: "1",
-            title: "Session one",
-            workflow_id: "blank",
-            message_count: 0,
-            created_at: "",
-            updated_at: "",
-          },
-        ]);
+        return json({
+          items: [
+            {
+              id: "session",
+              workspace_id: "1",
+              title: "Session one",
+              workflow_id: "blank",
+              message_count: 0,
+              active_turn: null,
+              created_at: "",
+              updated_at: "",
+            },
+          ],
+          next_cursor: null,
+        });
       if (url.pathname === "/api/sessions/session")
         return json({
           id: "session",
           workspace_id: "1",
           title: "Session one",
           workflow_id: "blank",
-          messages: [],
+          message_count: 0,
+          active_turn: null,
+          messages: { items: [], next_cursor: null },
           created_at: "",
           updated_at: "",
         });
@@ -551,22 +560,23 @@ describe("WorkspacePage", () => {
       if (url.pathname === "/api/workspaces") return json(bootstrap);
       if (url.pathname === "/api/documents")
         return json({ knowledgeBases: [{ id: "kb-1", name: "KB 1" }], files: [] });
-      if (url.pathname === "/api/sessions" && request.method === "GET") return json([]);
-      if (url.pathname === "/api/sessions" && request.method === "POST") {
-        const body = JSON.parse(await request.clone().text()) as {
-          workspace_id: string;
-          title?: string;
-          workflow_id?: string;
-        };
+      if (url.pathname === "/api/sessions" && request.method === "GET")
+        return json({ items: [], next_cursor: null });
+      if (url.pathname === "/api/sessions/bootstrap" && request.method === "PUT") {
+        const body = JSON.parse(await request.clone().text()) as { workspace_id: string };
         return json({
-          id: "blank-1",
-          workspace_id: body.workspace_id,
-          title: body.title ?? "新对话",
-          workflow_id: body.workflow_id ?? "blank",
-          message_count: 0,
-          messages: [],
-          created_at: "",
-          updated_at: "",
+          session: {
+            id: "blank-1",
+            workspace_id: body.workspace_id,
+            title: "新对话",
+            workflow_id: "blank",
+            message_count: 0,
+            active_turn: null,
+            messages: { items: [], next_cursor: null },
+            created_at: "",
+            updated_at: "",
+          },
+          created: true,
         });
       }
       if (url.pathname === "/api/knowledge-bases/kb-1/documents") {
@@ -669,57 +679,62 @@ describe("WorkspacePage", () => {
       if (url.pathname === "/api/workspaces") return json(bootstrap);
       if (url.pathname === "/api/documents") return json(catalog("1"));
       if (url.pathname === "/api/sessions")
-        return json([
-          {
-            id: "session",
-            workspace_id: "1",
-            title: "Citation",
-            workflow_id: "blank",
-            message_count: 1,
-            created_at: "",
-            updated_at: "",
-          },
-        ]);
+        return json({
+          items: [
+            {
+              id: "session",
+              workspace_id: "1",
+              title: "Citation",
+              workflow_id: "blank",
+              message_count: 1,
+              active_turn: null,
+              created_at: "",
+              updated_at: "",
+            },
+          ],
+          next_cursor: null,
+        });
       if (url.pathname === "/api/sessions/session")
         return json({
           id: "session",
           workspace_id: "1",
           title: "Citation",
           workflow_id: "blank",
-          messages: [
-            {
-              id: "assistant-message",
-              role: "assistant",
-              parts: [
-                {
-                  type: "claim",
-                  text: "Exact claim.",
-                  reference_ids: ["reference"],
-                },
-                {
-                  type: "claim",
-                  text: "Later claim.",
-                  reference_ids: ["later-reference"],
-                },
-              ],
-              references: [
-                {
-                  id: "reference",
-                  ordinal: 1,
-                  document_id: "doc-1",
-                  section_id: "section-1",
-                  evidence: { start: 0, end: 15, text: "Exact evidence." },
-                },
-                {
-                  id: "later-reference",
-                  ordinal: 2,
-                  document_id: "doc-1",
-                  section_id: "section-2",
-                  evidence: { start: 0, end: 15, text: "Later evidence." },
-                },
-              ],
-            },
-          ],
+          message_count: 1,
+          active_turn: null,
+          messages: {
+            items: [
+              {
+                id: "assistant-message",
+                sequence: 1,
+                role: "assistant",
+                parts: [
+                  { type: "claim", text: "Exact claim.", reference_ids: ["reference"] },
+                  { type: "claim", text: "Later claim.", reference_ids: ["later-reference"] },
+                ],
+                references: [
+                  {
+                    id: "reference",
+                    ordinal: 1,
+                    document_id: "doc-1",
+                    section_id: "section-1",
+                    evidence: { start: 0, end: 15, text: "Exact evidence." },
+                  },
+                  {
+                    id: "later-reference",
+                    ordinal: 2,
+                    document_id: "doc-1",
+                    section_id: "section-2",
+                    evidence: { start: 0, end: 15, text: "Later evidence." },
+                  },
+                ],
+                created_at: "",
+                turn_id: null,
+                turn_status: null,
+              },
+            ],
+            next_cursor: null,
+          },
           created_at: "",
           updated_at: "",
         });
@@ -818,56 +833,65 @@ describe("WorkspacePage", () => {
       if (url.pathname === "/api/workspaces") return json(bootstrap);
       if (url.pathname === "/api/documents") return json(catalog("1"));
       if (url.pathname === "/api/sessions")
-        return json([
-          {
-            id: "session",
-            workspace_id: "1",
-            title: "Merged citation",
-            workflow_id: "blank",
-            message_count: 1,
-            created_at: "",
-            updated_at: "",
-          },
-        ]);
+        return json({
+          items: [
+            {
+              id: "session",
+              workspace_id: "1",
+              title: "Merged citation",
+              workflow_id: "blank",
+              message_count: 1,
+              active_turn: null,
+              created_at: "",
+              updated_at: "",
+            },
+          ],
+          next_cursor: null,
+        });
       if (url.pathname === "/api/sessions/session")
         return json({
           id: "session",
           workspace_id: "1",
           title: "Merged citation",
           workflow_id: "blank",
-          messages: [
-            {
-              id: "assistant-message",
-              role: "assistant",
-              parts: [
-                {
-                  type: "claim",
-                  text: "Merged claim.",
-                  reference_ids: ["second", "first"],
-                },
-              ],
-              references: [
-                {
-                  id: "first",
-                  ordinal: 9,
-                  document_id: "doc-1",
-                  section_id: "section-1",
-                  evidence: { start: 0, end: first.length, text: first },
-                },
-                {
-                  id: "second",
-                  ordinal: 9,
-                  document_id: "doc-1",
-                  section_id: "section-1",
-                  evidence: {
-                    start: secondStart,
-                    end: secondStart + second.length,
-                    text: second,
+          message_count: 1,
+          active_turn: null,
+          messages: {
+            items: [
+              {
+                id: "assistant-message",
+                sequence: 1,
+                role: "assistant",
+                parts: [
+                  { type: "claim", text: "Merged claim.", reference_ids: ["second", "first"] },
+                ],
+                references: [
+                  {
+                    id: "first",
+                    ordinal: 9,
+                    document_id: "doc-1",
+                    section_id: "section-1",
+                    evidence: { start: 0, end: first.length, text: first },
                   },
-                },
-              ],
-            },
-          ],
+                  {
+                    id: "second",
+                    ordinal: 9,
+                    document_id: "doc-1",
+                    section_id: "section-1",
+                    evidence: {
+                      start: secondStart,
+                      end: secondStart + second.length,
+                      text: second,
+                    },
+                  },
+                ],
+                created_at: "",
+                turn_id: null,
+                turn_status: null,
+              },
+            ],
+            next_cursor: null,
+          },
           created_at: "",
           updated_at: "",
         });
@@ -916,17 +940,21 @@ describe("WorkspacePage", () => {
       if (url.pathname === "/api/workspaces") return json(bootstrap);
       if (url.pathname === "/api/documents") return json(catalog("1"));
       if (url.pathname === "/api/sessions")
-        return json([
-          {
-            id: "session",
-            workspace_id: "1",
-            title: "Original title",
-            workflow_id: "blank",
-            message_count: 0,
-            created_at: "",
-            updated_at: "",
-          },
-        ]);
+        return json({
+          items: [
+            {
+              id: "session",
+              workspace_id: "1",
+              title: "Original title",
+              workflow_id: "blank",
+              message_count: 0,
+              active_turn: null,
+              created_at: "",
+              updated_at: "",
+            },
+          ],
+          next_cursor: null,
+        });
       if (url.pathname === "/api/sessions/session/messages") {
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
@@ -934,9 +962,9 @@ describe("WorkspacePage", () => {
             controller.enqueue(
               new TextEncoder().encode(
                 [
-                  'event: start\ndata: {"message_id":"user-message"}\n\n',
-                  'event: title\ndata: {"title":"Generated title"}\n\n',
-                  'event: delta\ndata: {"text":"**partial**"}\n\n',
+                  'event: start\ndata: {"turn_id":"00000000-0000-4000-8000-000000000001","message_id":"00000000-0000-4000-8000-000000000002"}\n\n',
+                  'event: title\ndata: {"turn_id":"00000000-0000-4000-8000-000000000001","title":"Generated title"}\n\n',
+                  'event: delta\ndata: {"turn_id":"00000000-0000-4000-8000-000000000001","text":"**partial**"}\n\n',
                 ].join(""),
               ),
             );
@@ -950,7 +978,9 @@ describe("WorkspacePage", () => {
           workspace_id: "1",
           title: "Original title",
           workflow_id: "blank",
-          messages: [],
+          message_count: 0,
+          active_turn: null,
+          messages: { items: [], next_cursor: null },
           created_at: "",
           updated_at: "",
         });
@@ -1007,7 +1037,7 @@ describe("WorkspacePage", () => {
     });
     streamController?.enqueue(
       new TextEncoder().encode(
-        'event: complete\ndata: {"id":"assistant-message","role":"assistant","parts":[{"type":"text","text":"Terminal answer"}],"references":[]}\n\n',
+        'event: complete\ndata: {"turn_id":"00000000-0000-4000-8000-000000000001","id":"00000000-0000-4000-8000-000000000003","role":"assistant","parts":[{"type":"text","text":"Terminal answer"}],"references":[]}\n\n',
       ),
     );
     streamController?.close();

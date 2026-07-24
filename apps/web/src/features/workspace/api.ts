@@ -1,8 +1,11 @@
 import { isHTTPError } from "ky";
 import { api, apiUrl } from "@/lib/http";
 import type {
+  ApiEnvelope,
+  ApiError,
   ChatRequest,
   CreateKnowledgeBaseRequest,
+  CursorPage,
   DocumentResponse,
   KnowledgeBaseDetail,
   KnowledgeCatalog,
@@ -32,13 +35,15 @@ export type {
 } from "@/shared/contracts";
 
 export function fetchWorkspaceBootstrap(): Promise<WorkspaceBootstrap> {
-  return api.get("api/workspaces").json<WorkspaceBootstrap>();
+  return apiData(api.get("api/workspaces").json<ApiEnvelope<WorkspaceBootstrap>>());
 }
 
 export function switchWorkspace(workspaceId: string): Promise<WorkspaceRecord> {
-  return api
-    .post("api/workspaces/switch", { json: { workspace_id: Number(workspaceId) } })
-    .json<WorkspaceRecord>();
+  return apiData(
+    api
+      .post("api/workspaces/switch", { json: { workspace_id: Number(workspaceId) } })
+      .json<ApiEnvelope<WorkspaceRecord>>(),
+  );
 }
 
 const workspaceQuery = (workspaceId: string): string =>
@@ -62,10 +67,13 @@ async function workspaceRequest<T>(request: Promise<T>): Promise<T> {
     const body = (await error.response
       .clone()
       .json()
-      .catch(() => undefined)) as { error?: string } | undefined;
-    throw new WorkspaceRequestError(error.response.status, body?.error || error.message);
+      .catch(() => undefined)) as ApiError | undefined;
+    throw new WorkspaceRequestError(error.response.status, body?.error.message || error.message);
   }
 }
+
+const apiData = async <T>(request: Promise<ApiEnvelope<T>>): Promise<T> =>
+  (await workspaceRequest(request)).data;
 
 export function uploadKnowledgeFile(
   workspaceId: string,
@@ -75,13 +83,13 @@ export function uploadKnowledgeFile(
 ): Promise<KnowledgeFileStatus> {
   const body = new FormData();
   body.append("file", file);
-  return workspaceRequest(
+  return apiData(
     api
       .post(
         `api/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents?${workspaceQuery(workspaceId)}`,
         { body, signal, timeout: false },
       )
-      .json<KnowledgeFileStatus>(),
+      .json<ApiEnvelope<KnowledgeFileStatus>>(),
   );
 }
 
@@ -91,13 +99,13 @@ export function getKnowledgeFileStatus(
   knowledgeId: string,
   signal?: AbortSignal,
 ): Promise<KnowledgeFileStatus> {
-  return workspaceRequest(
+  return apiData(
     api
       .get(
         `api/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents/${encodeURIComponent(knowledgeId)}/status?${workspaceQuery(workspaceId)}`,
         { signal },
       )
-      .json<KnowledgeFileStatus>(),
+      .json<ApiEnvelope<KnowledgeFileStatus>>(),
   );
 }
 
@@ -114,7 +122,9 @@ export function deleteKnowledgeFile(
 }
 
 export function listDocuments(workspaceId: string): Promise<KnowledgeCatalog> {
-  return api.get(`api/documents?${workspaceQuery(workspaceId)}`).json<KnowledgeCatalog>();
+  return apiData(
+    api.get(`api/documents?${workspaceQuery(workspaceId)}`).json<ApiEnvelope<KnowledgeCatalog>>(),
+  );
 }
 
 export function listKnowledgeBases(workspaceId: string): Promise<KnowledgeBaseDetail[]> {
@@ -169,54 +179,78 @@ export function toggleKnowledgeBasePin(
 }
 
 export function fetchDocument(workspaceId: string, documentId: string): Promise<DocumentResponse> {
-  return api
-    .get(`api/documents/${encodeURIComponent(documentId)}?${workspaceQuery(workspaceId)}`)
-    .json<DocumentResponse>();
+  return apiData(
+    api
+      .get(`api/documents/${encodeURIComponent(documentId)}?${workspaceQuery(workspaceId)}`)
+      .json<ApiEnvelope<DocumentResponse>>(),
+  );
 }
 
-export function listSessions(workspaceId: string): Promise<SessionSummary[]> {
-  return api.get(`api/sessions?${workspaceQuery(workspaceId)}`).json<SessionSummary[]>();
+export function listSessions(
+  workspaceId: string,
+  cursor?: string,
+): Promise<CursorPage<SessionSummary>> {
+  const search = new URLSearchParams({ workspace_id: workspaceId, limit: "30" });
+  if (cursor) search.set("cursor", cursor);
+  return apiData(api.get(`api/sessions?${search}`).json<ApiEnvelope<CursorPage<SessionSummary>>>());
+}
+export function bootstrapSession(workspaceId: string): Promise<SessionDetail> {
+  return apiData(
+    api
+      .put("api/sessions/bootstrap", { json: { workspace_id: workspaceId } })
+      .json<ApiEnvelope<{ session: SessionDetail; created: boolean }>>(),
+  ).then(({ session }) => session);
 }
 export function createSession(request: {
   workspace_id: string;
   title?: string;
   workflow_id?: SessionSummary["workflow_id"];
 }): Promise<SessionDetail> {
-  return api.post("api/sessions", { json: request }).json<SessionDetail>();
+  return apiData(api.post("api/sessions", { json: request }).json<ApiEnvelope<SessionDetail>>());
 }
 export function forkSession(sessionId: string): Promise<SessionDetail> {
-  return api.post(`api/sessions/${sessionId}/fork`).json<SessionDetail>();
+  return apiData(api.post(`api/sessions/${sessionId}/fork`).json<ApiEnvelope<SessionDetail>>());
 }
 export function listCards(workspaceId: string): Promise<WorkspaceCard[]> {
-  return api.get(`api/workspaces/${workspaceId}/cards`).json<WorkspaceCard[]>();
+  return apiData(
+    api.get(`api/workspaces/${workspaceId}/cards`).json<ApiEnvelope<WorkspaceCard[]>>(),
+  );
 }
 export function createCard(workspaceId: string, content: string): Promise<WorkspaceCard> {
-  return api
-    .post(`api/workspaces/${workspaceId}/cards`, { json: { content } })
-    .json<WorkspaceCard>();
+  return apiData(
+    api
+      .post(`api/workspaces/${workspaceId}/cards`, { json: { content } })
+      .json<ApiEnvelope<WorkspaceCard>>(),
+  );
 }
 export function reorderCards(workspaceId: string, cardIds: string[]): Promise<WorkspaceCard[]> {
-  return api
-    .put(`api/workspaces/${workspaceId}/cards/order`, { json: { card_ids: cardIds } })
-    .json<WorkspaceCard[]>();
+  return apiData(
+    api
+      .put(`api/workspaces/${workspaceId}/cards/order`, { json: { card_ids: cardIds } })
+      .json<ApiEnvelope<WorkspaceCard[]>>(),
+  );
 }
 
 export function fetchSession(sessionId: string): Promise<SessionDetail> {
-  return api.get(`api/sessions/${sessionId}`).json<SessionDetail>();
+  const search = new URLSearchParams({ message_limit: "50" });
+  return apiData(api.get(`api/sessions/${sessionId}?${search}`).json<ApiEnvelope<SessionDetail>>());
 }
 
 export function renameSession(sessionId: string, title: string): Promise<SessionSummary> {
-  return api.patch(`api/sessions/${sessionId}`, { json: { title } }).json<SessionSummary>();
+  return apiData(
+    api.patch(`api/sessions/${sessionId}`, { json: { title } }).json<ApiEnvelope<SessionSummary>>(),
+  );
 }
 
 export function deleteSession(sessionId: string): Promise<void> {
-  return api.delete(`api/sessions/${sessionId}`).then(() => undefined);
+  return workspaceRequest(api.delete(`api/sessions/${sessionId}`)).then(() => undefined);
 }
 
 export async function streamChat(
   sessionId: string,
   request: ChatRequest,
   handlers: StreamHandlers,
+  idempotencyKey: string,
   signal?: AbortSignal,
 ): Promise<void> {
   const response = await fetch(apiUrl(`api/sessions/${sessionId}/messages`), {
@@ -225,19 +259,18 @@ export async function streamChat(
     headers: {
       Accept: "text/event-stream",
       "Content-Type": "application/json",
-      "Idempotency-Key": crypto.randomUUID(),
+      "Idempotency-Key": idempotencyKey,
     },
     body: JSON.stringify(request),
   });
   if (!response.ok) {
     let message = response.statusText;
     try {
-      const body = (await response.json()) as { error?: { message?: string } };
-      message = body.error?.message ?? message;
+      message = ((await response.json()) as ApiError).error.message || message;
     } catch {
       /* Non-JSON error bodies retain status text. */
     }
-    throw new Error(message);
+    throw new WorkspaceRequestError(response.status, message);
   }
   if (!response.body) throw new Error("Streaming response has no body");
 

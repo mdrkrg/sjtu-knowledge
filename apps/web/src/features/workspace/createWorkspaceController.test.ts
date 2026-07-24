@@ -52,14 +52,26 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
     switchWorkspace: async (id) => record(id),
     listDocuments: async (id) => catalog(id),
     fetchDocument: async (_workspace, id) => ({ id, name: id, sections: [] }),
-    listSessions: async () => [],
+    listSessions: async () => ({ items: [], next_cursor: null }),
+    bootstrapSession: async (workspaceId) => ({
+      id: `created-${workspaceId}`,
+      workspace_id: workspaceId,
+      title: "新对话",
+      workflow_id: "blank",
+      message_count: 0,
+      active_turn: null,
+      messages: { items: [], next_cursor: null },
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    }),
     createSession: async (request) => ({
       id: `created-${request.workspace_id}`,
       workspace_id: request.workspace_id,
       title: request.title ?? "新对话",
       workflow_id: request.workflow_id ?? "blank",
       message_count: 0,
-      messages: [],
+      active_turn: null,
+      messages: { items: [], next_cursor: null },
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
     }),
@@ -105,7 +117,8 @@ const sessionDetail = (messages: import("@/shared/contracts").ChatMessage[] = []
   title: "Original title",
   workflow_id: "blank" as const,
   message_count: messages.length,
-  messages,
+  active_turn: null,
+  messages: { items: messages, next_cursor: null },
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 });
@@ -113,17 +126,21 @@ async function loadedController(overrides: Partial<WorkspaceApiClient> = {}) {
   const controller = createWorkspaceController(
     undefined,
     client({
-      listSessions: async () => [
-        {
-          id: "session",
-          workspace_id: "A",
-          title: "Original title",
-          workflow_id: "blank",
-          message_count: 0,
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-        },
-      ],
+      listSessions: async () => ({
+        items: [
+          {
+            id: "session",
+            workspace_id: "A",
+            title: "Original title",
+            workflow_id: "blank",
+            message_count: 0,
+            active_turn: null,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+        next_cursor: null,
+      }),
       fetchSession: async () => sessionDetail(),
       ...overrides,
     }),
@@ -236,7 +253,7 @@ describe("workspace controller", () => {
           pending.set(id, loaders);
           return promise;
         },
-        listSessions: async () => [],
+        listSessions: async () => ({ items: [], next_cursor: null }),
         listCards: async () => [],
       }),
     );
@@ -278,15 +295,16 @@ describe("workspace controller", () => {
     const controller = createWorkspaceController(
       undefined,
       client({
-        createSession: async (request) => {
-          requests.push(request);
+        bootstrapSession: async (workspaceId) => {
+          requests.push({ workspace_id: workspaceId, title: "新对话", workflow_id: "blank" });
           return {
             id: "blank-10001",
-            workspace_id: "10001",
+            workspace_id: workspaceId,
             title: "新对话",
             workflow_id: "blank",
             message_count: 0,
-            messages: [],
+            active_turn: null,
+            messages: { items: [], next_cursor: null },
             created_at: "2026-01-01T00:00:00Z",
             updated_at: "2026-01-01T00:00:00Z",
           };
@@ -320,8 +338,8 @@ describe("workspace controller", () => {
     });
   });
 
-  it("does not create a session when a read-only workspace has none", async () => {
-    let createCalls = 0;
+  it("bootstraps a personal session for a viewer with workspace membership", async () => {
+    let bootstrapCalls = 0;
     const controller = createWorkspaceController(
       undefined,
       client({
@@ -339,19 +357,24 @@ describe("workspace controller", () => {
           tenantRequired: false,
           canCreateWorkspace: false,
         }),
-        createSession: async () => {
-          createCalls += 1;
-          throw new Error("should not create");
+        bootstrapSession: async (workspaceId) => {
+          bootstrapCalls += 1;
+          return {
+            ...sessionDetail(),
+            id: "viewer-session",
+            workspace_id: workspaceId,
+            title: "新对话",
+          };
         },
       }),
     );
     await controller.initializeSessions();
-    expect(createCalls).toBe(0);
+    expect(bootstrapCalls).toBe(1);
     expect(controller.activeWorkspace()).toMatchObject({
-      sessions: [],
-      activeSessionId: null,
+      activeSessionId: "viewer-session",
       sessionStatus: "idle",
     });
+    expect(controller.canUseSessions()).toBe(true);
   });
 
   it("keeps files available when session loading fails", async () => {
@@ -399,7 +422,8 @@ describe("workspace controller", () => {
         title: "Quiz 生成",
         workflow_id: "quiz",
         message_count: 0,
-        messages: [],
+        active_turn: null,
+        messages: { items: [], next_cursor: null },
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
       }),
@@ -420,7 +444,8 @@ describe("workspace controller", () => {
         title: "Quiz 生成",
         workflow_id: "quiz",
         message_count: 0,
-        messages: [],
+        active_turn: null,
+        messages: { items: [], next_cursor: null },
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
       }),
@@ -478,11 +503,11 @@ describe("workspace controller", () => {
     });
     await expect(controller.sendMessage()).resolves.toBe(false);
 
-    handlers?.start({ message_id: "user-message" });
-    handlers?.title({ title: "Generated title" });
-    handlers?.delta({ text: "Par" });
-    handlers?.delta({ text: "ti" });
-    handlers?.delta({ text: "al" });
+    handlers?.start({ turn_id: "turn", message_id: "user-message" });
+    handlers?.title({ turn_id: "turn", title: "Generated title" });
+    handlers?.delta({ turn_id: "turn", text: "Par" });
+    handlers?.delta({ turn_id: "turn", text: "ti" });
+    handlers?.delta({ turn_id: "turn", text: "al" });
     expect(requestFrame).toHaveBeenCalledTimes(1);
     expect(controller.activeSession()?.messages).toContainEqual({
       id: "streaming-session-1",
@@ -500,6 +525,7 @@ describe("workspace controller", () => {
     handlers?.delta({ text: " discarded" });
     expect(requestFrame).toHaveBeenCalledTimes(2);
     handlers?.complete({
+      turn_id: "turn",
       id: "assistant-message",
       role: "assistant",
       parts: [
@@ -662,8 +688,13 @@ describe("workspace controller", () => {
   it("keeps an accepted user message after a terminal stream error", async () => {
     const controller = await loadedController({
       streamChat: async (_sessionId, _request, handlers) => {
-        handlers.start({ message_id: "user-message" });
-        handlers.error({ code: "provider_error", detail: "Provider failed" });
+        handlers.start({ turn_id: "turn", message_id: "user-message" });
+        handlers.error({
+          turn_id: "turn",
+          code: "provider_error",
+          message: "Provider failed",
+          retryable: false,
+        });
       },
     });
 

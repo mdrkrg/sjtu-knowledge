@@ -13,22 +13,29 @@ describe("workspace API", () => {
   it("fetches a document through the shared Ky client", async () => {
     const fetchMock = vi.fn(
       async () =>
-        new Response(JSON.stringify({ id: "zookeeper", name: "ZooKeeper", sections: [] }), {
-          headers: { "Content-Type": "application/json" },
-        }),
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { id: "zookeeper", name: "ZooKeeper", sections: [] },
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        ),
     );
     vi.stubGlobal("fetch", fetchMock);
     await expect(fetchDocument("1", "zookeeper")).resolves.toMatchObject({ id: "zookeeper" });
   });
 
   it("lists sessions through the encoded workspace query helper", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify([])));
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ success: true, data: { items: [], next_cursor: null } })),
+    );
     vi.stubGlobal("fetch", fetchMock);
     await listSessions("10001");
     const request = (fetchMock.mock.calls as unknown as [Request][])[0]?.[0];
     expect(request).toBeInstanceOf(Request);
     if (!request) throw new Error("Expected a session request");
-    expect(request.url).toContain("/api/sessions?workspace_id=10001");
+    expect(request.url).toContain("/api/sessions?workspace_id=10001&limit=30");
   });
 
   it("parses split SSE blocks from the message endpoint", async () => {
@@ -59,6 +66,7 @@ describe("workspace API", () => {
         complete: () => events.push("complete"),
         error: () => events.push("error"),
       },
+      "9f7a8ca2-6ca4-4c40-8b58-18f18e0bc9ed",
     );
     expect(events).toEqual(["start", "ZooKeeper 协调机制", "Hi", "complete"]);
   });
@@ -122,6 +130,7 @@ describe("workspace API", () => {
           complete: () => undefined,
           error: () => undefined,
         },
+        "9f7a8ca2-6ca4-4c40-8b58-18f18e0bc9ed",
       ),
     ).rejects.toThrow("聊天流在完成前中断。");
   });
@@ -152,12 +161,15 @@ describe("workspace API", () => {
         complete: () => events.push("complete"),
         error: () => events.push("error"),
       },
+      "9f7a8ca2-6ca4-4c40-8b58-18f18e0bc9ed",
     );
     expect(events).toEqual(["complete"]);
   });
 
   it("uploads an original File as multipart without the default timeout", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "doc" })));
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ success: true, data: { id: "doc" } })),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const file = new File(["hello"], "notes.txt", { type: "text/plain" });
     await uploadKnowledgeFile("10001", "kb/a", file);
@@ -168,7 +180,9 @@ describe("workspace API", () => {
   });
 
   it("checks an encoded knowledge status route", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "doc" })));
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ success: true, data: { id: "doc" } })),
+    );
     vi.stubGlobal("fetch", fetchMock);
     await getKnowledgeFileStatus("10001", "kb/a", "doc/a");
     const request = (fetchMock.mock.calls as unknown as [Request][])[0]?.[0];

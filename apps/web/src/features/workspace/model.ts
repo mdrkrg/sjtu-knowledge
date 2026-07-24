@@ -49,7 +49,10 @@ export interface Session {
   workspaceId: WorkspaceId;
   title: string;
   workflowId: WorkflowId;
+  messageCount: number;
   messages: ChatMessage[];
+  messagesLoaded: boolean;
+  activeTurn: { id: string; status: "pending" | "streaming" } | null;
   draft: string;
   responseStatus: "idle" | "responding";
   responseError: string | null;
@@ -126,6 +129,7 @@ export interface Workspace {
   knowledgeBaseMutationId: string | null;
   knowledgeBaseError: string | null;
   sessions: Session[];
+  nextSessionCursor: string | null;
   activeSessionId: SessionId | null;
   sessionStatus: "loading" | "idle" | "error";
   sessionError: string | null;

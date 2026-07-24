@@ -544,7 +544,7 @@ export function LibraryPanel(props: Props) {
                 <h3 class="font-medium">当前工作区会话</h3>
                 <p class="text-xs text-slate-500">选择或管理已有会话</p>
               </div>
-              <Show when={props.controller.canWriteWorkspace()}>
+              <Show when={props.controller.canUseSessions()}>
                 <Menu.Root>
                   <Menu.Trigger
                     class="workspace-new-session-button"
@@ -616,10 +616,10 @@ export function LibraryPanel(props: Props) {
                   >
                     <strong>{item.title}</strong>
                     <span>
-                      {item.messages.length} 条消息 · {item.workflowId}
+                      {item.messageCount} 条消息 · {item.workflowId}
                     </span>
                   </button>
-                  <Show when={props.controller.canWriteWorkspace()}>
+                  <Show when={props.controller.canUseSessions()}>
                     <Menu.Root>
                       <Menu.Trigger
                         class="workspace-session-card-menu"
@@ -633,6 +633,7 @@ export function LibraryPanel(props: Props) {
                             value="fork"
                             disabled={
                               workspace()?.sessionStatus === "loading" ||
+                              Boolean(item.activeTurn) ||
                               item.responseStatus === "responding"
                             }
                             onSelect={() => void props.controller.forkSession(item.id)}

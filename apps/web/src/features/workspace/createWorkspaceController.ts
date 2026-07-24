@@ -2,6 +2,7 @@ import { createMemo } from "solid-js";
 import { createStore } from "solid-js/store";
 import type {
   CreateKnowledgeBaseRequest,
+  CursorPage,
   KnowledgeBaseDetail,
   KnowledgeCatalog,
   KnowledgeFileStatus,
@@ -10,6 +11,7 @@ import type {
   WorkspaceRecord,
 } from "@/shared/contracts";
 import type {
+  ChatResponse,
   DocumentResponse,
   SessionDetail,
   SessionSummary,
@@ -38,7 +40,8 @@ export interface WorkspaceApiClient {
   switchWorkspace(workspaceId: string): Promise<WorkspaceRecord>;
   fetchDocument(workspaceId: string, documentId: string): Promise<DocumentResponse>;
   listDocuments(workspaceId: string): Promise<KnowledgeCatalog>;
-  listSessions(workspaceId: string): Promise<SessionSummary[]>;
+  listSessions(workspaceId: string, cursor?: string): Promise<CursorPage<SessionSummary>>;
+  bootstrapSession(workspaceId: string): Promise<SessionDetail>;
   createSession(request: {
     workspace_id: string;
     title?: string;
@@ -55,6 +58,7 @@ export interface WorkspaceApiClient {
     sessionId: string,
     request: { message: string; knowledge_ids: string[] },
     handlers: StreamHandlers,
+    idempotencyKey: string,
     signal?: AbortSignal,
   ): Promise<void>;
   uploadKnowledgeFile(
@@ -121,6 +125,7 @@ export interface WorkspaceController {
   deleteKnowledgeFile(id: FileId): Promise<boolean>;
   syncWorkspace(): boolean;
   canManageWorkspace(): boolean;
+  canUseSessions(): boolean;
   canWriteWorkspace(): boolean;
   dispose(): void;
   createKnowledgeBase(input: CreateKnowledgeBaseRequest): Promise<boolean>;
@@ -141,6 +146,7 @@ const emptyWorkspace = (record: WorkspaceRecord): Workspace => ({
   fileStatus: "loading",
   fileError: null,
   sessions: [],
+  nextSessionCursor: null,
   activeSessionId: null,
   sessionStatus: "loading",
   sessionError: null,
@@ -174,6 +180,11 @@ export function createWorkspaceController(
   const [state, setState] = createStore(seed);
   const requests = new Map<string, Promise<boolean>>();
   let streamingMessageSequence = 0;
+  let sessionSelectionGeneration = 0;
+  const streamResources = new Map<
+    string,
+    { workspaceId: string; generation: number; controller: AbortController }
+  >();
   let workspaceLoadGeneration = 0;
   const fileRefreshes = new Map<string, { generation: number; promise: Promise<boolean> }>();
   const index = (id: string) => state.workspaces.findIndex((workspace) => workspace.id === id);
@@ -204,6 +215,13 @@ export function createWorkspaceController(
     clearTimeout(resource.timer);
     resource.pollController = undefined;
     uploadResources.delete(localId);
+  };
+  const cancelWorkspaceStreams = (workspaceId: string) => {
+    for (const [sessionId, resource] of streamResources)
+      if (resource.workspaceId === workspaceId) {
+        resource.controller.abort();
+        streamResources.delete(sessionId);
+      }
   };
   const cancelWorkspaceUploads = (workspaceId: string) => {
     for (const [localId, resource] of uploadResources)
@@ -245,6 +263,7 @@ export function createWorkspaceController(
     ),
   );
   const canWrite = () => ["owner", "editor"].includes(activeWorkspace()?.role ?? "");
+  const canUseSessions = () => Boolean(activeWorkspace());
   const patchUpload = (workspaceId: string, localId: string, patch: Partial<UploadItem>) => {
     const wi = index(workspaceId);
     if (wi >= 0)
@@ -327,7 +346,10 @@ export function createWorkspaceController(
       }
     }, 2_000);
   };
-  const mapMessage = (workspaceId: string, message: SessionDetail["messages"][number]) => ({
+  const mapMessage = (
+    workspaceId: string,
+    message: SessionDetail["messages"]["items"][number] | ChatResponse,
+  ) => ({
     id: message.id,
     role: message.role,
     deliveryState: "complete" as const,
@@ -357,15 +379,23 @@ export function createWorkspaceController(
       })
       .filter((reference): reference is NonNullable<typeof reference> => Boolean(reference)),
   });
-  const mapSession = (detail: SessionDetail) => ({
-    id: detail.id,
-    workspaceId: detail.workspace_id,
-    title: detail.title,
-    workflowId: detail.workflow_id,
+  const mapSessionSummary = (summary: SessionSummary): Session => ({
+    id: summary.id,
+    workspaceId: summary.workspace_id,
+    title: summary.title,
+    workflowId: summary.workflow_id,
+    messageCount: summary.message_count,
+    messages: [],
+    messagesLoaded: false,
+    activeTurn: summary.active_turn,
     draft: "",
-    responseStatus: "idle" as const,
+    responseStatus: summary.active_turn ? "responding" : "idle",
     responseError: null,
-    messages: detail.messages.map((message) => mapMessage(detail.workspace_id, message)),
+  });
+  const mapSession = (detail: SessionDetail): Session => ({
+    ...mapSessionSummary(detail),
+    messages: detail.messages.items.map((message) => mapMessage(detail.workspace_id, message)),
+    messagesLoaded: true,
   });
   const applyCitationPoints = (workspaceId: string, sessionId: string): void => {
     const wi = index(workspaceId);
@@ -398,7 +428,7 @@ export function createWorkspaceController(
     if (isCurrentLoad(workspaceId, generation)) applyCitationPoints(workspaceId, sessionId);
   };
   const isCurrentLoad = (workspaceId: string, generation: number) =>
-    state.activeWorkspaceId === workspaceId && workspaceLoadGeneration === generation;
+    !disposed && state.activeWorkspaceId === workspaceId && workspaceLoadGeneration === generation;
   const loadWorkspaceData = async (workspaceId: string, generation: number) => {
     await loadFiles(workspaceId, generation);
     await Promise.all([loadSessions(workspaceId, generation), loadCards(workspaceId, generation)]);
@@ -520,41 +550,39 @@ export function createWorkspaceController(
     fileRefreshes.set(workspaceId, { generation, promise });
     return promise;
   };
+  const bootstrapEmptyWorkspace = async (
+    workspaceId: string,
+    generation: number,
+  ): Promise<Session | undefined> => {
+    const detail = await client.bootstrapSession(workspaceId);
+    if (!isCurrentLoad(workspaceId, generation) || detail.workspace_id !== workspaceId)
+      return undefined;
+    const session = mapSession(detail);
+    const wi = index(workspaceId);
+    setState("workspaces", wi, "sessions", [session]);
+    setState("workspaces", wi, "nextSessionCursor", null);
+    setState("workspaces", wi, "activeSessionId", session.id);
+    return session;
+  };
   const loadSessions = async (workspaceId: string, generation: number): Promise<boolean> => {
     const wi = index(workspaceId);
     if (wi < 0 || !isCurrentLoad(workspaceId, generation)) return false;
     setState("workspaces", wi, "sessionStatus", "loading");
     setState("workspaces", wi, "sessionError", null);
     try {
-      const summaries = await client.listSessions(workspaceId);
+      const page = await client.listSessions(workspaceId);
       if (!isCurrentLoad(workspaceId, generation)) return false;
-      if (
-        summaries.length === 0 &&
-        ["owner", "editor"].includes(state.workspaces[wi]?.role ?? "")
-      ) {
-        const detail = await client.createSession({
-          workspace_id: workspaceId,
-          title: labels.blank,
-          workflow_id: "blank",
-        });
-        if (!isCurrentLoad(workspaceId, generation) || detail.workspace_id !== workspaceId)
-          return false;
-        const session = mapSession(detail);
-        setState("workspaces", wi, "sessions", [session]);
-        setState("workspaces", wi, "activeSessionId", session.id);
+      const summaries = page.items.filter((item) => item.workspace_id === workspaceId);
+      if (summaries.length === 0) {
+        await bootstrapEmptyWorkspace(workspaceId, generation);
       } else {
-        const details = await Promise.all(summaries.map((item) => client.fetchSession(item.id)));
-        if (!isCurrentLoad(workspaceId, generation)) return false;
-        const sessions = details
-          .filter((item) => item.workspace_id === workspaceId)
-          .map(mapSession);
+        const sessions = summaries.map(mapSessionSummary);
         setState("workspaces", wi, "sessions", sessions);
-        setState("workspaces", wi, "activeSessionId", sessions[0]?.id ?? null);
+        setState("workspaces", wi, "nextSessionCursor", page.next_cursor);
+        const first = sessions[0];
+        setState("workspaces", wi, "activeSessionId", first?.id ?? null);
+        if (first) await controller.selectSession(first.id);
       }
-      const sessionIds = state.workspaces[wi]?.sessions.map((session) => session.id) ?? [];
-      await Promise.all(
-        sessionIds.map((sessionId) => hydrateCitationPoints(workspaceId, sessionId, generation)),
-      );
       if (!isCurrentLoad(workspaceId, generation)) return false;
       setState("workspaces", wi, "sessionStatus", "idle");
       return true;
@@ -675,13 +703,16 @@ export function createWorkspaceController(
       if (id === state.activeWorkspaceId || state.workspaceStatus === "switching" || index(id) < 0)
         return false;
       if (state.activeWorkspaceId) {
+        cancelWorkspaceStreams(state.activeWorkspaceId);
         cancelWorkspaceUploads(state.activeWorkspaceId);
+        sessionSelectionGeneration += 1;
         workspaceLoadGeneration += 1;
       }
       setState("workspaceStatus", "switching");
       setState("workspaceError", null);
       try {
         await client.switchWorkspace(id);
+        if (disposed) return false;
         setState("activeWorkspaceId", id);
         setState("previewFileId", null);
         setState("activeReference", null);
@@ -689,11 +720,13 @@ export function createWorkspaceController(
         setState("workspaces", wi, "files", []);
         setState("workspaces", wi, "knowledgeBases", []);
         setState("workspaces", wi, "sessions", []);
+        setState("workspaces", wi, "nextSessionCursor", null);
         setState("workspaces", wi, "cards", []);
         setState("workspaceStatus", "idle");
         await loadWorkspaceData(id, ++workspaceLoadGeneration);
         return true;
       } catch (error) {
+        if (disposed) return false;
         setState("workspaceStatus", "error");
         setState("workspaceError", error instanceof Error ? error.message : "切换工作区失败。");
         return false;
@@ -710,20 +743,32 @@ export function createWorkspaceController(
       if (!workspace || !session) return false;
       const workspaceId = workspace.id;
       const generation = workspaceLoadGeneration;
+      const selectionGeneration = ++sessionSelectionGeneration;
+      setState("workspaces", index(workspaceId), "activeSessionId", id);
+      if (session.messagesLoaded) return true;
       try {
         const detail = await client.fetchSession(id);
-        if (!isCurrentLoad(workspaceId, generation) || detail.workspace_id !== workspaceId)
+        if (
+          selectionGeneration !== sessionSelectionGeneration ||
+          !isCurrentLoad(workspaceId, generation) ||
+          detail.workspace_id !== workspaceId ||
+          !state.workspaces[index(workspaceId)]?.sessions.some((item) => item.id === id)
+        )
           return false;
         const mapped = mapSession(detail);
         setState("workspaces", index(workspaceId), "sessions", (items) =>
-          items.map((item) => (item.id === id ? mapped : item)),
+          items.map((item) => (item.id === id ? { ...mapped, draft: item.draft } : item)),
         );
         await hydrateCitationPoints(workspaceId, id, generation);
-        if (!isCurrentLoad(workspaceId, generation)) return false;
-        setState("workspaces", index(workspaceId), "activeSessionId", id);
-        return true;
+        return (
+          selectionGeneration === sessionSelectionGeneration &&
+          isCurrentLoad(workspaceId, generation)
+        );
       } catch (error) {
-        if (isCurrentLoad(workspaceId, generation))
+        if (
+          selectionGeneration === sessionSelectionGeneration &&
+          isCurrentLoad(workspaceId, generation)
+        )
           setState(
             "workspaces",
             index(workspaceId),
@@ -735,7 +780,7 @@ export function createWorkspaceController(
     },
     async createSession(workflowId) {
       const workspace = activeWorkspace();
-      if (!workspace || !canWrite()) return null;
+      if (!workspace || !canUseSessions()) return null;
       const workspaceId = workspace.id;
       const detail = await client.createSession({
         workspace_id: workspaceId,
@@ -774,13 +819,25 @@ export function createWorkspaceController(
       }
     },
     async deleteSession(id) {
-      const workspaceId = state.activeWorkspaceId;
-      if (!workspaceId) return false;
+      const workspace = activeWorkspace();
+      if (!workspace) return false;
+      const workspaceId = workspace.id;
+      const generation = workspaceLoadGeneration;
+      const deletedIndex = workspace.sessions.findIndex((item) => item.id === id);
+      if (deletedIndex < 0) return false;
       try {
         await client.deleteSession(id);
-        setState("workspaces", index(workspaceId), "sessions", (items) =>
-          items.filter((item) => item.id !== id),
-        );
+        if (!isCurrentLoad(workspaceId, generation)) return false;
+        streamResources.get(id)?.controller.abort();
+        streamResources.delete(id);
+        const remaining =
+          state.workspaces[index(workspaceId)]?.sessions.filter((item) => item.id !== id) ?? [];
+        setState("workspaces", index(workspaceId), "sessions", remaining);
+        if (workspace.activeSessionId === id) {
+          const adjacent = remaining[deletedIndex] ?? remaining[deletedIndex - 1];
+          if (adjacent) await controller.selectSession(adjacent.id);
+          else await bootstrapEmptyWorkspace(workspaceId, generation);
+        }
         return true;
       } catch {
         return false;
@@ -912,12 +969,12 @@ export function createWorkspaceController(
       if (
         !workspace ||
         !session ||
-        !canWrite() ||
+        !canUseSessions() ||
         !submittedText ||
-        session.responseStatus === "responding"
+        session.activeTurn ||
+        streamResources.has(session.id)
       )
         return false;
-
       const workspaceId = workspace.id;
       const sessionId = session.id;
       const knowledgeIds = [
@@ -933,9 +990,18 @@ export function createWorkspaceController(
             .map((file) => file.backendDocumentId as string),
         ),
       ];
+      const generation = workspaceLoadGeneration;
+      const abortController = new AbortController();
+      streamResources.set(sessionId, { workspaceId, generation, controller: abortController });
+      const isValidStream = () =>
+        isCurrentLoad(workspaceId, generation) &&
+        streamResources.get(sessionId)?.controller === abortController &&
+        Boolean(
+          state.workspaces[index(workspaceId)]?.sessions.some((item) => item.id === sessionId),
+        );
       const updateSession = (update: (item: Session) => Session) => {
+        if (!isValidStream()) return;
         const workspaceIndex = index(workspaceId);
-        if (workspaceIndex < 0) return;
         setState("workspaces", workspaceIndex, "sessions", (sessions) =>
           sessions.map((item) => (item.id === sessionId ? update(item) : item)),
         );
@@ -944,6 +1010,7 @@ export function createWorkspaceController(
       const requestSequence = ++streamingMessageSequence;
       const pendingUserMessageId = `pending-user-${sessionId}-${requestSequence}`;
       const streamingMessageId = `streaming-${sessionId}-${requestSequence}`;
+      let streamError: Error | undefined;
       let completed = false;
       let pendingDelta = "";
       let deltaFrame: number | undefined;
@@ -1018,10 +1085,13 @@ export function createWorkspaceController(
           sessionId,
           { message: submittedText, knowledge_ids: knowledgeIds },
           {
-            start: ({ message_id }) => {
+            start: ({ turn_id, message_id }) => {
+              if (!isValidStream()) return;
               started = true;
               updateSession((item) => ({
                 ...item,
+                activeTurn: { id: turn_id, status: "streaming" },
+                messageCount: item.messageCount + 1,
                 messages: item.messages.map((message) =>
                   message.id === pendingUserMessageId
                     ? { ...message, id: message_id, deliveryState: "complete" as const }
@@ -1035,6 +1105,7 @@ export function createWorkspaceController(
               schedulePendingDelta();
             },
             complete: (response) => {
+              if (!isValidStream()) return;
               completed = true;
               cancelPendingDelta();
               updateSession((item) => {
@@ -1045,44 +1116,43 @@ export function createWorkspaceController(
                 );
                 return {
                   ...item,
+                  activeTurn: null,
+                  messageCount: hasResponse ? item.messageCount : item.messageCount + 1,
                   messages: hasResponse
                     ? messages
                     : [...messages, mapMessage(workspaceId, response)],
                 };
               });
               applyCitationPoints(workspaceId, sessionId);
-              const current = state.workspaces[index(workspaceId)]?.sessions.find(
-                (item) => item.id === sessionId,
-              );
-              const responseMessage = current?.messages.find(
-                (message) => message.id === response.id,
-              );
-              if (responseMessage)
-                for (const fileId of citationDocumentIds(responseMessage))
-                  void controller
-                    .loadDocument(fileId)
-                    .then(() => applyCitationPoints(workspaceId, sessionId));
             },
             error: ({ message }) => {
-              throw new Error(message);
+              if (isValidStream()) streamError = new Error(message || "发送消息失败。");
             },
           },
+          crypto.randomUUID(),
+          abortController.signal,
         );
+        if (streamError) throw streamError;
         if (!completed) throw new Error("聊天流在完成前中断。");
         return true;
       } catch (error) {
         cancelPendingDelta();
-        updateSession((item) => ({
-          ...item,
-          draft: !started && !item.draft ? submittedText : item.draft,
-          responseError: error instanceof Error ? error.message : "发送消息失败。",
-          messages: item.messages.filter(
-            (message) => message.id !== streamingMessageId && message.id !== pendingUserMessageId,
-          ),
-        }));
+        if (isValidStream() && !(error instanceof DOMException && error.name === "AbortError"))
+          updateSession((item) => ({
+            ...item,
+            activeTurn: null,
+            draft: !started && !item.draft ? submittedText : item.draft,
+            responseError: error instanceof Error ? error.message : "发送消息失败。",
+            messages: item.messages.filter(
+              (message) => message.id !== streamingMessageId && message.id !== pendingUserMessageId,
+            ),
+          }));
         return false;
       } finally {
-        updateSession((item) => ({ ...item, responseStatus: "idle" }));
+        if (streamResources.get(sessionId)?.controller === abortController) {
+          updateSession((item) => ({ ...item, responseStatus: "idle" }));
+          streamResources.delete(sessionId);
+        }
       }
     },
     activateReference(messageId, citation) {
@@ -1390,10 +1460,15 @@ export function createWorkspaceController(
     },
     syncWorkspace: () => false,
     canManageWorkspace: () => activeWorkspace()?.role === "owner",
+    canUseSessions,
     canWriteWorkspace: canWrite,
     dispose: () => {
+      if (disposed) return;
       disposed = true;
       workspaceLoadGeneration += 1;
+      sessionSelectionGeneration += 1;
+      for (const resource of streamResources.values()) resource.controller.abort();
+      streamResources.clear();
       for (const localId of uploadResources.keys()) cancelUpload(localId);
       requests.clear();
       fileRefreshes.clear();
