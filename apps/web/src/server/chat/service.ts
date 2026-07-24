@@ -16,8 +16,8 @@ import {
   withoutRetrieval,
 } from "./retrieval";
 
-const exactCitationPattern = /<cite\s+id="([1-9]\d*)"\s*\/>/g;
-const citationGroupPattern = /(?:[ \t]*<cite\s+id="[1-9]\d*"\s*\/>)+/g;
+const exactCitationPattern = /<cite\s+id\s*=\s*["']([1-9]\d*)["']\s*(?:\/\s*)?>/gi;
+const citationGroupPattern = /(?:[ \t]*<cite\s+id\s*=\s*["'][1-9]\d*["']\s*(?:\/\s*)?>)+/gi;
 const anyCitationTagPattern = /<\/?cite\b[^>]*>/gi;
 const isAbortError = (error: unknown, signal?: AbortSignal): boolean =>
   Boolean(signal?.aborted) || (error instanceof DOMException && error.name === "AbortError");

@@ -1079,6 +1079,32 @@ describe("server domain", () => {
     expect(parsed.parts[0]).toMatchObject({ reference_ids: [parsed.references[0]?.id] });
     expect(parsed.parts[1]).toMatchObject({ reference_ids: [parsed.references[0]?.id] });
   });
+  it("accepts citation tags with model-generated whitespace around the self-closing slash", () => {
+    const evidence = [
+      {
+        id: 12,
+        chunkId: "chunk",
+        documentId: "doc",
+        sectionId: "section",
+        text: "Evidence.",
+        start: 2,
+        end: 11,
+        score: 1,
+      },
+    ];
+
+    const parsed = new ChatService().parseAnswer(
+      'A fact.<cite id="12" /> Another fact.<cite id="12"/ > Third fact.<cite id=\'12\'></cite>',
+      evidence,
+    );
+
+    expect(parsed.references).toHaveLength(1);
+    expect(parsed.parts).toEqual([
+      { type: "claim", text: "A fact.", reference_ids: [parsed.references[0]?.id] },
+      { type: "claim", text: " Another fact.", reference_ids: [parsed.references[0]?.id] },
+      { type: "claim", text: " Third fact.", reference_ids: [parsed.references[0]?.id] },
+    ]);
+  });
   it("places citations at list item boundaries and strips raw tags", () => {
     const evidence = [
       {
