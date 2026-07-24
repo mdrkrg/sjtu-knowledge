@@ -127,9 +127,7 @@ describe("WorkspacePage", () => {
       </Router>
     ));
     await screen.findByText("alice@example.com");
-    expect(screen.getByText("系统管理员")).toBeTruthy();
-    expect(screen.getByText("可访问全部工作区")).toBeTruthy();
-    expect(screen.getByText("可创建工作区")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull();
     expect(screen.getByText("所有者")).toBeTruthy();
     expect(screen.getByText("资料")).toBeTruthy();
   });

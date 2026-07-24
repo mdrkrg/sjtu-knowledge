@@ -137,8 +137,6 @@ export interface Workspace {
   cardStatus: "idle" | "loading" | "saving" | "error";
   cardError: string | null;
   uploads: UploadItem[];
-  syncStatus: "idle" | "syncing";
-  lastSyncedLabel: string;
 }
 export interface WorkspaceState {
   user: WorkspaceUser | null;

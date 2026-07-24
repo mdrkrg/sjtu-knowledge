@@ -1,4 +1,5 @@
 import { Dialog } from "@ark-ui/solid";
+import { Library, PanelRight } from "lucide-solid";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
@@ -124,8 +125,8 @@ export function WorkspacePage() {
     />
   );
   const header = (
-    <header class="workspace-mobile-header border-b border-slate-200 p-3">
-      <div class="flex justify-between gap-2">
+    <header class="workspace-mobile-header">
+      <nav class="workspace-mobile-nav" aria-label="工作区面板">
         <Button
           variant="outline"
           size="sm"
@@ -133,6 +134,7 @@ export function WorkspacePage() {
             setLibraryOpen(true);
           }}
         >
+          <Library size={16} />
           资料与会话
         </Button>
         <Button
@@ -142,9 +144,10 @@ export function WorkspacePage() {
             setEvidenceOpen(true);
           }}
         >
+          <PanelRight size={16} />
           原文与看板
         </Button>
-      </div>
+      </nav>
     </header>
   );
   const drawer = (
@@ -177,12 +180,8 @@ export function WorkspacePage() {
         header={header}
         library={library()}
         conversation={conversation}
-        rightPanel={rightPanel()}
-        syncStatus={controller.activeWorkspace()?.syncStatus ?? "idle"}
-        syncLabel={controller.activeWorkspace()?.lastSyncedLabel ?? "未同步"}
-        onSync={() => controller.syncWorkspace()}
         user={controller.state.user}
-        canCreateWorkspace={controller.state.canCreateWorkspace}
+        rightPanel={rightPanel()}
       />
       <Show when={hydrated() && !isDesktop()}>
         {drawer("left", libraryOpen(), setLibraryOpen, "资料与会话", library())}
