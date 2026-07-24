@@ -6,27 +6,21 @@ import "./styles/global.css";
 import { MetaProvider } from "@solidjs/meta";
 import { Router, type RouteSectionProps } from "@solidjs/router";
 import { FileRoutes } from "@solidjs/start/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Suspense } from "solid-js";
 import { AppLayout } from "./components/AppLayout";
 
 export default function App() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
-  });
   return (
-    <QueryClientProvider client={queryClient}>
-      <MetaProvider>
-        <Router
-          root={(props: RouteSectionProps) => (
-            <Suspense>
-              <AppLayout {...props} />
-            </Suspense>
-          )}
-        >
-          <FileRoutes />
-        </Router>
-      </MetaProvider>
-    </QueryClientProvider>
+    <MetaProvider>
+      <Router
+        root={(props: RouteSectionProps) => (
+          <Suspense>
+            <AppLayout {...props} />
+          </Suspense>
+        )}
+      >
+        <FileRoutes />
+      </Router>
+    </MetaProvider>
   );
 }
