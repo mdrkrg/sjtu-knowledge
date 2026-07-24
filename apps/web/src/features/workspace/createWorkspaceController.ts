@@ -123,7 +123,6 @@ export interface WorkspaceController {
   retryUploadStatus(localId: string): Promise<boolean>;
   removeUpload(localId: string): boolean;
   deleteKnowledgeFile(id: FileId): Promise<boolean>;
-  syncWorkspace(): boolean;
   canManageWorkspace(): boolean;
   canUseSessions(): boolean;
   canWriteWorkspace(): boolean;
@@ -154,8 +153,6 @@ const emptyWorkspace = (record: WorkspaceRecord): Workspace => ({
   cardStatus: "idle",
   cardError: null,
   uploads: [],
-  syncStatus: "idle",
-  lastSyncedLabel: "未同步",
   knowledgeBaseMutationStatus: "idle",
   knowledgeBaseMutationId: null,
   knowledgeBaseError: null,
@@ -1458,7 +1455,6 @@ export function createWorkspaceController(
         finishKnowledgeBaseMutation(context.workspaceId, context.generation);
       }
     },
-    syncWorkspace: () => false,
     canManageWorkspace: () => activeWorkspace()?.role === "owner",
     canUseSessions,
     canWriteWorkspace: canWrite,

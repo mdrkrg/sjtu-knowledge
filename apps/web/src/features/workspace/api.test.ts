@@ -94,8 +94,13 @@ describe("workspace API", () => {
       error: () => undefined,
     };
 
-    await streamChat("session", { message: "Scoped", knowledge_ids: ["a", "b"] }, handlers);
-    await streamChat("session", { message: "Empty", knowledge_ids: [] }, handlers);
+    await streamChat(
+      "session",
+      { message: "Scoped", knowledge_ids: ["a", "b"] },
+      handlers,
+      "turn-1",
+    );
+    await streamChat("session", { message: "Empty", knowledge_ids: [] }, handlers, "turn-2");
 
     await expect(requests[0]?.clone().json()).resolves.toEqual({
       message: "Scoped",

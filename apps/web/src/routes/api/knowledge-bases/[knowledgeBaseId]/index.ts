@@ -1,3 +1,6 @@
+import { requireCsrf } from "@/server/auth/csrf";
+import { getPrincipalWorkspaceService, requirePrincipal } from "@/server/auth/principal";
+import { authErrorResponse } from "@/server/auth/session";
 import {
   errorResponse,
   parseJson,
@@ -5,15 +8,15 @@ import {
   updateKnowledgeBaseSchema,
   ValidationError,
 } from "@/server/validation";
-import { getWorkspaceService } from "@/server/weknora/client";
 
 const pathId = (value: string): string => {
   if (!value) throw new ValidationError("Invalid knowledge base ID");
   return value;
 };
 const serviceFor = async (request: Request) => {
+  const principal = await requirePrincipal(request);
   const workspaceId = parseWorkspaceId(new URL(request.url).searchParams.get("workspace_id") ?? "");
-  return getWorkspaceService(workspaceId);
+  return getPrincipalWorkspaceService(principal, workspaceId);
 };
 
 export async function GET({
@@ -27,7 +30,7 @@ export async function GET({
     const id = pathId(params.knowledgeBaseId);
     return Response.json(await (await serviceFor(request)).getKnowledgeBase(id));
   } catch (error) {
-    return errorResponse(error);
+    return authErrorResponse(error) ?? errorResponse(error);
   }
 }
 
@@ -39,11 +42,12 @@ export async function PUT({
   params: { knowledgeBaseId: string };
 }) {
   try {
+    requireCsrf(request);
     const id = pathId(params.knowledgeBaseId);
     const input = await parseJson(request, updateKnowledgeBaseSchema);
     return Response.json(await (await serviceFor(request)).updateKnowledgeBase(id, input));
   } catch (error) {
-    return errorResponse(error);
+    return authErrorResponse(error) ?? errorResponse(error);
   }
 }
 
@@ -55,10 +59,11 @@ export async function DELETE({
   params: { knowledgeBaseId: string };
 }) {
   try {
+    requireCsrf(request);
     const id = pathId(params.knowledgeBaseId);
     await (await serviceFor(request)).deleteKnowledgeBase(id);
     return new Response(null, { status: 204 });
   } catch (error) {
-    return errorResponse(error);
+    return authErrorResponse(error) ?? errorResponse(error);
   }
 }

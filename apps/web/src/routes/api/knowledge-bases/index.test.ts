@@ -1,14 +1,27 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const listKnowledgeBases = vi.fn();
-const createKnowledgeBase = vi.fn();
-vi.mock("@/server/weknora/client", () => ({
-  getWorkspaceService: vi.fn(async () => ({ listKnowledgeBases, createKnowledgeBase })),
+const fixture = vi.hoisted(() => ({
+  listKnowledgeBases: vi.fn(),
+  createKnowledgeBase: vi.fn(),
+  requirePrincipal: vi.fn(async () => ({ userId: "user-1" })),
+  getWorkspaceService: vi.fn(),
 }));
+fixture.getWorkspaceService.mockImplementation(async () => ({
+  listKnowledgeBases: fixture.listKnowledgeBases,
+  createKnowledgeBase: fixture.createKnowledgeBase,
+}));
+vi.mock("@/server/auth/csrf", () => ({ requireCsrf: vi.fn() }));
+vi.mock("@/server/auth/principal", () => ({
+  requirePrincipal: fixture.requirePrincipal,
+  getPrincipalWorkspaceService: fixture.getWorkspaceService,
+}));
+vi.mock("@/server/auth/session", () => ({ authErrorResponse: () => undefined }));
 
 import { GET, POST } from "./index";
 
 afterEach(() => vi.clearAllMocks());
+
+const { listKnowledgeBases, createKnowledgeBase } = fixture;
 
 describe("knowledge base collection routes", () => {
   it("lists a validated workspace catalog", async () => {

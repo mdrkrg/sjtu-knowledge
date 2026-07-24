@@ -1,11 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const toggleKnowledgeBasePin = vi.fn();
-vi.mock("@/server/weknora/client", () => ({
-  getWorkspaceService: vi.fn(async () => ({ toggleKnowledgeBasePin })),
+const fixture = vi.hoisted(() => ({
+  toggleKnowledgeBasePin: vi.fn(),
+  requirePrincipal: vi.fn(async () => ({ userId: "user-1" })),
+  getWorkspaceService: vi.fn(),
 }));
+fixture.getWorkspaceService.mockImplementation(async () => ({
+  toggleKnowledgeBasePin: fixture.toggleKnowledgeBasePin,
+}));
+vi.mock("@/server/auth/csrf", () => ({ requireCsrf: vi.fn() }));
+vi.mock("@/server/auth/principal", () => ({
+  requirePrincipal: fixture.requirePrincipal,
+  getPrincipalWorkspaceService: fixture.getWorkspaceService,
+}));
+vi.mock("@/server/auth/session", () => ({ authErrorResponse: () => undefined }));
 
 import { PUT } from "./pin";
+
+const { toggleKnowledgeBasePin } = fixture;
 
 afterEach(() => vi.clearAllMocks());
 

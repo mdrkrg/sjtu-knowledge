@@ -1,17 +1,27 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const getKnowledgeBase = vi.fn();
-const updateKnowledgeBase = vi.fn();
-const deleteKnowledgeBase = vi.fn();
-vi.mock("@/server/weknora/client", () => ({
-  getWorkspaceService: vi.fn(async () => ({
-    getKnowledgeBase,
-    updateKnowledgeBase,
-    deleteKnowledgeBase,
-  })),
+const fixture = vi.hoisted(() => ({
+  getKnowledgeBase: vi.fn(),
+  updateKnowledgeBase: vi.fn(),
+  deleteKnowledgeBase: vi.fn(),
+  requirePrincipal: vi.fn(async () => ({ userId: "user-1" })),
+  getWorkspaceService: vi.fn(),
 }));
+fixture.getWorkspaceService.mockImplementation(async () => ({
+  getKnowledgeBase: fixture.getKnowledgeBase,
+  updateKnowledgeBase: fixture.updateKnowledgeBase,
+  deleteKnowledgeBase: fixture.deleteKnowledgeBase,
+}));
+vi.mock("@/server/auth/csrf", () => ({ requireCsrf: vi.fn() }));
+vi.mock("@/server/auth/principal", () => ({
+  requirePrincipal: fixture.requirePrincipal,
+  getPrincipalWorkspaceService: fixture.getWorkspaceService,
+}));
+vi.mock("@/server/auth/session", () => ({ authErrorResponse: () => undefined }));
 
 import { DELETE, GET, PUT } from "./index";
+
+const { getKnowledgeBase, updateKnowledgeBase, deleteKnowledgeBase } = fixture;
 
 afterEach(() => vi.clearAllMocks());
 

@@ -1,11 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const deleteKnowledgeFile = vi.fn();
-vi.mock("@/server/weknora/client", () => ({
-  getWorkspaceService: vi.fn(async () => ({ deleteKnowledgeFile })),
+const fixture = vi.hoisted(() => ({
+  deleteKnowledgeFile: vi.fn(),
+  requirePrincipal: vi.fn(async () => ({ userId: "user-1" })),
+  getWorkspaceService: vi.fn(),
 }));
+fixture.getWorkspaceService.mockImplementation(async () => ({
+  deleteKnowledgeFile: fixture.deleteKnowledgeFile,
+}));
+vi.mock("@/server/auth/csrf", () => ({ requireCsrf: vi.fn() }));
+vi.mock("@/server/auth/principal", () => ({
+  requirePrincipal: fixture.requirePrincipal,
+  getPrincipalWorkspaceService: fixture.getWorkspaceService,
+}));
+vi.mock("@/server/auth/session", () => ({ authErrorResponse: () => undefined }));
 
 import { DELETE } from "./index";
+
+const { deleteKnowledgeFile } = fixture;
 
 afterEach(() => vi.clearAllMocks());
 

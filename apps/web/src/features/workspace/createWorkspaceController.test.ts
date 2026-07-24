@@ -522,7 +522,7 @@ describe("workspace controller", () => {
       deliveryState: "streaming",
       content: [{ type: "text", text: "Partial" }],
     });
-    handlers?.delta({ text: " discarded" });
+    handlers?.delta({ turn_id: "turn", text: " discarded" });
     expect(requestFrame).toHaveBeenCalledTimes(2);
     handlers?.complete({
       turn_id: "turn",
@@ -625,8 +625,14 @@ describe("workspace controller", () => {
     const controller = await loadedController({
       streamChat: async (_sessionId, request, handlers) => {
         requests.push(request);
-        handlers.start({ message_id: "user-message" });
-        handlers.complete({ id: "assistant", role: "assistant", parts: [], references: [] });
+        handlers.start({ turn_id: "turn", message_id: "user-message" });
+        handlers.complete({
+          turn_id: "turn",
+          id: "assistant",
+          role: "assistant",
+          parts: [],
+          references: [],
+        });
       },
     });
     expect(controller.toggleFileRetrieval("doc-A")).toBe(true);
@@ -643,7 +649,11 @@ describe("workspace controller", () => {
         sessionDetail([
           {
             id: "assistant",
+            sequence: 1,
             role: "assistant",
+            created_at: "2026-01-01T00:00:00Z",
+            turn_id: "turn",
+            turn_status: "completed",
             parts: [{ type: "claim", text: "Claim", reference_ids: ["reference"] }],
             references: [
               {
@@ -718,9 +728,14 @@ describe("workspace controller", () => {
   it("removes partial assistant output when an accepted stream ends with an error", async () => {
     const controller = await loadedController({
       streamChat: async (_sessionId, _request, handlers) => {
-        handlers.start({ message_id: "user-message" });
-        handlers.delta({ text: "Partial" });
-        handlers.error({ code: "provider_error", detail: "Provider failed" });
+        handlers.start({ turn_id: "turn", message_id: "user-message" });
+        handlers.delta({ turn_id: "turn", text: "Partial" });
+        handlers.error({
+          turn_id: "turn",
+          code: "provider_error",
+          message: "Provider failed",
+          retryable: false,
+        });
       },
     });
 
