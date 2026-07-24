@@ -102,6 +102,18 @@ export interface OIDCAuthorizationURL {
   provider_display_name?: string;
 }
 
+export interface OIDCCallbackPayload {
+  success: true;
+  message?: string;
+  token: string;
+  refresh_token: string;
+  is_new_user: boolean;
+  tenant?: {
+    id: number;
+    name: string;
+  };
+}
+
 export interface TokenProvider {
   getAccessToken(): Promise<string | null>;
   getRefreshToken?(): Promise<string | null>;
