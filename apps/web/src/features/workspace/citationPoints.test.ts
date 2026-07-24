@@ -42,6 +42,7 @@ const file = (id: string, sectionId: string, markdown?: string): FileAsset => ({
 const message = (references: ChatReference[], claims: string[][]): ChatMessage => ({
   id: "message",
   role: "assistant",
+  deliveryState: "complete",
   references,
   content: claims.map((referenceIds, index) => ({
     type: "claim",

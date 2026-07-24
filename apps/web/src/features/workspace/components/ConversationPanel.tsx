@@ -4,6 +4,7 @@ import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../createWorkspaceController";
 import type { CitationPoint } from "../model";
+import { AssistantMessageContent } from "./AssistantMessageContent";
 
 interface ConversationPanelProps {
   controller: WorkspaceController;
@@ -22,7 +23,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
   createEffect(() => {
     const current = session();
     const lastMessage = current?.messages.at(-1);
-    const revision = `${current?.responseStatus ?? ""}:${lastMessage?.id ?? ""}:${
+    const revision = `${current?.responseStatus ?? ""}:${lastMessage?.id ?? ""}:$${
+      lastMessage?.deliveryState ?? ""
+    }:$${
       lastMessage?.content.reduce(
         (value, part) =>
           value +
@@ -54,7 +57,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
     if (!bubble.contains(range.startContainer) || !bubble.contains(range.endContainer))
       return setSelection(null);
     const fragment = range.cloneContents();
-    for (const citation of fragment.querySelectorAll(".workspace-citation")) citation.remove();
+    for (const element of fragment.querySelectorAll(".workspace-citation, [role='status']"))
+      element.remove();
     const content = fragment.textContent?.trim() ?? "";
     if (!content || Array.from(content).length > 5000) return setSelection(null);
     const rect = range.getBoundingClientRect();
@@ -132,46 +136,25 @@ export function ConversationPanel(props: ConversationPanelProps) {
                       <div
                         class={`workspace-bubble ${message.role === "user" ? "workspace-user-bubble" : "workspace-assistant-bubble"}`}
                       >
-                        <For each={message.content}>
-                          {(part) =>
-                            part.type === "text" ? (
-                              <span>{part.text}</span>
-                            ) : (
-                              (() => (
-                                <>
-                                  <span>{part.text}</span>
-                                  <For each={part.citations}>
-                                    {(citation) => {
-                                      const active = () =>
-                                        citation.key ===
-                                          props.controller.state.activeReference?.citation.key &&
-                                        message.id ===
-                                          props.controller.state.activeReference?.messageId;
-                                      const sentenceLabel =
-                                        citation.referenceIds.length > 1
-                                          ? `，${citation.referenceIds.length}句证据`
-                                          : "";
-                                      return (
-                                        <button
-                                          ref={(element) =>
-                                            props.claimRef(`${message.id}:${citation.key}`, element)
-                                          }
-                                          type="button"
-                                          class={`workspace-citation select-none ${active() ? "workspace-citation-active" : ""}`}
-                                          aria-label={`查看引用 ${citation.ordinal}：${part.text}${sentenceLabel}`}
-                                          aria-pressed={active()}
-                                          onClick={() => props.onClaim(message.id, citation)}
-                                        >
-                                          {citation.ordinal}
-                                        </button>
-                                      );
-                                    }}
-                                  </For>
-                                </>
-                              ))()
-                            )
+                        <Show
+                          when={message.role === "assistant"}
+                          fallback={
+                            <span>{message.content.map((part) => part.text).join("")}</span>
                           }
-                        </For>
+                        >
+                          <AssistantMessageContent
+                            message={message}
+                            activeCitationKey={
+                              message.id === props.controller.state.activeReference?.messageId
+                                ? props.controller.state.activeReference?.citation.key
+                                : undefined
+                            }
+                            claimRef={(key, element) =>
+                              props.claimRef(`${message.id}:${key}`, element)
+                            }
+                            onClaim={(citation) => props.onClaim(message.id, citation)}
+                          />
+                        </Show>
                       </div>
                     </article>
                   )}

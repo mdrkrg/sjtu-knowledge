@@ -700,7 +700,7 @@ describe("WorkspacePage", () => {
                 [
                   'event: start\ndata: {"message_id":"user-message"}\n\n',
                   'event: title\ndata: {"title":"Generated title"}\n\n',
-                  'event: delta\ndata: {"text":"partial"}\n\n',
+                  'event: delta\ndata: {"text":"**partial**"}\n\n',
                 ].join(""),
               ),
             );
@@ -754,6 +754,11 @@ describe("WorkspacePage", () => {
     await expect(streamRequest?.clone().json()).resolves.toEqual({ message: "ZooKeeper?" });
 
     await screen.findByText("partial");
+    expect(document.querySelector(".workspace-assistant-bubble strong")?.textContent).toBe(
+      "partial",
+    );
+    expect(screen.getByRole("status").textContent).toBe("AI 正在回复，内容尚未完成");
+    expect(document.querySelectorAll(".workspace-response-spinner")).toHaveLength(1);
     expect(screen.queryByText("Terminal answer")).toBeNull();
     const messageList = document.querySelector(".workspace-message-list");
     const messageScroller = messageList?.parentElement;
@@ -770,6 +775,8 @@ describe("WorkspacePage", () => {
 
     await screen.findByText("ZooKeeper?");
     await screen.findByText("Terminal answer");
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(document.querySelector(".workspace-response-spinner")).toBeNull();
     await screen.findAllByText("Generated title");
     expect(messageList?.querySelectorAll("article")).toHaveLength(2);
     expect(screen.getByLabelText("消息内容")).toHaveProperty("value", "");

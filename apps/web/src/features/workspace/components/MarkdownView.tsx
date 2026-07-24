@@ -1,7 +1,7 @@
-import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { createEffect, onCleanup, onMount } from "solid-js";
 import type { EvidenceSpan } from "@/shared/contracts";
+import { renderSafeMarkdown, safeMarkdownHtml } from "./safeMarkdown";
 
 export type EvidenceLocationStatus =
   | "idle"
@@ -18,18 +18,6 @@ interface LocationScopes {
   actual: HTMLElement;
   shadow: HTMLElement;
 }
-
-const sanitize = (source: string): string =>
-  DOMPurify.sanitize(marked.parse(source, { async: false }), {
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto):|\/)/i,
-  });
-
-const removeUnsafeImages = (root: HTMLElement): void => {
-  for (const image of root.querySelectorAll("img")) {
-    if (!image.src.startsWith(`${location.origin}/api/documents/`)) image.remove();
-    else image.onerror = () => image.remove();
-  }
-};
 
 const chooseSentinels = (source: string): [string, string] | undefined => {
   const sentinels: string[] = [];
@@ -170,8 +158,7 @@ export function MarkdownView(props: {
   const render = () => {
     if (!element) return;
     clear();
-    element.innerHTML = sanitize(props.markdown);
-    removeUnsafeImages(element);
+    renderSafeMarkdown(element, props.markdown);
 
     const evidence = props.evidence;
     if (!evidence || !props.evidenceKey) return;
@@ -198,8 +185,8 @@ export function MarkdownView(props: {
     }
     const markedSource = `${props.markdown.slice(0, safeRange.start)}${startSentinel}${props.markdown.slice(safeRange.start, safeRange.end)}${endSentinel}${props.markdown.slice(safeRange.end)}`;
     const shadow = document.createElement("div");
-    shadow.innerHTML = sanitize(markedSource);
-    removeUnsafeImages(shadow);
+    shadow.innerHTML = safeMarkdownHtml(markedSource);
+    for (const image of shadow.querySelectorAll("img")) image.onerror = () => image.remove();
 
     const scopes = tableLocationScopes(props.markdown, evidence, element, shadow) ?? {
       actual: element,

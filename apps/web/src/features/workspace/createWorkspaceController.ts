@@ -280,6 +280,7 @@ export function createWorkspaceController(
   const mapMessage = (workspaceId: string, message: SessionDetail["messages"][number]) => ({
     id: message.id,
     role: message.role,
+    deliveryState: "complete" as const,
     content: message.parts.map((part) =>
       part.type === "text"
         ? { type: "text" as const, text: part.text }
@@ -806,13 +807,30 @@ export function createWorkspaceController(
         );
       };
       let started = false;
-      const streamingMessageId = `streaming-${sessionId}-${++streamingMessageSequence}`;
+      const requestSequence = ++streamingMessageSequence;
+      const pendingUserMessageId = `pending-user-${sessionId}-${requestSequence}`;
+      const streamingMessageId = `streaming-${sessionId}-${requestSequence}`;
       let completed = false;
       updateSession((item) => ({
         ...item,
         draft: "",
         responseError: null,
         responseStatus: "responding",
+        messages: [
+          ...item.messages,
+          {
+            id: pendingUserMessageId,
+            role: "user" as const,
+            deliveryState: "streaming" as const,
+            content: [{ type: "text" as const, text: submittedText }],
+          },
+          {
+            id: streamingMessageId,
+            role: "assistant" as const,
+            deliveryState: "streaming" as const,
+            content: [{ type: "text" as const, text: "" }],
+          },
+        ],
       }));
       try {
         await client.streamChat(
@@ -821,21 +839,14 @@ export function createWorkspaceController(
           {
             start: ({ message_id }) => {
               started = true;
-              updateSession((item) =>
-                item.messages.some((message) => message.id === message_id)
-                  ? item
-                  : {
-                      ...item,
-                      messages: [
-                        ...item.messages,
-                        {
-                          id: message_id,
-                          role: "user",
-                          content: [{ type: "text", text: submittedText }],
-                        },
-                      ],
-                    },
-              );
+              updateSession((item) => ({
+                ...item,
+                messages: item.messages.map((message) =>
+                  message.id === pendingUserMessageId
+                    ? { ...message, id: message_id, deliveryState: "complete" as const }
+                    : message,
+                ),
+              }));
             },
             title: ({ title }) => updateSession((item) => ({ ...item, title })),
             delta: ({ text }) => {
@@ -843,19 +854,7 @@ export function createWorkspaceController(
                 const streamingMessage = item.messages.find(
                   (message) => message.id === streamingMessageId,
                 );
-                if (!streamingMessage) {
-                  return {
-                    ...item,
-                    messages: [
-                      ...item.messages,
-                      {
-                        id: streamingMessageId,
-                        role: "assistant" as const,
-                        content: [{ type: "text" as const, text }],
-                      },
-                    ],
-                  };
-                }
+                if (!streamingMessage) return item;
                 return {
                   ...item,
                   messages: item.messages.map((message) =>
@@ -879,7 +878,8 @@ export function createWorkspaceController(
               updateSession((item) => {
                 const hasResponse = item.messages.some((message) => message.id === response.id);
                 const messages = item.messages.filter(
-                  (message) => message.id !== streamingMessageId,
+                  (message) =>
+                    message.id !== streamingMessageId && message.id !== pendingUserMessageId,
                 );
                 return {
                   ...item,
@@ -913,6 +913,9 @@ export function createWorkspaceController(
           ...item,
           draft: !started && !item.draft ? submittedText : item.draft,
           responseError: error instanceof Error ? error.message : "发送消息失败。",
+          messages: item.messages.filter(
+            (message) => message.id !== streamingMessageId && message.id !== pendingUserMessageId,
+          ),
         }));
         return false;
       } finally {

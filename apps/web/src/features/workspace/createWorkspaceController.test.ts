@@ -393,7 +393,20 @@ describe("workspace controller", () => {
       draft: "",
       responseStatus: "responding",
       responseError: null,
-      messages: [],
+      messages: [
+        {
+          id: "pending-user-session-1",
+          role: "user",
+          deliveryState: "streaming",
+          content: [{ type: "text", text: "ZooKeeper?" }],
+        },
+        {
+          id: "streaming-session-1",
+          role: "assistant",
+          deliveryState: "streaming",
+          content: [{ type: "text", text: "" }],
+        },
+      ],
     });
     await expect(controller.sendMessage()).resolves.toBe(false);
 
@@ -403,12 +416,14 @@ describe("workspace controller", () => {
     expect(controller.activeSession()?.messages).toContainEqual({
       id: "streaming-session-1",
       role: "assistant",
+      deliveryState: "streaming",
       content: [{ type: "text", text: "Par" }],
     });
     handlers?.delta({ text: "tial" });
     expect(controller.activeSession()?.messages).toContainEqual({
       id: "streaming-session-1",
       role: "assistant",
+      deliveryState: "streaming",
       content: [{ type: "text", text: "Partial" }],
     });
     handlers?.complete({
@@ -449,10 +464,12 @@ describe("workspace controller", () => {
         id: "user-message",
         role: "user",
         content: [{ type: "text", text: "ZooKeeper?" }],
+        deliveryState: "complete",
       },
       {
         id: "assistant-message",
         role: "assistant",
+        deliveryState: "complete",
         content: [
           {
             type: "claim",
@@ -539,6 +556,28 @@ describe("workspace controller", () => {
       {
         id: "user-message",
         role: "user",
+        deliveryState: "complete",
+        content: [{ type: "text", text: "Accepted request" }],
+      },
+    ]);
+  });
+
+  it("removes partial assistant output when an accepted stream ends with an error", async () => {
+    const controller = await loadedController({
+      streamChat: async (_sessionId, _request, handlers) => {
+        handlers.start({ message_id: "user-message" });
+        handlers.delta({ text: "Partial" });
+        handlers.error({ code: "provider_error", detail: "Provider failed" });
+      },
+    });
+
+    controller.setDraft("Accepted request");
+    await expect(controller.sendMessage()).resolves.toBe(false);
+    expect(controller.activeSession()?.messages).toEqual([
+      {
+        id: "user-message",
+        role: "user",
+        deliveryState: "complete",
         content: [{ type: "text", text: "Accepted request" }],
       },
     ]);

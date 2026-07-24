@@ -40,6 +40,7 @@ export type MessagePart =
 export interface ChatMessage {
   id: MessageId;
   role: "user" | "assistant";
+  deliveryState: "streaming" | "complete";
   content: MessagePart[];
   references?: ChatReference[];
 }
