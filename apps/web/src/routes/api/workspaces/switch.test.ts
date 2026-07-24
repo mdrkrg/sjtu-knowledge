@@ -1,16 +1,27 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
+  principal: { userId: "user-1", sessionId: "session-1", tokenProvider: {} },
+  requirePrincipal: vi.fn(),
+  requireCsrf: vi.fn(),
   getWorkspaceService: vi.fn(),
+  getWorkspaceDirectory: vi.fn(),
 }));
-vi.mock("@/server/weknora/client", () => fixture);
+vi.mock("@/server/auth/principal", () => ({ requirePrincipal: fixture.requirePrincipal }));
+vi.mock("@/server/auth/csrf", () => ({ requireCsrf: fixture.requireCsrf }));
+vi.mock("@/server/auth/session", () => ({ authErrorResponse: () => undefined }));
+vi.mock("@/server/weknora/client", () => ({
+  getWorkspaceServiceForPrincipal: fixture.getWorkspaceService,
+  getWorkspaceDirectoryForPrincipal: fixture.getWorkspaceDirectory,
+}));
 
+import { GET } from "./index";
 import { POST } from "./switch";
 
 function request(workspace_id: unknown): Request {
   return new Request("http://localhost/api/workspaces/switch", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: "http://localhost" },
     body: JSON.stringify({ workspace_id }),
   });
 }
@@ -27,15 +38,32 @@ const member = {
   memberships: [{ tenant_id: 10001, role: "owner" }],
 };
 
-afterEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  fixture.requirePrincipal.mockResolvedValue(fixture.principal);
+});
+
+describe("GET /api/workspaces", () => {
+  it("derives the directory from the app principal and returns ApiSuccess", async () => {
+    const directory = { user: { id: "user-1" }, activeWorkspaceId: null, workspaces: [] };
+    fixture.getWorkspaceDirectory.mockResolvedValue(directory);
+    const response = await GET({ request: new Request("http://localhost/api/workspaces") });
+    expect(fixture.getWorkspaceDirectory).toHaveBeenCalledWith(fixture.principal);
+    await expect(response.json()).resolves.toEqual({ success: true, data: directory });
+  });
+});
 
 describe("POST /api/workspaces/switch", () => {
   it("returns metadata for an authorized numeric workspace", async () => {
     fixture.getWorkspaceService.mockResolvedValue({ authMe: async () => member });
     const response = await POST({ request: request(10001) });
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ id: "10001", role: "owner" });
-    expect(fixture.getWorkspaceService).toHaveBeenCalledWith(10001);
+    await expect(response.json()).resolves.toMatchObject({
+      success: true,
+      data: { id: "10001", role: "owner" },
+    });
+    expect(fixture.requireCsrf).toHaveBeenCalledBefore(fixture.requirePrincipal);
+    expect(fixture.getWorkspaceService).toHaveBeenCalledWith(fixture.principal, 10001);
   });
 
   it.each([
@@ -51,7 +79,10 @@ describe("POST /api/workspaces/switch", () => {
     fixture.getWorkspaceService.mockResolvedValue({
       authMe: async () => ({ ...member, memberships: [] }),
     });
-    expect((await POST({ request: request(10001) })).status).toBe(404);
+    await expect((await POST({ request: request(10001) })).json()).resolves.toMatchObject({
+      success: false,
+      error: { code: "WORKSPACE_NOT_FOUND" },
+    });
     fixture.getWorkspaceService.mockResolvedValue({
       authMe: async () => ({ ...member, tenant: { ...member.tenant, id: 10002 } }),
     });

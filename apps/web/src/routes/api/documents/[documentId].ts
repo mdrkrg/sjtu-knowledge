@@ -1,6 +1,7 @@
+import { getPrincipalWorkspaceService, requirePrincipal } from "@/server/auth/principal";
+import { authErrorResponse } from "@/server/auth/session";
 import { getDocument } from "@/server/documents/catalog";
 import { errorResponse, parseWorkspaceId } from "@/server/validation";
-import { getWorkspaceService } from "@/server/weknora/client";
 
 export async function GET({
   params,
@@ -10,12 +11,21 @@ export async function GET({
   request: Request;
 }): Promise<Response> {
   try {
+    const principal = await requirePrincipal(request);
     const workspaceId = parseWorkspaceId(
       new URL(request.url).searchParams.get("workspace_id") ?? "",
     );
-    const service = await getWorkspaceService(workspaceId);
-    return Response.json(await getDocument(params.documentId, service));
+    const service = await getPrincipalWorkspaceService(principal, workspaceId);
+    return Response.json({ success: true, data: await getDocument(params.documentId, service) });
   } catch (error) {
-    return errorResponse(error);
+    if (error instanceof Error && error.message.startsWith("Workspace not found:"))
+      return Response.json(
+        {
+          success: false,
+          error: { code: "WORKSPACE_NOT_FOUND", message: error.message, retryable: false },
+        },
+        { status: 404 },
+      );
+    return authErrorResponse(error) ?? errorResponse(error);
   }
 }

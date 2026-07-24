@@ -1,27 +1,41 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const getKnowledgeFileStatus = vi.fn();
+const fixture = vi.hoisted(() => ({
+  principal: { userId: "user-1", sessionId: "session-1", tokenProvider: {} },
+  requirePrincipal: vi.fn(),
+  getWorkspaceService: vi.fn(),
+  getKnowledgeFileStatus: vi.fn(),
+}));
+vi.mock("@/server/auth/principal", () => ({ requirePrincipal: fixture.requirePrincipal }));
+vi.mock("@/server/auth/session", () => ({ authErrorResponse: () => undefined }));
 vi.mock("@/server/weknora/client", () => ({
-  getWorkspaceService: vi.fn(async () => ({ getKnowledgeFileStatus })),
+  getWorkspaceServiceForPrincipal: fixture.getWorkspaceService,
 }));
 
 import { GET } from "./status";
 
-afterEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  fixture.requirePrincipal.mockResolvedValue(fixture.principal);
+  fixture.getWorkspaceService.mockResolvedValue({
+    getKnowledgeFileStatus: fixture.getKnowledgeFileStatus,
+  });
+});
 
 describe("GET knowledge-file status", () => {
   it("forwards the routed KB and document IDs", async () => {
-    getKnowledgeFileStatus.mockResolvedValue({ id: "doc-a", parseStatus: "processing" });
+    fixture.getKnowledgeFileStatus.mockResolvedValue({ id: "doc-a", parseStatus: "processing" });
     const response = await GET({
       params: { knowledgeBaseId: "kb-a", documentId: "doc-a" },
       request: new Request("http://localhost?workspace_id=10001"),
     });
     expect(response.status).toBe(200);
-    expect(getKnowledgeFileStatus).toHaveBeenCalledWith("kb-a", "doc-a");
+    expect(fixture.getWorkspaceService).toHaveBeenCalledWith(fixture.principal, 10001);
+    expect(fixture.getKnowledgeFileStatus).toHaveBeenCalledWith("kb-a", "doc-a");
   });
 
   it("returns enriched processing metadata", async () => {
-    getKnowledgeFileStatus.mockResolvedValue({
+    fixture.getKnowledgeFileStatus.mockResolvedValue({
       id: "doc-a",
       parseStatus: "processing",
       currentAttempt: 1,
@@ -34,18 +48,52 @@ describe("GET knowledge-file status", () => {
     });
 
     await expect(response.json()).resolves.toMatchObject({
-      currentAttempt: 1,
-      currentStage: "embedding",
-      trace: { children: [{ spanId: "embedding" }] },
+      success: true,
+      data: {
+        currentAttempt: 1,
+        currentStage: "embedding",
+        trace: { children: [{ spanId: "embedding" }] },
+      },
     });
   });
 
   it("returns not-found membership errors", async () => {
-    getKnowledgeFileStatus.mockRejectedValue(new Error("Document not found: doc-a"));
+    fixture.getKnowledgeFileStatus.mockRejectedValue(new Error("Document not found: doc-a"));
     const response = await GET({
       params: { knowledgeBaseId: "kb-a", documentId: "doc-a" },
       request: new Request("http://localhost?workspace_id=10001"),
     });
     expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      error: { code: "DOCUMENT_NOT_FOUND" },
+    });
+  });
+
+  it("preserves knowledge-base not-found semantics", async () => {
+    fixture.getKnowledgeFileStatus.mockRejectedValue(new Error("Knowledge base not found: kb-a"));
+    const response = await GET({
+      params: { knowledgeBaseId: "kb-a", documentId: "doc-a" },
+      request: new Request("http://localhost?workspace_id=10001"),
+    });
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      error: { code: "KNOWLEDGE_BASE_NOT_FOUND" },
+    });
+  });
+
+  it("does not access document state when workspace membership fails", async () => {
+    fixture.getWorkspaceService.mockRejectedValue(new Error("Workspace not found: 10001"));
+    const response = await GET({
+      params: { knowledgeBaseId: "kb-a", documentId: "doc-a" },
+      request: new Request("http://localhost?workspace_id=10001"),
+    });
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      error: { code: "WORKSPACE_NOT_FOUND" },
+    });
+    expect(fixture.getKnowledgeFileStatus).not.toHaveBeenCalled();
   });
 });

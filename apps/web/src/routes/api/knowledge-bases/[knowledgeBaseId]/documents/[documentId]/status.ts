@@ -1,6 +1,8 @@
+import { requirePrincipal } from "@/server/auth/principal";
+import { authErrorResponse } from "@/server/auth/session";
 import { logger, runWithLogContext } from "@/server/logging";
 import { errorResponse, parseWorkspaceId, ValidationError } from "@/server/validation";
-import { getWorkspaceService } from "@/server/weknora/client";
+import { getWorkspaceServiceForPrincipal } from "@/server/weknora/client";
 
 export async function GET({
   params,
@@ -10,6 +12,7 @@ export async function GET({
   request: Request;
 }): Promise<Response> {
   try {
+    const principal = await requirePrincipal(request);
     const workspaceId = parseWorkspaceId(
       new URL(request.url).searchParams.get("workspace_id") ?? "",
     );
@@ -23,7 +26,7 @@ export async function GET({
       },
       async () => {
         const startedAt = performance.now();
-        const service = await getWorkspaceService(workspaceId);
+        const service = await getWorkspaceServiceForPrincipal(principal, workspaceId);
         const status = await service.getKnowledgeFileStatus(
           params.knowledgeBaseId,
           params.documentId,
@@ -38,10 +41,40 @@ export async function GET({
             duration_ms: performance.now() - startedAt,
           },
         );
-        return Response.json(status);
+        return Response.json({ success: true, data: status });
       },
     );
   } catch (error) {
+    const authResponse = authErrorResponse(error);
+    if (authResponse) return authResponse;
+    if (error instanceof Error && error.message.startsWith("Workspace not found:"))
+      return Response.json(
+        {
+          success: false,
+          error: { code: "WORKSPACE_NOT_FOUND", message: error.message, retryable: false },
+        },
+        { status: 404 },
+      );
+    if (error instanceof Error && error.message.startsWith("Knowledge base not found:"))
+      return Response.json(
+        {
+          success: false,
+          error: {
+            code: "KNOWLEDGE_BASE_NOT_FOUND",
+            message: error.message,
+            retryable: false,
+          },
+        },
+        { status: 404 },
+      );
+    if (error instanceof Error && error.message.startsWith("Document not found:"))
+      return Response.json(
+        {
+          success: false,
+          error: { code: "DOCUMENT_NOT_FOUND", message: error.message, retryable: false },
+        },
+        { status: 404 },
+      );
     return errorResponse(error);
   }
 }
