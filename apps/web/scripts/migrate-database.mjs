@@ -20,15 +20,27 @@ const migrationSql = (file) =>
 
 try {
   sqlite.transaction(() => {
-    if (!hasTable("chat_sessions")) {
+    const createdBaseSchema = !hasTable("chat_sessions");
+    if (createdBaseSchema) {
       for (const statement of migrationSql("0000_productive_silk_fever.sql"))
         sqlite.exec(statement);
     }
 
     if (!hasTable("app_auth_sessions")) {
-      throw new Error(
-        "Session-management migration is required; run pnpm --filter @sjtu-knowledge/web db:migrate:sessions",
-      );
+      const legacySessions = sqlite
+        .prepare("SELECT COUNT(*) AS count FROM chat_sessions")
+        .get().count;
+      const legacyMessages = sqlite
+        .prepare("SELECT COUNT(*) AS count FROM chat_messages")
+        .get().count;
+      const hasLegacyData = legacySessions > 0 || legacyMessages > 0;
+      if (!createdBaseSchema && hasLegacyData) {
+        throw new Error(
+          "Legacy session data requires owner attribution; run pnpm --filter @sjtu-knowledge/web db:migrate:sessions",
+        );
+      }
+      for (const statement of migrationSql("0001_session_management_repair.sql"))
+        sqlite.exec(statement);
     }
 
     if (!hasTable("app_oauth_transactions")) {
@@ -38,6 +50,9 @@ try {
     sqlite.exec(
       "CREATE TABLE IF NOT EXISTS app_migrations (name text PRIMARY KEY NOT NULL, applied_at text NOT NULL)",
     );
+    sqlite
+      .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
+      .run("session-management-repair-v1", new Date().toISOString());
     sqlite
       .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
       .run("oauth-login-v1", new Date().toISOString());
