@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/shared/contracts";
+import { AnswerGenerationTimeoutError } from "./generator";
 import { ChatService, type ChatTurnStateError } from "./service";
 
 const sessionId = "10000000-0000-4000-8000-000000000001";
@@ -175,6 +176,35 @@ describe("ChatService durable turns", () => {
       },
     });
     expect(sessionStore.terminateTurn).toHaveBeenCalledWith(turnId, "failed", "provider_error");
+    expect(sessionStore.completeTurn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "absolute",
+    "idle",
+  ] as const)("persists %s generation timeout as a retryable failure", async (kind) => {
+    const sessionStore = sessions();
+    const generator = {
+      async *stream(): AsyncGenerator<string> {
+        yield* [];
+        throw new AnswerGenerationTimeoutError(kind, kind === "absolute" ? 120000 : 30000);
+      },
+    };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, service() as never, generator),
+    );
+
+    expect(events.at(-1)).toEqual({
+      name: "error",
+      data: {
+        turn_id: turnId,
+        code: "generation_timeout",
+        message: "回答服务响应超时，请重试。",
+        retryable: true,
+      },
+    });
+    expect(sessionStore.terminateTurn).toHaveBeenCalledWith(turnId, "failed", "generation_timeout");
     expect(sessionStore.completeTurn).not.toHaveBeenCalled();
   });
 
