@@ -116,6 +116,8 @@ window.location.href = authorization_url; // 顶层导航，保留 nonce Cookie
 用户在 IdP 完成认证后，IdP 重定向回后端 `/auth/oidc/callback`，后端校验 state、换取 IdP token、完成登录，再 302 到 `/#oidc_result=<base64url(JSON)>` 或 `/#oidc_error=<reason>`。前端在应用挂载时检查 hash：
 
 ```ts
+import type { OIDCCallbackPayload } from "@sjtu-knowledge/weknora-sdk";
+
 async function consumeOIDCCallback(session: WeKnoraSession, tokenStore: TokenProvider) {
   const hash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : "";
   const params = new URLSearchParams(hash);
@@ -128,8 +130,7 @@ async function consumeOIDCCallback(session: WeKnoraSession, tokenStore: TokenPro
   }
   if (!oidcResult) return; // 不是 OIDC 回调，正常进入应用
 
-  // base64url 解码 payload（结构同 LoginResult，字段名为 tenant + is_new_user）
-  const payload = decodeBase64UrlJSON(oidcResult);
+  const payload = decodeBase64UrlJSON<OIDCCallbackPayload>(oidcResult);
   window.history.replaceState({}, document.title, "/");
 
   if (!payload.success || !payload.token) throw new Error(payload.message ?? "OIDC login failed");
@@ -143,14 +144,17 @@ async function consumeOIDCCallback(session: WeKnoraSession, tokenStore: TokenPro
   // ...更新 UI 状态
 }
 
-function decodeBase64UrlJSON(encoded: string): any {
+// 参考实现：base64url JSON 解码
+// SDK 不内置此工具——base64url 解码与 hash 解析属于浏览器/运行时职责。
+// 调用方可按需实现，以下为最小参考。
+function decodeBase64UrlJSON<T = unknown>(encoded: string): T {
   const normalized = encoded.replace(/-/g, "+").replace(/_/g, "/");
   const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-  return JSON.parse(atob(padded));
+  const binary = atob(padded);
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes)) as T;
 }
 ```
-
-SDK 不提供 hash 解析工具（这是浏览器 DOM 职责，不是 SDK 核心职责）；客户端可参考上述实现。
 
 ## 4. Token 存储适配器
 
@@ -375,3 +379,58 @@ IdP → /auth/oidc/callback → 后端 302 → /#oidc_result=<base64url>
 - OIDC `state` 校验依赖 nonce Cookie，`getOIDCAuthorizationURL` 必须在浏览器顶层发起（或带 `credentials: 'include'`）。
 - `apps/web` 改为用户登录后，全局共享 API Key 客户端必须废弃，否则身份串用。
 - 后端登出撤销所有会话，不能假设仅当前 token 失效。
+
+## 14. OIDC 参考：载荷与端点
+
+本节作为 §3（SDK 使用侧）的补充，说明回调载荷结构和相关端点。
+
+### 14.1 整体设计
+
+1. OIDC Provider 的 token 只用于后端识别用户——Provider 的 `access_token` / `id_token` 不对外暴露。
+2. 后端用 email 关联本地用户：已存在则复用，不存在则自动创建账号和默认租户（首次 OIDC 登录无需预建号）。已禁用的用户登录会失败。
+3. 后端签发 WeKnora JWT（`token` + `refresh_token`）后通过 URL hash 回传，SDK 后续流程与邮箱密码登录一致。
+
+### 14.2 回调载荷
+
+后端完成 OIDC 认证后 302 到 `/#oidc_result=<base64url(JSON)>` 或 `/#oidc_error=<reason>`。
+
+**成功载荷** — 类型对应 SDK 导出的 `OIDCCallbackPayload`：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `success` | `true` | 始终为 true |
+| `token` | `string` | WeKnora JWT access_token |
+| `refresh_token` | `string` | WeKnora JWT refresh_token |
+| `is_new_user` | `boolean` | 是否首次 OIDC 登录自动创建的用户 |
+| `message` | `string?` | 可选提示 |
+| `tenant` | `{ id: number; name: string }?` | 默认租户 |
+
+与 `LoginResult` 不同：`OIDCCallbackPayload` 不含 `memberships`，需在 `tokenStore.setTokens` 后调 `AuthApi.me()` 补全（见 §3.3）。
+
+**失败载荷**：
+
+| error 值 | 说明 |
+| --- | --- |
+| `missing_code` | Provider 回调未携带 `code` |
+| `invalid_state` | state 解码失败或 `redirect_uri` 为空 |
+| Provider 透传 | Provider 拒绝授权等场景，附带 `oidc_error_description` |
+
+### 14.3 端点速查
+
+| 端点 | 方法 | SDK 方法 | 公开 | 说明 |
+| --- | --- | --- | --- | --- |
+| `/auth/oidc/config` | GET | `AuthApi.getOIDCConfig()` | 是 | 返回 `OIDCConfig` |
+| `/auth/oidc/url` | GET | `AuthApi.getOIDCAuthorizationURL(redirectUri)` | 是 | 返回 `OIDCAuthorizationURL`，设 nonce Cookie |
+| `/auth/oidc/callback` | GET | 无（Provider 回调） | 是 | Provider 认证完成后回调 |
+
+三者均在 SDK `REFRESH_SKIP_LIST` 中，401 不触发自动刷新。
+
+### 14.4 注意事项
+
+1. **`redirect_uri` 必须严格匹配**：Provider 端注册的回调 URI 必须与前端传给 `getOIDCAuthorizationURL` 的参数完全一致（协议、域名、端口、路径）。多入口（`localhost:5173` vs `localhost`）需在 Provider 白名单中逐一注册。
+2. **Provider 错误使用 hash 透传**：拒绝授权等场景不会返回 JSON，而是 302 到 `/#oidc_error=...`，需按 §3.3 的 `oidcError` 分支处理。
+3. **`me()` 是必选步骤**：回调载荷不含 `memberships`，`setTokens` 后必须调 `AuthApi.me()` 才能获得完整的用户/租户列表。
+4. **state 无服务端持久化**：当前实现中 state 主要用于传递上下文和基本防错，不是完整的防重放机制。
+5. **邮箱是本地账号关联主键**：若 Provider 不返回 email 且未配置 `OIDC_AUTH_EMAIL_FALLBACK_DOMAIN`，登录会失败。
+
+详细后端流程与配置项参见 [OIDC 认证调用流程文档](https://github.com/Tencent/WeKnora/blob/main/docs/OIDC%E8%AE%A4%E8%AF%81%E8%B0%83%E7%94%A8%E6%B5%81%E7%A8%8B.md)。
