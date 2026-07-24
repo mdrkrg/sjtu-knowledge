@@ -579,6 +579,79 @@ describe("server domain", () => {
     ]);
     expect(context.sentences).toEqual([]);
   });
+  it("uses every ready knowledge for omitted scope without knowledge-base fields", async () => {
+    const searchMock = vi.fn().mockResolvedValue([]);
+    const service = {
+      listKnowledgeFiles: vi.fn().mockResolvedValue([
+        {
+          id: "knowledge-a",
+          knowledgeBaseId: "kb-a",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+        },
+        {
+          id: "knowledge-b",
+          knowledgeBaseId: "kb-b",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+        },
+      ]),
+      client: { search: { knowledge: searchMock } },
+    };
+
+    await retrieve("question", service as never);
+
+    expect(searchMock).toHaveBeenCalledWith({
+      query: "question",
+      knowledge_ids: ["knowledge-a", "knowledge-b"],
+    });
+  });
+  it("deduplicates explicit scope while preserving request order", async () => {
+    const searchMock = vi.fn().mockResolvedValue([]);
+    const service = {
+      listKnowledgeFiles: vi.fn().mockResolvedValue([
+        {
+          id: "knowledge-a",
+          knowledgeBaseId: "kb-a",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+        },
+        {
+          id: "knowledge-b",
+          knowledgeBaseId: "kb-b",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+        },
+      ]),
+      client: { search: { knowledge: searchMock } },
+    };
+
+    await retrieve("question", service as never, ["knowledge-b", "knowledge-a", "knowledge-b"]);
+
+    expect(searchMock).toHaveBeenCalledWith({
+      query: "question",
+      knowledge_ids: ["knowledge-b", "knowledge-a"],
+    });
+  });
+  it("rejects unavailable explicit scope without knowledge search", async () => {
+    const searchMock = vi.fn();
+    const service = {
+      listKnowledgeFiles: vi.fn().mockResolvedValue([
+        {
+          id: "knowledge-a",
+          knowledgeBaseId: "kb-a",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+        },
+      ]),
+      client: { search: { knowledge: searchMock } },
+    };
+
+    await expect(
+      retrieve("question", service as never, ["knowledge-a", "knowledge-b"]),
+    ).rejects.toThrow("Invalid knowledge scope");
+    expect(searchMock).not.toHaveBeenCalled();
+  });
   it("does not invoke knowledge search without enabled scope", async () => {
     const searchMock = vi.fn();
     await expect(

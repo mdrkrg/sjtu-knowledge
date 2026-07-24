@@ -9,7 +9,7 @@
 
 ## 1. 现状与修订结论
 
-当前文件面板把 `WorkspaceState.selectedFileId` 同时用于文件行高亮和右侧原文预览。它是一个全局单值，不能表达多个检索文件。聊天请求只有 `message`；服务端会列出 Workspace 内全部 `completed + enabled` 文件，然后同时向 `search.retrieve()` 发送 `knowledge_base_ids` 和 `knowledge_ids`。
+当前文件面板把 `WorkspaceState.selectedFileId` 同时用于文件行高亮和右侧原文预览。它是一个全局单值，不能表达多个检索文件。聊天请求只有 `message`；服务端会列出 Workspace 内全部 `completed + enabled` 文件，然后向 `search.knowledge()` 同时发送 `knowledge_base_ids` 和 `knowledge_ids`。
 
 目标模型如下：
 
@@ -21,7 +21,7 @@
 | 浏览器请求 | 使用 `knowledge_ids: string[]` 发送本次选中且可检索文件的 WeKnora Knowledge ID 快照 |
 | 应用检索 | 所有应用侧检索调用只能使用 Knowledge ID；不得再设置 `knowledge_base_id` 或 `knowledge_base_ids` |
 | 服务端授权 | 仍以 Session 所属 Workspace 的最新目录校验每个 Knowledge ID 的归属和可检索状态 |
-| SDK | `KnowledgeRetrieveInput.knowledge_ids` 已支持多个 ID，无需修改 SDK 公共 API |
+| SDK | `KnowledgeSearchInput.knowledge_ids` 已支持多个 ID，无需修改 SDK 公共 API |
 | 持久化 | 文件选择是 Workspace 页面内存状态，不写入 Session、消息、引用、localStorage 或数据库 |
 
 本规格取代本文档上一版“全局单文档选择”的设计。本文档中“选择”一律表示文件自身的检索选择；单文件原文展示称为“预览”。
@@ -30,7 +30,7 @@
 
 用户需要在文件面板直接控制下一次知识检索包含哪些文件。选择不是“当前打开哪一个文件”的全局状态，而是每个文件是否参与检索的独立状态。默认应保持当前产品体验：初次进入 Workspace 时，所有文件都处于选中状态，其中满足 `completed + enabled` 的文件参与检索。用户可以取消任意文件，也可以重新选中；多个选中文件必须一次作为多个 Knowledge ID 传给 SDK。
 
-应用不应继续使用 KB 作为检索范围。KB 只负责目录分组、上传目标和资源管理，不再参与聊天检索输入。无论用户保持默认全选、只选一部分还是只选一个文件，应用都必须把精确 Knowledge ID 列表传给 `search.retrieve()`，并且不得附带 KB ID 扩大或改变范围。
+应用不应继续使用 KB 作为检索范围。KB 只负责目录分组、上传目标和资源管理，不再参与聊天检索输入。无论用户保持默认全选、只选一部分还是只选一个文件，应用都必须把精确 Knowledge ID 列表传给 `search.knowledge()`，并且不得附带 KB ID 扩大或改变范围。
 
 成功标准：默认状态下，新客户端发送当前目录中所有“选中且可检索”文件的 Knowledge ID；用户 toggle 后，下一次请求精确反映每个文件状态；空选择不调用 retrieval SDK；任何应用侧 retrieval SDK 调用均不包含 KB 范围字段；服务端拒绝过期、跨 Workspace 或不可检索 ID，且上游越界结果不能形成证据或引用。
 
@@ -45,7 +45,7 @@
 - **预览文件（Preview file）**：右侧原文面板当前展示的至多一个文件；它不改变任何文件的检索选择状态。
 - **默认全选（Default all-selected）**：持久化文件首次加入页面目录时，其 `retrievalSelected` 初始化为 `true`。这不是一个“全选”全局 sentinel。
 - **发送快照（Submission snapshot）**：发送开始时从活动 Workspace 读取并冻结的 `knowledge_ids` 数组；发送后的 toggle 只影响下一次请求。
-- **应用侧检索调用（Application retrieval call）**：`apps/*` 对 WeKnora `search.retrieve()`、`search.knowledge()` 或其他知识搜索 API 的调用。SDK 包本身保留通用 KB 参数不等于应用可以使用这些参数。
+- **应用侧检索调用（Application retrieval call）**：`apps/*` 对 WeKnora `search.knowledge()` 或其他知识搜索 API 的调用。SDK 包本身保留通用 KB 参数不等于应用可以使用这些参数。
 
 ### 3.2 状态所有权
 
@@ -113,9 +113,9 @@ const preview = workspace.files.find((file) => file.id === state.previewFileId);
 5. 控制器去重并冻结 ID 数组，通过 `{ message, knowledge_ids }` 发送。新客户端即使数组为空也必须显式发送该字段。
 6. 消息路由校验数组，授权持久化 Session 所属 Workspace，并把数组显式传给 `ChatService`。
 7. 服务端从 Session Workspace 的最新目录构造可检索 ID 白名单，验证请求数组中的每个 ID。
-8. 非空且全部合法时，服务端调用 `search.retrieve()`，只传 `knowledge_ids`；不得传任何 KB 范围字段。
-9. 空数组时，服务端不调用 retrieval SDK，进入现有 `no_scope` 无证据生成路径。
-10. 服务端按同一允许 ID 集合过滤上游结果，再执行现有查询理解、证据回溯、句子化、回答生成、引用净化与持久化流程。
+8. 非空且全部合法时，服务端调用 `search.knowledge()`，只传原始 `query` 和 `knowledge_ids`；不得传任何 KB 范围字段或对话历史。
+9. 空数组时，服务端不调用 Knowledge Search，直接进入无证据生成路径。
+10. 服务端按同一允许 ID 集合过滤上游结果，再执行证据回溯、句子化、回答生成、引用净化与持久化流程。
 
 ## 5. 功能需求
 
@@ -164,11 +164,11 @@ const preview = workspace.files.find((file) => file.id === state.previewFileId);
 ### 5.5 仅使用 Knowledge ID 的应用检索
 
 - **FR-31**：`apps/*` 中所有知识检索调用 **MUST** 使用显式 Knowledge ID列表作为范围；KB 可继续用于目录、上传、下载和管理，但 **MUST NOT** 用作检索范围。
-- **FR-32**：应用传给 `search.retrieve()` 的输入 **MUST NOT** 设置 `knowledge_base_id`、`knowledge_base_ids`、`tag_ids` 或 `mentioned_items`；非空范围只能通过 `knowledge_ids` 表达。
-- **FR-33**：非空范围调用 `search.retrieve()` 时，输入 `knowledge_ids` **MUST** 精确等于服务端已验证、稳定去重的请求数组，不得追加同 Workspace 的其他文件。
-- **FR-34**：范围为空时服务端 **MUST NOT** 调用不带范围的 `search.retrieve()`；必须返回 `intent = "no_scope"` 的检索上下文并继续现有无证据生成路径。
-- **FR-35**：非空检索 **MUST** 保持原始 `query`、允许的 `history`、`enable_query_understand: true` 和 `enable_query_expansion: true`。
-- **FR-36**：现有“缺少唯一默认 KnowledgeQA 模型”兼容重试只 **MAY** 把 `enable_query_understand` 改为 `false`；`knowledge_ids` 必须与第一次完全一致，且重试仍不得加入 KB 范围。
+- **FR-32**：应用传给 `search.knowledge()` 的输入 **MUST NOT** 设置 `knowledge_base_id` 或 `knowledge_base_ids`；非空范围只能通过 `knowledge_ids` 表达。
+- **FR-33**：非空范围调用 `search.knowledge()` 时，输入 `knowledge_ids` **MUST** 精确等于服务端已验证、稳定去重的请求数组，不得追加同 Workspace 的其他文件。
+- **FR-34**：范围为空时服务端 **MUST NOT** 调用不带范围的 `search.knowledge()`；必须直接继续现有无证据生成路径。
+- **FR-35**：非空检索 **MUST** 使用数据库中保存的原始 `query`，且 **MUST NOT** 向 Knowledge Search 发送对话历史。
+- **FR-36**：应用 **MUST NOT** 因检索失败改用 KB 范围或无范围调用重试。
 - **FR-37**：无论上游返回什么结果，证据解析 **MUST** 再按本次已验证 Knowledge ID集合过滤；集合外结果不得加载 Chunk/Artifact、生成证据或形成引用。
 - **FR-38**：现有 `AbortSignal` **MUST** 继续传递到检索、Chunk/Artifact 加载和回答生成；取消不得触发不带范围或 KB 范围重试。
 
@@ -288,12 +288,9 @@ new Set(resolved.knowledgeIds).size === resolved.knowledgeIds.length;
 所有非空应用检索统一为：
 
 ```ts
-const input: KnowledgeRetrieveInput = {
+const input: KnowledgeSearchInput = {
   query,
   knowledge_ids: resolved.knowledgeIds,
-  history,
-  enable_query_understand: true,
-  enable_query_expansion: true,
 };
 ```
 
@@ -307,7 +304,7 @@ const input: KnowledgeRetrieveInput = {
 }
 ```
 
-弃用范围仅针对应用调用。`packages/weknora-sdk` 是通用 SDK，其公开 `KnowledgeRetrieveInput` 可以继续保留 KB 字段以兼容其他消费者。
+弃用范围仅针对应用调用。`packages/weknora-sdk` 是通用 SDK，其公开 `KnowledgeSearchInput` 可以继续保留 KB 字段以兼容其他消费者。
 
 ### 7.6 错误契约
 
@@ -438,13 +435,13 @@ N/A — 本功能不新增或修改数据库实体。文件选择、预览和发
 
 - **Given** 旧客户端发送 `{ message }`，Workspace 有 ready A/B，分别位于不同 KB
 - **When** 服务端解析默认范围
-- **Then** `search.retrieve()` 输入包含 `knowledge_ids: [A, B]`，不存在 `knowledge_base_id`、`knowledge_base_ids`、Tag 或 Mention 字段，SDK 公共接口无需修改。
+- **Then** `search.knowledge()` 输入包含 `knowledge_ids: [A, B]`，不存在 `knowledge_base_id` 或 `knowledge_base_ids`，SDK 公共接口无需修改。
 
 ### AC-11：显式多文件 SDK 输入（FR-27、FR-31、FR-32、FR-33、FR-35、NFR-SEC-1、NFR-PERF-2）
 
 - **Given** Session 属于 Workspace W，请求显式包含合法 `[A, C]`
 - **When** 服务端用 W 的最新目录完成一次校验
-- **Then** SDK 输入的范围精确为 `knowledge_ids: [A, C]`，并保留 query、history 和两个 enable 标志；不为每个 ID重复加载目录，也不包含任何 KB 范围。
+- **Then** SDK 输入的范围精确为 `knowledge_ids: [A, C]`，并保留原始 query；不向检索端点发送 history，不为每个 ID重复加载目录，也不包含任何 KB 范围。
 
 ### AC-12：无效范围整体拒绝（FR-26、FR-27、FR-28、FR-29、FR-30、NFR-SEC-2、NFR-SEC-4、NFR-REL-1）
 
@@ -452,11 +449,11 @@ N/A — 本功能不新增或修改数据库实体。文件选择、预览和发
 - **When** 用户发送消息
 - **Then** 每种情况都只产生统一 `invalid_knowledge_scope` 终态；不调用 retrieval SDK或生成器，不持久化助手消息，不透露具体无效原因。
 
-### AC-13：兼容重试保持多文件范围（FR-35、FR-36、NFR-REL-1）
+### AC-13：检索失败不扩大范围（FR-35、FR-36、NFR-REL-1）
 
-- **Given** `[A, B]` 的第一次检索因缺少唯一默认 KnowledgeQA 模型失败
-- **When** 服务端执行现有兼容重试
-- **Then** 第二次只把 `enable_query_understand` 改为 `false`，`knowledge_ids` 仍精确为 `[A, B]`，且仍无 KB 范围。
+- **Given** 已验证范围为 `[A, B]`，Knowledge Search 调用失败
+- **When** 服务端处理该失败
+- **Then** 不以无范围或 KB 范围重试，且不会调用回答生成器。
 
 ### AC-14：上游结果白名单与取消（FR-37、FR-38、NFR-SEC-3）
 
@@ -514,6 +511,6 @@ N/A — 本功能不新增或修改数据库实体。文件选择、预览和发
 - `EvidencePanel.tsx` 和 `activateReference()` 当前依赖 `selectedFileId` 打开原文，证明该状态本质上是 preview，而不是多文件 retrieval scope。
 - `loadFiles()` 当前重新构造整个 `FileAsset[]`，实施时必须按 ID合并 `retrievalSelected`，否则刷新会丢失 toggle。
 - `sendMessage()` 当前只发送 `{ message }`，`chatRequestSchema` 也只校验 `message`。
-- `apps/web` 唯一搜索 SDK 调用位于 `server/chat/retrieval.ts`；当前同时发送 `knowledge_base_ids` 和 `knowledge_ids`。
-- `KnowledgeRetrieveInput.knowledge_ids?: string[]` 已原生支持零个以外的多个 ID；`SearchApi.retrieve()` 原样序列化输入。
+- `apps/web` 唯一搜索 SDK 调用位于 `server/chat/retrieval.ts`；主线使用 `search.knowledge()`。
+- `KnowledgeSearchInput.knowledge_ids?: string[]` 已原生支持零个以外的多个 ID；`SearchApi.knowledge()` 原样序列化输入。
 - `resolveRetrievedChunks()` 已接收允许 Knowledge ID集合并过滤越界结果，可直接延续多 ID白名单语义。
