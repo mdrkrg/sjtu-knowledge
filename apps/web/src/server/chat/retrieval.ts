@@ -6,7 +6,11 @@ import {
   type KnowledgeRetrieveResult,
   WeKnoraApiError,
 } from "@sjtu-knowledge/weknora-sdk";
-import { type DocumentArtifact, getDocumentArtifact } from "../documents/catalog";
+import {
+  type DocumentArtifact,
+  getDocumentArtifact,
+  isExactMarkdownImage,
+} from "../documents/catalog";
 import { errorFields, logger } from "../logging";
 import type { WeKnoraService } from "../weknora/client";
 
@@ -87,13 +91,13 @@ function locateEvidence(
   const section = artifact.document.sections.find(
     (candidate) => candidate.id === mapping.sectionId,
   );
-  if (!section || section.markdown.slice(range.start, range.end) !== chunk.content)
+  if (!section || section.markdown.slice(range.start, range.end) !== range.text)
     return "rendered_text_mismatch";
   return {
     chunkId: result.id,
     documentId: artifact.document.id,
     sectionId: mapping.sectionId,
-    text: chunk.content,
+    text: range.text,
     start: range.start,
     end: range.end,
     score: result.score,
@@ -125,7 +129,8 @@ export async function resolveRetrievedChunks(
       let artifact: DocumentArtifact;
       try {
         artifact = await loadDocument(result.knowledge_id);
-      } catch {
+      } catch (error) {
+        if (signal?.aborted) throw error;
         diagnostics.rejection_counts.document_artifact_load_failed += 1;
         return undefined;
       }
@@ -134,7 +139,8 @@ export async function resolveRetrievedChunks(
         chunk = await (signal
           ? service.client.knowledge.getChunk(result.id, { signal })
           : service.client.knowledge.getChunk(result.id));
-      } catch {
+      } catch (error) {
+        if (signal?.aborted) throw error;
         diagnostics.rejection_counts.chunk_load_failed += 1;
         return undefined;
       }
@@ -149,7 +155,22 @@ export async function resolveRetrievedChunks(
 }
 
 const sentenceTerminalPattern = /[.!?。！？]["'”’）)\]】》」』]*\s*$/u;
+const nonEmptyLinePattern = /[^\r\n]+/g;
 const hasLineBoundary = (value: string) => /\S[^\r\n]*[\r\n]+[^\r\n]*\S/u.test(value);
+
+const exactImageLineRanges = (value: string): Array<{ start: number; end: number }> => {
+  const ranges: Array<{ start: number; end: number }> = [];
+  for (const line of value.matchAll(nonEmptyLinePattern)) {
+    const raw = line[0];
+    const leading = raw.length - raw.trimStart().length;
+    const text = raw.trim();
+    if (isExactMarkdownImage(text)) {
+      const start = (line.index ?? 0) + leading;
+      ranges.push({ start, end: start + text.length });
+    }
+  }
+  return ranges;
+};
 const isWholeUnsplittableChunk = (chunk: CitableChunk, start: number, end: number, text: string) =>
   start === chunk.start &&
   end === chunk.end &&
@@ -166,6 +187,8 @@ export function splitEvidenceSentences(
   const seen = new Set<string>();
   for (const chunk of chunks) {
     const segments = [...segmenter.segment(chunk.text)];
+    const imageLines = exactImageLineRanges(chunk.text);
+    let imageLineIndex = 0;
     diagnostics.candidate_sentence_count += segments.length;
     for (let index = 0; index < segments.length; index += 1) {
       const first = segments[index];
@@ -176,7 +199,7 @@ export function splitEvidenceSentences(
         index += 1;
         segment += segments[index]?.segment;
       }
-      for (const line of segment.matchAll(/[^\r\n]+/g)) {
+      for (const line of segment.matchAll(nonEmptyLinePattern)) {
         const raw = line[0];
         const leading = raw.length - raw.trimStart().length;
         const text = raw.trim();
@@ -184,8 +207,13 @@ export function splitEvidenceSentences(
           diagnostics.empty_fragment_count += 1;
           continue;
         }
-        const start = chunk.start + segmentStart + (line.index ?? 0) + leading;
-        const end = start + text.length;
+        const relativeStart = segmentStart + (line.index ?? 0) + leading;
+        const relativeEnd = relativeStart + text.length;
+        while (imageLines[imageLineIndex]?.end <= relativeStart) imageLineIndex += 1;
+        const imageLine = imageLines[imageLineIndex];
+        if (imageLine && relativeStart >= imageLine.start && relativeEnd <= imageLine.end) continue;
+        const start = chunk.start + relativeStart;
+        const end = chunk.start + relativeEnd;
         if (isWholeUnsplittableChunk(chunk, start, end, text)) {
           diagnostics.unsplittable_chunk_count += 1;
           continue;

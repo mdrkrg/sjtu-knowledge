@@ -34,8 +34,8 @@
 ## 3. 术语与端到端流程
 
 - **检索结果（Retrieved Result）**：`search.retrieve()` 返回的一个排序结果，携带 WeKnora Chunk ID、Knowledge ID、分数和原始偏移。
-- **可引用 Chunk（Citable Chunk）**：通过 Workspace 范围、Knowledge 状态、`getChunk()`、Markdown 原文偏移和章节归属校验的检索结果。
-- **证据句（Evidence Sentence）**：从可引用 Chunk 原文切出的非空句子，携带章节内精确 `[start, end)` 偏移。
+- **可引用 Chunk（Citable Chunk）**：通过 Workspace 范围、Knowledge 状态、`getChunk()`、Markdown 原文偏移和章节归属校验，并按文档章节的 canonical image rewrite plan 映射到 Rendered Section Markdown 的检索结果。无相关图片 Edit 时其文本保持原始 Chunk 文本；完整包含图片 Edit 时其文本为精确重写结果。
+- **证据句（Evidence Sentence）**：从可引用 Chunk 的 Rendered Section Markdown 文本切出的非空句子，携带章节内精确 `[start, end)` 偏移。
 - **句子 ID（Sentence ID）**：服务端从 `1` 连续分配的临时正整数，仅在一次生成与终态解析期间有效。
 - **引用 UUID（Reference ID）**：服务端为实际被引用证据句生成的稳定 UUID，用于持久化和 Claim 关联。
 - **逻辑连续引用（Logically Consecutive References）**：同一 Claim 内的证据属于同一 `documentId + sectionId`；按 `evidence.start` 排序后，每对相邻范围均不重叠，且 `section.markdown.slice(previous.end, next.start)` 仅包含 Unicode 空白字符或为空。
@@ -50,7 +50,7 @@
 2. 服务端加载当前 Workspace 中 `completed + enabled` 的 Knowledge，构造最多 20 条历史消息。
 3. 服务端调用 WeKnora `client.search.retrieve()`，得到查询理解结果和有序 Chunk 候选。
 4. 服务端按上游顺序将候选精确回溯为可引用 Chunk；单个失败不影响其余候选。
-5. 服务端按 Chunk 原文分句、按坐标去重，并依“检索结果顺序、Chunk 内原文顺序”分配 Sentence ID。
+5. 服务端按 Chunk 在 Rendered Section Markdown 中的权威文本分句、按坐标去重，并依“检索结果顺序、Chunk 内原文顺序”分配 Sentence ID。
 6. 服务端将问题、历史和 `<sentence id="N">` 证据发送给 AI，并接收带原地 `<cite id="N"/>` 的流式回答。
 7. 服务端在完整输出上校验 cite 标签，将其绑定到紧邻 Claim，以 Reference UUID 替换临时 Sentence ID，持久化 `AnswerPart[]` 与句级 `SourceReference[]`。
 8. 前端解析每个 Claim 的 Reference UUID；有多个有效引用时加载涉及的章节原文并逐一验证持久化范围。
@@ -75,7 +75,7 @@
 - **FR-8**：每个候选检索结果 **MUST** 经过现有的 Workspace Knowledge 白名单、`knowledge.getChunk()`、Markdown 原文精确匹配、字符偏移合法性和章节归属校验；任一失败时该结果不得生成证据句。
 - **FR-9**：单个检索结果不可用 **MUST NOT** 丢弃其他结果；服务端应保留后续可引用结果的相对顺序。
 - **FR-10**：句子切分 **MUST** 支持中文 `。！？`、英文 `.?!` 和换行形成的段落边界；连续结束标点、闭合引号/括号应归入前一句；常见英文缩写、小数点和 URL/邮箱中的点不得单独切句。
-- **FR-11**：句子切分 **MUST** 直接基于可引用 Chunk 的原始 `text` 计算，不得先做会改变长度的 Unicode 归一化、Markdown 去除或空白折叠；由此得到的 `start`、`end` 必须仍满足原文章节 Markdown 的 `slice(start, end) === text`。
+- **FR-11**：句子切分 **MUST** 直接基于可引用 Chunk 在 Rendered Section Markdown 中的权威 `text` 计算：无相关图片 Edit 时该文本与原始 Chunk 文本相同，完整包含图片 Edit 时该文本为 canonical rewrite 的精确结果。不得再做 Unicode 归一化、Markdown 去除或空白折叠等改变长度的转换；由此得到的 `start`、`end` 必须满足展示章节 Markdown 的 `slice(start, end) === text`。图片路径重写或删除不构成图片内容证据。
 - **FR-12**：仅包含空白的片段 **MUST** 被丢弃；保留句子首尾的实际内容，`EvidenceSpan.start` 指向第一个非空白字符，`end` 指向最后一个非空白字符之后。
 - **FR-13**：跨 Chunk 重复且定位到同一 `documentId + sectionId + start + end` 的证据句 **MUST** 去重，首次出现决定其顺序；文本相同但原文位置不同的句子不得仅按文本去重。
 - **FR-14**：证据句 **MUST** 按检索结果顺序和 Chunk 内原文顺序分配从 `1` 开始的连续 Sentence ID；无效 Chunk 或被去重句子不得留下编号空洞。Sentence ID **MUST NOT** 直接成为持久化 ID、DOM ID 或 UI 显示序号。
@@ -235,9 +235,9 @@ interface CitableChunk {
   chunkId: string;
   documentId: string;
   sectionId: string;
-  text: string;
+  text: string; // Rendered Section Markdown 中的精确重写文本；可为空
   start: number; // 章节 Markdown 内，inclusive
-  end: number;   // 章节 Markdown 内，exclusive
+  end: number;   // 章节 Markdown 内，exclusive；text 为空时可等于 start
   score: number;
 }
 
@@ -380,7 +380,7 @@ point.evidence.text === section.markdown.slice(point.evidence.start, point.evide
 | `chunkId` | `string` | WeKnora 检索结果/Chunk ID |
 | `documentId` | `string` | 必须属于会话 Workspace 的 enabled Knowledge |
 | `sectionId` | `string` | 由当前 Markdown 章节解析得到 |
-| `text` | `string` | 非空；原始 Chunk 的一个完整句子 |
+| `text` | `string` | 非空；Rendered Section Markdown 中可引用 Chunk 的一个完整句子 |
 | `start` | `number` | 非负；章节 Markdown 内 inclusive 偏移 |
 | `end` | `number` | `end > start`；章节 Markdown 内 exclusive 偏移 |
 | `score` | `number` | 沿用检索结果分数；不参与客户端展示 |
@@ -571,7 +571,7 @@ Given 服务端配置 OpenAI-compatible 凭据且模型输出 HTML/script 或伪
 
 - 当前聊天入口：`apps/web/src/server/chat/service.ts` 使用独立生成器和现有 `<cite id="N"/>` system prompt；WeKnora 只提供查询理解、扩展和检索。
 - 当前引用解析：`apps/web/src/server/chat/service.ts` 的 `parseAnswer()` 已支持中英文回答切句、精确 cite 标签、非法/越界 ID 丢弃、Claim/Text 原地分段和 Reference UUID 去重；当前仍将首次有效引用分配为服务端 `ordinal`，实现时必须停止写入该显示字段。
-- 当前检索基础：`apps/web/src/server/chat/retrieval.ts` 已用 `getChunk()`、Markdown artifact 和章节边界验证精确 Chunk 坐标，在聊天主链路调用 `search.retrieve()`，并在生成前完成分句与 Sentence ID 编号。
+- 当前检索基础：`apps/web/src/server/chat/retrieval.ts` 已用 `getChunk()`、Markdown artifact 和章节边界验证精确 Chunk 坐标，在聊天主链路调用 `search.retrieve()`，并在生成前基于 Rendered Section Markdown 中的 canonical image rewrite 结果完成分句与 Sentence ID 编号；无相关图片 Edit 的 Chunk 行为保持不变。
 - SDK 增强检索：`packages/weknora-sdk/src/search.ts` 已实现 `search.retrieve()`，支持查询理解、查询扩展、历史、Knowledge/KB 范围，并返回 `rewrite_query`、`intent` 和稳定结果字段。
 - 当前持久化契约：`apps/web/src/shared/contracts.ts` 与 `apps/web/src/server/db/schema.ts` 已用 `AnswerPart[]` 和 `SourceReference[]` 持久化句级引用；`ordinal` 当前为必填，需要降为旧数据可选字段，但 JSON 列无需迁移。
 - 当前 UI：`ConversationPanel.tsx` 直接渲染服务端 `reference.ordinal`，同一 Claim 的多个引用是多个独立按钮，但尚未基于章节原文校验连续性或合并点击范围。`createWorkspaceController.ts` 可按需加载完整章节 Markdown；`WorkspacePage.tsx` 已处理激活、文档加载和滚动；`EvidencePanel.tsx` 与 `MarkdownView.tsx` 已支持精确 EvidenceSpan 与跨 Text Node 高亮，可承载派生合并范围。

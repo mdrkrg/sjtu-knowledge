@@ -3,6 +3,7 @@ import type { WeKnoraService } from "../weknora/client";
 
 const headingPattern = /^(#{1,6})\s+(.+?)\s*$/gm;
 const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
+const exactImagePattern = new RegExp(`^(?:${imagePattern.source})$`);
 const storageSchemePattern = /^(?:local|minio|s3|tos|oss|ks3|obs|cos):\/\//;
 const relativeExportsPathPattern = /^[^/:?#\\]+\/exports\/[^/:?#\\]+$/;
 interface ImageManifestEntry {
@@ -85,12 +86,24 @@ export function resolveArtifactImages(
   }
   return resolved;
 }
+interface RewriteEdit {
+  sourceStart: number;
+  sourceEnd: number;
+  replacement: string;
+}
+interface MappedSourceRange {
+  start: number;
+  end: number;
+  text: string;
+}
 interface SectionMapping {
   sectionId: string;
   sourceStart: number;
   sourceEnd: number;
-  mapSourceRange(start: number, end: number): { start: number; end: number } | undefined;
+  mapSourceRange(start: number, end: number): MappedSourceRange | undefined;
 }
+
+export const isExactMarkdownImage = (value: string): boolean => exactImagePattern.test(value);
 
 const rewriteSection = (
   documentId: string,
@@ -99,14 +112,14 @@ const rewriteSection = (
   sourceStart: number,
   images: Map<string, string>,
 ): { markdown: string; mapping: SectionMapping } => {
-  const edits: Array<{ start: number; end: number; replacement: string }> = [];
+  const edits: RewriteEdit[] = [];
   for (const match of source.matchAll(imagePattern)) {
     const path = images.get(match[2]);
     const query = path ? new URLSearchParams({ file_path: path }) : undefined;
     if (query && workspaceId > 0) query.set("workspace_id", String(workspaceId));
     edits.push({
-      start: sourceStart + (match.index ?? 0),
-      end: sourceStart + (match.index ?? 0) + match[0].length,
+      sourceStart: sourceStart + (match.index ?? 0),
+      sourceEnd: sourceStart + (match.index ?? 0) + match[0].length,
       replacement: query
         ? `![${match[1]}](/api/documents/${encodeURIComponent(documentId)}/images?${query}${match[3] ?? ""})`
         : "",
@@ -115,8 +128,8 @@ const rewriteSection = (
   let markdown = "";
   let cursor = 0;
   for (const edit of edits) {
-    markdown += source.slice(cursor, edit.start - sourceStart) + edit.replacement;
-    cursor = edit.end - sourceStart;
+    markdown += source.slice(cursor, edit.sourceStart - sourceStart) + edit.replacement;
+    cursor = edit.sourceEnd - sourceStart;
   }
   markdown += source.slice(cursor);
   return {
@@ -129,12 +142,23 @@ const rewriteSection = (
         if (start < sourceStart || end > sourceStart + source.length || end <= start)
           return undefined;
         let delta = 0;
+        let sourceCursor = start;
+        let text = "";
         for (const edit of edits) {
-          if (end <= edit.start) break;
-          if (start < edit.end && end > edit.start) return undefined;
-          delta += edit.replacement.length - (edit.end - edit.start);
+          if (edit.sourceEnd <= start) {
+            delta += edit.replacement.length - (edit.sourceEnd - edit.sourceStart);
+            continue;
+          }
+          if (edit.sourceStart >= end) break;
+          if (start > edit.sourceStart || end < edit.sourceEnd) return undefined;
+          text +=
+            source.slice(sourceCursor - sourceStart, edit.sourceStart - sourceStart) +
+            edit.replacement;
+          sourceCursor = edit.sourceEnd;
         }
-        return { start: start - sourceStart + delta, end: end - sourceStart + delta };
+        text += source.slice(sourceCursor - sourceStart, end - sourceStart);
+        const renderedStart = start - sourceStart + delta;
+        return { start: renderedStart, end: renderedStart + text.length, text };
       },
     },
   };
@@ -204,7 +228,10 @@ export async function getDocumentArtifact(
     signal
       ? service.client.knowledge.getArtifact(documentId, type, { signal })
       : service.client.knowledge.getArtifact(documentId, type);
-  const manifest = getArtifact("image_manifest").catch(() => undefined);
+  const manifest = getArtifact("image_manifest").catch((error: unknown) => {
+    if (signal?.aborted) throw error;
+    return undefined;
+  });
   const [artifact, imageManifest] = await Promise.all([getArtifact("markdown"), manifest]);
   if (!artifact?.content || artifact.knowledge_id !== documentId)
     throw new Error(`Document not found: ${documentId}`);

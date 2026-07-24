@@ -27,6 +27,53 @@ const useDatabase = (): void => {
   );
 };
 
+type TestChunk = { content?: string; start_at: number; end_at: number };
+const artifactService = (
+  markdown: string,
+  manifest: Record<string, unknown>,
+  chunks: Readonly<Record<string, TestChunk>>,
+) => {
+  const getArtifact = vi.fn((_: string, type: string) =>
+    Promise.resolve({
+      knowledge_id: "knowledge-1",
+      content: type === "markdown" ? markdown : JSON.stringify(manifest),
+    }),
+  );
+  const getChunk = vi.fn((id: string) => {
+    const chunk = chunks[id];
+    if (!chunk) return Promise.reject(new Error("missing test chunk"));
+    return Promise.resolve({
+      ...chunk,
+      content: chunk.content ?? markdown.slice(chunk.start_at, chunk.end_at),
+    });
+  });
+  const downloadFile = vi.fn();
+  return {
+    getArtifact,
+    getChunk,
+    downloadFile,
+    service: {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: {
+          list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]),
+          downloadFile,
+        },
+        knowledge: {
+          get: vi.fn().mockResolvedValue({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact,
+          getChunk,
+        },
+      },
+    },
+  };
+};
+
 describe("server domain", () => {
   it("requires configured Weknora credentials", async () => {
     delete process.env.WEKNORA_BASE_URL;
@@ -528,62 +575,263 @@ describe("server domain", () => {
     ).resolves.toEqual({ rewriteQuery: "hello", intent: "no_scope", sentences: [] });
     expect(retrieveMock).not.toHaveBeenCalled();
   });
-  it("preserves result holes and rejects source ranges that overlap rewritten images", async () => {
-    const markdown = "# Heading\n![image](local://tenant/exports/a.png)\nExact evidence.";
-    const service = {
-      workspaceId: 1,
-      client: {
-        knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
-        knowledge: {
-          get: vi.fn().mockResolvedValue({
-            id: "knowledge-1",
-            title: "Document",
-            tenant_id: 1,
-            knowledge_base_id: "kb-1",
-          }),
-          getArtifact: vi.fn((_: string, type: string) =>
-            Promise.resolve({
-              knowledge_id: "knowledge-1",
-              content:
-                type === "markdown"
-                  ? markdown
-                  : JSON.stringify({
-                      "local://tenant/exports/a.png": {
-                        serving_url: "local://tenant/exports/a.png",
-                        original_refs: [],
-                        mime_type: "image/png",
-                        size: 1,
-                      },
-                    }),
-            }),
-          ),
-          getChunk: vi.fn((id: string) =>
-            id === "image"
-              ? Promise.resolve({
-                  content: "![image](local://tenant/exports/a.png)",
-                  start_at: 10,
-                  end_at: 48,
-                })
-              : Promise.resolve({
-                  content: "Exact evidence.",
-                  start_at: markdown.indexOf("Exact"),
-                  end_at: markdown.length,
-                }),
-          ),
+  it("rewrites contained images once and maps following text into rendered coordinates", async () => {
+    const first = "![one](local://tenant/exports/a.png)";
+    const removed = "![removed](unmapped.png)";
+    const second = '![two](images/b.png "figure")';
+    const markdown = `Lead.\n${first}\n${removed}\n${second}\nEvidence after images.`;
+    const firstReplacement =
+      "![one](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fa.png&workspace_id=1)";
+    const secondReplacement =
+      '![two](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fb.png&workspace_id=1 "figure")';
+    const rendered = `Lead.\n${firstReplacement}\n\n${secondReplacement}\nEvidence after images.`;
+    const chunkStart = markdown.indexOf(first);
+    const evidenceStart = markdown.indexOf("Evidence");
+    const fixture = artifactService(
+      markdown,
+      {
+        "local://tenant/exports/a.png": {
+          serving_url: "local://tenant/exports/a.png",
+          original_refs: [],
+          mime_type: "image/png",
+          size: 1,
+        },
+        "local://tenant/exports/b.png": {
+          serving_url: "local://tenant/exports/b.png",
+          original_refs: ["images/b.png"],
+          mime_type: "image/jpeg",
+          size: 2,
         },
       },
-    };
-    const results = [
-      { id: "image", knowledge_id: "knowledge-1", score: 1 },
-      { id: "exact", knowledge_id: "knowledge-1", score: 0.9 },
-    ] as KnowledgeRetrieveResult[];
-    const chunks = await resolveRetrievedChunks(
-      results,
-      new Set(["knowledge-1"]),
-      service as never,
+      {
+        contained: { start_at: chunkStart, end_at: markdown.length },
+        after: { start_at: evidenceStart, end_at: markdown.length },
+      },
     );
-    expect(chunks[0]).toBeUndefined();
-    expect(chunks[1]).toMatchObject({ chunkId: "exact", text: "Exact evidence." });
+    const chunks = await resolveRetrievedChunks(
+      [
+        { id: "contained", knowledge_id: "knowledge-1", score: 1 },
+        { id: "after", knowledge_id: "knowledge-1", score: 0.9 },
+      ] as KnowledgeRetrieveResult[],
+      new Set(["knowledge-1"]),
+      fixture.service as never,
+    );
+
+    expect(chunks[0]).toEqual({
+      chunkId: "contained",
+      documentId: "knowledge-1",
+      sectionId: "knowledge-1-0",
+      text: rendered.slice(chunkStart),
+      start: chunkStart,
+      end: rendered.length,
+      score: 1,
+    });
+    expect(chunks[1]).toMatchObject({
+      chunkId: "after",
+      text: "Evidence after images.",
+      start: rendered.indexOf("Evidence"),
+      end: rendered.length,
+    });
+    const sentences = splitEvidenceSentences(chunks.filter((chunk) => chunk !== undefined));
+    expect(sentences.map((sentence) => sentence.text)).toEqual(["Evidence after images."]);
+    for (const sentence of sentences)
+      expect(rendered.slice(sentence.start, sentence.end)).toBe(sentence.text);
+    expect(fixture.getArtifact).toHaveBeenCalledTimes(2);
+    expect(fixture.getArtifact).toHaveBeenCalledWith("knowledge-1", "markdown");
+    expect(fixture.getArtifact).toHaveBeenCalledWith("knowledge-1", "image_manifest");
+    expect(fixture.getChunk).toHaveBeenCalledTimes(2);
+    expect(fixture.downloadFile).not.toHaveBeenCalled();
+  });
+
+  it("rejects image boundary cuts while preserving exact boundaries, touches, and result holes", async () => {
+    const image = "![image](local://tenant/exports/a.png)";
+    const markdown = `Before.${image}After.\n# Next\nOther.`;
+    const imageStart = markdown.indexOf(image);
+    const imageEnd = imageStart + image.length;
+    const nextSection = markdown.indexOf("# Next");
+    const fixture = artifactService(
+      markdown,
+      {
+        "local://tenant/exports/a.png": {
+          serving_url: "local://tenant/exports/a.png",
+          original_refs: [],
+          mime_type: "image/png",
+          size: 1,
+        },
+      },
+      {
+        beforeTouch: { start_at: 0, end_at: imageStart },
+        contained: { start_at: imageStart, end_at: imageEnd },
+        startCut: { start_at: imageStart + 1, end_at: nextSection },
+        endCut: { start_at: 0, end_at: imageEnd - 1 },
+        afterTouch: { start_at: imageEnd, end_at: nextSection },
+        summary: { start_at: 0, end_at: 0 },
+        mismatch: { content: "Different", start_at: 0, end_at: imageStart },
+        crossSection: { start_at: imageStart, end_at: markdown.length },
+      },
+    );
+    const ids = [
+      "beforeTouch",
+      "contained",
+      "startCut",
+      "endCut",
+      "afterTouch",
+      "summary",
+      "mismatch",
+      "crossSection",
+    ];
+    const chunks = await resolveRetrievedChunks(
+      ids.map((id, index) => ({
+        id,
+        knowledge_id: "knowledge-1",
+        score: 1 - index / 10,
+      })) as KnowledgeRetrieveResult[],
+      new Set(["knowledge-1"]),
+      fixture.service as never,
+    );
+
+    expect(chunks.map((chunk) => chunk?.chunkId)).toEqual([
+      "beforeTouch",
+      "contained",
+      undefined,
+      undefined,
+      "afterTouch",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(chunks[0]).toMatchObject({ text: "Before.", start: 0, end: imageStart });
+    expect(chunks[1]?.text).toBe(
+      "![image](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fa.png&workspace_id=1)",
+    );
+    expect(chunks[4]).toMatchObject({ text: "After.\n" });
+    expect(fixture.getArtifact).toHaveBeenCalledTimes(2);
+    expect(fixture.getChunk).toHaveBeenCalledTimes(ids.length);
+  });
+
+  it("resolves mapped and deleted pure images without creating image evidence", async () => {
+    const mapped = "![mapped](local://tenant/exports/a.png)";
+    const removed = "![removed](unmapped.png)";
+    const mixed = `Mixed ${mapped} Tail.`;
+    const markdown = `${mapped}\n${removed}\n${mixed}`;
+    const mappedStart = 0;
+    const removedStart = markdown.indexOf(removed);
+    const mixedStart = markdown.indexOf(mixed);
+    const fixture = artifactService(
+      markdown,
+      {
+        "local://tenant/exports/a.png": {
+          serving_url: "local://tenant/exports/a.png",
+          original_refs: [],
+          mime_type: "image/png",
+          size: 1,
+        },
+      },
+      {
+        mapped: { start_at: mappedStart, end_at: mapped.length },
+        removed: { start_at: removedStart, end_at: removedStart + removed.length },
+        mixed: { start_at: mixedStart, end_at: markdown.length },
+      },
+    );
+    const chunks = await resolveRetrievedChunks(
+      ["mapped", "removed", "mixed"].map((id) => ({
+        id,
+        knowledge_id: "knowledge-1",
+        score: 1,
+      })) as KnowledgeRetrieveResult[],
+      new Set(["knowledge-1"]),
+      fixture.service as never,
+    );
+
+    expect(chunks[0]?.text).toMatch(/^!\[mapped\]\(\/api\/documents\/knowledge-1\/images\?/);
+    expect(chunks[1]).toMatchObject({ text: "" });
+    expect(chunks[1]?.start).toBe(chunks[1]?.end);
+    const mappedSentences = splitEvidenceSentences(
+      [chunks[0]].filter((chunk) => chunk !== undefined),
+    );
+    const removedSentences = splitEvidenceSentences(
+      [chunks[1]].filter((chunk) => chunk !== undefined),
+    );
+    expect(mappedSentences).toEqual([]);
+    expect(removedSentences).toEqual([]);
+
+    const mixedChunk = chunks[2];
+    expect(mixedChunk).toBeDefined();
+    const mixedSentences = splitEvidenceSentences(
+      [mixedChunk].filter((chunk) => chunk !== undefined),
+    );
+    expect(mixedSentences.some((sentence) => sentence.text.includes("Mixed"))).toBe(true);
+    expect(mixedSentences.some((sentence) => sentence.text.includes("Tail."))).toBe(true);
+    expect(JSON.stringify(mixedSentences)).not.toContain("local://");
+    expect(JSON.stringify(mixedSentences)).not.toContain("tenant/exports/");
+    expect(JSON.stringify(mixedSentences)).toContain("/api/documents/knowledge-1/images?");
+    for (const sentence of mixedSentences) {
+      const relativeStart = sentence.start - (mixedChunk?.start ?? 0);
+      expect(mixedChunk?.text.slice(relativeStart, relativeStart + sentence.text.length)).toBe(
+        sentence.text,
+      );
+    }
+  });
+  it("propagates cancellation while loading document artifacts", async () => {
+    const controller = new AbortController();
+    const cancellation = new DOMException("The operation was aborted.", "AbortError");
+    const fixture = artifactService(
+      "Evidence.",
+      {},
+      {
+        chunk: { start_at: 0, end_at: 9 },
+      },
+    );
+    fixture.getArtifact.mockImplementation((_, type) => {
+      if (type === "image_manifest") {
+        controller.abort();
+        return Promise.reject(cancellation);
+      }
+      return Promise.resolve({ knowledge_id: "knowledge-1", content: "Evidence." });
+    });
+
+    await expect(
+      resolveRetrievedChunks(
+        [{ id: "chunk", knowledge_id: "knowledge-1", score: 1 }] as KnowledgeRetrieveResult[],
+        new Set(["knowledge-1"]),
+        fixture.service as never,
+        controller.signal,
+      ),
+    ).rejects.toBe(cancellation);
+    expect(fixture.getChunk).not.toHaveBeenCalled();
+  });
+
+  it("propagates chunk cancellation instead of returning partial resolved chunks", async () => {
+    const controller = new AbortController();
+    const cancellation = new DOMException("The operation was aborted.", "AbortError");
+    const fixture = artifactService(
+      "First. Second.",
+      {},
+      {
+        first: { start_at: 0, end_at: 6 },
+        cancelled: { start_at: 7, end_at: 14 },
+      },
+    );
+    fixture.getChunk.mockImplementation((id) => {
+      if (id === "cancelled") {
+        controller.abort();
+        return Promise.reject(cancellation);
+      }
+      return Promise.resolve({ content: "First.", start_at: 0, end_at: 6 });
+    });
+
+    await expect(
+      resolveRetrievedChunks(
+        [
+          { id: "first", knowledge_id: "knowledge-1", score: 1 },
+          { id: "cancelled", knowledge_id: "knowledge-1", score: 0.9 },
+        ] as KnowledgeRetrieveResult[],
+        new Set(["knowledge-1"]),
+        fixture.service as never,
+        controller.signal,
+      ),
+    ).rejects.toBe(cancellation);
+    expect(fixture.getChunk).toHaveBeenCalledTimes(2);
   });
   it("assigns stable evidence IDs and retains duplicate text at distinct offsets", () => {
     const sentences = splitEvidenceSentences([
