@@ -213,12 +213,14 @@ export class AppSessionTokenProvider implements TokenProvider {
 
   async setTokens(accessToken: string, refreshToken: string): Promise<void> {
     if (!accessToken || !refreshToken) throw new AuthSessionError("AUTH_EXPIRED");
-    const result = getDatabase()
-      .db.update(appAuthSessions)
+    const database = getDatabase();
+    const nextVersion = this.tokenVersion + 1;
+    const result = database.db
+      .update(appAuthSessions)
       .set({
         accessTokenCiphertext: encryptToken(accessToken),
         refreshTokenCiphertext: encryptToken(refreshToken),
-        tokenVersion: this.tokenVersion + 1,
+        tokenVersion: nextVersion,
       })
       .where(
         and(
@@ -229,10 +231,23 @@ export class AppSessionTokenProvider implements TokenProvider {
       )
       .run();
     if (result.changes !== 1) {
-      await this.clear();
-      throw new AuthSessionError("AUTH_EXPIRED");
+      const current = database.db
+        .select()
+        .from(appAuthSessions)
+        .where(eq(appAuthSessions.id, this.session.sessionId))
+        .get();
+      if (!current || current.revokedAt || current.tokenVersion <= this.tokenVersion)
+        throw new AuthSessionError("AUTH_EXPIRED");
+      try {
+        this.accessToken = decryptToken(current.accessTokenCiphertext);
+        this.refreshToken = decryptToken(current.refreshTokenCiphertext);
+        this.tokenVersion = current.tokenVersion;
+      } catch {
+        throw new AuthSessionError("AUTH_EXPIRED");
+      }
+      return;
     }
-    this.tokenVersion += 1;
+    this.tokenVersion = nextVersion;
     this.accessToken = accessToken;
     this.refreshToken = refreshToken;
   }

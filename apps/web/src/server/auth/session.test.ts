@@ -4,6 +4,7 @@ import { closeDatabase, getDatabase } from "../db/client";
 import { decryptToken, encryptToken, generateSessionToken, hashSessionToken } from "./crypto";
 import { requireCsrf } from "./csrf";
 import {
+  AppSessionTokenProvider,
   AuthSessionError,
   appSessionCookie,
   clearAppSessionCookie,
@@ -131,6 +132,26 @@ describe("app sessions", () => {
       access_token_ciphertext: "",
       refresh_token_ciphertext: "",
     });
+  });
+
+  it("adopts tokens persisted by a concurrent refresh without revoking the session", async () => {
+    const created = createAppSession({
+      userId: "user-1",
+      accessToken: "stale-access",
+      refreshToken: "stale-refresh",
+    });
+    const request = new Request("http://localhost:3000/api/auth/session", {
+      headers: { cookie: `sjtu_session=${created.token}` },
+    });
+    const first = new AppSessionTokenProvider(resolveAppSession(request));
+    const second = new AppSessionTokenProvider(resolveAppSession(request));
+
+    await first.setTokens("fresh-access", "fresh-refresh");
+    await second.setTokens("superseded-access", "superseded-refresh");
+
+    expect(await second.getAccessToken()).toBe("fresh-access");
+    expect(await second.getRefreshToken()).toBe("fresh-refresh");
+    expect(resolveAppSession(request).accessToken).toBe("fresh-access");
   });
 
   it("emits host-only hardened cookie attributes", () => {
