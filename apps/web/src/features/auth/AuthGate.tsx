@@ -1,8 +1,15 @@
-import { BookOpen, LogOut, RefreshCw } from "lucide-solid";
+import { BookOpen, KeyRound, LogOut, RefreshCw } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "@/components/ui";
-import { AuthRequestError, fetchAuthSession, login, logout } from "./api";
+import {
+  AuthRequestError,
+  fetchAuthSession,
+  fetchOAuthConfig,
+  login,
+  logout,
+  type OAuthConfig,
+} from "./api";
 import "./auth.css";
 
 type AuthState = "checking" | "signed-out" | "signed-in" | "session-error";
@@ -15,20 +22,36 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+const oauthErrorMessages: Record<string, string> = {
+  oauth_cancelled: "已取消单点登录。",
+  oauth_invalid_state: "单点登录请求已失效，请重试。",
+  oauth_expired: "单点登录请求已过期，请重试。",
+  oauth_provider_unavailable: "单点登录服务暂时不可用，请稍后重试。",
+  oauth_invalid_response: "单点登录服务返回了无效响应。",
+  oauth_login_failed: "单点登录失败，请重试或使用账号密码登录。",
+};
+
 export function AuthGate(props: AuthGateProps) {
   const [state, setState] = createSignal<AuthState>("checking");
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");
   const [error, setError] = createSignal("");
   const [submitting, setSubmitting] = createSignal(false);
+  const [oauthSubmitting, setOAuthSubmitting] = createSignal(false);
   const [signingOut, setSigningOut] = createSignal(false);
+  const [oauthConfig, setOAuthConfig] = createSignal<OAuthConfig>();
   let sessionAbort: AbortController | undefined;
 
   const checkSession = async () => {
     sessionAbort?.abort();
     sessionAbort = new AbortController();
     setState("checking");
-    setError("");
+    const callbackError = new URL(window.location.href).searchParams.get("oauth_error");
+    const callbackMessage = callbackError
+      ? (oauthErrorMessages[callbackError] ?? "单点登录失败，请重试。")
+      : "";
+    if (callbackError) window.history.replaceState(window.history.state, "", "/");
+    setError(callbackMessage);
     try {
       await fetchAuthSession(sessionAbort.signal);
       setState("signed-in");
@@ -36,6 +59,9 @@ export function AuthGate(props: AuthGateProps) {
       if (sessionAbort.signal.aborted) return;
       if (caught instanceof AuthRequestError && caught.status === 401) {
         setState("signed-out");
+        void fetchOAuthConfig(sessionAbort.signal)
+          .then((config) => setOAuthConfig(config.enabled ? config : undefined))
+          .catch(() => setOAuthConfig(undefined));
         return;
       }
       setError(errorMessage(caught, "无法检查登录状态，请稍后重试。"));
@@ -48,7 +74,7 @@ export function AuthGate(props: AuthGateProps) {
 
   const submitLogin: JSX.EventHandlerUnion<HTMLFormElement, SubmitEvent> = async (event) => {
     event.preventDefault();
-    if (submitting()) return;
+    if (submitting() || oauthSubmitting()) return;
     setSubmitting(true);
     setError("");
     try {
@@ -110,7 +136,11 @@ export function AuthGate(props: AuthGateProps) {
 
             <Show when={state() === "signed-out"}>
               <p class="auth-intro">使用你的课程资料平台账号继续。</p>
-              <form class="auth-form" onSubmit={submitLogin} aria-busy={submitting()}>
+              <form
+                class="auth-form"
+                onSubmit={submitLogin}
+                aria-busy={submitting() || oauthSubmitting()}
+              >
                 <label for="auth-email">邮箱</label>
                 <input
                   id="auth-email"
@@ -119,7 +149,7 @@ export function AuthGate(props: AuthGateProps) {
                   autocomplete="email"
                   inputmode="email"
                   required
-                  disabled={submitting()}
+                  disabled={submitting() || oauthSubmitting()}
                   value={email()}
                   onInput={(event) => setEmail(event.currentTarget.value)}
                 />
@@ -130,7 +160,7 @@ export function AuthGate(props: AuthGateProps) {
                   type="password"
                   autocomplete="current-password"
                   required
-                  disabled={submitting()}
+                  disabled={submitting() || oauthSubmitting()}
                   value={password()}
                   onInput={(event) => setPassword(event.currentTarget.value)}
                 />
@@ -146,11 +176,43 @@ export function AuthGate(props: AuthGateProps) {
                   type="submit"
                   colorPalette="blue"
                   loading={submitting()}
+                  disabled={oauthSubmitting()}
                   loadingText="正在登录"
                 >
                   登录
                 </Button>
               </form>
+              <Show when={oauthConfig()}>
+                {(config) => (
+                  <>
+                    <div class="auth-divider" aria-hidden="true">
+                      <span>或</span>
+                    </div>
+                    <form
+                      class="auth-oauth-form"
+                      method="post"
+                      action="/api/auth/oauth/start"
+                      aria-busy={oauthSubmitting()}
+                      onSubmit={() => {
+                        setOAuthSubmitting(true);
+                        setError("");
+                      }}
+                    >
+                      <Button
+                        class="auth-oauth-submit"
+                        type="submit"
+                        variant="outline"
+                        disabled={submitting()}
+                        loading={oauthSubmitting()}
+                        loadingText="正在跳转"
+                      >
+                        <KeyRound size={16} />
+                        使用 {config().providerDisplayName || "单点登录"} 登录
+                      </Button>
+                    </form>
+                  </>
+                )}
+              </Show>
               <p class="auth-privacy">登录凭据仅发送到本站，浏览器不会保存访问令牌。</p>
             </Show>
           </section>

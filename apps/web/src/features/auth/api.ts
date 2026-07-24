@@ -15,6 +15,11 @@ export interface AuthSession {
   absolute_expires_at: string;
 }
 
+export interface OAuthConfig {
+  enabled: boolean;
+  providerDisplayName: string;
+}
+
 export class AuthRequestError extends Error {
   constructor(
     readonly status: number,
@@ -63,6 +68,20 @@ async function sessionRequest(path: string, init?: RequestInit): Promise<AuthSes
       "Authentication service returned an invalid response",
     );
   }
+  return envelope.data;
+}
+
+export async function fetchOAuthConfig(signal?: AbortSignal): Promise<OAuthConfig> {
+  const response = await fetch("/api/auth/oauth/config", {
+    method: "GET",
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  const body = await readJson(response);
+  const envelope = body as ApiEnvelope<OAuthConfig> | undefined;
+  if (!response.ok || envelope?.success !== true || !envelope.data)
+    throw new AuthRequestError(response.status, "Single sign-on is unavailable");
   return envelope.data;
 }
 

@@ -29,6 +29,12 @@ describe("HomePage", () => {
       .mockResolvedValueOnce(
         Response.json({
           success: true,
+          data: { enabled: false, providerDisplayName: "单点登录" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
           data: {
             user: { id: "1", username: "Alice", email: "alice@example.com", avatar: "" },
             workspaces: [],
@@ -56,7 +62,7 @@ describe("HomePage", () => {
       expect.objectContaining({ method: "GET", credentials: "same-origin" }),
     );
     expect(fetch).toHaveBeenNthCalledWith(
-      2,
+      3,
       "/api/auth/login",
       expect.objectContaining({
         method: "POST",
@@ -77,6 +83,12 @@ describe("HomePage", () => {
           },
           { status: 401 },
         ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: { enabled: false, providerDisplayName: "单点登录" },
+        }),
       )
       .mockResolvedValueOnce(
         Response.json(
@@ -115,6 +127,9 @@ describe("HomePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "登录" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Invalid email or password");
 
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "登录" }).hasAttribute("disabled")).toBe(false),
+    );
     fireEvent.input(screen.getByLabelText("密码"), { target: { value: "secret" } });
     fireEvent.click(screen.getByRole("button", { name: "登录" }));
     await screen.findByRole("button", { name: "退出登录" });
@@ -128,5 +143,44 @@ describe("HomePage", () => {
     );
     expect(storageSpy).not.toHaveBeenCalled();
     storageSpy.mockRestore();
+  });
+
+  it("shows configured OAuth login and removes callback errors from the URL", async () => {
+    window.history.replaceState({}, "", "/?oauth_error=oauth_expired");
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            success: false,
+            error: { code: "AUTH_REQUIRED", message: "Sign in required", retryable: false },
+          },
+          { status: 401 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: { enabled: true, providerDisplayName: "Campus SSO" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+
+    render(() => (
+      <Router>
+        <Route path="/" component={HomePage} />
+      </Router>
+    ));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "单点登录请求已过期，请重试。",
+    );
+    const oauthButton = await screen.findByRole("button", { name: "使用 Campus SSO 登录" });
+    expect(oauthButton.closest("form")).toMatchObject({
+      method: "post",
+      action: "http://localhost:3000/api/auth/oauth/start",
+    });
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("");
   });
 });

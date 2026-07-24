@@ -107,6 +107,31 @@
   margin-top: 16px;
 }
 
+.auth-oauth-form {
+  display: grid;
+}
+
+.auth-oauth-submit {
+  width: 100%;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0;
+  color: var(--auth-muted);
+  font-size: 12px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  height: 1px;
+  flex: 1;
+  background: var(--auth-line);
+  content: "";
+}
+
 .auth-error,
 .auth-state-message [role="alert"],
 .auth-session-actions [role="alert"] {

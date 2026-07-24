@@ -1229,7 +1229,7 @@ describe("server domain", () => {
     const sqlite = new Database(path);
     sqlite.pragma("foreign_keys = ON");
     const migrations = readdirSync("drizzle").filter((file) => /^\d{4}_.+\.sql$/.test(file));
-    expect(migrations).toHaveLength(2);
+    expect(migrations).toHaveLength(3);
     for (const migration of migrations)
       sqlite.exec(
         readFileSync(`drizzle/${migration}`, "utf8").replaceAll("--> statement-breakpoint", ""),
@@ -1242,6 +1242,7 @@ describe("server domain", () => {
         .all(),
     ).toEqual([
       { name: "app_auth_sessions" },
+      { name: "app_oauth_transactions" },
       { name: "chat_messages" },
       { name: "chat_session_bootstraps" },
       { name: "chat_sessions" },
@@ -1271,6 +1272,17 @@ describe("server domain", () => {
         .get(),
     ).toEqual({ count: 1 });
     expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(
+      sqlite
+        .prepare("PRAGMA index_list(app_oauth_transactions)")
+        .all()
+        .map((index) => (index as { name: string }).name),
+    ).toEqual(
+      expect.arrayContaining([
+        "ux_app_oauth_transactions_token_hash",
+        "ix_app_oauth_transactions_expires_at",
+      ]),
+    );
     const snapshot = JSON.parse(readFileSync("drizzle/meta/0000_snapshot.json", "utf8")) as {
       tables: object;
     };

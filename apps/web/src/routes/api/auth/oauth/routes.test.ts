@@ -1,0 +1,161 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const fixture = vi.hoisted(() => ({
+  getConfig: vi.fn(),
+  createAuthorization: vi.fn(),
+  relay: vi.fn(),
+  authenticate: vi.fn(),
+  createTransaction: vi.fn(),
+  consumeTransaction: vi.fn(),
+  transactionCookie: vi.fn(() => "sjtu_oauth_tx=opaque; HttpOnly"),
+  clearTransactionCookie: vi.fn(() => "sjtu_oauth_tx=; Max-Age=0; HttpOnly"),
+  createAppSession: vi.fn(),
+  appSessionCookie: vi.fn(() => "sjtu_session=session; HttpOnly"),
+  getWorkspaceDirectory: vi.fn(),
+}));
+
+vi.mock("@/server/auth/oauth-provider", () => ({
+  getOAuthProviderConfig: fixture.getConfig,
+  createOAuthAuthorization: fixture.createAuthorization,
+  relayOAuthCallback: fixture.relay,
+  OAuthProviderResponseError: class OAuthProviderResponseError extends Error {},
+  authenticateOAuthPayload: fixture.authenticate,
+}));
+vi.mock("@/server/auth/oauth-transaction", () => ({
+  OAuthTransactionError: class OAuthTransactionError extends Error {
+    constructor(readonly reason: string) {
+      super(reason);
+    }
+  },
+  createOAuthTransaction: fixture.createTransaction,
+  consumeOAuthTransaction: fixture.consumeTransaction,
+  oauthTransactionCookie: fixture.transactionCookie,
+  clearOAuthTransactionCookie: fixture.clearTransactionCookie,
+}));
+vi.mock("@/server/auth/session", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/server/auth/session")>();
+  return {
+    ...original,
+    createAppSession: fixture.createAppSession,
+    appSessionCookie: fixture.appSessionCookie,
+  };
+});
+vi.mock("@/server/weknora/client", () => ({
+  createRequestWeKnoraManager: () => ({ getWorkspaceDirectory: fixture.getWorkspaceDirectory }),
+}));
+
+import { GET as callback } from "./callback";
+import { GET as config } from "./config";
+import { POST as start } from "./start";
+
+const callbackRequest = (query: string) =>
+  new Request(`http://localhost:3000/api/auth/oauth/callback?${query}`, {
+    headers: { cookie: "sjtu_oauth_tx=opaque" },
+  });
+
+describe("OAuth auth routes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.APP_PUBLIC_ORIGIN = "http://localhost:3000";
+    process.env.NODE_ENV = "test";
+    fixture.getConfig.mockResolvedValue({ enabled: true, provider_display_name: "Campus SSO" });
+    fixture.createAuthorization.mockResolvedValue({
+      authorizationUrl: "https://idp.test/authorize?state=signed-state",
+      state: "signed-state",
+      nonce: "nonce",
+    });
+    fixture.createTransaction.mockReturnValue({ token: "opaque" });
+    fixture.consumeTransaction.mockReturnValue({
+      id: "transaction-1",
+      state: "signed-state",
+      nonce: "nonce",
+    });
+  });
+
+  it("publishes sanitized provider configuration", async () => {
+    await expect((await config()).json()).resolves.toEqual({
+      success: true,
+      data: { enabled: true, providerDisplayName: "Campus SSO" },
+    });
+  });
+
+  it("starts from a trusted origin with the fixed callback URI", async () => {
+    const response = await start({
+      request: new Request("http://localhost:3000/api/auth/oauth/start", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000" },
+      }),
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("https://idp.test/authorize?state=signed-state");
+    expect(fixture.createAuthorization).toHaveBeenCalledWith(
+      "http://localhost:3000/api/auth/oauth/callback",
+    );
+    expect(fixture.createTransaction).toHaveBeenCalledWith("signed-state", "nonce");
+  });
+
+  it("rejects an untrusted start before contacting the provider", async () => {
+    const response = await start({
+      request: new Request("http://localhost:3000/api/auth/oauth/start", {
+        method: "POST",
+        headers: { origin: "https://evil.test" },
+      }),
+    });
+    expect(response.status).toBe(403);
+    expect(fixture.getConfig).not.toHaveBeenCalled();
+  });
+
+  it("relays a valid callback and establishes the existing app session", async () => {
+    const tokenProvider = { getAccessToken: vi.fn(), clear: vi.fn(), setTokens: vi.fn() };
+    fixture.relay.mockResolvedValue({
+      kind: "success",
+      payload: {
+        success: true,
+        token: "access-secret",
+        refresh_token: "refresh-secret",
+        is_new_user: false,
+      },
+    });
+    fixture.authenticate.mockResolvedValue({
+      accessToken: "access-secret",
+      refreshToken: "refresh-secret",
+      currentUser: { user: { id: "user-1" } },
+      tokenProvider,
+    });
+    fixture.getWorkspaceDirectory.mockResolvedValue({ user: { id: "user-1" }, workspaces: [] });
+    fixture.createAppSession.mockReturnValue({ token: "session", session: {} });
+
+    const response = await callback({ request: callbackRequest("code=code-1&state=signed-state") });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("http://localhost:3000/");
+    expect(fixture.relay).toHaveBeenCalledWith("code-1", "signed-state", "nonce");
+    expect(fixture.createAppSession).toHaveBeenCalledWith({
+      userId: "user-1",
+      accessToken: "access-secret",
+      refreshToken: "refresh-secret",
+    });
+    expect(response.headers.getSetCookie()).toEqual([
+      "sjtu_oauth_tx=; Max-Age=0; HttpOnly",
+      "sjtu_session=session; HttpOnly",
+    ]);
+  });
+
+  it("consumes cancellation without contacting the provider", async () => {
+    const response = await callback({
+      request: callbackRequest("error=access_denied&state=signed-state"),
+    });
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/?oauth_error=oauth_cancelled",
+    );
+    expect(fixture.relay).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed callbacks after consuming the transaction", async () => {
+    const response = await callback({ request: callbackRequest("state=signed-state") });
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/?oauth_error=oauth_invalid_response",
+    );
+    expect(fixture.consumeTransaction).toHaveBeenCalledOnce();
+    expect(fixture.relay).not.toHaveBeenCalled();
+  });
+});

@@ -23,6 +23,23 @@ export const appAuthSessions = sqliteTable(
   ],
 );
 
+export const appOAuthTransactions = sqliteTable(
+  "app_oauth_transactions",
+  {
+    id: text("id").primaryKey(),
+    tokenHash: text("token_hash").notNull(),
+    stateHash: text("state_hash").notNull(),
+    nonceCiphertext: text("nonce_ciphertext").notNull(),
+    createdAt: text("created_at").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    consumedAt: text("consumed_at"),
+  },
+  (table) => [
+    uniqueIndex("ux_app_oauth_transactions_token_hash").on(table.tokenHash),
+    index("ix_app_oauth_transactions_expires_at").on(table.expiresAt),
+  ],
+);
+
 export const chatSessions = sqliteTable(
   "chat_sessions",
   {

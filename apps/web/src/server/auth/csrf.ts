@@ -6,7 +6,7 @@ const SAFE_METHODS: Record<string, true> = {
   OPTIONS: true,
 };
 
-function configuredOrigin(): string {
+export function configuredOrigin(): string {
   const value = process.env.APP_PUBLIC_ORIGIN;
   if (!value) throw new Error("APP_PUBLIC_ORIGIN must be configured");
   let parsed: URL;
