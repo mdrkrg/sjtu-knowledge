@@ -1,0 +1,221 @@
+import { describe, expect, it, vi } from "vitest";
+import type { ChatMessage } from "@/shared/contracts";
+import { ChatService, type ChatTurnStateError } from "./service";
+
+const sessionId = "10000000-0000-4000-8000-000000000001";
+const userId = "user-1";
+const turnId = "20000000-0000-4000-8000-000000000002";
+const userMessage: ChatMessage = {
+  id: "30000000-0000-4000-8000-000000000003",
+  sequence: 1,
+  role: "user",
+  parts: [{ type: "text", text: "question" }],
+  references: [],
+  created_at: "2026-01-01T00:00:00.000Z",
+  turn_id: turnId,
+  turn_status: "pending",
+};
+const assistantMessage: ChatMessage = {
+  id: "40000000-0000-4000-8000-000000000004",
+  sequence: 2,
+  role: "assistant",
+  parts: [{ type: "text", text: "answer" }],
+  references: [],
+  created_at: "2026-01-01T00:00:01.000Z",
+  turn_id: turnId,
+  turn_status: "completed",
+};
+
+const service = () => ({
+  workspaceId: 10001,
+  listKnowledgeFiles: vi.fn().mockResolvedValue([]),
+  client: { search: { retrieve: vi.fn() } },
+});
+
+const sessions = (status = "pending", messages = [userMessage]) => ({
+  scope: vi.fn(() => ({ id: sessionId, workspace_id: "10001" })),
+  getTurn: vi.fn(() => ({
+    id: turnId,
+    sessionId,
+    idempotencyKey: "key-1",
+    status,
+    userMessageId: userMessage.id,
+    assistantMessageId: status === "completed" ? assistantMessage.id : null,
+    errorCode: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    heartbeatAt: "2026-01-01T00:00:00.000Z",
+  })),
+  messages: vi.fn(() => messages),
+  consumeAutoTitlePending: vi.fn(() => false),
+  setGeneratedTitle: vi.fn(),
+  markTurnStreaming: vi.fn(),
+  heartbeatTurn: vi.fn(),
+  completeTurn: vi.fn(() => assistantMessage),
+  terminateTurn: vi.fn(),
+  addMessage: vi.fn(),
+});
+
+const request = (signal?: AbortSignal) => ({
+  sessionId,
+  userId,
+  turnId,
+  message: "question",
+  signal,
+});
+
+const collect = async (chat: ChatService, signal?: AbortSignal) => {
+  const events = [];
+  for await (const event of chat.streamAnswer(request(signal))) events.push(event);
+  return events;
+};
+
+describe("ChatService durable turns", () => {
+  it("streams an already-persisted turn and atomically completes it without a second user message", async () => {
+    const sessionStore = sessions();
+    const generator = {
+      async *stream() {
+        yield "answer";
+      },
+    };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, service() as never, generator),
+    );
+
+    expect(events.map((event) => event.name)).toEqual(["start", "delta", "complete"]);
+    expect(events.every((event) => event.data.turn_id === turnId)).toBe(true);
+    expect(events[0]).toEqual({
+      name: "start",
+      data: { turn_id: turnId, message_id: userMessage.id },
+    });
+    expect(events.at(-1)).toEqual({
+      name: "complete",
+      data: {
+        turn_id: turnId,
+        id: assistantMessage.id,
+        role: "assistant",
+        parts: [{ type: "text", text: "answer" }],
+        references: [],
+      },
+    });
+    expect(sessionStore.markTurnStreaming).toHaveBeenCalledWith(turnId);
+    expect(sessionStore.heartbeatTurn).toHaveBeenCalledWith(turnId);
+    expect(sessionStore.completeTurn).toHaveBeenCalledWith(
+      turnId,
+      [{ type: "text", text: "answer" }],
+      [],
+    );
+    expect(sessionStore.addMessage).not.toHaveBeenCalled();
+    expect(sessionStore.terminateTurn).not.toHaveBeenCalled();
+  });
+
+  it("replays a completed turn from persistence without retrieval or generation", async () => {
+    const sessionStore = sessions("completed", [userMessage, assistantMessage]);
+    const upstream = service();
+    const generator = { stream: vi.fn() };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, upstream as never, generator as never),
+    );
+
+    expect(events).toEqual([
+      { name: "start", data: { turn_id: turnId, message_id: userMessage.id } },
+      {
+        name: "complete",
+        data: {
+          turn_id: turnId,
+          id: assistantMessage.id,
+          role: "assistant",
+          parts: assistantMessage.parts,
+          references: assistantMessage.references,
+        },
+      },
+    ]);
+    expect(upstream.listKnowledgeFiles).not.toHaveBeenCalled();
+    expect(generator.stream).not.toHaveBeenCalled();
+    expect(sessionStore.markTurnStreaming).not.toHaveBeenCalled();
+    expect(sessionStore.completeTurn).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, ChatTurnStateError["code"], boolean]>([
+    ["streaming", "TURN_IN_PROGRESS", true],
+    ["failed", "TURN_FAILED", false],
+    ["cancelled", "TURN_FAILED", false],
+  ])("signals stable state errors for a %s turn", async (status, code, retryable) => {
+    const chat = new ChatService(sessions(status) as never, service() as never);
+
+    await expect(collect(chat)).rejects.toMatchObject({
+      name: "ChatTurnStateError",
+      code,
+      retryable,
+    } satisfies Partial<ChatTurnStateError>);
+  });
+
+  it("persists a failed terminal state and emits the shared error contract", async () => {
+    const sessionStore = sessions();
+    const generator = {
+      async *stream(input: unknown): AsyncGenerator<string> {
+        if (input) throw new Error("provider unavailable");
+        yield "";
+      },
+    };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, service() as never, generator),
+    );
+
+    expect(events.at(-1)).toEqual({
+      name: "error",
+      data: {
+        turn_id: turnId,
+        code: "provider_error",
+        message: "provider unavailable",
+        retryable: true,
+      },
+    });
+    expect(sessionStore.terminateTurn).toHaveBeenCalledWith(turnId, "failed", "provider_error");
+    expect(sessionStore.completeTurn).not.toHaveBeenCalled();
+  });
+
+  it("cancels durable state when the stream consumer disconnects", async () => {
+    const sessionStore = sessions();
+    const generator = {
+      async *stream() {
+        yield "first";
+        yield "second";
+      },
+    };
+    const iterator = new ChatService(
+      sessionStore as never,
+      service() as never,
+      generator,
+    ).streamAnswer(request());
+
+    await expect(iterator.next()).resolves.toMatchObject({ value: { name: "start" } });
+    await iterator.return(undefined);
+
+    expect(sessionStore.terminateTurn).toHaveBeenCalledWith(turnId, "cancelled");
+    expect(sessionStore.completeTurn).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending durable turn when already aborted before network work", async () => {
+    const sessionStore = sessions();
+    const upstream = service();
+    const controller = new AbortController();
+    controller.abort();
+
+    expect(
+      await collect(
+        new ChatService(sessionStore as never, upstream as never, {
+          async *stream() {
+            yield "unreachable";
+          },
+        }),
+        controller.signal,
+      ),
+    ).toEqual([]);
+    expect(sessionStore.terminateTurn).toHaveBeenCalledWith(turnId, "cancelled");
+    expect(upstream.listKnowledgeFiles).not.toHaveBeenCalled();
+  });
+});

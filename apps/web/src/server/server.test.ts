@@ -8,7 +8,7 @@ import { ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
 import { getDocument } from "./documents/catalog";
 import { SessionService } from "./sessions/service";
-import { createService, getWorkspaceService } from "./weknora/client";
+import { createRequestWeKnoraSession, createService } from "./weknora/client";
 
 let path = "";
 afterEach(() => {
@@ -22,9 +22,58 @@ const useDatabase = (): void => {
   path = `/tmp/sjtu-${crypto.randomUUID()}.db`;
   process.env.DATABASE_PATH = path;
   const { sqlite } = getDatabase();
-  sqlite.exec(
-    "CREATE TABLE chat_sessions (id text primary key, workspace_id integer not null, title text not null, workflow_id text not null, auto_title_pending integer not null default false, created_at text not null, updated_at text not null); CREATE INDEX ix_chat_sessions_workspace_updated ON chat_sessions(workspace_id, updated_at); CREATE TABLE chat_messages (id text primary key, session_id text not null references chat_sessions(id) on delete cascade, role text not null, parts_json text not null, references_json text not null, created_at text not null); CREATE INDEX ix_chat_messages_session_created ON chat_messages(session_id, created_at); CREATE TABLE workspace_cards (id text primary key, workspace_id integer not null, content text not null, position integer not null, created_at text not null, updated_at text not null); CREATE UNIQUE INDEX ux_workspace_cards_workspace_position ON workspace_cards(workspace_id, position);",
-  );
+  sqlite.exec(`
+    CREATE TABLE app_auth_sessions (
+      id text primary key, token_hash text not null, user_id text not null,
+      access_token_ciphertext text not null, refresh_token_ciphertext text not null,
+      token_version integer not null default 1, created_at text not null,
+      last_seen_at text not null, idle_expires_at text not null,
+      absolute_expires_at text not null, refresh_lease_until text, revoked_at text
+    );
+    CREATE UNIQUE INDEX ux_app_auth_sessions_token_hash ON app_auth_sessions(token_hash);
+    CREATE INDEX ix_app_auth_sessions_user_expiry ON app_auth_sessions(user_id, idle_expires_at);
+    CREATE TABLE chat_sessions (
+      id text primary key, workspace_id integer not null, user_id text not null,
+      title text not null, workflow_id text not null,
+      auto_title_pending integer not null default false,
+      created_at text not null, updated_at text not null
+    );
+    CREATE INDEX ix_chat_sessions_owner_workspace_updated
+      ON chat_sessions(user_id, workspace_id, updated_at, id);
+    CREATE TABLE chat_messages (
+      id text primary key, session_id text not null references chat_sessions(id) on delete cascade,
+      sequence integer not null, turn_id text, role text not null,
+      parts_json text not null, references_json text not null, created_at text not null
+    );
+    CREATE UNIQUE INDEX ux_chat_messages_session_sequence
+      ON chat_messages(session_id, sequence);
+    CREATE INDEX ix_chat_messages_session_sequence ON chat_messages(session_id, sequence);
+    CREATE TABLE chat_turns (
+      id text primary key, session_id text not null references chat_sessions(id) on delete cascade,
+      idempotency_key text not null, status text not null, user_message_id text not null,
+      assistant_message_id text, error_code text, created_at text not null,
+      updated_at text not null, heartbeat_at text not null
+    );
+    CREATE UNIQUE INDEX ux_chat_turns_session_idempotency
+      ON chat_turns(session_id, idempotency_key);
+    CREATE UNIQUE INDEX ux_chat_turns_user_message ON chat_turns(user_message_id);
+    CREATE UNIQUE INDEX ux_chat_turns_assistant_message ON chat_turns(assistant_message_id);
+    CREATE INDEX ix_chat_turns_session_updated ON chat_turns(session_id, updated_at);
+    CREATE TABLE chat_session_bootstraps (
+      workspace_id integer not null, user_id text not null,
+      session_id text not null references chat_sessions(id) on delete cascade
+    );
+    CREATE UNIQUE INDEX ux_chat_session_bootstraps_scope
+      ON chat_session_bootstraps(workspace_id, user_id);
+    CREATE UNIQUE INDEX ux_chat_session_bootstraps_session
+      ON chat_session_bootstraps(session_id);
+    CREATE TABLE workspace_cards (
+      id text primary key, workspace_id integer not null, content text not null,
+      position integer not null, created_at text not null, updated_at text not null
+    );
+    CREATE UNIQUE INDEX ux_workspace_cards_workspace_position
+      ON workspace_cards(workspace_id, position);
+  `);
 };
 
 type TestChunk = { content?: string; start_at: number; end_at: number };
@@ -86,13 +135,18 @@ const artifactService = (
 };
 
 describe("server domain", () => {
-  it("requires configured Weknora credentials", async () => {
+  it("requires a configured Weknora base URL for request-scoped sessions", () => {
     delete process.env.WEKNORA_BASE_URL;
-    delete process.env.WEKNORA_EMAIL;
-    delete process.env.WEKNORA_PASSWORD;
-    await expect(getWorkspaceService(1)).rejects.toThrow(
-      "WEKNORA_BASE_URL, WEKNORA_EMAIL, and WEKNORA_PASSWORD must be configured",
-    );
+    expect(() =>
+      createRequestWeKnoraSession({
+        tokenProvider: {
+          getAccessToken: vi.fn(),
+          getRefreshToken: vi.fn(),
+          setTokens: vi.fn(),
+          clear: vi.fn(),
+        },
+      }),
+    ).toThrow("WEKNORA_BASE_URL must be configured");
   });
   it("enumerates file knowledge records in knowledge-base and page order", async () => {
     const knowledgeBases = vi.fn().mockResolvedValue([
@@ -956,7 +1010,7 @@ describe("server domain", () => {
   it("returns invalid scope before invoking the answer generator", async () => {
     useDatabase();
     const sessions = new SessionService();
-    const session = sessions.create(10000, "A", "blank");
+    const session = sessions.create(10000, "user-1", "A", "blank");
     const generator = { stream: vi.fn() };
     const searchMock = vi.fn();
     const service = {
@@ -964,18 +1018,25 @@ describe("server domain", () => {
       listKnowledgeFiles: vi.fn().mockResolvedValue([]),
       client: { search: { knowledge: searchMock } },
     };
+    const turn = sessions.beginTurn(session.id, "user-1", 10000, "turn-1", "question");
     const events = [];
 
     for await (const event of new ChatService(
       sessions,
       service as never,
       generator as never,
-    ).streamAnswer(session.id, "question", ["outside-workspace"]))
+    ).streamAnswer({
+      sessionId: session.id,
+      userId: "user-1",
+      turnId: turn.turnId,
+      message: "question",
+      knowledgeIds: ["outside-workspace"],
+    }))
       events.push(event);
 
     expect(events.at(-1)).toMatchObject({
       name: "error",
-      data: { code: "invalid_knowledge_scope", detail: "Invalid knowledge scope" },
+      data: { code: "invalid_knowledge_scope", message: "Invalid knowledge scope" },
     });
     expect(searchMock).not.toHaveBeenCalled();
     expect(generator.stream).not.toHaveBeenCalled();
@@ -983,7 +1044,7 @@ describe("server domain", () => {
   it("answers without retrieval for an explicit empty scope", async () => {
     useDatabase();
     const sessions = new SessionService();
-    const session = sessions.create(10000, "A", "blank");
+    const session = sessions.create(10000, "user-1", "A", "blank");
     const listKnowledgeFiles = vi.fn();
     const searchMock = vi.fn();
     const generator = {
@@ -991,6 +1052,7 @@ describe("server domain", () => {
         yield "General answer.";
       }),
     };
+    const turn = sessions.beginTurn(session.id, "user-1", 10000, "turn-2", "hello");
     const events = [];
 
     for await (const event of new ChatService(
@@ -1001,7 +1063,13 @@ describe("server domain", () => {
         client: { search: { knowledge: searchMock } },
       } as never,
       generator as never,
-    ).streamAnswer(session.id, "hello", []))
+    ).streamAnswer({
+      sessionId: session.id,
+      userId: "user-1",
+      turnId: turn.turnId,
+      message: "hello",
+      knowledgeIds: [],
+    }))
       events.push(event);
 
     expect(listKnowledgeFiles).not.toHaveBeenCalled();
@@ -1023,7 +1091,7 @@ describe("server domain", () => {
   it("streams sanitized citations and persists sentence references", async () => {
     useDatabase();
     const sessions = new SessionService();
-    const session = sessions.create(10000, "A", "blank");
+    const session = sessions.create(10000, "user-1", "A", "blank");
     const generator = {
       async *stream() {
         yield "Supported sentence.<ci";
@@ -1035,11 +1103,14 @@ describe("server domain", () => {
       listKnowledgeFiles: vi.fn().mockResolvedValue([]),
       client: { search: { knowledge: vi.fn() } },
     };
+    const turn = sessions.beginTurn(session.id, "user-1", 10000, "turn-1", "question");
     const events = [];
-    for await (const event of new ChatService(sessions, service as never, generator).streamAnswer(
-      session.id,
-      "question",
-    ))
+    for await (const event of new ChatService(sessions, service as never, generator).streamAnswer({
+      sessionId: session.id,
+      userId: "user-1",
+      turnId: turn.turnId,
+      message: "question",
+    }))
       events.push(event);
     expect(
       events
@@ -1153,27 +1224,37 @@ describe("server domain", () => {
     expect(parsed.references).toHaveLength(3);
     expect(parsed.references.every((reference) => !("ordinal" in reference))).toBe(true);
   });
-  it("initializes the clean three-table migration baseline", () => {
+  it("initializes the session-management migration schema", () => {
     path = `/tmp/sjtu-migration-${crypto.randomUUID()}.db`;
     const sqlite = new Database(path);
     sqlite.pragma("foreign_keys = ON");
     const migrations = readdirSync("drizzle").filter((file) => /^\d{4}_.+\.sql$/.test(file));
-    expect(migrations).toHaveLength(1);
-    sqlite.exec(readFileSync(`drizzle/${migrations[0]}`, "utf8"));
+    expect(migrations).toHaveLength(2);
+    for (const migration of migrations)
+      sqlite.exec(
+        readFileSync(`drizzle/${migration}`, "utf8").replaceAll("--> statement-breakpoint", ""),
+      );
     expect(
       sqlite
         .prepare(
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '__drizzle%' ORDER BY name",
         )
         .all(),
-    ).toEqual([{ name: "chat_messages" }, { name: "chat_sessions" }, { name: "workspace_cards" }]);
+    ).toEqual([
+      { name: "app_auth_sessions" },
+      { name: "chat_messages" },
+      { name: "chat_session_bootstraps" },
+      { name: "chat_sessions" },
+      { name: "chat_turns" },
+      { name: "workspace_cards" },
+    ]);
     expect(sqlite.prepare("PRAGMA foreign_key_list(chat_sessions)").all()).toEqual([]);
     expect(sqlite.prepare("PRAGMA foreign_key_list(workspace_cards)").all()).toEqual([]);
     expect(sqlite.prepare("PRAGMA foreign_key_list(chat_messages)").all()).toMatchObject([
       { table: "chat_sessions", from: "session_id", to: "id", on_delete: "CASCADE" },
     ]);
     sqlite.exec(
-      "INSERT INTO chat_sessions VALUES ('one', 10000, 'One', 'blank', 0, 'now', 'now'); INSERT INTO chat_sessions VALUES ('two', 10001, 'Two', 'blank', 0, 'now', 'now'); INSERT INTO chat_messages VALUES ('message', 'one', 'user', '[]', '[]', 'now'); INSERT INTO workspace_cards VALUES ('card-one', 10000, 'One', 0, 'now', 'now'); INSERT INTO workspace_cards VALUES ('card-two', 10001, 'Two', 0, 'now', 'now');",
+      "INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('one', 10000, 'user-1', 'One', 'blank', 0, 'now', 'now'); INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('two', 10001, 'user-2', 'Two', 'blank', 0, 'now', 'now'); INSERT INTO chat_messages (id, session_id, sequence, role, parts_json, references_json, created_at) VALUES ('message', 'one', 1, 'user', '[]', '[]', 'now'); INSERT INTO workspace_cards VALUES ('card-one', 10000, 'One', 0, 'now', 'now'); INSERT INTO workspace_cards VALUES ('card-two', 10001, 'Two', 0, 'now', 'now');",
     );
     expect(() =>
       sqlite.exec(
@@ -1208,29 +1289,29 @@ describe("server domain", () => {
   it("forks ordered messages independently and rolls back a failed copy", () => {
     useDatabase();
     const sessions = new SessionService();
-    const source = sessions.create(10000, "Original", "blank");
-    sessions.addMessage(source.id, "user", [{ type: "text", text: "first" }], []);
-    sessions.addMessage(source.id, "assistant", [{ type: "text", text: "second" }], []);
-    const fork = sessions.fork(source.id);
+    const source = sessions.create(10000, "user-1", "Original", "blank");
+    sessions.addMessage(source.id, "user-1", "user", [{ type: "text", text: "first" }], []);
+    sessions.addMessage(source.id, "user-1", "assistant", [{ type: "text", text: "second" }], []);
+    const fork = sessions.fork(source.id, "user-1");
     expect(fork).toMatchObject({
       workspace_id: source.workspace_id,
       workflow_id: "blank",
       title: "Fork · Original",
     });
-    expect(fork.messages.map((item) => item.parts)).toEqual(
-      sessions.get(source.id).messages.map((item) => item.parts),
+    expect(fork.messages.items.map((item) => item.parts)).toEqual(
+      sessions.get(source.id, "user-1").messages.items.map((item) => item.parts),
     );
-    expect(fork.messages.map((item) => item.id)).not.toEqual(
-      sessions.get(source.id).messages.map((item) => item.id),
+    expect(fork.messages.items.map((item) => item.id)).not.toEqual(
+      sessions.get(source.id, "user-1").messages.items.map((item) => item.id),
     );
-    sessions.addMessage(fork.id, "user", [{ type: "text", text: "fork only" }], []);
-    expect(sessions.get(source.id).message_count).toBe(2);
+    sessions.addMessage(fork.id, "user-1", "user", [{ type: "text", text: "fork only" }], []);
+    expect(sessions.get(source.id, "user-1").message_count).toBe(2);
     const { sqlite } = getDatabase();
     sqlite.exec(
       `CREATE TRIGGER reject_fork_copy BEFORE INSERT ON chat_messages WHEN NEW.session_id != '${source.id}' BEGIN SELECT RAISE(ABORT, 'copy failed'); END;`,
     );
-    expect(() => sessions.fork(source.id)).toThrow("copy failed");
-    expect(sessions.list(Number(source.workspace_id))).toHaveLength(2);
+    expect(() => sessions.fork(source.id, "user-1")).toThrow("copy failed");
+    expect(sessions.list(Number(source.workspace_id), "user-1", 100).items).toHaveLength(2);
   });
   it("isolates cards and validates complete reorderings by external tenant ID", () => {
     useDatabase();
@@ -1245,8 +1326,8 @@ describe("server domain", () => {
     expect(() => cards.reorder(first, [b.id])).toThrow("Invalid card order");
     expect(() => cards.reorder(first, [a.id, foreign.id])).toThrow("Invalid card order");
     expect(cards.reorder(first, [b.id, a.id]).map((item) => item.id)).toEqual([b.id, a.id]);
-    const session = sessions.create(first, "Isolated", "blank");
-    expect(sessions.list(second)).toEqual([]);
-    expect(sessions.get(session.id).workspace_id).toBe(String(first));
+    const session = sessions.create(first, "user-1", "Isolated", "blank");
+    expect(sessions.list(second, "user-1", 100).items).toEqual([]);
+    expect(sessions.get(session.id, "user-1").workspace_id).toBe(String(first));
   });
 });

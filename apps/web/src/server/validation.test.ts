@@ -66,18 +66,21 @@ describe("knowledge base validation", () => {
 
 describe("WeKnora error mapping", () => {
   it.each([
-    [400, 400],
-    [403, 403],
-    [404, 404],
-    [409, 409],
-    [413, 413],
-    [408, 504],
-    [422, 502],
-    [500, 502],
-  ])("maps upstream status %i to %i", async (upstream, expected) => {
+    [400, 400, "PROVIDER_ERROR", false],
+    [403, 403, "PROVIDER_ERROR", false],
+    [404, 404, "PROVIDER_ERROR", false],
+    [409, 409, "SESSION_BUSY", false],
+    [413, 413, "PROVIDER_ERROR", false],
+    [408, 504, "PROVIDER_ERROR", true],
+    [422, 502, "PROVIDER_ERROR", true],
+    [500, 502, "PROVIDER_ERROR", true],
+  ])("maps upstream status %i to %i", async (upstream, expectedStatus, expectedCode, retryable) => {
     const response = errorResponse(new WeKnoraApiError("upstream", upstream));
-    expect(response.status).toBe(expected);
-    await expect(response.json()).resolves.toEqual({ success: false, error: "upstream" });
+    expect(response.status).toBe(expectedStatus);
+    await expect(response.json()).resolves.toEqual({
+      success: false,
+      error: { code: expectedCode, message: "upstream", retryable },
+    });
   });
 
   it("maps Ky timeouts to a gateway timeout", () => {

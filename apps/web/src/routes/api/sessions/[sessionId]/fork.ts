@@ -1,26 +1,52 @@
+import { requireCsrf } from "@/server/auth/csrf";
+import { getPrincipalWorkspaceService, requirePrincipal } from "@/server/auth/principal";
+import { authErrorResponse } from "@/server/auth/session";
 import { logger, runWithLogContext } from "@/server/logging";
-import { authorizeSession } from "@/server/sessions/access";
-import { SessionService } from "@/server/sessions/service";
-import { errorResponse, parseUuid } from "@/server/validation";
+import { SessionNotFoundError, SessionService } from "@/server/sessions/service";
+import { errorResponse, parseUuid, parseWorkspaceId } from "@/server/validation";
 
-export async function POST({ params }: { params: { sessionId: string } }): Promise<Response> {
-  try {
-    const sessionId = parseUuid(params.sessionId);
-    const authorized = await authorizeSession(sessionId);
-    return runWithLogContext(
-      { workspace_id: authorized.workspace_id, session_id: sessionId },
-      () => {
-        const startedAt = performance.now();
-        const forked = new SessionService().fork(sessionId);
-        logger.info("session.forked", {
-          forked_session_id: forked.id,
-          message_count: forked.message_count,
-          duration_ms: performance.now() - startedAt,
-        });
-        return Response.json(forked, { status: 201 });
+function sessionErrorResponse(error: unknown): Response {
+  const auth = authErrorResponse(error);
+  if (auth) return auth;
+  if (
+    error instanceof SessionNotFoundError ||
+    (error instanceof Error && error.message.startsWith("Workspace not found:"))
+  )
+    return Response.json(
+      {
+        success: false,
+        error: { code: "SESSION_NOT_FOUND", message: "Session not found", retryable: false },
       },
+      { status: 404 },
     );
+  return errorResponse(error);
+}
+
+export async function POST({
+  params,
+  request,
+}: {
+  params: { sessionId: string };
+  request: Request;
+}): Promise<Response> {
+  try {
+    requireCsrf(request);
+    const principal = await requirePrincipal(request);
+    const sessionId = parseUuid(params.sessionId);
+    const sessions = new SessionService();
+    const scope = sessions.scope(sessionId, principal.userId);
+    await getPrincipalWorkspaceService(principal, parseWorkspaceId(scope.workspace_id));
+    return runWithLogContext({ workspace_id: scope.workspace_id, session_id: sessionId }, () => {
+      const startedAt = performance.now();
+      const forked = sessions.fork(sessionId, principal.userId);
+      logger.info("session.forked", {
+        forked_session_id: forked.id,
+        message_count: forked.message_count,
+        duration_ms: performance.now() - startedAt,
+      });
+      return Response.json({ success: true, data: forked }, { status: 201 });
+    });
   } catch (error) {
-    return errorResponse(error);
+    return sessionErrorResponse(error);
   }
 }

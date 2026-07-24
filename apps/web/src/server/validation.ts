@@ -9,19 +9,30 @@ export const workspaceIdTextSchema = z
   .regex(/^[1-9]\d*$/)
   .refine((value) => Number.isSafeInteger(Number(value)));
 export const switchWorkspaceIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-export const switchWorkspaceSchema = z.object({ workspace_id: switchWorkspaceIdSchema });
-export const createSessionSchema = z.object({
-  workspace_id: workspaceIdTextSchema,
-  title: title.default("新对话"),
-  workflow_id: z.enum(["blank", "quiz", "cheatsheet", "crash-course"]).default("blank"),
-});
-export const updateSessionSchema = z.object({ title });
+export const switchWorkspaceSchema = z.object({ workspace_id: switchWorkspaceIdSchema }).strict();
+export const createSessionSchema = z
+  .object({
+    workspace_id: workspaceIdTextSchema,
+    title: title.default("新对话"),
+    workflow_id: z.enum(["blank", "quiz", "cheatsheet", "crash-course"]).default("blank"),
+  })
+  .strict();
+export const updateSessionSchema = z.object({ title }).strict();
 export const createCardSchema = z.object({ content: z.string().trim().min(1).max(5000) });
 export const reorderCardsSchema = z.object({ card_ids: z.array(z.string().uuid()) });
-export const chatRequestSchema = z.object({
-  message: z.string().min(1),
-  knowledge_ids: z.array(z.string().trim().min(1)).optional(),
-});
+export const chatRequestSchema = z
+  .object({
+    message: z
+      .string()
+      .transform((value) => value.trim())
+      .refine((value) => Array.from(value).length >= 1 && Array.from(value).length <= 20_000, {
+        message: "Message must contain 1-20,000 Unicode code points",
+      }),
+    knowledge_ids: z.array(z.string().trim().min(1)).optional(),
+  })
+  .strict();
+export const idempotencyKeySchema = z.string().uuid();
+export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
 export const uuidSchema = z.string().uuid();
 export const knowledgeBaseNameSchema = z.string().trim().min(1).max(120);
 export const createKnowledgeBaseSchema = z
@@ -61,6 +72,8 @@ export function parseWorkspaceId(value: string): number {
   return Number(value);
 }
 export function errorResponse(error: unknown): Response {
+  const apiError = (status: number, code: string, message: string, retryable = false): Response =>
+    Response.json({ success: false, error: { code, message, retryable } }, { status });
   if (error instanceof WeKnoraApiError) {
     const status =
       error.status === 408
@@ -68,13 +81,13 @@ export function errorResponse(error: unknown): Response {
         : [400, 403, 404, 409, 413].includes(error.status)
           ? error.status
           : 502;
-    return Response.json({ success: false, error: error.message }, { status });
-  }
-  if (isTimeoutError(error))
-    return Response.json(
-      { success: false, error: error instanceof Error ? error.message : "Gateway timeout" },
-      { status: 504 },
+    return apiError(
+      status,
+      status === 409 ? "SESSION_BUSY" : "PROVIDER_ERROR",
+      error.message,
+      status >= 500,
     );
+  }
   if (
     error instanceof Error &&
     [
@@ -83,28 +96,33 @@ export function errorResponse(error: unknown): Response {
     ].includes(error.message)
   )
     return Response.json({ success: false, error: error.message }, { status: 502 });
+  if (isTimeoutError(error)) return apiError(504, "PROVIDER_ERROR", "Gateway timeout", true);
   const message = error instanceof Error ? error.message : "Internal server error";
+  if (error instanceof Error && error.name === "InvalidCursorError")
+    return apiError(400, "INVALID_CURSOR", "Invalid cursor");
+  if (error instanceof Error && error.name === "SessionNotFoundError")
+    return apiError(404, "SESSION_NOT_FOUND", "Session not found");
+  if (error instanceof Error && error.name === "SessionBusyError")
+    return apiError(409, "SESSION_BUSY", "Session busy", true);
+  if (message.startsWith("Workspace not found:"))
+    return apiError(404, "WORKSPACE_NOT_FOUND", "Workspace not found");
   if (
     error instanceof ValidationError ||
     message.startsWith("Invalid ") ||
-    message.startsWith("Provide ") ||
-    message === "Cannot modify owner" ||
-    message === "Cannot remove owner"
+    message.startsWith("Provide ")
   )
-    return Response.json({ success: false, error: message }, { status: 400 });
-  if (message === "Forbidden")
-    return Response.json({ success: false, error: message }, { status: 403 });
-  if (message.includes("not found"))
-    return Response.json({ success: false, error: message }, { status: 404 });
-  if (
-    message.includes("already exists") ||
-    message === "Cannot delete the last workspace" ||
-    message === "Share already exists"
-  )
-    return Response.json({ success: false, error: message }, { status: 409 });
+    return apiError(
+      400,
+      message.includes("Message") ? "INVALID_MESSAGE" : "INVALID_REQUEST",
+      message,
+    );
+  if (message === "Forbidden") return apiError(403, "CSRF_REJECTED", message);
+  if (message.includes("not found")) return apiError(404, "SESSION_NOT_FOUND", "Session not found");
+  if (message.includes("already exists") || message.includes("busy"))
+    return apiError(409, "SESSION_BUSY", message, true);
   logger.error("request.unhandled_error", {
     ...errorFields(error, "internal_error"),
     failure_stage: "request_handler",
   });
-  throw error;
+  return apiError(500, "INTERNAL_ERROR", "Internal server error");
 }

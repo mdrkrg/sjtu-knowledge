@@ -222,17 +222,22 @@ export async function streamChat(
   const response = await fetch(apiUrl(`api/sessions/${sessionId}/messages`), {
     method: "POST",
     signal,
-    headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+    headers: {
+      Accept: "text/event-stream",
+      "Content-Type": "application/json",
+      "Idempotency-Key": crypto.randomUUID(),
+    },
     body: JSON.stringify(request),
   });
   if (!response.ok) {
-    let detail = response.statusText;
+    let message = response.statusText;
     try {
-      detail = ((await response.json()) as { detail?: string }).detail ?? detail;
+      const body = (await response.json()) as { error?: { message?: string } };
+      message = body.error?.message ?? message;
     } catch {
       /* Non-JSON error bodies retain status text. */
     }
-    throw new Error(detail);
+    throw new Error(message);
   }
   if (!response.body) throw new Error("Streaming response has no body");
 

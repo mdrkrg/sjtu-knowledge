@@ -1063,8 +1063,8 @@ export function createWorkspaceController(
                     .loadDocument(fileId)
                     .then(() => applyCitationPoints(workspaceId, sessionId));
             },
-            error: ({ detail }) => {
-              throw new Error(detail);
+            error: ({ message }) => {
+              throw new Error(message);
             },
           },
         );

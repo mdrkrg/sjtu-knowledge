@@ -1,114 +1,128 @@
-import { rmSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({ member: true }));
-vi.mock("@/server/weknora/client", () => ({
-  getWorkspaceService: vi.fn(async (workspaceId: number) => {
-    if (!fixture.member) throw new Error(`Workspace not found: ${workspaceId}`);
-    return {
-      authMe: async () => ({
-        tenant: {
-          id: workspaceId,
-          name: "Alpha",
-          description: "",
-          status: "active",
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-        },
-      }),
-    };
-  }),
+const fixture = vi.hoisted(() => ({
+  principal: { userId: "user-1", sessionId: "app-session-1", tokenProvider: {} },
+  requirePrincipal: vi.fn(),
+  getWorkspaceService: vi.fn(),
+  list: vi.fn(),
+  create: vi.fn(),
 }));
 
-import { closeDatabase, getDatabase } from "@/server/db/client";
+vi.mock("@/server/auth/principal", () => ({
+  requirePrincipal: fixture.requirePrincipal,
+  getPrincipalWorkspaceService: fixture.getWorkspaceService,
+}));
+vi.mock("@/server/sessions/service", () => ({
+  SessionService: class {
+    list = fixture.list;
+    create = fixture.create;
+  },
+}));
+
+import { AuthSessionError } from "@/server/auth/session";
 import { GET, POST } from "./index";
 
-let path = "";
-function useDatabase(): void {
-  path = `/tmp/sjtu-sessions-${crypto.randomUUID()}.db`;
-  process.env.DATABASE_PATH = path;
-  getDatabase().sqlite.exec(
-    "CREATE TABLE chat_sessions (id text primary key, workspace_id integer not null, title text not null, workflow_id text not null, auto_title_pending integer not null default false, created_at text not null, updated_at text not null); CREATE INDEX ix_chat_sessions_workspace_updated ON chat_sessions(workspace_id, updated_at); CREATE TABLE chat_messages (id text primary key, session_id text not null references chat_sessions(id) on delete cascade, role text not null, parts_json text not null, references_json text not null, created_at text not null); CREATE INDEX ix_chat_messages_session_created ON chat_messages(session_id, created_at);",
-  );
-}
-afterEach(() => {
-  closeDatabase();
-  if (path) rmSync(path, { force: true });
-  path = "";
-  fixture.member = true;
+const request = (url: string, method = "GET", body?: unknown, origin = "http://localhost") =>
+  new Request(url, {
+    method,
+    headers: {
+      Cookie: "sjtu_session=test-session-token",
+      Origin: origin,
+      "Content-Type": "application/json",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  process.env.APP_PUBLIC_ORIGIN = "http://localhost";
+  fixture.requirePrincipal.mockResolvedValue(fixture.principal);
+  fixture.getWorkspaceService.mockResolvedValue({});
 });
 
 describe("session collection route", () => {
-  it("authorizes SDK membership before listing and creating sessions", async () => {
-    useDatabase();
+  it("uses the app principal and membership service before listing and creating", async () => {
+    const page = { items: [], next_cursor: null };
+    const created = {
+      id: "00000000-0000-4000-8000-000000000001",
+      workspace_id: "10001",
+      title: "First",
+      workflow_id: "blank",
+    };
+    fixture.list.mockReturnValue(page);
+    fixture.create.mockReturnValue(created);
+
     const list = await GET({
-      request: new Request("http://localhost/api/sessions?workspace_id=10001"),
+      request: request("http://localhost/api/sessions?workspace_id=10001"),
     });
     expect(list.status).toBe(200);
-    await expect(list.json()).resolves.toEqual([]);
+    await expect(list.json()).resolves.toEqual({ success: true, data: page });
+
     const create = await POST({
-      request: new Request("http://localhost/api/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workspace_id: "10001", title: "First", workflow_id: "blank" }),
+      request: request("http://localhost/api/sessions", "POST", {
+        workspace_id: "10001",
+        title: "First",
+        workflow_id: "blank",
       }),
     });
     expect(create.status).toBe(201);
-    await expect(create.json()).resolves.toMatchObject({ workspace_id: "10001" });
+    await expect(create.json()).resolves.toEqual({ success: true, data: created });
+
+    expect(fixture.requirePrincipal).toHaveBeenCalledTimes(2);
+    expect(fixture.getWorkspaceService).toHaveBeenNthCalledWith(1, fixture.principal, 10001);
+    expect(fixture.getWorkspaceService).toHaveBeenNthCalledWith(2, fixture.principal, 10001);
+    expect(fixture.list).toHaveBeenCalledWith(10001, "user-1", 30, undefined);
+    expect(fixture.create).toHaveBeenCalledWith(10001, "user-1", "First", "blank");
+    expect(fixture.list).toHaveBeenCalledAfter(fixture.getWorkspaceService);
+    expect(fixture.create).toHaveBeenCalledAfter(fixture.getWorkspaceService);
   });
 
-  it("returns validation errors for invalid IDs and 404 for lost memberships", async () => {
-    useDatabase();
-    expect(
-      (await GET({ request: new Request("http://localhost/api/sessions?workspace_id=0") })).status,
-    ).toBe(400);
-    fixture.member = false;
-    expect(
-      (await GET({ request: new Request("http://localhost/api/sessions?workspace_id=10001") }))
-        .status,
-    ).toBe(404);
-    expect(
-      getDatabase().sqlite.prepare("SELECT count(*) AS count FROM chat_sessions").get(),
-    ).toEqual({
-      count: 0,
+  it("returns the current workspace-not-found error envelope", async () => {
+    fixture.getWorkspaceService.mockRejectedValue(new Error("Workspace not found: 10001"));
+    const response = await GET({
+      request: request("http://localhost/api/sessions?workspace_id=10001"),
     });
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toEqual({
+      success: false,
+      error: { code: "WORKSPACE_NOT_FOUND", message: "Workspace not found", retryable: false },
+    });
+    expect(fixture.list).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "01",
-    " 1",
-    "+1",
-    "1.0",
-    "1e3",
-    "0",
-    "9007199254740992",
-  ])("rejects malformed query workspace ID %j before authorization", async (workspaceId) => {
-    useDatabase();
-    expect(
-      (
-        await GET({
-          request: new Request(`http://localhost/api/sessions?workspace_id=${workspaceId}`),
-        })
-      ).status,
-    ).toBe(400);
+  it("requires authentication before validating a collection query", async () => {
+    fixture.requirePrincipal.mockRejectedValue(new AuthSessionError("AUTH_REQUIRED"));
+    const response = await GET({
+      request: request("http://localhost/api/sessions?workspace_id=invalid"),
+    });
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      error: { code: "AUTH_REQUIRED" },
+    });
+    expect(fixture.getWorkspaceService).not.toHaveBeenCalled();
+    expect(fixture.list).not.toHaveBeenCalled();
   });
-  it.each([
-    "01",
-    " 1",
-    "+1",
-    "1.0",
-    "1e3",
-    "0",
-    "9007199254740992",
-  ])("rejects malformed create workspace ID %j", async (workspace_id) => {
-    useDatabase();
+
+  it("requires an exact Origin before auth or body validation on create", async () => {
     const response = await POST({
-      request: new Request("http://localhost/api/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workspace_id }),
-      }),
+      request: request(
+        "http://localhost/api/sessions",
+        "POST",
+        { workspace_id: "invalid" },
+        "http://evil.example",
+      ),
     });
-    expect(response.status).toBe(400);
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      error: { code: "CSRF_REJECTED" },
+    });
+    expect(fixture.requirePrincipal).not.toHaveBeenCalled();
+    expect(fixture.getWorkspaceService).not.toHaveBeenCalled();
+    expect(fixture.create).not.toHaveBeenCalled();
   });
 });

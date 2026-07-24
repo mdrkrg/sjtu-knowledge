@@ -109,6 +109,8 @@ export interface SourceReference {
 export type AnswerPart =
   | { type: "text"; text: string }
   | { type: "claim"; text: string; reference_ids: string[] };
+export type TurnStatus = "pending" | "streaming" | "completed" | "failed" | "cancelled";
+
 export interface ChatResponse {
   id: string;
   role: "assistant";
@@ -117,13 +119,32 @@ export interface ChatResponse {
 }
 export interface ChatMessage {
   id: string;
+  sequence: number;
   role: "user" | "assistant";
   parts: AnswerPart[];
   references: SourceReference[];
+  created_at: string;
+  turn_id: string | null;
+  turn_status: TurnStatus | null;
 }
 export interface ApiEnvelope<T> {
   success: true;
   data: T;
+}
+
+export interface ApiError {
+  success: false;
+  error: {
+    code: string;
+    message: string;
+    retryable: boolean;
+    details?: Record<string, unknown>;
+  };
+}
+
+export interface CursorPage<T> {
+  items: T[];
+  next_cursor: string | null;
 }
 export interface WorkspaceUser {
   id: string;
@@ -170,21 +191,19 @@ export interface SessionSummary {
   created_at: string;
   updated_at: string;
   message_count: number;
+  active_turn: { id: string; status: "pending" | "streaming" } | null;
 }
 export interface SessionDetail extends SessionSummary {
-  messages: ChatMessage[];
+  messages: CursorPage<ChatMessage>;
 }
 export interface ChatRequest {
   message: string;
   knowledge_ids?: string[];
 }
 export interface StreamHandlers {
-  start(data: { message_id: string }): void;
-  title(data: { title: string }): void;
-  delta(data: { text: string }): void;
-  complete(data: ChatResponse): void;
-  error(data: {
-    code: "configuration_error" | "provider_error" | "empty_answer" | "invalid_knowledge_scope";
-    detail: string;
-  }): void;
+  start(data: { turn_id: string; message_id: string }): void;
+  title(data: { turn_id: string; title: string }): void;
+  delta(data: { turn_id: string; text: string }): void;
+  complete(data: ChatResponse & { turn_id: string }): void;
+  error(data: { turn_id: string; code: string; message: string; retryable: boolean }): void;
 }

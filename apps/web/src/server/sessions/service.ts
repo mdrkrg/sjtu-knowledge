@@ -1,47 +1,220 @@
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq, lt, or, sql } from "drizzle-orm";
 import type {
   AnswerPart,
   ChatMessage,
+  CursorPage,
   SessionDetail,
   SessionSummary,
   SourceReference,
+  TurnStatus,
 } from "@/shared/contracts";
 import { getDatabase } from "../db/client";
-import { chatMessages, chatSessions } from "../db/schema";
+import { chatMessages, chatSessionBootstraps, chatSessions, chatTurns } from "../db/schema";
 
 const now = (): string => new Date().toISOString();
 const truncate = (value: string, length: number) => Array.from(value).slice(0, length).join("");
-const summary = (row: typeof chatSessions.$inferSelect, messageCount: number): SessionSummary => ({
+export class SessionNotFoundError extends Error {
+  constructor(id: string) {
+    super(`Session not found: ${id}`);
+    this.name = "SessionNotFoundError";
+  }
+}
+export class SessionBusyError extends Error {
+  constructor() {
+    super("Session busy");
+    this.name = "SessionBusyError";
+  }
+}
+export class InvalidCursorError extends Error {
+  constructor() {
+    super("Invalid cursor");
+    this.name = "InvalidCursorError";
+  }
+}
+
+const notFound = (id: string): Error => new SessionNotFoundError(id);
+const busy = (): Error => new SessionBusyError();
+
+const encodeCursor = (updatedAt: string, id: string): string =>
+  Buffer.from(JSON.stringify({ updated_at: updatedAt, id }), "utf8").toString("base64url");
+const decodeCursor = (cursor: string): { updatedAt: string; id: string } => {
+  try {
+    const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    if (
+      !value ||
+      typeof value !== "object" ||
+      !("updated_at" in value) ||
+      !("id" in value) ||
+      typeof value.updated_at !== "string" ||
+      typeof value.id !== "string" ||
+      !value.updated_at ||
+      !value.id
+    )
+      throw new Error();
+    return { updatedAt: value.updated_at, id: value.id };
+  } catch {
+    throw new InvalidCursorError();
+  }
+};
+
+const message = (
+  row: typeof chatMessages.$inferSelect,
+  turnStatus: TurnStatus | null,
+): ChatMessage => ({
   id: row.id,
-  workspace_id: String(row.workspaceId),
-  title: row.title,
-  workflow_id: row.workflowId as SessionSummary["workflow_id"],
-  created_at: row.createdAt,
-  updated_at: row.updatedAt,
-  message_count: messageCount,
-});
-const message = (row: typeof chatMessages.$inferSelect): ChatMessage => ({
-  id: row.id,
+  sequence: row.sequence,
   role: row.role as ChatMessage["role"],
   parts: row.partsJson,
   references: row.referencesJson,
+  created_at: row.createdAt,
+  turn_id: row.turnId,
+  turn_status: turnStatus,
 });
 
 export class SessionService {
-  list(workspaceId: number): SessionSummary[] {
+  private owned(id: string, userId: string, workspaceId?: number) {
     const { db } = getDatabase();
-    return db
+    const scope =
+      workspaceId === undefined
+        ? and(eq(chatSessions.id, id), eq(chatSessions.userId, userId))
+        : and(
+            eq(chatSessions.id, id),
+            eq(chatSessions.userId, userId),
+            eq(chatSessions.workspaceId, workspaceId),
+          );
+    const session = db.select().from(chatSessions).where(scope).get();
+    if (!session) throw notFound(id);
+    return session;
+  }
+  scope(id: string, userId: string): { id: string; workspace_id: string } {
+    const session = this.owned(id, userId);
+    return { id: session.id, workspace_id: String(session.workspaceId) };
+  }
+
+  private summary(
+    session: typeof chatSessions.$inferSelect,
+    messageCount?: number,
+  ): SessionSummary {
+    const { db } = getDatabase();
+
+    const active = db
+      .select({ id: chatTurns.id, status: chatTurns.status })
+      .from(chatTurns)
+      .where(
+        and(
+          eq(chatTurns.sessionId, session.id),
+          sql`${chatTurns.status} IN ('pending', 'streaming')`,
+        ),
+      )
+      .get();
+    return {
+      id: session.id,
+      workspace_id: String(session.workspaceId),
+      title: session.title,
+      workflow_id: session.workflowId as SessionSummary["workflow_id"],
+      created_at: session.createdAt,
+      updated_at: session.updatedAt,
+      message_count:
+        messageCount ??
+        db
+          .select({ count: count(chatMessages.id) })
+          .from(chatMessages)
+          .where(eq(chatMessages.sessionId, session.id))
+          .get()?.count ??
+        0,
+      active_turn:
+        active && (active.status === "pending" || active.status === "streaming")
+          ? { id: active.id, status: active.status }
+          : null,
+    };
+  }
+
+  private detail(
+    session: typeof chatSessions.$inferSelect,
+    messageLimit: number,
+    beforeSequence?: number,
+  ): SessionDetail {
+    const { db } = getDatabase();
+    const limit = Math.max(1, Math.min(200, messageLimit));
+    const predicate =
+      beforeSequence === undefined
+        ? eq(chatMessages.sessionId, session.id)
+        : and(eq(chatMessages.sessionId, session.id), lt(chatMessages.sequence, beforeSequence));
+    const rows = db
+      .select()
+      .from(chatMessages)
+      .where(predicate)
+      .orderBy(desc(chatMessages.sequence))
+      .limit(limit + 1)
+      .all();
+    const hasMore = rows.length > limit;
+    const ordered = rows.slice(0, limit).reverse();
+    const statuses = new Map(
+      db
+        .select({ id: chatTurns.id, status: chatTurns.status })
+        .from(chatTurns)
+        .where(eq(chatTurns.sessionId, session.id))
+        .all()
+        .map((turn) => [turn.id, turn.status as TurnStatus]),
+    );
+    const items = ordered.map((row) =>
+      message(row, row.turnId ? (statuses.get(row.turnId) ?? null) : null),
+    );
+    return {
+      ...this.summary(
+        session,
+        db
+          .select({ count: count(chatMessages.id) })
+          .from(chatMessages)
+          .where(eq(chatMessages.sessionId, session.id))
+          .get()?.count ?? 0,
+      ),
+      messages: { items, next_cursor: hasMore && items[0] ? String(items[0].sequence) : null },
+    };
+  }
+
+  list(
+    workspaceId: number,
+    userId: string,
+    limit: number,
+    cursor?: string,
+  ): CursorPage<SessionSummary> {
+    const { db } = getDatabase();
+    const pageSize = Math.max(1, Math.min(100, limit));
+    const cursorValue = cursor ? decodeCursor(cursor) : undefined;
+    const scope = cursorValue
+      ? and(
+          eq(chatSessions.workspaceId, workspaceId),
+          eq(chatSessions.userId, userId),
+          or(
+            lt(chatSessions.updatedAt, cursorValue.updatedAt),
+            and(
+              eq(chatSessions.updatedAt, cursorValue.updatedAt),
+              lt(chatSessions.id, cursorValue.id),
+            ),
+          ),
+        )
+      : and(eq(chatSessions.workspaceId, workspaceId), eq(chatSessions.userId, userId));
+    const rows = db
       .select({ session: chatSessions, messageCount: count(chatMessages.id) })
       .from(chatSessions)
       .leftJoin(chatMessages, eq(chatMessages.sessionId, chatSessions.id))
-      .where(eq(chatSessions.workspaceId, workspaceId))
+      .where(scope)
       .groupBy(chatSessions.id)
-      .orderBy(desc(chatSessions.updatedAt))
-      .all()
-      .map(({ session, messageCount }) => summary(session, messageCount));
+      .orderBy(desc(chatSessions.updatedAt), desc(chatSessions.id))
+      .limit(pageSize)
+      .all();
+    const items = rows.map(({ session, messageCount }) => this.summary(session, messageCount));
+    const last = rows.at(-1)?.session;
+    return {
+      items,
+      next_cursor: rows.length === pageSize && last ? encodeCursor(last.updatedAt, last.id) : null,
+    };
   }
+
   create(
     workspaceId: number,
+    userId: string,
     title: string,
     workflowId: SessionSummary["workflow_id"],
   ): SessionDetail {
@@ -52,6 +225,7 @@ export class SessionService {
       .values({
         id,
         workspaceId,
+        userId,
         title,
         workflowId,
         autoTitlePending: true,
@@ -59,185 +233,442 @@ export class SessionService {
         updatedAt: timestamp,
       })
       .run();
-    return {
-      id,
-      workspace_id: String(workspaceId),
-      title,
-      workflow_id: workflowId,
-      created_at: timestamp,
-      updated_at: timestamp,
-      message_count: 0,
-      messages: [],
-    };
-  }
-  get(id: string): SessionDetail {
-    const { db } = getDatabase();
-    const session = db.select().from(chatSessions).where(eq(chatSessions.id, id)).get();
-    if (!session) throw new Error(`Session not found: ${id}`);
-    const messages = db
+    const created = db
       .select()
-      .from(chatMessages)
-      .where(eq(chatMessages.sessionId, id))
-      .orderBy(chatMessages.createdAt)
-      .all()
-      .map(message);
-    return { ...summary(session, messages.length), messages };
+      .from(chatSessions)
+      .where(
+        and(
+          eq(chatSessions.id, id),
+          eq(chatSessions.userId, userId),
+          eq(chatSessions.workspaceId, workspaceId),
+        ),
+      )
+      .get();
+    if (!created) throw notFound(id);
+    return this.detail(created, 50);
   }
-  fork(sourceSessionId: string): SessionDetail {
+
+  get(id: string, userId: string, messageLimit = 50, beforeSequence?: number): SessionDetail {
+    return this.detail(this.owned(id, userId), messageLimit, beforeSequence);
+  }
+
+  bootstrap(workspaceId: number, userId: string): { session: SessionDetail; created: boolean } {
     const { db } = getDatabase();
     return db.transaction(() => {
-      const source = db
-        .select()
-        .from(chatSessions)
-        .where(eq(chatSessions.id, sourceSessionId))
+      const existing = db
+        .select({ sessionId: chatSessionBootstraps.sessionId })
+        .from(chatSessionBootstraps)
+        .where(
+          and(
+            eq(chatSessionBootstraps.workspaceId, workspaceId),
+            eq(chatSessionBootstraps.userId, userId),
+          ),
+        )
         .get();
-      if (!source) throw new Error(`Session not found: ${sourceSessionId}`);
+      if (existing) return { session: this.get(existing.sessionId, userId, 50), created: false };
+      const timestamp = now();
+      const id = crypto.randomUUID();
+      db.insert(chatSessions)
+        .values({
+          id,
+          workspaceId,
+          userId,
+          title: "新对话",
+          workflowId: "blank",
+          autoTitlePending: true,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        })
+        .run();
+      db.insert(chatSessionBootstraps).values({ workspaceId, userId, sessionId: id }).run();
+      return { session: this.get(id, userId, 50), created: true };
+    });
+  }
+
+  fork(sourceSessionId: string, userId: string): SessionDetail {
+    const { db } = getDatabase();
+    return db.transaction(() => {
+      const source = this.owned(sourceSessionId, userId);
+      const active = db
+        .select({ id: chatTurns.id })
+        .from(chatTurns)
+        .where(
+          and(
+            eq(chatTurns.sessionId, source.id),
+            sql`${chatTurns.status} IN ('pending', 'streaming')`,
+          ),
+        )
+        .get();
+      if (active) throw busy();
       const sourceMessages = db
         .select()
         .from(chatMessages)
-        .where(eq(chatMessages.sessionId, sourceSessionId))
-        .orderBy(chatMessages.createdAt)
+        .where(eq(chatMessages.sessionId, source.id))
+        .orderBy(asc(chatMessages.sequence))
         .all();
-      const startedAt = Date.now();
       const id = crypto.randomUUID();
+      const timestamp = now();
       const title = truncate(`Fork · ${source.title}`, 80);
-      const finalTimestamp = new Date(startedAt + sourceMessages.length).toISOString();
       db.insert(chatSessions)
         .values({
           id,
           workspaceId: source.workspaceId,
+          userId,
           title,
           workflowId: source.workflowId,
           autoTitlePending: false,
-          createdAt: finalTimestamp,
-          updatedAt: finalTimestamp,
+          createdAt: timestamp,
+          updatedAt: timestamp,
         })
         .run();
-      const messages = sourceMessages.map((item, index) => {
-        const copy = {
-          ...item,
-          id: crypto.randomUUID(),
-          sessionId: id,
-          createdAt: new Date(startedAt + index).toISOString(),
-        };
-        db.insert(chatMessages).values(copy).run();
-        return message(copy);
-      });
-      return {
-        id,
-        workspace_id: String(source.workspaceId),
-        title,
-        workflow_id: source.workflowId as SessionSummary["workflow_id"],
-        created_at: finalTimestamp,
-        updated_at: finalTimestamp,
-        message_count: messages.length,
-        messages,
-      };
+      for (const item of sourceMessages) {
+        db.insert(chatMessages)
+          .values({
+            id: crypto.randomUUID(),
+            sessionId: id,
+            sequence: item.sequence,
+            turnId: null,
+            role: item.role,
+            partsJson: item.partsJson,
+            referencesJson: item.referencesJson,
+            createdAt: timestamp,
+          })
+          .run();
+      }
+      return this.get(id, userId, 200);
     });
   }
-  rename(id: string, title: string): SessionSummary {
+
+  rename(id: string, userId: string, title: string): SessionSummary {
     const { db } = getDatabase();
-    const updatedAt = now();
-    const session = db.transaction(() => {
-      const found = db.select().from(chatSessions).where(eq(chatSessions.id, id)).get();
-      if (!found) throw new Error(`Session not found: ${id}`);
-      db.update(chatSessions)
-        .set({ title, autoTitlePending: false, updatedAt })
-        .where(eq(chatSessions.id, id))
-        .run();
-      return { ...found, title, autoTitlePending: false, updatedAt };
-    });
-    const messageCount =
+    const found = this.owned(id, userId);
+    if (
       db
-        .select({ count: count(chatMessages.id) })
-        .from(chatMessages)
-        .where(eq(chatMessages.sessionId, id))
-        .get()?.count ?? 0;
-    return summary(session, messageCount);
+        .select({ id: chatTurns.id })
+        .from(chatTurns)
+        .where(
+          and(
+            eq(chatTurns.sessionId, found.id),
+            sql`${chatTurns.status} IN ('pending', 'streaming')`,
+          ),
+        )
+        .get()
+    )
+      throw busy();
+    const updatedAt = now();
+    db.update(chatSessions)
+      .set({ title, autoTitlePending: false, updatedAt })
+      .where(and(eq(chatSessions.id, id), eq(chatSessions.userId, userId)))
+      .run();
+    return this.summary({ ...found, title, autoTitlePending: false, updatedAt });
   }
-  consumeAutoTitlePending(id: string): boolean {
+
+  consumeAutoTitlePending(id: string, userId: string): boolean {
     const { db } = getDatabase();
-    if (!db.select({ id: chatSessions.id }).from(chatSessions).where(eq(chatSessions.id, id)).get())
-      throw new Error(`Session not found: ${id}`);
+    this.owned(id, userId);
     return (
       db
         .update(chatSessions)
         .set({ autoTitlePending: false })
-        .where(and(eq(chatSessions.id, id), eq(chatSessions.autoTitlePending, true)))
+        .where(
+          and(
+            eq(chatSessions.id, id),
+            eq(chatSessions.userId, userId),
+            eq(chatSessions.autoTitlePending, true),
+          ),
+        )
         .run().changes === 1
     );
   }
-  setGeneratedTitle(id: string, title: string): SessionSummary {
+
+  setGeneratedTitle(id: string, userId: string, title: string): SessionSummary {
     const { db } = getDatabase();
-    const found = db.select().from(chatSessions).where(eq(chatSessions.id, id)).get();
-    if (!found) throw new Error(`Session not found: ${id}`);
+    const found = this.owned(id, userId);
     const value = truncate(title.replace(/\s+/g, " ").trim(), 80);
-    if (!value)
-      return summary(
-        found,
-        db
-          .select({ count: count(chatMessages.id) })
-          .from(chatMessages)
-          .where(eq(chatMessages.sessionId, id))
-          .get()?.count ?? 0,
-      );
+    if (!value) return this.summary(found);
     const updatedAt = now();
     db.update(chatSessions)
       .set({ title: value, autoTitlePending: false, updatedAt })
-      .where(eq(chatSessions.id, id))
+      .where(and(eq(chatSessions.id, id), eq(chatSessions.userId, userId)))
       .run();
-    return summary(
-      { ...found, title: value, autoTitlePending: false, updatedAt },
+    return this.summary({ ...found, title: value, autoTitlePending: false, updatedAt });
+  }
+
+  delete(id: string, userId: string): void {
+    const { db } = getDatabase();
+    const found = this.owned(id, userId);
+    if (
       db
-        .select({ count: count(chatMessages.id) })
-        .from(chatMessages)
-        .where(eq(chatMessages.sessionId, id))
-        .get()?.count ?? 0,
-    );
+        .select({ id: chatTurns.id })
+        .from(chatTurns)
+        .where(
+          and(
+            eq(chatTurns.sessionId, found.id),
+            sql`${chatTurns.status} IN ('pending', 'streaming')`,
+          ),
+        )
+        .get()
+    )
+      throw busy();
+    db.delete(chatSessions)
+      .where(and(eq(chatSessions.id, id), eq(chatSessions.userId, userId)))
+      .run();
   }
-  delete(id: string): void {
-    const { db } = getDatabase();
-    const result = db.delete(chatSessions).where(eq(chatSessions.id, id)).run();
-    if (!result.changes) throw new Error(`Session not found: ${id}`);
+
+  messages(id: string, userId: string, messageLimit = 50, beforeSequence?: number): ChatMessage[] {
+    return this.get(id, userId, messageLimit, beforeSequence).messages.items;
   }
-  messages(id: string, limit?: number): ChatMessage[] {
-    const { db } = getDatabase();
-    return db
-      .select()
-      .from(chatMessages)
-      .where(eq(chatMessages.sessionId, id))
-      .orderBy(desc(chatMessages.createdAt))
-      .all()
-      .slice(0, limit)
-      .reverse()
-      .map(message);
-  }
+
   addMessage(
     id: string,
+    userId: string,
     role: ChatMessage["role"],
     parts: AnswerPart[],
     references: SourceReference[],
+    turnId?: string,
   ): ChatMessage {
     const { db } = getDatabase();
-    const timestamp = now();
-    const messageId = crypto.randomUUID();
     return db.transaction(() => {
+      const session = this.owned(id, userId);
+      const sequence =
+        db
+          .select({ value: sql<number>`coalesce(max(${chatMessages.sequence}), 0) + 1` })
+          .from(chatMessages)
+          .where(eq(chatMessages.sessionId, session.id))
+          .get()?.value ?? 1;
+      const timestamp = now();
+      const row = {
+        id: crypto.randomUUID(),
+        sessionId: id,
+        sequence,
+        turnId: turnId ?? null,
+        role,
+        partsJson: parts,
+        referencesJson: references,
+        createdAt: timestamp,
+      };
+      db.insert(chatMessages).values(row).run();
+      db.update(chatSessions)
+        .set({ updatedAt: timestamp })
+        .where(and(eq(chatSessions.id, id), eq(chatSessions.userId, userId)))
+        .run();
+      return message(
+        row,
+        turnId
+          ? ((db
+              .select({ status: chatTurns.status })
+              .from(chatTurns)
+              .where(eq(chatTurns.id, turnId))
+              .get()?.status as TurnStatus) ?? null)
+          : null,
+      );
+    });
+  }
+
+  beginTurn(
+    sessionId: string,
+    userId: string,
+    workspaceId: number,
+    idempotencyKey: string,
+    text: string,
+  ): { turnId: string; userMessage: ChatMessage; replay: boolean; status: TurnStatus } {
+    const { db } = getDatabase();
+    return db.transaction(() => {
+      const session = this.owned(sessionId, userId, workspaceId);
+      const stale = new Date(Date.now() - 2 * 60_000).toISOString();
+      db.update(chatTurns)
+        .set({ status: "failed", errorCode: "TURN_STALE", updatedAt: now() })
+        .where(
+          and(
+            eq(chatTurns.sessionId, session.id),
+            sql`${chatTurns.status} IN ('pending', 'streaming')`,
+            lt(chatTurns.heartbeatAt, stale),
+          ),
+        )
+        .run();
+      const existing = db
+        .select()
+        .from(chatTurns)
+        .where(
+          and(eq(chatTurns.sessionId, session.id), eq(chatTurns.idempotencyKey, idempotencyKey)),
+        )
+        .get();
+      if (existing) {
+        const row = db
+          .select()
+          .from(chatMessages)
+          .where(
+            and(
+              eq(chatMessages.id, existing.userMessageId),
+              eq(chatMessages.sessionId, session.id),
+            ),
+          )
+          .get();
+        if (!row) throw new Error("Turn message missing");
+        return {
+          turnId: existing.id,
+          userMessage: message(row, existing.status as TurnStatus),
+          replay: true,
+          status: existing.status as TurnStatus,
+        };
+      }
       if (
-        !db.select({ id: chatSessions.id }).from(chatSessions).where(eq(chatSessions.id, id)).get()
+        db
+          .select({ id: chatTurns.id })
+          .from(chatTurns)
+          .where(
+            and(
+              eq(chatTurns.sessionId, session.id),
+              sql`${chatTurns.status} IN ('pending', 'streaming')`,
+            ),
+          )
+          .get()
       )
-        throw new Error(`Session not found: ${id}`);
+        throw busy();
+      const timestamp = now();
+      const turnId = crypto.randomUUID();
+      const messageId = crypto.randomUUID();
+      const sequence =
+        db
+          .select({ value: sql<number>`coalesce(max(${chatMessages.sequence}), 0) + 1` })
+          .from(chatMessages)
+          .where(eq(chatMessages.sessionId, session.id))
+          .get()?.value ?? 1;
       db.insert(chatMessages)
         .values({
           id: messageId,
-          sessionId: id,
-          role,
-          partsJson: parts,
-          referencesJson: references,
+          sessionId: session.id,
+          sequence,
+          turnId,
+          role: "user",
+          partsJson: [{ type: "text", text }],
+          referencesJson: [],
           createdAt: timestamp,
         })
         .run();
-      db.update(chatSessions).set({ updatedAt: timestamp }).where(eq(chatSessions.id, id)).run();
-      return { id: messageId, role, parts, references };
+      db.insert(chatTurns)
+        .values({
+          id: turnId,
+          sessionId: session.id,
+          idempotencyKey,
+          status: "pending",
+          userMessageId: messageId,
+          assistantMessageId: null,
+          errorCode: null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          heartbeatAt: timestamp,
+        })
+        .run();
+      db.update(chatSessions)
+        .set({ updatedAt: timestamp })
+        .where(eq(chatSessions.id, session.id))
+        .run();
+      return {
+        turnId,
+        userMessage: message(
+          {
+            id: messageId,
+            sessionId: session.id,
+            sequence,
+            turnId,
+            role: "user",
+            partsJson: [{ type: "text", text }],
+            referencesJson: [],
+            createdAt: timestamp,
+          },
+          "pending",
+        ),
+        replay: false,
+        status: "pending",
+      };
     });
+  }
+
+  markTurnStreaming(turnId: string): void {
+    const { db } = getDatabase();
+    db.update(chatTurns)
+      .set({ status: "streaming", updatedAt: now(), heartbeatAt: now() })
+      .where(and(eq(chatTurns.id, turnId), eq(chatTurns.status, "pending")))
+      .run();
+  }
+
+  completeTurn(turnId: string, parts: AnswerPart[], references: SourceReference[]): ChatMessage {
+    const { db } = getDatabase();
+    return db.transaction(() => {
+      const turn = db.select().from(chatTurns).where(eq(chatTurns.id, turnId)).get();
+      if (!turn) throw new Error(`Turn not found: ${turnId}`);
+      const session = db
+        .select({ session: chatSessions })
+        .from(chatSessions)
+        .innerJoin(chatTurns, eq(chatTurns.sessionId, chatSessions.id))
+        .where(and(eq(chatTurns.id, turnId), eq(chatSessions.id, turn.sessionId)))
+        .get()?.session;
+      if (!session) throw new Error(`Turn not found: ${turnId}`);
+      const timestamp = now();
+      const sequence =
+        db
+          .select({ value: sql<number>`coalesce(max(${chatMessages.sequence}), 0) + 1` })
+          .from(chatMessages)
+          .where(eq(chatMessages.sessionId, session.id))
+          .get()?.value ?? 1;
+      const row = {
+        id: crypto.randomUUID(),
+        sessionId: session.id,
+        sequence,
+        turnId,
+        role: "assistant" as const,
+        partsJson: parts,
+        referencesJson: references,
+        createdAt: timestamp,
+      };
+      db.insert(chatMessages).values(row).run();
+      db.update(chatTurns)
+        .set({
+          status: "completed",
+          assistantMessageId: row.id,
+          updatedAt: timestamp,
+          heartbeatAt: timestamp,
+        })
+        .where(eq(chatTurns.id, turnId))
+        .run();
+      db.update(chatSessions)
+        .set({ updatedAt: timestamp })
+        .where(eq(chatSessions.id, session.id))
+        .run();
+      return message(row, "completed");
+    });
+  }
+
+  terminateTurn(
+    turnId: string,
+    status: Exclude<TurnStatus, "pending" | "streaming" | "completed">,
+    errorCode: string | null = null,
+  ): void {
+    const { db } = getDatabase();
+    db.update(chatTurns)
+      .set({ status, errorCode, updatedAt: now(), heartbeatAt: now() })
+      .where(eq(chatTurns.id, turnId))
+      .run();
+  }
+
+  heartbeatTurn(turnId: string): void {
+    const { db } = getDatabase();
+    db.update(chatTurns)
+      .set({ heartbeatAt: now(), updatedAt: now() })
+      .where(and(eq(chatTurns.id, turnId), sql`${chatTurns.status} IN ('pending', 'streaming')`))
+      .run();
+  }
+
+  getTurn(sessionId: string, userId: string, turnId: string) {
+    const { db } = getDatabase();
+    const session = this.owned(sessionId, userId);
+    const turn = db
+      .select()
+      .from(chatTurns)
+      .where(and(eq(chatTurns.id, turnId), eq(chatTurns.sessionId, session.id)))
+      .get();
+    if (!turn) throw notFound(sessionId);
+    return turn;
   }
 }
