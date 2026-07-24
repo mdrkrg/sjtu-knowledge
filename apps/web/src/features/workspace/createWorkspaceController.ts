@@ -811,6 +811,53 @@ export function createWorkspaceController(
       const pendingUserMessageId = `pending-user-${sessionId}-${requestSequence}`;
       const streamingMessageId = `streaming-${sessionId}-${requestSequence}`;
       let completed = false;
+      let pendingDelta = "";
+      let deltaFrame: number | undefined;
+      const cancelPendingDelta = () => {
+        if (deltaFrame !== undefined) {
+          if (typeof globalThis.cancelAnimationFrame === "function")
+            globalThis.cancelAnimationFrame(deltaFrame);
+          else clearTimeout(deltaFrame);
+        }
+        deltaFrame = undefined;
+        pendingDelta = "";
+      };
+      const flushPendingDelta = () => {
+        deltaFrame = undefined;
+        const text = pendingDelta;
+        pendingDelta = "";
+        if (!text || completed) return;
+        updateSession((item) => {
+          const streamingMessage = item.messages.find(
+            (message) => message.id === streamingMessageId,
+          );
+          if (!streamingMessage) return item;
+          return {
+            ...item,
+            messages: item.messages.map((message) =>
+              message.id === streamingMessageId
+                ? {
+                    ...message,
+                    content: [
+                      {
+                        type: "text" as const,
+                        text: message.content.map((part) => part.text).join("") + text,
+                      },
+                    ],
+                  }
+                : message,
+            ),
+          };
+        });
+      };
+      const schedulePendingDelta = () => {
+        if (deltaFrame !== undefined) return;
+        if (typeof globalThis.requestAnimationFrame === "function") {
+          deltaFrame = globalThis.requestAnimationFrame(flushPendingDelta);
+          return;
+        }
+        deltaFrame = Number(setTimeout(flushPendingDelta, 16));
+      };
       updateSession((item) => ({
         ...item,
         draft: "",
@@ -850,31 +897,12 @@ export function createWorkspaceController(
             },
             title: ({ title }) => updateSession((item) => ({ ...item, title })),
             delta: ({ text }) => {
-              updateSession((item) => {
-                const streamingMessage = item.messages.find(
-                  (message) => message.id === streamingMessageId,
-                );
-                if (!streamingMessage) return item;
-                return {
-                  ...item,
-                  messages: item.messages.map((message) =>
-                    message.id === streamingMessageId
-                      ? {
-                          ...message,
-                          content: [
-                            {
-                              type: "text" as const,
-                              text: message.content.map((part) => part.text).join("") + text,
-                            },
-                          ],
-                        }
-                      : message,
-                  ),
-                };
-              });
+              pendingDelta += text;
+              schedulePendingDelta();
             },
             complete: (response) => {
               completed = true;
+              cancelPendingDelta();
               updateSession((item) => {
                 const hasResponse = item.messages.some((message) => message.id === response.id);
                 const messages = item.messages.filter(
@@ -909,6 +937,7 @@ export function createWorkspaceController(
         if (!completed) throw new Error("聊天流在完成前中断。");
         return true;
       } catch (error) {
+        cancelPendingDelta();
         updateSession((item) => ({
           ...item,
           draft: !started && !item.draft ? submittedText : item.draft,

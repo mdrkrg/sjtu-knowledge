@@ -376,6 +376,15 @@ describe("workspace controller", () => {
   it("updates the active session from accepted stream events", async () => {
     let handlers: import("@/shared/contracts").StreamHandlers | undefined;
     let resolveStream: (() => void) | undefined;
+    let frameCallback: FrameRequestCallback | undefined;
+    let nextFrameId = 0;
+    const requestFrame = vi
+      .spyOn(globalThis, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        frameCallback = callback;
+        return ++nextFrameId;
+      });
+    const cancelFrame = vi.spyOn(globalThis, "cancelAnimationFrame");
     const controller = await loadedController({
       streamChat: async (sessionId, request, receivedHandlers) => {
         expect(sessionId).toBe("session");
@@ -413,19 +422,24 @@ describe("workspace controller", () => {
     handlers?.start({ message_id: "user-message" });
     handlers?.title({ title: "Generated title" });
     handlers?.delta({ text: "Par" });
+    handlers?.delta({ text: "ti" });
+    handlers?.delta({ text: "al" });
+    expect(requestFrame).toHaveBeenCalledTimes(1);
     expect(controller.activeSession()?.messages).toContainEqual({
       id: "streaming-session-1",
       role: "assistant",
       deliveryState: "streaming",
-      content: [{ type: "text", text: "Par" }],
+      content: [{ type: "text", text: "" }],
     });
-    handlers?.delta({ text: "tial" });
+    frameCallback?.(0);
     expect(controller.activeSession()?.messages).toContainEqual({
       id: "streaming-session-1",
       role: "assistant",
       deliveryState: "streaming",
       content: [{ type: "text", text: "Partial" }],
     });
+    handlers?.delta({ text: " discarded" });
+    expect(requestFrame).toHaveBeenCalledTimes(2);
     handlers?.complete({
       id: "assistant-message",
       role: "assistant",
@@ -450,6 +464,7 @@ describe("workspace controller", () => {
         },
       ],
     });
+    expect(cancelFrame).toHaveBeenCalledWith(2);
     resolveStream?.();
 
     await expect(sending).resolves.toBe(true);
