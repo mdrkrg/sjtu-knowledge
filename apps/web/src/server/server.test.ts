@@ -683,7 +683,6 @@ describe("server domain", () => {
           0.9,
         ),
       ],
-      new Set(["knowledge-1"]),
       fixture.service as never,
     );
 
@@ -743,7 +742,6 @@ describe("server domain", () => {
     ];
     const chunks = await resolveRetrievedChunks(
       candidates.map(([id, chunk], index) => retrieveResult(markdown, id, chunk, 1 - index / 10)),
-      new Set(["knowledge-1"]),
       fixture.service as never,
     );
 
@@ -803,7 +801,6 @@ describe("server domain", () => {
         }),
         retrieveResult(markdown, "mixed", { start_at: mixedStart, end_at: markdown.length }),
       ],
-      new Set(["knowledge-1"]),
       fixture.service as never,
     );
 
@@ -855,7 +852,6 @@ describe("server domain", () => {
     await expect(
       resolveRetrievedChunks(
         [retrieveResult("Evidence.", "chunk", { start_at: 0, end_at: 9 })],
-        new Set(["knowledge-1"]),
         fixture.service as never,
         controller.signal,
       ),
@@ -871,7 +867,6 @@ describe("server domain", () => {
         retrieveResult(markdown, "first", { start_at: 0, end_at: 6 }),
         retrieveResult(markdown, "second", { start_at: 7, end_at: 14 }),
       ],
-      new Set(["knowledge-1"]),
       fixture.service as never,
     );
 

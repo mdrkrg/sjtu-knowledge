@@ -112,15 +112,10 @@ function resolveCitation(
 
 export async function resolveRetrievedChunks(
   results: readonly KnowledgeRetrieveResult[],
-  allowedKnowledgeIds: ReadonlySet<string>,
   service: WeKnoraService,
   signal?: AbortSignal,
   diagnostics = emptyResolutionDiagnostics(),
 ): Promise<ResolvedRetrievedChunk[]> {
-  const unexpected = results.find((result) => !allowedKnowledgeIds.has(result.knowledge_id));
-  if (unexpected)
-    throw new Error(`Retrieve result outside workspace scope: ${unexpected.knowledge_id}`);
-
   const documents = new Map<string, Promise<DocumentArtifact>>();
   const loadDocument = (knowledgeId: string) => {
     let document = documents.get(knowledgeId);
@@ -368,7 +363,6 @@ export async function retrieve(
     const resolutionDiagnostics = emptyResolutionDiagnostics();
     const chunks = await resolveRetrievedChunks(
       response.results,
-      new Set(knowledgeIds),
       service,
       signal,
       resolutionDiagnostics,
