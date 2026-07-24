@@ -29,6 +29,7 @@ describe("retrieval and citation observability", () => {
       rewriteQuery: "private question",
       intent: "no_scope",
       sentences: [],
+      retrievedChunks: [],
     });
     expect(retrieveMock).not.toHaveBeenCalled();
     expect(records).toContainEqual(
@@ -43,12 +44,27 @@ describe("retrieval and citation observability", () => {
     expect(JSON.stringify(records)).not.toContain("private question");
   });
 
-  it("logs resolved and rejected retrieval candidates without source text", async () => {
+  it("logs adopted and citation-resolved retrieval candidates without source text", async () => {
     setLogSinkForTests((record) => records.push(record as Record<string, unknown>));
     const markdown = "# Heading\nExact evidence.";
+    const evidenceStart = markdown.indexOf("Exact");
     const results = [
-      { id: "valid", knowledge_id: "knowledge-1", score: 1 },
-      { id: "foreign", knowledge_id: "knowledge-foreign", score: 0.5 },
+      {
+        id: "valid",
+        knowledge_id: "knowledge-1",
+        content: "Exact evidence.",
+        start_at: evidenceStart,
+        end_at: markdown.length,
+        score: 1,
+      },
+      {
+        id: "uncitable",
+        knowledge_id: "knowledge-1",
+        content: "Retrieved summary",
+        start_at: 0,
+        end_at: 0,
+        score: 0.5,
+      },
     ] as KnowledgeRetrieveResult[];
     await retrieve(
       "question",
@@ -84,11 +100,7 @@ describe("retrieval and citation observability", () => {
                 content: type === "markdown" ? markdown : "{}",
               }),
             ),
-            getChunk: vi.fn().mockResolvedValue({
-              content: "Exact evidence.",
-              start_at: markdown.indexOf("Exact"),
-              end_at: markdown.length,
-            }),
+            getChunk: vi.fn(),
           },
         },
       } as never,
@@ -99,23 +111,39 @@ describe("retrieval and citation observability", () => {
     expect(terminal).toMatchObject({
       outcome: "evidence_ready",
       result_count: 2,
-      resolved_chunk_count: 1,
-      rejected_chunk_count: 1,
+      resolved_chunk_count: 2,
+      rejected_chunk_count: 0,
+      citation_resolved_chunk_count: 1,
+      uncitable_chunk_count: 1,
       evidence_sentence_count: 1,
-      rejection_counts: expect.objectContaining({ outside_workspace_scope: 1 }),
+      citation_resolution_counts: expect.objectContaining({ invalid_source_range: 1 }),
     });
     expect(JSON.stringify(terminal)).not.toContain("Exact evidence");
   });
 
-  it("counts contained image rewrites as resolved and boundary cuts as rejected without content logs", async () => {
+  it("adopts contained and boundary-cut image results without content logs", async () => {
     setLogSinkForTests((record) => records.push(record as Record<string, unknown>));
     const image = "![sensitive](local://secret-tenant/exports/private.png)";
     const markdown = `# Heading\n${image}\nSensitive evidence.`;
     const imageStart = markdown.indexOf(image);
     const imageEnd = imageStart + image.length;
     const results = [
-      { id: "contained", knowledge_id: "knowledge-1", score: 1 },
-      { id: "boundary-cut", knowledge_id: "knowledge-1", score: 0.9 },
+      {
+        id: "contained",
+        knowledge_id: "knowledge-1",
+        content: markdown.slice(imageStart),
+        start_at: imageStart,
+        end_at: markdown.length,
+        score: 1,
+      },
+      {
+        id: "boundary-cut",
+        knowledge_id: "knowledge-1",
+        content: markdown.slice(imageStart + 1, imageEnd),
+        start_at: imageStart + 1,
+        end_at: imageEnd,
+        score: 0.9,
+      },
     ] as KnowledgeRetrieveResult[];
     const getArtifact = vi.fn((_: string, type: string) =>
       Promise.resolve({
@@ -163,39 +191,33 @@ describe("retrieval and citation observability", () => {
               knowledge_base_id: "kb-1",
             }),
             getArtifact,
-            getChunk: vi.fn((id: string) =>
-              Promise.resolve(
-                id === "contained"
-                  ? {
-                      content: markdown.slice(imageStart),
-                      start_at: imageStart,
-                      end_at: markdown.length,
-                    }
-                  : {
-                      content: markdown.slice(imageStart + 1, imageEnd),
-                      start_at: imageStart + 1,
-                      end_at: imageEnd,
-                    },
-              ),
-            ),
+            getChunk: vi.fn(),
           },
         },
       } as never,
       [],
     );
 
+    expect(context.retrievedChunks.map((chunk) => chunk.chunkId)).toEqual([
+      "contained",
+      "boundary-cut",
+    ]);
     expect(context.sentences.map((sentence) => sentence.text)).toEqual(["Sensitive evidence."]);
     const terminal = records.find((record) => record.event === "retrieval.completed");
     expect(terminal).toMatchObject({
       result_count: 2,
-      resolved_chunk_count: 1,
-      rejected_chunk_count: 1,
+      resolved_chunk_count: 2,
+      rejected_chunk_count: 0,
+      citation_resolved_chunk_count: 1,
+      uncitable_chunk_count: 1,
       input_chunk_count: 1,
       evidence_sentence_count: 1,
-      rejection_counts: expect.objectContaining({ rendered_range_mapping_failed: 1 }),
+      citation_resolution_counts: expect.objectContaining({ rendered_range_mapping_failed: 1 }),
     });
-    const rejectionCounts = terminal?.rejection_counts as Record<string, number>;
-    expect(Object.values(rejectionCounts).reduce((total, value) => total + value, 0)).toBe(1);
+    const citationResolutionCounts = terminal?.citation_resolution_counts as Record<string, number>;
+    expect(Object.values(citationResolutionCounts).reduce((total, value) => total + value, 0)).toBe(
+      1,
+    );
     expect(getArtifact).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(terminal)).not.toContain("Sensitive evidence");
     expect(JSON.stringify(terminal)).not.toContain("private.png");

@@ -21,6 +21,7 @@ describe("answer generator", () => {
         rewriteQuery: "rewrite",
         intent: "kb_search",
         history: [{ role: "user", content: "<history>" }],
+        retrievedChunks: [{ chunkId: "chunk<&\"'", text: "<retrieved>", score: 1 }],
         sentences: [
           {
             id: 12,
@@ -34,7 +35,9 @@ describe("answer generator", () => {
           },
         ],
       }),
-    ).toContain("&lt;x&gt;&amp;&quot;&apos;");
+    ).toContain(
+      '<retrieved_chunks><chunk id="chunk&lt;&amp;&quot;&apos;">&lt;retrieved&gt;</chunk></retrieved_chunks>',
+    );
   });
   it("filters cite tags split across arbitrary chunks", () => {
     const filter = new CitationStreamFilter();
@@ -58,6 +61,7 @@ describe("answer generator", () => {
       rewriteQuery: "r",
       intent: "kb_search",
       history: [],
+      retrievedChunks: [],
       sentences: [],
     }))
       values.push(value);

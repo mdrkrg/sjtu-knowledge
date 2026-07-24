@@ -1,5 +1,4 @@
 import {
-  type Chunk,
   type KnowledgeRetrieveData,
   type KnowledgeRetrieveHistoryMessage,
   type KnowledgeRetrieveIntent,
@@ -28,9 +27,16 @@ export interface EvidenceSentence extends CitableChunk {
   id: number;
 }
 
+export interface RetrievedChunk {
+  chunkId: string;
+  text: string;
+  score: number;
+}
+
 export interface RetrievalContext {
   rewriteQuery: string;
   intent: KnowledgeRetrieveIntent | "no_scope";
+  retrievedChunks: RetrievedChunk[];
   sentences: EvidenceSentence[];
 }
 interface SentenceSplitDiagnostics {
@@ -48,23 +54,19 @@ const emptySplitDiagnostics = (): SentenceSplitDiagnostics => ({
   unsplittable_chunk_count: 0,
   sentence_limit_reached: false,
 });
-type RetrievalRejectionReason =
-  | "outside_workspace_scope"
+type CitationResolutionFailure =
   | "document_artifact_load_failed"
-  | "chunk_load_failed"
   | "invalid_source_range"
   | "source_text_mismatch"
   | "section_mapping_missing"
   | "rendered_range_mapping_failed"
   | "rendered_text_mismatch";
 interface RetrievalResolutionDiagnostics {
-  rejection_counts: Record<RetrievalRejectionReason, number>;
+  citation_resolution_counts: Record<CitationResolutionFailure, number>;
 }
 const emptyResolutionDiagnostics = (): RetrievalResolutionDiagnostics => ({
-  rejection_counts: {
-    outside_workspace_scope: 0,
+  citation_resolution_counts: {
     document_artifact_load_failed: 0,
-    chunk_load_failed: 0,
     invalid_source_range: 0,
     source_text_mismatch: 0,
     section_mapping_missing: 0,
@@ -73,11 +75,15 @@ const emptyResolutionDiagnostics = (): RetrievalResolutionDiagnostics => ({
   },
 });
 
-function locateEvidence(
+export interface ResolvedRetrievedChunk extends RetrievedChunk {
+  citation?: CitableChunk;
+}
+
+function resolveCitation(
   artifact: DocumentArtifact,
-  chunk: Chunk,
+  chunk: Pick<KnowledgeRetrieveResult, "content" | "start_at" | "end_at">,
   result: KnowledgeRetrieveResult,
-): CitableChunk | RetrievalRejectionReason {
+): CitableChunk | CitationResolutionFailure {
   const markdown = artifact.markdown;
   if (chunk.start_at < 0 || chunk.end_at <= chunk.start_at || chunk.end_at > markdown.length)
     return "invalid_source_range";
@@ -110,7 +116,11 @@ export async function resolveRetrievedChunks(
   service: WeKnoraService,
   signal?: AbortSignal,
   diagnostics = emptyResolutionDiagnostics(),
-): Promise<Array<CitableChunk | undefined>> {
+): Promise<ResolvedRetrievedChunk[]> {
+  const unexpected = results.find((result) => !allowedKnowledgeIds.has(result.knowledge_id));
+  if (unexpected)
+    throw new Error(`Retrieve result outside workspace scope: ${unexpected.knowledge_id}`);
+
   const documents = new Map<string, Promise<DocumentArtifact>>();
   const loadDocument = (knowledgeId: string) => {
     let document = documents.get(knowledgeId);
@@ -122,34 +132,26 @@ export async function resolveRetrievedChunks(
   };
   return Promise.all(
     results.map(async (result) => {
-      if (!allowedKnowledgeIds.has(result.knowledge_id)) {
-        diagnostics.rejection_counts.outside_workspace_scope += 1;
-        return undefined;
-      }
+      const resolved: ResolvedRetrievedChunk = {
+        chunkId: result.id,
+        text: result.content,
+        score: result.score,
+      };
       let artifact: DocumentArtifact;
       try {
         artifact = await loadDocument(result.knowledge_id);
       } catch (error) {
         if (signal?.aborted) throw error;
-        diagnostics.rejection_counts.document_artifact_load_failed += 1;
-        return undefined;
+        diagnostics.citation_resolution_counts.document_artifact_load_failed += 1;
+        return resolved;
       }
-      let chunk: Chunk;
-      try {
-        chunk = await (signal
-          ? service.client.knowledge.getChunk(result.id, { signal })
-          : service.client.knowledge.getChunk(result.id));
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        diagnostics.rejection_counts.chunk_load_failed += 1;
-        return undefined;
-      }
-      const located = locateEvidence(artifact, chunk, result);
+      const located = resolveCitation(artifact, result, result);
       if (typeof located === "string") {
-        diagnostics.rejection_counts[located] += 1;
-        return undefined;
+        diagnostics.citation_resolution_counts[located] += 1;
+        return resolved;
       }
-      return located;
+      resolved.citation = located;
+      return resolved;
     }),
   );
 }
@@ -283,9 +285,8 @@ export async function retrieve(
         upstream_duration_ms: 0,
         artifact_resolution_duration_ms: 0,
         sentence_split_duration_ms: 0,
-        duration_ms: performance.now() - startedAt,
       });
-      return { rewriteQuery: query, intent: "no_scope", sentences: [] };
+      return { rewriteQuery: query, intent: "no_scope", retrievedChunks: [], sentences: [] };
     }
     const input = {
       query,
@@ -311,14 +312,20 @@ export async function retrieve(
         : service.client.search.retrieve({ ...input, enable_query_understand: false }));
     }
     upstreamDuration = performance.now() - upstreamStartedAt;
-    const citableIntents: Readonly<Record<string, true>> = {
+    const retrievesKnowledgeContext: Readonly<Record<string, true>> = {
       kb_search: true,
       clarification: true,
       summarize: true,
       follow_up: true,
       doc_only: true,
+      image_only: true,
     };
-    if (!citableIntents[response.intent]) {
+    if (!retrievesKnowledgeContext[response.intent]) {
+      const retrievedChunks = response.results.map((result) => ({
+        chunkId: result.id,
+        text: result.content,
+        score: result.score,
+      }));
       logger.info("retrieval.completed", {
         outcome: "non_citable_intent",
         intent: response.intent,
@@ -335,8 +342,8 @@ export async function retrieve(
         distinct_result_document_count: new Set(
           response.results.map((result) => result.knowledge_id),
         ).size,
-        ignored_result_count: response.results.length,
-        resolved_chunk_count: 0,
+        ignored_result_count: 0,
+        resolved_chunk_count: retrievedChunks.length,
         rejected_chunk_count: 0,
         input_chunk_count: 0,
         candidate_sentence_count: 0,
@@ -349,9 +356,13 @@ export async function retrieve(
         upstream_duration_ms: upstreamDuration,
         artifact_resolution_duration_ms: 0,
         sentence_split_duration_ms: 0,
-        duration_ms: performance.now() - startedAt,
       });
-      return { rewriteQuery: response.rewrite_query, intent: response.intent, sentences: [] };
+      return {
+        rewriteQuery: response.rewrite_query,
+        intent: response.intent,
+        retrievedChunks,
+        sentences: [],
+      };
     }
     const resolutionStartedAt = performance.now();
     const resolutionDiagnostics = emptyResolutionDiagnostics();
@@ -363,10 +374,10 @@ export async function retrieve(
       resolutionDiagnostics,
     );
     const artifactResolutionDuration = performance.now() - resolutionStartedAt;
-    const resolvedChunks = chunks.filter((chunk): chunk is CitableChunk => chunk !== undefined);
+    const citableChunks = chunks.flatMap((chunk) => (chunk.citation ? [chunk.citation] : []));
     const splitDiagnostics = emptySplitDiagnostics();
     const splitStartedAt = performance.now();
-    const sentences = splitEvidenceSentences(resolvedChunks, 60, splitDiagnostics);
+    const sentences = splitEvidenceSentences(citableChunks, 60, splitDiagnostics);
     const sentenceSplitDuration = performance.now() - splitStartedAt;
     logger.info("retrieval.completed", {
       outcome: "evidence_ready",
@@ -384,10 +395,12 @@ export async function retrieve(
       distinct_result_document_count: new Set(response.results.map((result) => result.knowledge_id))
         .size,
       ignored_result_count: 0,
-      resolved_chunk_count: resolvedChunks.length,
-      rejected_chunk_count: response.results.length - resolvedChunks.length,
-      rejection_counts: resolutionDiagnostics.rejection_counts,
-      input_chunk_count: resolvedChunks.length,
+      resolved_chunk_count: chunks.length,
+      rejected_chunk_count: 0,
+      citation_resolved_chunk_count: citableChunks.length,
+      uncitable_chunk_count: chunks.length - citableChunks.length,
+      citation_resolution_counts: resolutionDiagnostics.citation_resolution_counts,
+      input_chunk_count: citableChunks.length,
       ...splitDiagnostics,
       evidence_sentence_count: sentences.length,
       sentence_limit: 60,
@@ -396,7 +409,12 @@ export async function retrieve(
       sentence_split_duration_ms: sentenceSplitDuration,
       duration_ms: performance.now() - startedAt,
     });
-    return { rewriteQuery: response.rewrite_query, intent: response.intent, sentences };
+    return {
+      rewriteQuery: response.rewrite_query,
+      intent: response.intent,
+      retrievedChunks: chunks,
+      sentences,
+    };
   } catch (error) {
     if (!signal?.aborted)
       logger.error("retrieval.failed", {

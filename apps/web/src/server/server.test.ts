@@ -28,6 +28,20 @@ const useDatabase = (): void => {
 };
 
 type TestChunk = { content?: string; start_at: number; end_at: number };
+const retrieveResult = (
+  markdown: string,
+  id: string,
+  chunk: TestChunk,
+  score = 1,
+): KnowledgeRetrieveResult =>
+  ({
+    id,
+    knowledge_id: "knowledge-1",
+    content: chunk.content ?? markdown.slice(chunk.start_at, chunk.end_at),
+    start_at: chunk.start_at,
+    end_at: chunk.end_at,
+    score,
+  }) as KnowledgeRetrieveResult;
 const artifactService = (
   markdown: string,
   manifest: Record<string, unknown>,
@@ -474,11 +488,15 @@ describe("server domain", () => {
   });
   it("retrieves ordered sentence evidence through enhanced scoped retrieval", async () => {
     const markdown = "# Heading\nDr. Li released v1.2.\nVisit https://example.test/a.\n";
-    const result = {
-      id: "chunk-1",
-      knowledge_id: "knowledge-1",
-      score: 0.9,
-    } as KnowledgeRetrieveResult;
+    const result = retrieveResult(
+      markdown,
+      "chunk-1",
+      {
+        start_at: 10,
+        end_at: markdown.length - 1,
+      },
+      0.9,
+    );
     const retrieveMock = vi
       .fn()
       .mockResolvedValue({ rewrite_query: "expanded", intent: "kb_search", results: [result] });
@@ -508,11 +526,7 @@ describe("server domain", () => {
               content: type === "markdown" ? markdown : "{}",
             }),
           ),
-          getChunk: vi.fn().mockResolvedValue({
-            content: "Dr. Li released v1.2.\nVisit https://example.test/a.",
-            start_at: 10,
-            end_at: markdown.length - 1,
-          }),
+          getChunk: vi.fn(),
         },
       },
     };
@@ -528,6 +542,14 @@ describe("server domain", () => {
       enable_query_expansion: true,
     });
     expect(context).toMatchObject({ rewriteQuery: "expanded", intent: "kb_search" });
+    expect(context.retrievedChunks).toEqual([
+      {
+        chunkId: "chunk-1",
+        text: "Dr. Li released v1.2.\nVisit https://example.test/a.",
+        score: 0.9,
+        citation: expect.any(Object),
+      },
+    ]);
     expect(context.sentences.map((sentence) => [sentence.id, sentence.text])).toEqual([
       [1, "Dr. Li released v1.2."],
       [2, "Visit https://example.test/a."],
@@ -554,12 +576,47 @@ describe("server domain", () => {
     await expect(retrieve("question", service as never, [])).resolves.toEqual({
       rewriteQuery: "question",
       intent: "greeting",
+      retrievedChunks: [],
       sentences: [],
     });
     expect(retrieveMock).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ enable_query_understand: false }),
     );
+  });
+  it("adopts retrieve content for non-citable intents without creating citations", async () => {
+    const result = retrieveResult("Context from retrieval.", "context", {
+      start_at: 0,
+      end_at: 23,
+    });
+    const context = await retrieve(
+      "hello",
+      {
+        listKnowledgeFiles: vi.fn().mockResolvedValue([
+          {
+            id: "knowledge-1",
+            knowledgeBaseId: "kb-1",
+            parseStatus: "completed",
+            enableStatus: "enabled",
+          },
+        ]),
+        client: {
+          search: {
+            retrieve: vi.fn().mockResolvedValue({
+              rewrite_query: "hello",
+              intent: "greeting",
+              results: [result],
+            }),
+          },
+        },
+      } as never,
+      [],
+    );
+
+    expect(context.retrievedChunks).toEqual([
+      { chunkId: "context", text: "Context from retrieval.", score: 1 },
+    ]);
+    expect(context.sentences).toEqual([]);
   });
   it("does not invoke enhanced retrieval without enabled scope", async () => {
     const retrieveMock = vi.fn();
@@ -572,7 +629,12 @@ describe("server domain", () => {
         } as never,
         [],
       ),
-    ).resolves.toEqual({ rewriteQuery: "hello", intent: "no_scope", sentences: [] });
+    ).resolves.toEqual({
+      rewriteQuery: "hello",
+      intent: "no_scope",
+      retrievedChunks: [],
+      sentences: [],
+    });
     expect(retrieveMock).not.toHaveBeenCalled();
   });
   it("rewrites contained images once and maps following text into rendered coordinates", async () => {
@@ -610,14 +672,22 @@ describe("server domain", () => {
     );
     const chunks = await resolveRetrievedChunks(
       [
-        { id: "contained", knowledge_id: "knowledge-1", score: 1 },
-        { id: "after", knowledge_id: "knowledge-1", score: 0.9 },
-      ] as KnowledgeRetrieveResult[],
+        retrieveResult(markdown, "contained", {
+          start_at: chunkStart,
+          end_at: markdown.length,
+        }),
+        retrieveResult(
+          markdown,
+          "after",
+          { start_at: evidenceStart, end_at: markdown.length },
+          0.9,
+        ),
+      ],
       new Set(["knowledge-1"]),
       fixture.service as never,
     );
 
-    expect(chunks[0]).toEqual({
+    expect(chunks[0]?.citation).toEqual({
       chunkId: "contained",
       documentId: "knowledge-1",
       sectionId: "knowledge-1-0",
@@ -626,24 +696,24 @@ describe("server domain", () => {
       end: rendered.length,
       score: 1,
     });
-    expect(chunks[1]).toMatchObject({
+    expect(chunks[1]?.citation).toMatchObject({
       chunkId: "after",
       text: "Evidence after images.",
       start: rendered.indexOf("Evidence"),
       end: rendered.length,
     });
-    const sentences = splitEvidenceSentences(chunks.filter((chunk) => chunk !== undefined));
+    const sentences = splitEvidenceSentences(chunks.flatMap((chunk) => chunk.citation ?? []));
     expect(sentences.map((sentence) => sentence.text)).toEqual(["Evidence after images."]);
     for (const sentence of sentences)
       expect(rendered.slice(sentence.start, sentence.end)).toBe(sentence.text);
     expect(fixture.getArtifact).toHaveBeenCalledTimes(2);
     expect(fixture.getArtifact).toHaveBeenCalledWith("knowledge-1", "markdown");
     expect(fixture.getArtifact).toHaveBeenCalledWith("knowledge-1", "image_manifest");
-    expect(fixture.getChunk).toHaveBeenCalledTimes(2);
+    expect(fixture.getChunk).not.toHaveBeenCalled();
     expect(fixture.downloadFile).not.toHaveBeenCalled();
   });
 
-  it("rejects image boundary cuts while preserving exact boundaries, touches, and result holes", async () => {
+  it("adopts every in-scope result while limiting citations to exact rendered ranges", async () => {
     const image = "![image](local://tenant/exports/a.png)";
     const markdown = `Before.${image}After.\n# Next\nOther.`;
     const imageStart = markdown.indexOf(image);
@@ -659,38 +729,29 @@ describe("server domain", () => {
           size: 1,
         },
       },
-      {
-        beforeTouch: { start_at: 0, end_at: imageStart },
-        contained: { start_at: imageStart, end_at: imageEnd },
-        startCut: { start_at: imageStart + 1, end_at: nextSection },
-        endCut: { start_at: 0, end_at: imageEnd - 1 },
-        afterTouch: { start_at: imageEnd, end_at: nextSection },
-        summary: { start_at: 0, end_at: 0 },
-        mismatch: { content: "Different", start_at: 0, end_at: imageStart },
-        crossSection: { start_at: imageStart, end_at: markdown.length },
-      },
+      {},
     );
-    const ids = [
-      "beforeTouch",
-      "contained",
-      "startCut",
-      "endCut",
-      "afterTouch",
-      "summary",
-      "mismatch",
-      "crossSection",
+    const candidates: Array<[string, TestChunk]> = [
+      ["beforeTouch", { start_at: 0, end_at: imageStart }],
+      ["contained", { start_at: imageStart, end_at: imageEnd }],
+      ["startCut", { start_at: imageStart + 1, end_at: nextSection }],
+      ["endCut", { start_at: 0, end_at: imageEnd - 1 }],
+      ["afterTouch", { start_at: imageEnd, end_at: nextSection }],
+      ["summary", { content: "Generated summary", start_at: 0, end_at: 0 }],
+      ["mismatch", { content: "Different", start_at: 0, end_at: imageStart }],
+      ["crossSection", { start_at: imageStart, end_at: markdown.length }],
     ];
     const chunks = await resolveRetrievedChunks(
-      ids.map((id, index) => ({
-        id,
-        knowledge_id: "knowledge-1",
-        score: 1 - index / 10,
-      })) as KnowledgeRetrieveResult[],
+      candidates.map(([id, chunk], index) => retrieveResult(markdown, id, chunk, 1 - index / 10)),
       new Set(["knowledge-1"]),
       fixture.service as never,
     );
 
-    expect(chunks.map((chunk) => chunk?.chunkId)).toEqual([
+    expect(chunks.map((chunk) => chunk.chunkId)).toEqual(candidates.map(([id]) => id));
+    expect(chunks.map((chunk) => chunk.text)).toEqual(
+      candidates.map(([, chunk]) => chunk.content ?? markdown.slice(chunk.start_at, chunk.end_at)),
+    );
+    expect(chunks.map((chunk) => chunk.citation?.chunkId)).toEqual([
       "beforeTouch",
       "contained",
       undefined,
@@ -700,13 +761,13 @@ describe("server domain", () => {
       undefined,
       undefined,
     ]);
-    expect(chunks[0]).toMatchObject({ text: "Before.", start: 0, end: imageStart });
-    expect(chunks[1]?.text).toBe(
+    expect(chunks[0]?.citation).toMatchObject({ text: "Before.", start: 0, end: imageStart });
+    expect(chunks[1]?.citation?.text).toBe(
       "![image](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fa.png&workspace_id=1)",
     );
-    expect(chunks[4]).toMatchObject({ text: "After.\n" });
+    expect(chunks[4]?.citation).toMatchObject({ text: "After.\n" });
     expect(fixture.getArtifact).toHaveBeenCalledTimes(2);
-    expect(fixture.getChunk).toHaveBeenCalledTimes(ids.length);
+    expect(fixture.getChunk).not.toHaveBeenCalled();
   });
 
   it("resolves mapped and deleted pure images without creating image evidence", async () => {
@@ -734,32 +795,33 @@ describe("server domain", () => {
       },
     );
     const chunks = await resolveRetrievedChunks(
-      ["mapped", "removed", "mixed"].map((id) => ({
-        id,
-        knowledge_id: "knowledge-1",
-        score: 1,
-      })) as KnowledgeRetrieveResult[],
+      [
+        retrieveResult(markdown, "mapped", { start_at: mappedStart, end_at: mapped.length }),
+        retrieveResult(markdown, "removed", {
+          start_at: removedStart,
+          end_at: removedStart + removed.length,
+        }),
+        retrieveResult(markdown, "mixed", { start_at: mixedStart, end_at: markdown.length }),
+      ],
       new Set(["knowledge-1"]),
       fixture.service as never,
     );
 
-    expect(chunks[0]?.text).toMatch(/^!\[mapped\]\(\/api\/documents\/knowledge-1\/images\?/);
-    expect(chunks[1]).toMatchObject({ text: "" });
-    expect(chunks[1]?.start).toBe(chunks[1]?.end);
-    const mappedSentences = splitEvidenceSentences(
-      [chunks[0]].filter((chunk) => chunk !== undefined),
+    expect(chunks[0]?.citation?.text).toMatch(
+      /^!\[mapped\]\(\/api\/documents\/knowledge-1\/images\?/,
     );
+    expect(chunks[1]?.citation).toMatchObject({ text: "" });
+    expect(chunks[1]?.citation?.start).toBe(chunks[1]?.citation?.end);
+    const mappedSentences = splitEvidenceSentences(chunks[0]?.citation ? [chunks[0].citation] : []);
     const removedSentences = splitEvidenceSentences(
-      [chunks[1]].filter((chunk) => chunk !== undefined),
+      chunks[1]?.citation ? [chunks[1].citation] : [],
     );
     expect(mappedSentences).toEqual([]);
     expect(removedSentences).toEqual([]);
 
-    const mixedChunk = chunks[2];
+    const mixedChunk = chunks[2]?.citation;
     expect(mixedChunk).toBeDefined();
-    const mixedSentences = splitEvidenceSentences(
-      [mixedChunk].filter((chunk) => chunk !== undefined),
-    );
+    const mixedSentences = splitEvidenceSentences(mixedChunk ? [mixedChunk] : []);
     expect(mixedSentences.some((sentence) => sentence.text.includes("Mixed"))).toBe(true);
     expect(mixedSentences.some((sentence) => sentence.text.includes("Tail."))).toBe(true);
     expect(JSON.stringify(mixedSentences)).not.toContain("local://");
@@ -792,7 +854,7 @@ describe("server domain", () => {
 
     await expect(
       resolveRetrievedChunks(
-        [{ id: "chunk", knowledge_id: "knowledge-1", score: 1 }] as KnowledgeRetrieveResult[],
+        [retrieveResult("Evidence.", "chunk", { start_at: 0, end_at: 9 })],
         new Set(["knowledge-1"]),
         fixture.service as never,
         controller.signal,
@@ -801,37 +863,21 @@ describe("server domain", () => {
     expect(fixture.getChunk).not.toHaveBeenCalled();
   });
 
-  it("propagates chunk cancellation instead of returning partial resolved chunks", async () => {
-    const controller = new AbortController();
-    const cancellation = new DOMException("The operation was aborted.", "AbortError");
-    const fixture = artifactService(
-      "First. Second.",
-      {},
-      {
-        first: { start_at: 0, end_at: 6 },
-        cancelled: { start_at: 7, end_at: 14 },
-      },
+  it("does not issue getChunk calls because retrieve results are authoritative context", async () => {
+    const markdown = "First. Second.";
+    const fixture = artifactService(markdown, {}, {});
+    const chunks = await resolveRetrievedChunks(
+      [
+        retrieveResult(markdown, "first", { start_at: 0, end_at: 6 }),
+        retrieveResult(markdown, "second", { start_at: 7, end_at: 14 }),
+      ],
+      new Set(["knowledge-1"]),
+      fixture.service as never,
     );
-    fixture.getChunk.mockImplementation((id) => {
-      if (id === "cancelled") {
-        controller.abort();
-        return Promise.reject(cancellation);
-      }
-      return Promise.resolve({ content: "First.", start_at: 0, end_at: 6 });
-    });
 
-    await expect(
-      resolveRetrievedChunks(
-        [
-          { id: "first", knowledge_id: "knowledge-1", score: 1 },
-          { id: "cancelled", knowledge_id: "knowledge-1", score: 0.9 },
-        ] as KnowledgeRetrieveResult[],
-        new Set(["knowledge-1"]),
-        fixture.service as never,
-        controller.signal,
-      ),
-    ).rejects.toBe(cancellation);
-    expect(fixture.getChunk).toHaveBeenCalledTimes(2);
+    expect(chunks).toHaveLength(2);
+    expect(chunks.every((chunk) => chunk.citation)).toBe(true);
+    expect(fixture.getChunk).not.toHaveBeenCalled();
   });
   it("assigns stable evidence IDs and retains duplicate text at distinct offsets", () => {
     const sentences = splitEvidenceSentences([
