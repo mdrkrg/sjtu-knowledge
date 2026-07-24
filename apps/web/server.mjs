@@ -41,6 +41,7 @@ const startupDatabase = new Database(process.env.DATABASE_PATH ?? "./data/sjtu-k
 try {
   const requiredTables = new Set([
     "app_auth_sessions",
+    "app_oauth_transactions",
     "chat_sessions",
     "chat_messages",
     "chat_turns",
@@ -66,9 +67,11 @@ try {
     !owner ||
     owner.notnull !== 1 ||
     !indexes.has("ux_chat_messages_session_sequence") ||
-    !indexes.has("ux_chat_turns_active_session")
+    !indexes.has("ux_chat_turns_active_session") ||
+    !indexes.has("ux_app_oauth_transactions_token_hash") ||
+    !indexes.has("ix_app_oauth_transactions_expires_at")
   ) {
-    throw new Error("Session-management schema migration is required before startup");
+    throw new Error("Required database migrations are missing");
   }
 } finally {
   startupDatabase.close();

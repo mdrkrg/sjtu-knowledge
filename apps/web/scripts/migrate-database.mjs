@@ -1,0 +1,49 @@
+import "./load-env.mjs";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+
+const databasePath = process.env.DATABASE_PATH ?? "./data/sjtu-knowledge.db";
+const sqlite = new Database(databasePath);
+sqlite.pragma("foreign_keys = ON");
+sqlite.pragma("busy_timeout = 5000");
+
+const hasTable = (name) =>
+  sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !==
+  undefined;
+
+const migrationSql = (file) =>
+  readFileSync(path.join(import.meta.dirname, "..", "drizzle", file), "utf8")
+    .split("--> statement-breakpoint")
+    .map((statement) => statement.trim())
+    .filter(Boolean);
+
+try {
+  sqlite.transaction(() => {
+    if (!hasTable("chat_sessions")) {
+      for (const statement of migrationSql("0000_productive_silk_fever.sql"))
+        sqlite.exec(statement);
+    }
+
+    if (!hasTable("app_auth_sessions")) {
+      throw new Error(
+        "Session-management migration is required; run pnpm --filter @sjtu-knowledge/web db:migrate:sessions",
+      );
+    }
+
+    if (!hasTable("app_oauth_transactions")) {
+      for (const statement of migrationSql("0002_oauth_login.sql")) sqlite.exec(statement);
+    }
+
+    sqlite.exec(
+      "CREATE TABLE IF NOT EXISTS app_migrations (name text PRIMARY KEY NOT NULL, applied_at text NOT NULL)",
+    );
+    sqlite
+      .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
+      .run("oauth-login-v1", new Date().toISOString());
+  })();
+
+  process.stdout.write(`${JSON.stringify({ event: "database.migrations_applied" })}\n`);
+} finally {
+  sqlite.close();
+}
