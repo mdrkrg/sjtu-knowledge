@@ -53,6 +53,16 @@ describe("SearchApi.retrieve", () => {
           matched_content: "",
           knowledge_description: "Authentication troubleshooting",
           knowledge_base_id: "kb-1",
+          content_segments: [
+            {
+              text: "Check the configured identity provider.",
+              chunk_id: "chunk-1",
+              knowledge_id: "knowledge-1",
+              source_start: 20,
+              source_end: 59,
+              chunk_type: "text",
+            },
+          ],
         },
       ],
     };
@@ -84,6 +94,7 @@ describe("SearchApi.retrieve", () => {
     const result = await client.search.retrieve(input, { headers: { "X-Request-ID": "req-1" } });
 
     expect(result).toEqual(data);
+    expect(result.results[0]?.content_segments).toEqual(data.results[0]?.content_segments);
     expect(requests[0]?.method).toBe("POST");
     expect(requests[0]?.url).toBe("https://weknora.test/api/v1/knowledge-retrieve");
     expect(requests[0]?.headers.get("X-Request-ID")).toBe("req-1");

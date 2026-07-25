@@ -107,6 +107,16 @@ export interface KnowledgeRetrieveInput {
   history?: KnowledgeRetrieveHistoryMessage[];
 }
 
+/** One contiguous source-backed portion of an enhanced retrieval result. */
+export interface ContentSegment {
+  text: string;
+  chunk_id: string;
+  knowledge_id: string;
+  source_start: number;
+  source_end: number;
+  chunk_type: string;
+}
+
 /** Stable Chunk projection returned by enhanced retrieval. */
 export interface KnowledgeRetrieveResult {
   id: string;
@@ -130,6 +140,7 @@ export interface KnowledgeRetrieveResult {
   matched_content: string;
   knowledge_description: string;
   knowledge_base_id: string;
+  content_segments: ContentSegment[];
 }
 
 /** Query-understanding metadata and ranked results from enhanced retrieval. */
