@@ -1,4 +1,4 @@
-import type { Chunk, SearchResult } from "@sjtu-knowledge/weknora-sdk";
+import type { Chunk, KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
 import {
   type DocumentArtifact,
   getDocumentArtifact,
@@ -72,13 +72,14 @@ const emptyResolutionDiagnostics = (): RetrievalResolutionDiagnostics => ({
 });
 
 export interface ResolvedRetrievedChunk extends RetrievedChunk {
-  citation?: CitableChunk;
+  citations: CitableChunk[];
 }
 
 function resolveCitation(
   artifact: DocumentArtifact,
   chunk: Pick<Chunk, "content" | "start_at" | "end_at">,
-  result: SearchResult,
+  chunkId: string,
+  score: number,
 ): CitableChunk | CitationResolutionFailure {
   const markdown = artifact.markdown;
   if (chunk.start_at < 0 || chunk.end_at <= chunk.start_at || chunk.end_at > markdown.length)
@@ -96,23 +97,34 @@ function resolveCitation(
   if (!section || section.markdown.slice(range.start, range.end) !== range.text)
     return "rendered_text_mismatch";
   return {
-    chunkId: result.id,
+    chunkId,
     documentId: artifact.document.id,
     sectionId: mapping.sectionId,
     text: range.text,
     start: range.start,
     end: range.end,
-    score: result.score,
+    score,
   };
 }
 
 export async function resolveRetrievedChunks(
-  results: readonly SearchResult[],
+  results: readonly KnowledgeRetrieveResult[],
   allowedKnowledgeIds: ReadonlySet<string>,
   service: WeKnoraService,
   signal?: AbortSignal,
   diagnostics = emptyResolutionDiagnostics(),
 ): Promise<ResolvedRetrievedChunk[]> {
+  const chunks = new Map<string, Promise<Chunk>>();
+  const loadChunk = (chunkId: string) => {
+    let chunk = chunks.get(chunkId);
+    if (!chunk) {
+      chunk = signal
+        ? service.client.knowledge.getChunk(chunkId, { signal })
+        : service.client.knowledge.getChunk(chunkId);
+      chunks.set(chunkId, chunk);
+    }
+    return chunk;
+  };
   const documents = new Map<string, Promise<DocumentArtifact>>();
   const loadDocument = (knowledgeId: string) => {
     let document = documents.get(knowledgeId);
@@ -128,43 +140,55 @@ export async function resolveRetrievedChunks(
         chunkId: result.id,
         text: result.content,
         score: result.score,
+        citations: [],
       };
       if (!allowedKnowledgeIds.has(result.knowledge_id)) {
         diagnostics.citation_resolution_counts.outside_workspace_scope += 1;
         return resolved;
       }
-      let chunk: Chunk;
-      try {
-        chunk = await (signal
-          ? service.client.knowledge.getChunk(result.id, { signal })
-          : service.client.knowledge.getChunk(result.id));
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        diagnostics.citation_resolution_counts.chunk_load_failed += 1;
-        return resolved;
-      }
-      if (
-        chunk.id !== result.id ||
-        chunk.knowledge_id !== result.knowledge_id ||
-        !allowedKnowledgeIds.has(chunk.knowledge_id)
-      ) {
-        diagnostics.citation_resolution_counts.outside_workspace_scope += 1;
-        return resolved;
-      }
-      let artifact: DocumentArtifact;
-      try {
-        artifact = await loadDocument(chunk.knowledge_id);
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        diagnostics.citation_resolution_counts.document_artifact_load_failed += 1;
-        return resolved;
-      }
-      const located = resolveCitation(artifact, chunk, result);
-      if (typeof located === "string") {
-        diagnostics.citation_resolution_counts[located] += 1;
-        return resolved;
-      }
-      resolved.citation = located;
+      const chunkIds = [
+        ...new Set([
+          result.id,
+          ...(result.match_type === "direct_load" ? result.sub_chunk_id : []),
+        ]),
+      ];
+      const citations = await Promise.all(
+        chunkIds.map(async (chunkId) => {
+          let chunk: Chunk;
+          try {
+            chunk = await loadChunk(chunkId);
+          } catch (error) {
+            if (signal?.aborted) throw error;
+            diagnostics.citation_resolution_counts.chunk_load_failed += 1;
+            return undefined;
+          }
+          if (
+            chunk.id !== chunkId ||
+            chunk.knowledge_id !== result.knowledge_id ||
+            !allowedKnowledgeIds.has(chunk.knowledge_id)
+          ) {
+            diagnostics.citation_resolution_counts.outside_workspace_scope += 1;
+            return undefined;
+          }
+          let artifact: DocumentArtifact;
+          try {
+            artifact = await loadDocument(chunk.knowledge_id);
+          } catch (error) {
+            if (signal?.aborted) throw error;
+            diagnostics.citation_resolution_counts.document_artifact_load_failed += 1;
+            return undefined;
+          }
+          const located = resolveCitation(artifact, chunk, chunkId, result.score);
+          if (typeof located === "string") {
+            diagnostics.citation_resolution_counts[located] += 1;
+            return undefined;
+          }
+          return located;
+        }),
+      );
+      resolved.citations = citations.filter(
+        (citation): citation is CitableChunk => citation !== undefined,
+      );
       return resolved;
     }),
   );
@@ -257,6 +281,12 @@ export class InvalidKnowledgeScopeError extends Error {
   }
 }
 
+export class RetrievalConfigurationError extends Error {
+  constructor() {
+    super("Selected knowledge bases must share one configured summary model");
+  }
+}
+
 export function withoutRetrieval(query: string): RetrievalContext {
   const startedAt = performance.now();
   logger.info("retrieval.completed", {
@@ -297,7 +327,8 @@ export async function retrieve(
   const startedAt = performance.now();
   let upstreamDuration = 0;
   let attemptCount = 0;
-  const files = (await service.listKnowledgeFiles()).filter(
+  const catalog = await service.listKnowledgeCatalog();
+  const files = catalog.files.filter(
     (file) => file.parseStatus === "completed" && file.enableStatus === "enabled",
   );
   const availableKnowledgeIds = [...new Set(files.map((file) => file.id))];
@@ -308,22 +339,33 @@ export async function retrieve(
       : [...new Set(requestedKnowledgeIds)];
   if (knowledgeIds.some((id) => !availableKnowledgeIdSet.has(id)))
     throw new InvalidKnowledgeScopeError();
+  const selectedKnowledgeIdSet = new Set(knowledgeIds);
   const knowledgeBaseIds = [
     ...new Set(
-      files.filter((file) => knowledgeIds.includes(file.id)).map((file) => file.knowledgeBaseId),
+      files
+        .filter((file) => selectedKnowledgeIdSet.has(file.id))
+        .map((file) => file.knowledgeBaseId),
     ),
   ];
   try {
     if (!knowledgeIds.length) return withoutRetrieval(query);
+    const knowledgeBaseById = new Map(catalog.knowledgeBases.map((base) => [base.id, base]));
+    const chatModelIds = new Set(
+      knowledgeBaseIds.map((id) => knowledgeBaseById.get(id)?.summary_model_id?.trim() || ""),
+    );
+    if (chatModelIds.size !== 1 || chatModelIds.has("")) throw new RetrievalConfigurationError();
+    const chatModelId = [...chatModelIds][0] as string;
     const input = {
       query,
       knowledge_ids: knowledgeIds,
+      chat_model_id: chatModelId,
     };
     const upstreamStartedAt = performance.now();
     attemptCount = 1;
-    const results = await (signal
-      ? service.client.search.knowledge(input, { signal })
-      : service.client.search.knowledge(input));
+    const response = await (signal
+      ? service.client.search.retrieve(input, { signal })
+      : service.client.search.retrieve(input));
+    const results = response.results;
     upstreamDuration = performance.now() - upstreamStartedAt;
     const resolutionStartedAt = performance.now();
     const resolutionDiagnostics = emptyResolutionDiagnostics();
@@ -335,7 +377,7 @@ export async function retrieve(
       resolutionDiagnostics,
     );
     const artifactResolutionDuration = performance.now() - resolutionStartedAt;
-    const citableChunks = chunks.flatMap((chunk) => (chunk.citation ? [chunk.citation] : []));
+    const citableChunks = chunks.flatMap((chunk) => chunk.citations);
     const splitDiagnostics = emptySplitDiagnostics();
     const splitStartedAt = performance.now();
     const sentences = splitEvidenceSentences(citableChunks, 60, splitDiagnostics);
@@ -350,8 +392,8 @@ export async function retrieve(
       distinct_result_document_count: new Set(results.map((result) => result.knowledge_id)).size,
       resolved_chunk_count: chunks.length,
       rejected_chunk_count: 0,
-      citation_resolved_chunk_count: citableChunks.length,
-      uncitable_chunk_count: chunks.length - citableChunks.length,
+      citation_resolved_chunk_count: chunks.filter((chunk) => chunk.citations.length > 0).length,
+      uncitable_chunk_count: chunks.filter((chunk) => chunk.citations.length === 0).length,
       citation_resolution_counts: resolutionDiagnostics.citation_resolution_counts,
       input_chunk_count: citableChunks.length,
       ...splitDiagnostics,
@@ -370,7 +412,7 @@ export async function retrieve(
         attempt_count: attemptCount,
         upstream: {
           service: "weknora",
-          operation: "search.knowledge",
+          operation: "search.retrieve",
           duration_ms: upstreamDuration || performance.now() - startedAt,
           attempt: attemptCount,
           timed_out: false,

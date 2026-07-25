@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, rmSync } from "node:fs";
-import type { SearchResult } from "@sjtu-knowledge/weknora-sdk";
+import type { KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { KnowledgeBaseSummary } from "@/shared/contracts";
 import { CardService } from "./cards/service";
 import { resolveRetrievedChunks, retrieve, splitEvidenceSentences } from "./chat/retrieval";
 import { ChatService } from "./chat/service";
@@ -84,7 +85,12 @@ const useDatabase = (): void => {
 };
 
 type TestChunk = { content?: string; start_at: number; end_at: number };
-const retrieveResult = (markdown: string, id: string, chunk: TestChunk, score = 1): SearchResult =>
+const retrieveResult = (
+  markdown: string,
+  id: string,
+  chunk: TestChunk,
+  score = 1,
+): KnowledgeRetrieveResult =>
   ({
     id,
     knowledge_id: "knowledge-1",
@@ -92,7 +98,25 @@ const retrieveResult = (markdown: string, id: string, chunk: TestChunk, score = 
     start_at: chunk.start_at,
     end_at: chunk.end_at,
     score,
-  }) as SearchResult;
+  }) as KnowledgeRetrieveResult;
+const retrieveEnvelope = (results: KnowledgeRetrieveResult[] = []) => ({
+  rewrite_query: "question",
+  intent: "kb_search" as const,
+  results,
+});
+const readyCatalog = (
+  files: Array<{ id: string; knowledgeBaseId: string }>,
+  knowledgeBases: KnowledgeBaseSummary[] = [
+    ...new Set(files.map((file) => file.knowledgeBaseId)),
+  ].map((id) => ({ id, name: id, summary_model_id: "model-1" })),
+) => ({
+  knowledgeBases,
+  files: files.map((file) => ({
+    ...file,
+    parseStatus: "completed" as const,
+    enableStatus: "enabled" as const,
+  })),
+});
 const artifactService = (
   markdown: string,
   manifest: Record<string, unknown>,
@@ -157,7 +181,7 @@ describe("server domain", () => {
   });
   it("enumerates file knowledge records in knowledge-base and page order", async () => {
     const knowledgeBases = vi.fn().mockResolvedValue([
-      { id: "kb-a", name: "Alpha", tenant_id: 1 },
+      { id: "kb-a", name: "Alpha", tenant_id: 1, summary_model_id: "model-1" },
       { id: "kb-b", name: "Beta", tenant_id: 1 },
     ]);
     const list = vi
@@ -266,7 +290,7 @@ describe("server domain", () => {
 
     await expect(service.listKnowledgeCatalog()).resolves.toEqual({
       knowledgeBases: [
-        { id: "kb-a", name: "Alpha", tenant_id: 1 },
+        { id: "kb-a", name: "Alpha", tenant_id: 1, summary_model_id: "model-1" },
         { id: "kb-b", name: "Beta", tenant_id: 1 },
       ],
       files: [
@@ -544,18 +568,15 @@ describe("server domain", () => {
       ).rejects.toThrow();
     }
   });
-  it("retrieves ordered sentence evidence through scoped knowledge search", async () => {
+  it("retrieves ordered sentence evidence through scoped enhanced retrieval", async () => {
     const markdown = "# Heading\nDr. Li released v1.2.\nVisit https://example.test/a.\n";
-    const canonicalChunk = {
-      start_at: 10,
-      end_at: markdown.length - 1,
-    };
+    const canonicalChunk = { start_at: 10, end_at: markdown.length - 1 };
     const result = {
       ...retrieveResult(markdown, "chunk-1", canonicalChunk, 0.9),
       content: "Search excerpt",
       matched_content: "Matched search excerpt",
-    } as SearchResult;
-    const searchMock = vi.fn().mockResolvedValue([result]);
+    } as KnowledgeRetrieveResult;
+    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope([result]));
     const getChunk = vi.fn().mockResolvedValue({
       id: "chunk-1",
       knowledge_id: "knowledge-1",
@@ -564,16 +585,11 @@ describe("server domain", () => {
     });
     const service = {
       workspaceId: 1,
-      listKnowledgeFiles: vi.fn().mockResolvedValue([
-        {
-          id: "knowledge-1",
-          knowledgeBaseId: "kb-1",
-          parseStatus: "completed",
-          enableStatus: "enabled",
-        },
-      ]),
+      listKnowledgeCatalog: vi
+        .fn()
+        .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
       client: {
-        search: { knowledge: searchMock },
+        search: { retrieve: retrieveMock },
         knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
         knowledge: {
           get: vi.fn().mockResolvedValue({
@@ -593,9 +609,10 @@ describe("server domain", () => {
       },
     };
     const context = await retrieve("question", service as never, ["knowledge-1"]);
-    expect(searchMock).toHaveBeenCalledWith({
+    expect(retrieveMock).toHaveBeenCalledWith({
       query: "question",
       knowledge_ids: ["knowledge-1"],
+      chat_model_id: "model-1",
     });
     expect(getChunk).toHaveBeenCalledWith("chunk-1");
     expect(context.retrievedChunks).toEqual([
@@ -603,7 +620,7 @@ describe("server domain", () => {
         chunkId: "chunk-1",
         text: "Search excerpt",
         score: 0.9,
-        citation: expect.any(Object),
+        citations: [expect.any(Object)],
       },
     ]);
     expect(context.sentences.map((sentence) => [sentence.id, sentence.text])).toEqual([
@@ -611,24 +628,72 @@ describe("server domain", () => {
       [2, "Visit https://example.test/a."],
     ]);
   });
-  it("keeps search results uncitable when their canonical chunks cannot be loaded", async () => {
+  it("expands direct-load sub-chunks into exact citation evidence", async () => {
+    const image = "![diagram](local://tenant/exports/waterfall.png)";
+    const definition = "瀑布模型是一种按顺序推进软件生命周期阶段的开发模型。";
+    const markdown = `${image}\n${definition}`;
+    const definitionStart = markdown.indexOf(definition);
+    const fixture = artifactService(
+      markdown,
+      {
+        "local://tenant/exports/waterfall.png": {
+          serving_url: "local://tenant/exports/waterfall.png",
+          original_refs: [],
+          mime_type: "image/png",
+          size: 1,
+        },
+      },
+      {
+        image: { start_at: 0, end_at: image.length },
+        definition: { start_at: definitionStart, end_at: markdown.length },
+      },
+    );
+    const result = {
+      ...retrieveResult(markdown, "image", { start_at: 0, end_at: image.length }, 0.9),
+      content: markdown,
+      match_type: "direct_load",
+      sub_chunk_id: ["image", "definition", "definition"],
+    } as KnowledgeRetrieveResult;
+    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope([result]));
+    const service = {
+      ...fixture.service,
+      listKnowledgeCatalog: vi
+        .fn()
+        .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
+      client: { ...fixture.service.client, search: { retrieve: retrieveMock } },
+    };
+
+    const context = await retrieve("什么是瀑布模型", service as never, ["knowledge-1"]);
+
+    expect(context.retrievedChunks).toEqual([
+      {
+        chunkId: "image",
+        text: markdown,
+        score: 0.9,
+        citations: [
+          expect.objectContaining({ chunkId: "image" }),
+          expect.objectContaining({ chunkId: "definition", text: definition }),
+        ],
+      },
+    ]);
+    expect(context.sentences.map((sentence) => sentence.text)).toEqual([definition]);
+    expect(fixture.getChunk).toHaveBeenCalledTimes(2);
+    expect(fixture.getChunk).toHaveBeenCalledWith("image");
+    expect(fixture.getChunk).toHaveBeenCalledWith("definition");
+  });
+  it("keeps enhanced results uncitable when canonical chunks cannot be loaded", async () => {
     const result = {
       ...retrieveResult("Search context.", "missing", { start_at: 0, end_at: 15 }),
       matched_content: "Matched search context.",
-    } as SearchResult;
+    } as KnowledgeRetrieveResult;
     const context = await retrieve(
       "question",
       {
-        listKnowledgeFiles: vi.fn().mockResolvedValue([
-          {
-            id: "knowledge-1",
-            knowledgeBaseId: "kb-1",
-            parseStatus: "completed",
-            enableStatus: "enabled",
-          },
-        ]),
+        listKnowledgeCatalog: vi
+          .fn()
+          .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
         client: {
-          search: { knowledge: vi.fn().mockResolvedValue([result]) },
+          search: { retrieve: vi.fn().mockResolvedValue(retrieveEnvelope([result])) },
           knowledge: { getChunk: vi.fn().mockRejectedValue(new Error("missing chunk")) },
         },
       } as never,
@@ -636,92 +701,136 @@ describe("server domain", () => {
     );
 
     expect(context.retrievedChunks).toEqual([
-      { chunkId: "missing", text: "Search context.", score: 1 },
+      { chunkId: "missing", text: "Search context.", score: 1, citations: [] },
     ]);
     expect(context.sentences).toEqual([]);
   });
-  it("uses every ready knowledge for omitted scope without knowledge-base fields", async () => {
-    const searchMock = vi.fn().mockResolvedValue([]);
-    const service = {
-      listKnowledgeFiles: vi.fn().mockResolvedValue([
-        {
-          id: "knowledge-a",
-          knowledgeBaseId: "kb-a",
-          parseStatus: "completed",
-          enableStatus: "enabled",
-        },
-        {
-          id: "knowledge-b",
-          knowledgeBaseId: "kb-b",
-          parseStatus: "completed",
-          enableStatus: "enabled",
-        },
+  it("uses every ready knowledge across bases sharing one model", async () => {
+    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
+    const listKnowledgeCatalog = vi.fn().mockResolvedValue(
+      readyCatalog([
+        { id: "knowledge-a", knowledgeBaseId: "kb-a" },
+        { id: "knowledge-b", knowledgeBaseId: "kb-b" },
       ]),
-      client: { search: { knowledge: searchMock } },
-    };
+    );
 
-    await retrieve("question", service as never);
+    await retrieve("question", {
+      listKnowledgeCatalog,
+      client: { search: { retrieve: retrieveMock } },
+    } as never);
 
-    expect(searchMock).toHaveBeenCalledWith({
+    expect(listKnowledgeCatalog).toHaveBeenCalledTimes(1);
+    expect(retrieveMock).toHaveBeenCalledWith({
       query: "question",
       knowledge_ids: ["knowledge-a", "knowledge-b"],
+      chat_model_id: "model-1",
     });
   });
   it("deduplicates explicit scope while preserving request order", async () => {
-    const searchMock = vi.fn().mockResolvedValue([]);
+    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
     const service = {
-      listKnowledgeFiles: vi.fn().mockResolvedValue([
-        {
-          id: "knowledge-a",
-          knowledgeBaseId: "kb-a",
-          parseStatus: "completed",
-          enableStatus: "enabled",
-        },
-        {
-          id: "knowledge-b",
-          knowledgeBaseId: "kb-b",
-          parseStatus: "completed",
-          enableStatus: "enabled",
-        },
-      ]),
-      client: { search: { knowledge: searchMock } },
+      listKnowledgeCatalog: vi.fn().mockResolvedValue(
+        readyCatalog([
+          { id: "knowledge-a", knowledgeBaseId: "kb-a" },
+          { id: "knowledge-b", knowledgeBaseId: "kb-b" },
+        ]),
+      ),
+      client: { search: { retrieve: retrieveMock } },
     };
 
     await retrieve("question", service as never, ["knowledge-b", "knowledge-a", "knowledge-b"]);
 
-    expect(searchMock).toHaveBeenCalledWith({
+    expect(retrieveMock).toHaveBeenCalledWith({
       query: "question",
       knowledge_ids: ["knowledge-b", "knowledge-a"],
+      chat_model_id: "model-1",
     });
   });
-  it("rejects unavailable explicit scope without knowledge search", async () => {
-    const searchMock = vi.fn();
+  it("rejects unavailable explicit scope without enhanced retrieval", async () => {
+    const retrieveMock = vi.fn();
     const service = {
-      listKnowledgeFiles: vi.fn().mockResolvedValue([
-        {
-          id: "knowledge-a",
-          knowledgeBaseId: "kb-a",
-          parseStatus: "completed",
-          enableStatus: "enabled",
-        },
-      ]),
-      client: { search: { knowledge: searchMock } },
+      listKnowledgeCatalog: vi
+        .fn()
+        .mockResolvedValue(readyCatalog([{ id: "knowledge-a", knowledgeBaseId: "kb-a" }])),
+      client: { search: { retrieve: retrieveMock } },
     };
 
     await expect(
       retrieve("question", service as never, ["knowledge-a", "knowledge-b"]),
     ).rejects.toThrow("Invalid knowledge scope");
-    expect(searchMock).not.toHaveBeenCalled();
+    expect(retrieveMock).not.toHaveBeenCalled();
   });
-  it("does not invoke knowledge search without enabled scope", async () => {
-    const searchMock = vi.fn();
+  it("does not invoke enhanced retrieval without enabled scope", async () => {
+    const retrieveMock = vi.fn();
     await expect(
       retrieve("hello", {
-        listKnowledgeFiles: vi.fn().mockResolvedValue([]),
-        client: { search: { knowledge: searchMock } },
+        listKnowledgeCatalog: vi.fn().mockResolvedValue({ knowledgeBases: [], files: [] }),
+        client: { search: { retrieve: retrieveMock } },
       } as never),
     ).resolves.toEqual({ retrievedChunks: [], sentences: [] });
-    expect(searchMock).not.toHaveBeenCalled();
+    expect(retrieveMock).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["missing", [{ id: "kb-a", name: "A" }]],
+    [
+      "conflicting",
+      [
+        { id: "kb-a", name: "A", summary_model_id: "model-1" },
+        { id: "kb-b", name: "B", summary_model_id: "model-2" },
+      ],
+    ],
+  ])("rejects %s summary models before enhanced retrieval", async (_, knowledgeBases) => {
+    const retrieveMock = vi.fn();
+    const catalog = readyCatalog(
+      [
+        { id: "knowledge-a", knowledgeBaseId: "kb-a" },
+        ...(knowledgeBases.length > 1 ? [{ id: "knowledge-b", knowledgeBaseId: "kb-b" }] : []),
+      ],
+      knowledgeBases,
+    );
+
+    await expect(
+      retrieve("question", {
+        listKnowledgeCatalog: vi.fn().mockResolvedValue(catalog),
+        client: { search: { retrieve: retrieveMock } },
+      } as never),
+    ).rejects.toThrow("Selected knowledge bases must share one configured summary model");
+    expect(retrieveMock).not.toHaveBeenCalled();
+  });
+  it("unwraps empty greeting responses without inventing evidence", async () => {
+    const retrieveMock = vi.fn().mockResolvedValue({
+      rewrite_query: "hello",
+      intent: "greeting",
+      results: [],
+    });
+    const context = await retrieve("hello", {
+      listKnowledgeCatalog: vi
+        .fn()
+        .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
+      client: { search: { retrieve: retrieveMock } },
+    } as never);
+
+    expect(context).toEqual({ retrievedChunks: [], sentences: [] });
+  });
+  it("forwards the exact abort signal to enhanced retrieval", async () => {
+    const controller = new AbortController();
+    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
+    await retrieve(
+      "question",
+      {
+        listKnowledgeCatalog: vi
+          .fn()
+          .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
+        client: { search: { retrieve: retrieveMock } },
+      } as never,
+      undefined,
+      controller.signal,
+    );
+
+    expect(retrieveMock).toHaveBeenCalledWith(
+      { query: "question", knowledge_ids: ["knowledge-1"], chat_model_id: "model-1" },
+      { signal: controller.signal },
+    );
   });
   it("rewrites contained images once and maps following text into rendered coordinates", async () => {
     const first = "![one](local://tenant/exports/a.png)";
@@ -773,7 +882,7 @@ describe("server domain", () => {
       fixture.service as never,
     );
 
-    expect(chunks[0]?.citation).toEqual({
+    expect(chunks[0]?.citations[0]).toEqual({
       chunkId: "contained",
       documentId: "knowledge-1",
       sectionId: "knowledge-1-0",
@@ -782,13 +891,13 @@ describe("server domain", () => {
       end: rendered.length,
       score: 1,
     });
-    expect(chunks[1]?.citation).toMatchObject({
+    expect(chunks[1]?.citations[0]).toMatchObject({
       chunkId: "after",
       text: "Evidence after images.",
       start: rendered.indexOf("Evidence"),
       end: rendered.length,
     });
-    const sentences = splitEvidenceSentences(chunks.flatMap((chunk) => chunk.citation ?? []));
+    const sentences = splitEvidenceSentences(chunks.flatMap((chunk) => chunk.citations));
     expect(sentences.map((sentence) => sentence.text)).toEqual(["Evidence after images."]);
     for (const sentence of sentences)
       expect(rendered.slice(sentence.start, sentence.end)).toBe(sentence.text);
@@ -837,7 +946,7 @@ describe("server domain", () => {
     expect(chunks.map((chunk) => chunk.text)).toEqual(
       candidates.map(([, chunk]) => chunk.content ?? markdown.slice(chunk.start_at, chunk.end_at)),
     );
-    expect(chunks.map((chunk) => chunk.citation?.chunkId)).toEqual([
+    expect(chunks.map((chunk) => chunk.citations[0]?.chunkId)).toEqual([
       "beforeTouch",
       "contained",
       undefined,
@@ -847,11 +956,11 @@ describe("server domain", () => {
       undefined,
       undefined,
     ]);
-    expect(chunks[0]?.citation).toMatchObject({ text: "Before.", start: 0, end: imageStart });
-    expect(chunks[1]?.citation?.text).toBe(
+    expect(chunks[0]?.citations[0]).toMatchObject({ text: "Before.", start: 0, end: imageStart });
+    expect(chunks[1]?.citations[0]?.text).toBe(
       "![image](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fa.png&workspace_id=1)",
     );
-    expect(chunks[4]?.citation).toMatchObject({ text: "After.\n" });
+    expect(chunks[4]?.citations[0]).toMatchObject({ text: "After.\n" });
     expect(fixture.getArtifact).toHaveBeenCalledTimes(2);
     expect(fixture.getChunk).toHaveBeenCalledTimes(candidates.length);
   });
@@ -893,19 +1002,17 @@ describe("server domain", () => {
       fixture.service as never,
     );
 
-    expect(chunks[0]?.citation?.text).toMatch(
+    expect(chunks[0]?.citations[0]?.text).toMatch(
       /^!\[mapped\]\(\/api\/documents\/knowledge-1\/images\?/,
     );
-    expect(chunks[1]?.citation).toMatchObject({ text: "" });
-    expect(chunks[1]?.citation?.start).toBe(chunks[1]?.citation?.end);
-    const mappedSentences = splitEvidenceSentences(chunks[0]?.citation ? [chunks[0].citation] : []);
-    const removedSentences = splitEvidenceSentences(
-      chunks[1]?.citation ? [chunks[1].citation] : [],
-    );
+    expect(chunks[1]?.citations[0]).toMatchObject({ text: "" });
+    expect(chunks[1]?.citations[0]?.start).toBe(chunks[1]?.citations[0]?.end);
+    const mappedSentences = splitEvidenceSentences(chunks[0]?.citations ?? []);
+    const removedSentences = splitEvidenceSentences(chunks[1]?.citations ?? []);
     expect(mappedSentences).toEqual([]);
     expect(removedSentences).toEqual([]);
 
-    const mixedChunk = chunks[2]?.citation;
+    const mixedChunk = chunks[2]?.citations[0];
     expect(mixedChunk).toBeDefined();
     const mixedSentences = splitEvidenceSentences(mixedChunk ? [mixedChunk] : []);
     expect(mixedSentences.some((sentence) => sentence.text.includes("Mixed"))).toBe(true);
@@ -969,7 +1076,7 @@ describe("server domain", () => {
     );
 
     expect(chunks).toHaveLength(2);
-    expect(chunks.every((chunk) => chunk.citation)).toBe(true);
+    expect(chunks.every((chunk) => chunk.citations.length === 1)).toBe(true);
     expect(fixture.getChunk).toHaveBeenCalledTimes(2);
   });
   it("assigns stable evidence IDs and retains duplicate text at distinct offsets", () => {
@@ -1022,8 +1129,8 @@ describe("server domain", () => {
     const searchMock = vi.fn();
     const service = {
       workspaceId: 10000,
-      listKnowledgeFiles: vi.fn().mockResolvedValue([]),
-      client: { search: { knowledge: searchMock } },
+      listKnowledgeCatalog: vi.fn().mockResolvedValue({ knowledgeBases: [], files: [] }),
+      client: { search: { retrieve: searchMock } },
     };
     const turn = sessions.beginTurn(session.id, "user-1", 10000, "turn-1", "question");
     const events = [];
@@ -1052,8 +1159,8 @@ describe("server domain", () => {
     useDatabase();
     const sessions = new SessionService();
     const session = sessions.create(10000, "user-1", "A", "blank");
-    const listKnowledgeFiles = vi.fn();
-    const searchMock = vi.fn();
+    const listKnowledgeCatalog = vi.fn();
+    const retrieveMock = vi.fn();
     const generator = {
       stream: vi.fn(async function* () {
         yield "General answer.";
@@ -1066,8 +1173,8 @@ describe("server domain", () => {
       sessions,
       {
         workspaceId: 10000,
-        listKnowledgeFiles,
-        client: { search: { knowledge: searchMock } },
+        listKnowledgeCatalog,
+        client: { search: { retrieve: retrieveMock } },
       } as never,
       generator as never,
     ).streamAnswer({
@@ -1079,8 +1186,8 @@ describe("server domain", () => {
     }))
       events.push(event);
 
-    expect(listKnowledgeFiles).not.toHaveBeenCalled();
-    expect(searchMock).not.toHaveBeenCalled();
+    expect(listKnowledgeCatalog).not.toHaveBeenCalled();
+    expect(retrieveMock).not.toHaveBeenCalled();
     expect(generator.stream).toHaveBeenCalledWith(
       {
         query: "hello",
@@ -1107,8 +1214,8 @@ describe("server domain", () => {
     };
     const service = {
       workspaceId: 10000,
-      listKnowledgeFiles: vi.fn().mockResolvedValue([]),
-      client: { search: { knowledge: vi.fn() } },
+      listKnowledgeCatalog: vi.fn().mockResolvedValue({ knowledgeBases: [], files: [] }),
+      client: { search: { retrieve: vi.fn() } },
     };
     const turn = sessions.beginTurn(session.id, "user-1", 10000, "turn-1", "question");
     const events = [];

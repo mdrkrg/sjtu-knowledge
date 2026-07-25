@@ -130,7 +130,7 @@ export function serializeGenerationInput(input: AnswerGenerationInput): string {
     .map((message) => `<message role="${message.role}">${escapeXml(message.content)}</message>`)
     .join("\n");
   const retrievedChunks = input.retrievedChunks
-    .map((chunk) => `<chunk id="${escapeXml(chunk.chunkId)}">${escapeXml(chunk.text)}</chunk>`)
+    .map((chunk) => `<chunk>${escapeXml(chunk.text)}</chunk>`)
     .join("\n");
   const evidence = input.sentences
     .map((sentence) => `<sentence id="${sentence.id}">${escapeXml(sentence.text)}</sentence>`)
