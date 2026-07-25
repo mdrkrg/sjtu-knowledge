@@ -272,6 +272,7 @@ export function getAnswerGenerator(): AnswerGenerator {
 
 export class CitationStreamFilter {
   private pending = "";
+  private pairedContent: string | undefined;
   private readonly chunks: string[] = [];
 
   push(chunk: string): string {
@@ -280,32 +281,51 @@ export class CitationStreamFilter {
     let output = "";
     while (this.pending) {
       const lower = this.pending.toLowerCase();
-      const start = lower.search(/<\/?cite\b/u);
+      const tagPrefix = this.pairedContent === undefined ? /<\/?cite\b/u : /<\/cite\b/u;
+      const start = lower.search(tagPrefix);
       if (start < 0) {
         const candidate = lower.lastIndexOf("<");
         const suffix = candidate >= 0 ? lower.slice(candidate) : "";
         const possibleTag =
           suffix.length > 0 &&
-          ("<cite".startsWith(suffix) ||
-            "</cite".startsWith(suffix) ||
-            /^<\/?cite(?:\s|$)/u.test(suffix));
+          (this.pairedContent === undefined
+            ? "<cite".startsWith(suffix) ||
+              "</cite".startsWith(suffix) ||
+              /^<\/?cite(?:\s|$)/u.test(suffix)
+            : "</cite".startsWith(suffix) || /^<\/cite(?:\s|$)/u.test(suffix));
         const safeLength = possibleTag ? candidate : this.pending.length;
-        output += this.pending.slice(0, safeLength);
+        const safe = this.pending.slice(0, safeLength);
+        if (this.pairedContent === undefined) output += safe;
+        else this.pairedContent += safe;
         this.pending = this.pending.slice(safeLength);
         break;
       }
-      output += this.pending.slice(0, start);
+      const before = this.pending.slice(0, start);
+      if (this.pairedContent === undefined) output += before;
+      else this.pairedContent += before;
       const close = this.pending.indexOf(">", start);
       if (close < 0) {
         this.pending = this.pending.slice(start);
         break;
       }
+      const tag = this.pending.slice(start, close + 1);
       this.pending = this.pending.slice(close + 1);
+      if (this.pairedContent !== undefined) {
+        this.pairedContent = undefined;
+      } else if (/^<cite\b/iu.test(tag) && !/\/\s*>$/u.test(tag)) {
+        this.pairedContent = "";
+      }
     }
     return output;
   }
 
   finish(): string {
+    if (this.pairedContent !== undefined) {
+      const output = this.pairedContent + this.pending.replace(/<\/?cite\b[^>]*$/giu, "");
+      this.pairedContent = undefined;
+      this.pending = "";
+      return output;
+    }
     const lower = this.pending.toLowerCase();
     const citationCandidate =
       lower.length > 0 &&

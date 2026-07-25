@@ -28,6 +28,7 @@ import {
 
 const exactCitationPattern = /<cite ids="([1-9][0-9]*(?:,[1-9][0-9]*)*)"\/>/g;
 const citationCandidatePattern = /<\/?cite\b[^>]*>/gi;
+const malformedPairedCitationPattern = /<cite\b(?![^>]*\/\s*>)[^>]*>[\s\S]*?<\/cite\b[^>]*>/gi;
 const anyCitationTagPattern = /<\/?cite\b[^>]*(?:>|$)/gi;
 const isAbortError = (error: unknown, signal?: AbortSignal): boolean =>
   Boolean(signal?.aborted) || (error instanceof DOMException && error.name === "AbortError");
@@ -301,12 +302,12 @@ export class ChatService {
       if (tail) yield { name: "delta", data: { turn_id: turnId, text: tail } };
       throwIfStopped();
       const output = filter.output();
-      outputChars = Array.from(output.replace(anyCitationTagPattern, "")).length;
-      if (!output.replace(anyCitationTagPattern, "").trim())
-        throw new EmptyAnswerError("回答服务未返回内容，请重试。");
       failureStage = "citation_parsing";
       const diagnostics = {} as CitationParseDiagnostics;
       const { parts, references } = this.parseAnswer(output, retrieval.units, diagnostics);
+      outputChars = parts.reduce((count, part) => count + Array.from(part.text).length, 0);
+      if (!parts.some((part) => part.text.trim()))
+        throw new EmptyAnswerError("回答服务未返回内容，请重试。");
       const publicDiagnostics: CitationDiagnostics = {
         malformedTagCount: diagnostics.malformedTagCount,
         unknownIdCount: diagnostics.unknownIdCount,
@@ -469,8 +470,10 @@ export class ChatService {
     const references: SourceReferenceV2[] = [];
     const unitById = new Map(units.map((unit) => [unit.modelId, unit]));
     const referenceByUnitId = new Map<number, string>();
-    const candidates = [...output.matchAll(citationCandidatePattern)];
-    let malformedTagCount = 0;
+    const observedCandidates = [...output.matchAll(citationCandidatePattern)];
+    const sanitizedOutput = output.replace(malformedPairedCitationPattern, "");
+    const candidates = [...sanitizedOutput.matchAll(citationCandidatePattern)];
+    let malformedTagCount = observedCandidates.length - candidates.length;
     let unknownIdCount = 0;
     let duplicateIdCount = 0;
     let unboundTagCount = 0;
@@ -505,7 +508,7 @@ export class ChatService {
     };
     let cursor = 0;
     for (const candidate of candidates) {
-      const before = output.slice(cursor, candidate.index);
+      const before = sanitizedOutput.slice(cursor, candidate.index);
       const exact = new RegExp(`^(?:${exactCitationPattern.source})$`).exec(candidate[0]);
       if (!exact) {
         malformedTagCount += 1;
@@ -541,9 +544,9 @@ export class ChatService {
       }
       cursor = (candidate.index ?? 0) + candidate[0].length;
     }
-    appendText(output.slice(cursor));
-    if (/<\/?cite\b[^>]*$/i.test(output)) malformedTagCount += 1;
-    if (!parts.length) appendText(output);
+    appendText(sanitizedOutput.slice(cursor));
+    if (/<\/?cite\b[^>]*$/i.test(sanitizedOutput)) malformedTagCount += 1;
+    if (!parts.length) appendText(sanitizedOutput);
     if (diagnostics)
       Object.assign(diagnostics, {
         malformedTagCount,
@@ -551,7 +554,7 @@ export class ChatService {
         duplicateIdCount,
         unboundTagCount,
         available_unit_count: units.length,
-        observed_cite_tag_count: candidates.length,
+        observed_cite_tag_count: observedCandidates.length,
         syntactically_valid_tag_count: validTagCount,
         resolved_citation_occurrence_count: resolvedOccurrences,
         claim_part_count: parts.filter((part) => part.type === "claim").length,

@@ -54,6 +54,25 @@ describe("reference v2 protocol", () => {
     expect(parsed.references).toEqual([]);
     expect(diagnostics.malformedTagCount).toBe(2);
   });
+  it("removes malformed paired citations with their leaked payload", () => {
+    const diagnostics = {} as CitationParseDiagnostics;
+    const parsed = new ChatService().parseAnswer(
+      'Before <cite ids="87,88">87,88</cite> after.',
+      [unit(87), unit(88)],
+      diagnostics,
+    );
+
+    expect(parsed.parts.map((part) => part.text).join("")).toBe("Before  after.");
+    expect(parsed.references).toEqual([]);
+    expect(diagnostics.malformedTagCount).toBe(2);
+  });
+  it("preserves text after an unclosed malformed citation during parsing", () => {
+    const diagnostics = {} as CitationParseDiagnostics;
+    const parsed = new ChatService().parseAnswer("Before <cite>ordinary answer", [], diagnostics);
+
+    expect(parsed.parts.map((part) => part.text).join("")).toBe("Before ordinary answer");
+    expect(diagnostics.malformedTagCount).toBe(1);
+  });
 
   it("does not persist a known reference when its tag has no adjacent claim", () => {
     const diagnostics = {} as CitationParseDiagnostics;
@@ -72,6 +91,23 @@ describe("reference v2 protocol", () => {
 
     expect(visible.join("") + filter.finish()).toBe("Before  after");
     expect(filter.output()).toBe('Before <cite ids="1,2"/> after');
+  });
+
+  it("hides malformed paired citation payload across stream boundaries", () => {
+    const filter = new CitationStreamFilter();
+    const visible = ["Before <ci", 'te ids="87,88">87,', "88</ci", "te> after"].map((chunk) =>
+      filter.push(chunk),
+    );
+
+    expect(visible.join("") + filter.finish()).toBe("Before  after");
+    expect(filter.output()).toBe('Before <cite ids="87,88">87,88</cite> after');
+  });
+
+  it("preserves ordinary text after an unclosed malformed citation", () => {
+    const filter = new CitationStreamFilter();
+
+    expect(filter.push("Before <cite>ordinary answer")).toBe("Before ");
+    expect(filter.finish()).toBe("ordinary answer");
   });
 
   it("drops incomplete citation candidates at stream end", () => {
