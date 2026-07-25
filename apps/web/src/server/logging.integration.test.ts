@@ -20,7 +20,7 @@ describe("retrieval and citation observability", () => {
       client: { search: { retrieve: searchMock } },
     } as never);
 
-    expect(context).toEqual({ units: [], results: [], snapshots: [] });
+    expect(context).toEqual({ units: [], results: [], uncitableContexts: [], snapshots: [] });
     expect(searchMock).not.toHaveBeenCalled();
     expect(records).toContainEqual(
       expect.objectContaining({
@@ -46,6 +46,16 @@ describe("retrieval and citation observability", () => {
         start_at: evidenceStart,
         end_at: markdown.length,
         score: 1,
+        content_segments: [
+          {
+            text: "Exact evidence.",
+            chunk_id: "valid",
+            knowledge_id: "knowledge-1",
+            source_start: evidenceStart,
+            source_end: markdown.length,
+            chunk_type: "text",
+          },
+        ],
       },
       {
         id: "uncitable",
@@ -109,9 +119,9 @@ describe("retrieval and citation observability", () => {
     expect(terminal).toMatchObject({
       outcome: "citation_units_ready",
       result_count: 2,
-      citation_unit_count: 2,
+      citation_unit_count: 1,
       located_unit_count: 1,
-      snapshot_only_unit_count: 1,
+      snapshot_only_unit_count: 0,
     });
     expect(JSON.stringify(terminal)).not.toContain("Exact evidence");
   });
@@ -202,7 +212,7 @@ describe("retrieval and citation observability", () => {
     } as never);
 
     expect(context.results.map((result) => result.resultId)).toEqual(["contained", "boundary-cut"]);
-    expect(context.units.some((unit) => unit.kind === "image")).toBe(true);
+    expect(context.units).toEqual([]);
     const terminal = records.find((record) => record.event === "retrieval.completed");
     expect(terminal).toMatchObject({
       outcome: "citation_units_ready",
@@ -211,7 +221,7 @@ describe("retrieval and citation observability", () => {
       located_unit_count: expect.any(Number),
       snapshot_only_unit_count: expect.any(Number),
     });
-    expect(getArtifact).toHaveBeenCalledTimes(2);
+    expect(getArtifact).not.toHaveBeenCalled();
     expect(JSON.stringify(terminal)).not.toContain("Sensitive evidence");
     expect(JSON.stringify(terminal)).not.toContain("private.png");
     expect(JSON.stringify(terminal)).not.toContain("secret-tenant");

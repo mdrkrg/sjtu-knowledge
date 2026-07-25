@@ -577,7 +577,7 @@ describe("server domain", () => {
         listKnowledgeCatalog: vi.fn().mockResolvedValue({ knowledgeBases: [], files: [] }),
         client: { search: { retrieve: retrieveMock } },
       } as never),
-    ).resolves.toEqual({ units: [], results: [], snapshots: [] });
+    ).resolves.toEqual({ units: [], results: [], uncitableContexts: [], snapshots: [] });
     expect(retrieveMock).not.toHaveBeenCalled();
   });
   it.each([
@@ -620,7 +620,7 @@ describe("server domain", () => {
       client: { search: { retrieve: retrieveMock } },
     } as never);
 
-    expect(context).toEqual({ units: [], results: [], snapshots: [] });
+    expect(context).toEqual({ units: [], results: [], uncitableContexts: [], snapshots: [] });
   });
   it("forwards the exact abort signal to enhanced retrieval", async () => {
     const controller = new AbortController();
@@ -713,7 +713,7 @@ describe("server domain", () => {
       {
         query: "hello",
         history: [],
-        retrieval: { units: [], results: [], snapshots: [] },
+        retrieval: { units: [], results: [], uncitableContexts: [], snapshots: [] },
       },
       expect.any(Object),
     );

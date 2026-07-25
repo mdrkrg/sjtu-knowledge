@@ -140,7 +140,7 @@ export interface KnowledgeRetrieveResult {
   matched_content: string;
   knowledge_description: string;
   knowledge_base_id: string;
-  content_segments: ContentSegment[];
+  content_segments?: ContentSegment[];
 }
 
 /** Query-understanding metadata and ranked results from enhanced retrieval. */

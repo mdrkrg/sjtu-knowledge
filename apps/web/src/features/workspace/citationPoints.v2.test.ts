@@ -129,6 +129,24 @@ describe("versioned citation points", () => {
     expect(points(value).map((point) => point.ordinal)).toEqual([1, 2]);
   });
 
+  it("merges punctuation-only gaps but keeps Markdown and operator gaps separate", () => {
+    const markdown = "Alpha，。Beta + Gamma#Delta";
+    const value = deriveCitationPoints(
+      claimMessage([
+        reference("alpha", [span("document", 0, "Alpha")]),
+        reference("beta", [span("document", 7, "Beta")]),
+        reference("gamma", [span("document", 14, "Gamma")]),
+        reference("delta", [span("document", 20, "Delta")]),
+      ]),
+      [file("document", markdown)],
+    );
+
+    expect(points(value).map((point) => point.spans[0]?.rendered.text)).toEqual([
+      "Alpha，。Beta",
+      "Gamma",
+      "Delta",
+    ]);
+  });
   it("does not merge snapshot-only references with located ranges", () => {
     const value = deriveCitationPoints(
       claimMessage([

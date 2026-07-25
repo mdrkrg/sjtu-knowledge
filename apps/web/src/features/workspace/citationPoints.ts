@@ -39,7 +39,8 @@ const spanOrder = (left: CitationSpan, right: CitationSpan): number =>
   left.rendered.start - right.rendered.start ||
   left.rendered.end - right.rendered.end;
 
-const unicodeWhitespaceOnly = (value: string): boolean => /^\p{White_Space}*$/u.test(value);
+const mergeableGapOnly = (value: string): boolean =>
+  /^[\p{White_Space}\p{P}]*$/u.test(value) && !/[+\-*/=>|#]/u.test(value);
 
 interface SpanCandidate {
   reference: ChatReference;
@@ -171,8 +172,7 @@ const deriveClaimPoints = (
       previous.span.documentId === candidate.span.documentId &&
       previous.span.sectionId === candidate.span.sectionId &&
       sameRevision(previous.span.revision, candidate.span.revision) &&
-      (candidate.span.rendered.start <= previous.span.rendered.end ||
-        unicodeWhitespaceOnly(gap ?? "x"))
+      (candidate.span.rendered.start <= previous.span.rendered.end || mergeableGapOnly(gap ?? "x"))
     ) {
       group.push(candidate);
     } else {

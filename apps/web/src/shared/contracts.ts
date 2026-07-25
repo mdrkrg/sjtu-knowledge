@@ -119,7 +119,7 @@ export interface KnowledgeCatalog {
   knowledgeBases: KnowledgeBaseSummary[];
   files: KnowledgeFileSummary[];
 }
-export type CitationUnitKind = "sentence" | "structure" | "image";
+export type CitationUnitKind = "sentence" | "structure";
 export interface RetrievalResultMembership {
   resultId: string;
   rank: number;
@@ -129,19 +129,17 @@ export interface SourceReferenceV2 {
   version: 2;
   id: string;
   fingerprint: string;
-  kind: CitationUnitKind;
+  kind: CitationUnitKind | "image";
   snapshot: { text: string; raw: string };
   memberships: RetrievalResultMembership[];
   spans: CitationSpan[];
   locatorFailure?:
-    | "chunk_load_failed"
     | "artifact_load_failed"
     | "invalid_source_range"
     | "source_text_mismatch"
     | "section_mapping_missing"
     | "rendered_range_mapping_failed"
-    | "rendered_text_mismatch"
-    | "exact_alignment_failed";
+    | "rendered_text_mismatch";
 }
 export interface LegacySourceReference {
   id: string;

@@ -29,7 +29,7 @@ export interface ChatReference {
   id: ReferenceId;
   version: 2 | "legacy";
   snapshot: { text: string; raw: string };
-  kind: CitationUnitKind | "legacy";
+  kind: CitationUnitKind | "image" | "legacy";
   spans: CitationSpan[];
   legacyLocation?: { documentId: string; sectionId: string; rendered: EvidenceSpan };
 }

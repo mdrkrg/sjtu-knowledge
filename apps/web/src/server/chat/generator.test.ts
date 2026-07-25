@@ -21,9 +21,10 @@ const retrieval = {
     },
   ],
   results: [{ resultId: "result<&\"'", rank: 1, score: 1, unitIds: [12] }],
+  uncitableContexts: [{ resultId: "uncitable<&\"'", rank: 2, score: 0.5, text: "<background>" }],
 };
 
-const emptyRetrieval = { units: [], results: [] };
+const emptyRetrieval = { units: [], results: [], uncitableContexts: [] };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -44,7 +45,7 @@ describe("answer generator", () => {
     });
 
     expect(serialized).toBe(
-      '<query>&lt;x&gt;&amp;&quot;&apos;</query>\n<history><message role="user">&lt;history&gt;</message></history>\n<retrieval><units><unit id="12" kind="sentence">&lt;evidence&gt;</unit></units><results><result id="result&lt;&amp;&quot;&apos;" rank="1" score="1"><unit-ref id="12"/></result></results></retrieval>',
+      '<query>&lt;x&gt;&amp;&quot;&apos;</query>\n<history><message role="user">&lt;history&gt;</message></history>\n<retrieval><units><unit id="12" kind="sentence">&lt;evidence&gt;</unit></units><results><result id="result&lt;&amp;&quot;&apos;" rank="1" score="1"><unit-ref id="12"/></result></results><uncitable-contexts><context result-id="uncitable&lt;&amp;&quot;&apos;" rank="2" score="0.5">&lt;background&gt;</context></uncitable-contexts></retrieval>',
     );
   });
 
