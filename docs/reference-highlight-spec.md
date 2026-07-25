@@ -58,7 +58,7 @@
 - **Stale**：引用生成时存在 locator，但当前 revision 或 exact slice 已不一致。可进一步呈现为部分失效或全部失效。
 - **Snapshot Only**：引用生成时从未建立可信 locator，只能展示 Evidence Snapshot。
 - **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它描述模型输出引用协议是否完整合法，不描述原文版本状态。
-- **Citation Point**：前端在 Claim 后展示的引用按钮。一个 Citation Point 对应一个 Citation Unit，并可包含多个 spans。
+- **Citation Point**：浏览器从一个 Claim 的已解析 references 派生的临时展示与导航对象。一个 point 表示一个连续的可验证 rendered 范围组，可能聚合多个 Citation Units；它不是持久化实体，也不与单个 Citation Unit 一一对应。
 
 ## 3. 端到端流程
 
@@ -73,7 +73,7 @@
 9. 服务端流过滤器不得把完整或部分保留标签暴露给浏览器；普通回答文本继续实时输出。
 10. 模型结束后，服务端解析完整文本。有效 ID 生成持久化 `SourceReference`；未知或格式错误引用令消息进入 `degraded`，但不撤回已流式展示的回答。
 11. 服务端持久化助手消息、引用、retrieval snapshots、Citation Integrity Status 和安全诊断计数，再发送 warning（如有）及 `complete`。
-12. 前端始终显示结构化引用。点击后根据 locator 和当前 revision 选择精确高亮、stale 快照或 snapshot-only 快照。
+12. 前端加载 Claim 的结构化 references，验证 locator 和 current revision，按连续 rendered ranges 派生 Citation Points；点击后选择单一合并高亮、stale 快照或 snapshot-only 快照。
 
 ## 4. 功能需求
 
@@ -178,15 +178,20 @@
 
 - **FR-54：** 客户端不得因 `document_id` 无法映射到当前 `FileAsset` 而删除 SourceReference。没有本地文件映射时仍必须显示引用按钮和 Evidence Snapshot。
 - **FR-55：** 点击引用后，前端必须先显示 Evidence Snapshot，再异步解析 current document 和 revision；快照不得依赖当前文档加载成功。
-- **FR-56：** 当前 composite revision 与所有 span revision 相同，且每个 rendered exact slice 通过时，引用状态为 Located；前端高亮所有 spans，并按文档、section、source order 展示。
-- **FR-57：** 引用生成时存在 spans，但当前 revision 或 exact slice 不一致时，状态为 Stale。前端不得在新版原文中模糊搜索；必须展示 Evidence Snapshot 和“原文或渲染版本已变更，无法精确定位引用”。
-- **FR-58：** 多 span 引用只有部分 spans 仍有效时，前端必须高亮有效 spans，并明确显示“部分原文定位已失效”；Evidence Snapshot 仍为完整 unit 文本。
+- **FR-56：** 客户端必须分别校验每个候选 span：当前 Composite Artifact Revision 完全相同、section 存在、range 合法且 rendered exact slice 相等时，该 span 才可参与 Located 连续范围分组。合并后的 point 必须只高亮其单一 merged span。
+- **FR-57：** 候选 span 的 revision 或 exact slice 不一致时，该 span 为 Stale。前端不得在新版原文中模糊搜索或将它与 Located span 合并；必须为其保留独立 point，并展示 Evidence Snapshot 和“原文或渲染版本已变更，无法精确定位引用”。
+- **FR-58：** 一个 Claim 同时含 Located、Stale 或 unavailable ranges 时，每个 range group 必须按自身状态独立展示；Located groups 可合并并高亮，其他 groups 显示各自回退快照。UI 必须明确显示“部分原文定位已失效”，不得让一个失效 range 阻止其他有效连续 ranges 合并。
 - **FR-59：** `spans.length === 0` 时，状态为 Snapshot Only；前端显示“仅有检索快照，无法定位原文”，不得错误显示“原文已变更”。
-- **FR-60：** 文档暂时加载失败是独立的 availability 状态；应显示快照和重试入口，不得在尚未取得 current revision 时断言 Stale 或 Snapshot Only。
-- **FR-61：** 每个 Citation Unit 派生一个 Citation Point。一个 point 的 `spans[]` 可跨 section 或文档；点击后必须能依次访问所有有效 spans，不得只保留第一个。
-- **FR-62：** Citation Point 的显示序号继续按一条消息中首次出现顺序，从 `1` 连续派生，不持久化、不使用 Model Citation ID。
-- **FR-63：** `citation_status = "degraded"` 的消息必须在正文附近持续显示“部分引用生成失败”的非阻塞警告；该警告不得只作为临时 toast。
-- **FR-64：** warning、快照及定位状态必须具备可访问文本；不得只以颜色、图标或 hover 表达。
+- **FR-60：** 文档暂时加载失败是独立的 availability 状态；应显示快照和重试入口，不得在尚未取得 current revision 时断言 Stale 或 Snapshot Only。客户端可先合并无需 section 内容即可证明的重叠或严格相邻 ranges；纯空白间隔 ranges 必须等 current section 加载并验证后才能合并，加载成功后必须重新派生 points 和显示序号。
+- **FR-61：** 客户端必须先在每个 Claim 内展开 `reference_ids` 对应的每个 `CitationSpan`，再依 `documentId`、`sectionId`、完整 Composite Artifact Revision 和 `rendered.start` 升序分组。`spans = []` 的 Snapshot Only reference、legacy reference 和任何无法与另一个 range 证明连续的 range 必须各自保留为独立 Citation Point。
+- **FR-62：** 两个已排序 spans 仅在 `documentId`、`sectionId` 和完整 Composite Artifact Revision 全部相同，且其 rendered ranges 重叠、严格相邻，或两者之间的当前 section Markdown slice 仅由 Unicode whitespace 构成时，才属于同一连续范围组。跨文档、跨 section、跨 revision、含非空白间隔的 ranges 必须分组；不得按 Model Citation ID、后端数组相邻性、文本相似性或 snapshot 文本推断连续性。
+- **FR-63：** 同一连续范围组内的 overlaps、相邻 ranges 和纯空白间隔 ranges 必须并为覆盖其最小开始偏移与最大结束偏移的单一 `CitationSpan`。合并 span 必须保留生成时的 document、section、revision 和 exact rendered text；不得在其间插入或省略原文。
+- **FR-64：** 每个连续范围组派生一个 Citation Point。point 必须包含参与该组的去重 Reference UUIDs，并使用能够区分同一 Reference UUID 落入不同范围组的确定性临时 key；不得再以单独 `referenceIds` 数组作为唯一 key。一个 reference 的多个不连续 spans 可以出现在多个 points；这不改变其持久化 Reference UUID 或服务端数据。
+- **FR-65：** Citation Point 的显示序号必须按一个 Claim 中最终 points 的首次出现顺序、再按 Claim 在消息中的顺序，从 `1` 连续派生。连续引用整合后，正文只显示一个按钮和一个显示序号；不得展示被合并的多个显示序号或 Model Citation IDs。
+- **FR-66：** 点击连续范围 point 时，Evidence Panel 必须将合并 range 作为一个完整高亮显示，不提供对其原始 component spans 的逐段导航。多个独立范围 points 仍按其各自范围独立导航；不得因某个 reference 的另一 range 形成跨文档或跨 section 导航。
+- **FR-67：** Located 连续范围 point 的 Evidence Snapshot 必须使用当前 section Markdown 中合并 rendered range 的 exact text，与高亮完全一致。文档尚未加载、不可用、revision 不一致或 exact slice 校验失败时，必须回退为参与该 point 的去重 SourceReference snapshots 按 reference 首次出现顺序拼接的文本；不得模糊搜索或伪造合并原文。
+- **FR-68：** `citation_status = "degraded"` 的消息必须在正文附近持续显示“部分引用生成失败”的非阻塞警告；该警告不得只作为临时 toast。
+- **FR-69：** warning、快照及定位状态必须具备可访问文本；不得只以颜色、图标或 hover 表达。
 
 ## 5. 非功能需求
 
@@ -199,6 +204,7 @@
 - **NFR-PERF-1：** 同一请求内每个 canonical Chunk 最多加载一次；同一 Knowledge 的 markdown artifact、image manifest 和 rewrite plan 各最多加载一次。
 - **NFR-PERF-2：** 规范化、切分、exact alignment、fingerprint 和输出解析应相对于输入字符数、chunk 数和引用数线性处理；禁止 unit × document 全文扫描。
 - **NFR-PERF-3：** 跨 result 去重必须避免正文复制；result membership 只存 ID 引用。
+- **NFR-PERF-4：** 前端 Citation Point 派生在每个 Claim 内至多排序一次，复杂度应为 $O(s \log s)$、额外空间为 $O(s)$，其中 $s$ 为该 Claim 的 span 数；合并判断只允许读取两个 range 之间的 section slice，禁止为每对 ranges 扫描整份文档。
 - **NFR-COMP-1：** 旧消息的单 `evidence` SourceReference 必须通过 legacy normalization 继续显示。能 exact-match 当前 rendered section 时可高亮；否则显示旧证据快照和“历史引用版本无法验证”。
 - **NFR-COMP-2：** 旧消息缺少 `citation_status` 时不得被误判 degraded。旧 `<cite id="N"/>` 只允许用于读取已持久化终态数据，不再作为新模型输出协议接受。
 - **NFR-A11Y-1：** Citation Point、多个 span 导航、快照和状态提示必须支持键盘操作及 screen reader 可理解名称。
@@ -318,8 +324,23 @@ interface ChatResponse {
 ```
 
 `citation_diagnostics` 仅在任一计数大于零时返回。公开响应不得包含全部 Raw Retrieval Snapshots；未引用 result 的 snapshots 只保存在服务端审计表。
+### 6.3 浏览器派生 Citation Point
 
-### 6.3 Document revision
+`CitationPoint` 只存在于浏览器内存；它不得进入 `ChatResponse`、SSE 或数据库。实现可以使用等价的内部类型，但必须满足以下可观察字段与不变量：
+
+```ts
+interface CitationPoint {
+  key: string; // deterministic: claim identity + ordered reference UUIDs + merged range identity
+  ordinal: number; // display-only; derived after grouping
+  referenceIds: string[]; // unique SourceReference UUIDs participating in this range group
+  snapshot: { text: string; raw: string };
+  spans: CitationSpan[]; // exactly one for a located contiguous range; empty only for snapshot-only fallback
+}
+```
+
+对 Located 连续范围 point，`spans` 必须恰好包含一个按 FR-63 合并后的 span；其 `rendered.text`、`snapshot.text` 与当前 section 的同一 `[start, end)` slice 相等。Stale 或 unavailable point 可保留生成时 span 以支持状态展示和后续重新定位，但 `snapshot` 必须按 FR-67 回退。Snapshot Only 和 legacy point 保留现有单 reference 语义，且不得与其他 point 合并。
+
+### 6.4 Document revision
 
 文档 API 必须返回当前 composite revision，供客户端判定 locator 是否仍有效：
 
@@ -332,7 +353,7 @@ interface DocumentResponse {
 }
 ```
 
-### 6.4 SSE
+### 6.5 SSE
 
 保留现有 `start`、`title`、`delta`、`complete`、`error`，新增终态前 warning：
 
@@ -459,31 +480,53 @@ interface LegacySourceReference {
 **And** 点击引用显示 Snapshot Only 提示
 **And** 该 result 内容只在输入中出现一次。
 
-### AC-6：revision 一致时多 span 高亮
+### AC-6：连续引用整合为单一高亮
 
-**Given** 一个 direct-load 聚合句对齐到两个 canonical spans，当前 composite revisions 均一致
-**When** 用户点击其 Citation Point
-**Then** 展示完整 Evidence Snapshot
-**And** 两个 spans 均按 exact rendered ranges 高亮
-**And** 不把自然句拆成两个模型引用 ID。
+**Given** 一个 Claim 的三个 SourceReferences 指向同一 document、section 和 composite revision，ranges 分别为 `0–20`、`20–42`、`42–65`
+**When** 客户端派生 Citation Points
+**Then** 只生成一个包含三个 Reference UUIDs 的 point
+**And** 该 point 只含 `0–65` 的合并 span、一个正文引用按钮和一个显示序号
+**And** 点击后 Evidence Panel 显示该段 current section 原文并只高亮 `0–65` 一次。
 
-### AC-7：原文变化时不猜测定位
+### AC-7：重叠与纯空白间隔连续引用整合
+
+**Given** 同一 document、section 和 revision 的 ranges 为 `0–30`、`24–51`、`51–61`，或为 `0–20` 与 `23–44` 且 `20–23` 的 section Markdown 是空白
+**When** 客户端派生 Citation Points
+**Then** 每组生成覆盖最小开始偏移和最大结束偏移的单一高亮
+**And** 不重复展示重叠文本、生成重叠 `<mark>`，或保留被合并的多个引用按钮。
+
+### AC-8：不连续或不兼容范围不合并
+
+**Given** 一个 Claim 包含跨 document、跨 section、跨 composite revision、含非空白间隔或 Snapshot Only 的 SourceReferences
+**When** 客户端派生 Citation Points
+**Then** 每个不可证明连续的范围保持独立 point
+**And** 不得因 Reference UUID、后端数组顺序或相同 snapshot 文本而跨边界合并
+**And** 同一 Reference UUID 的两个不连续 ranges 具有不同 point key 并可独立点击。
+
+### AC-9：合并快照回退与重编号
+
+**Given** 消息原有显示 points `1`、`2`、`3`、`4`，其中后三个合并为一个连续范围
+**When** 文档已验证后用户点击合并 point
+**Then** 正文显示 points `1`、`2`，且第二个 point 的 snapshot 等于当前 section 中合并 range 的 exact text
+**And** 若文档不可用、revision 不一致或 exact slice 失效，则第二个 point 显示参与 references 的有序 snapshot 拼接文本，且不显示伪造的合并原文。
+
+### AC-10：原文变化时不猜测定位
 
 **Given** 被引用 unit 生成时有 spans，但当前 markdown 或 image manifest hash 已变化
-**When** 用户点击引用
+**When** 用户点击其 Citation Point
 **Then** 显示 Evidence Snapshot 和 stale 提示
 **And** 不在新版文档中按文本模糊搜索
 **And** 不高亮潜在错误位置。
 
-### AC-8：部分 span 失效
+### AC-11：部分 span 失效
 
-**Given** 多 span 引用中至少一个 span revision/exact slice 有效，至少一个失效
-**When** 用户点击引用
-**Then** 有效 spans 正确高亮
-**And** 完整 Evidence Snapshot 仍显示
+**Given** 非连续 Citation Points 中至少一个 range revision/exact slice 有效，至少一个失效
+**When** 用户点击有效 point
+**Then** 有效 range 正确高亮
+**And** 失效 point 显示其 Evidence Snapshot 和定位状态
 **And** UI 明示部分原文定位失效。
 
-### AC-9：纯图片 result 可见且可引用
+### AC-12：纯图片 result 可见且可引用
 
 **Given** result 仅包含 Markdown 图片，具有 alt/filename 但没有可信图像描述
 **When** 构造输入
@@ -491,7 +534,7 @@ interface LegacySourceReference {
 **And** unit 包含安全 alt/filename 和“image without description”
 **And** 不包含 local URL、内部代理 URL或虚构视觉描述。
 
-### AC-10：数组引用成功解析
+### AC-13：数组引用成功解析
 
 **Given** 模型输出 `事实。<cite ids="2,5,8"/>` 且三个 ID 均存在
 **When** 服务端完成解析
@@ -499,7 +542,7 @@ interface LegacySourceReference {
 **And** 标签不进入可见正文
 **And** 消息 `citation_status = "complete"`。
 
-### AC-11：无效引用保持流式并持久化警告
+### AC-14：无效引用保持流式并持久化警告
 
 **Given** 模型已流式输出正文，最终标签为 `<cite ids="2,999"/>`
 **When** 完成终态解析
@@ -509,14 +552,14 @@ interface LegacySourceReference {
 **And** 消息持久化为 `degraded`
 **And** 页面刷新后警告仍显示。
 
-### AC-12：引用标签不泄漏到流式正文
+### AC-15：引用标签不泄漏到流式正文
 
 **Given** `<cite ids="1,2"/>` 被拆在任意多个 provider deltas 中
 **When** 服务端转发 SSE
 **Then** 浏览器任何时刻均看不到完整或部分协议标签
 **And** 标签前后的普通文本按原顺序恰好显示一次。
 
-### AC-13：找不到本地文件仍保留引用
+### AC-16：找不到本地文件仍保留引用
 
 **Given** SourceReference 的 document 不在当前 FileAsset 列表中
 **When** 映射历史消息
@@ -524,7 +567,7 @@ interface LegacySourceReference {
 **And** 点击后至少显示 Evidence Snapshot 和不可定位/不可用状态
 **And** 不静默过滤 reference。
 
-### AC-14：审计快照完整且事务一致
+### AC-17：审计快照完整且事务一致
 
 **Given** 一次回答采用三个 results，但只引用其中一个
 **When** 助手消息持久化完成
@@ -532,7 +575,7 @@ interface LegacySourceReference {
 **And** SourceReferences 只包含实际被引用 units
 **And** message、references、snapshots 和 citation status 要么全部提交，要么全部回滚。
 
-### AC-15：旧引用兼容
+### AC-18：旧引用兼容
 
 **Given** 历史消息含旧 `{ document_id, section_id, evidence }` 引用且没有 citation status
 **When** 加载会话
@@ -554,8 +597,10 @@ interface LegacySourceReference {
 - **EC-10：** 引用标签位于答案开头、独立汇总区或没有可绑定 Claim 时不得回绑整个段落。
 - **EC-11：** provider 流在保留标签中间异常结束时，临时助手消息按现有失败语义清除，不持久化半成品或 snapshots。
 - **EC-12：** current document 加载失败时先显示 snapshot 和加载失败提示；重试成功后再计算 Located/Stale。
-- **EC-13：** 多 span 分属多个文档时，按钮保持一个 Citation Point，并提供确定性的 span 导航顺序。
+- **EC-13：** 同一 Reference 的多个 spans 若跨 document、section 或 revision，或其间存在非空白文本，必须形成独立 Citation Points；不得以该 Reference 的单一 UUID 强制生成一个多 span point。
 - **EC-14：** 用户复制回答正文时，不得复制 warning、引用按钮可访问文本或 Evidence Snapshot 面板内容。
+- **EC-15：** 两个 ranges 仅以 Unicode whitespace 分隔时可合并；任何标点、字母、数字、Markdown 语法字符或其他非 whitespace 字符均阻止合并。
+- **EC-16：** 合并连续 ranges 后，组件不得同时渲染原始 ranges 与合并 range；同一字符最多属于一个 active evidence `<mark>`。
 
 ## 10. 不在范围
 
@@ -579,7 +624,7 @@ interface LegacySourceReference {
 | FR-31–FR-37 | 生成输入测试：正文单份、result membership、XML escaping、数组标签 prompt、无旧双份正文 |
 | FR-38–FR-47 | 流式与解析测试：任意 delta 边界、有效数组、多 ID、未知/重复/畸形/未绑定标签、warning 顺序、重放 |
 | FR-48–FR-53 | 数据库测试：V2 reference、全部 result snapshots、事务回滚、degraded diagnostics、敏感字段缺失 |
-| FR-54–FR-64 | 前端测试：located、stale、partial stale、snapshot-only、document unavailable、无 FileAsset、持久警告、多 span 导航 |
+| FR-54–FR-69 | 前端测试：located、stale、partial stale、snapshot-only、document unavailable、无 FileAsset、持久警告、重叠/相邻/纯空白连续合并、跨文档/section/revision与非空白分离、同一 reference 的不连续 ranges、合并快照回退、最终 point 重编号与单一高亮 |
 | NFR-SEC-* | 安全测试：Workspace 隔离、标签伪造、内部 URL/路径/正文不进入日志和 warning |
 | NFR-COMP-* | legacy fixture、API schema、迁移、历史消息和旧引用回归测试 |
 | 全部 TypeScript 变更 | `pnpm typecheck`、相关 Vitest、`just fix`、`just verify` |
