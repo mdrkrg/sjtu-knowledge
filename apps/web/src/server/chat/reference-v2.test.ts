@@ -41,6 +41,20 @@ describe("reference v2 protocol", () => {
       unboundTagCount: 0,
     });
   });
+  it("treats bracketed numbers as ordinary prose rather than citations", () => {
+    const diagnostics = {} as CitationParseDiagnostics;
+    const output = "Fact.[46,47] Another [1] and [2, 3].";
+    const parsed = new ChatService().parseAnswer(output, [unit(46), unit(47)], diagnostics);
+
+    expect(parsed.parts).toEqual([{ type: "text", text: output }]);
+    expect(parsed.references).toEqual([]);
+    expect(diagnostics).toMatchObject({
+      malformedTagCount: 0,
+      unknownIdCount: 0,
+      duplicateIdCount: 0,
+      unboundTagCount: 0,
+    });
+  });
 
   it("removes malformed protocol tags and marks them degraded", () => {
     const diagnostics = {} as CitationParseDiagnostics;

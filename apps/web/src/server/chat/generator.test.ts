@@ -51,6 +51,11 @@ describe("answer generator", () => {
   it("uses the canonical multi-id citation prompt and filters split tags", () => {
     expect(CITATION_SYSTEM_PROMPT).toContain('<cite ids="1,2"/>');
     expect(CITATION_SYSTEM_PROMPT).toContain("unique positive unit IDs in first-use order");
+    expect(CITATION_SYSTEM_PROMPT).toContain("Citation output is valid only in this exact form");
+    expect(CITATION_SYSTEM_PROMPT).toContain("Never expose unit IDs in visible prose");
+    expect(CITATION_SYSTEM_PROMPT).toContain(
+      "Before returning the answer, replace any other citation notation",
+    );
 
     const filter = new CitationStreamFilter();
     expect(filter.push("Claim <ci")).toBe("Claim ");
