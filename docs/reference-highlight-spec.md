@@ -1,4 +1,4 @@
-# 检索上下文完整可引用与版本化高亮协议规格
+# Content Segments 引用解析与版本化高亮协议规格
 
 - **状态：** Approved
 - **作者：** Codex
@@ -9,148 +9,148 @@
 
 ## 1. 目标、优先级与成功标准
 
-本规格重构检索上下文、模型引用和前端高亮之间的协议，解决以下已确认问题：
+本规格重构 enhanced retrieval、模型引用和前端高亮之间的协议，解决以下已确认问题：
 
-1. 当前生成请求同时发送完整 retrieved chunks 和最多 60 条 evidence sentences，同一正文被重复占用上下文。
-2. canonical Chunk、artifact、section 或 rendered range 映射失败时，结果仍对 LLM 可见，但不能引用。
-3. 分句器跳过无终止标点文本、纯图片行和其他非自然语言结构；第 61 条及之后的句子也不能引用。
-4. 前端找不到本地文件映射或原文范围不再匹配时会丢失或弱化引用，无法持续展示模型生成时实际使用的证据。
-5. 当前 `<cite id="N"/>` 协议不能原子表达一个 Claim 的多条证据，非法引用会被静默忽略。
+1. enhanced retrieval 会把跨 Chunk 内容合并到 `result.content`；该合成文本不存在统一、可信的 artifact 绝对偏移基准。
+2. SDK 已提供 `content_segments`，每个 segment 携带连续源文本、来源身份和 artifact 绝对范围，现有实现尚未使用它建立引用。
+3. 当前实现从合并后的 `result.content` 切分语义单元，再加载 `result.id/sub_chunk_id` 并通过文本搜索反向对齐；重复文本、跨块句子和顺序变化都可能使定位不确定。
+4. 文档展示会按 `image_manifest` 重写或删除图片 Markdown，Source Markdown 与 Rendered Section Markdown 的偏移不同。
+5. 当前图片 unit 的模型表述可能混入 result 级 `image_info`，但 artifact 只能定位图片 Markdown，无法证明该描述的逐图片来源。
 
 本规格确立以下最高优先级不变量：
 
-> 只有已经分配模型引用 ID 的语义内容才能进入带检索的生成输入；所有进入输入的 retrieval 语义内容均可被模型寻址和引用。精确原文高亮是受版本约束的增强能力，不是引用存在的前提。
+> `content_segments` 是可引用内容的唯一来源分割标准。每个 segment 独立切分、校验和定位；禁止跨 segment 合并文本或建立统一 offset。缺少 segments 的 `result.content` 可以完整辅助生成，但永远不可获得引用 ID。
 
 成功必须同时满足：
 
-- WeKnora 返回的每个合法 Workspace 内 retrieval result 均完整进入本次生成语义上下文。
-- 每个 result 的全部语义内容均由一个或多个 citation units 无损覆盖。
-- 正文只序列化一次；不得再同时发送 chunk 正文和 evidence 正文。
-- 模型按实际使用引用，不强迫未使用的 retrieval unit 出现在答案中。
-- 无 canonical locator 的引用仍能展示检索时快照；禁止静默丢弃。
-- 原文或渲染版本变化时展示快照及明确状态，禁止通过模糊搜索猜测高亮位置。
-- 实时流式回答保持不变；引用解析降级必须可见、可持久化、可在刷新后恢复。
+- 每个有效 segment 在自身范围内完成语义切分；后端不得跨 segment 形成 Citation Unit。
+- 精确高亮只来自 `knowledge_id + [source_start, source_end) + artifact exact slice + source-to-rendered mapping`。
+- 单个 segment 定位失败只降级该 segment；其引用单元仍保留快照且可被模型引用，但不得猜测高亮位置。
+- segment 来源身份越界时拒绝整个 retrieval response，不得把越权快照交给模型。
+- segments 缺失时，完整 `result.content` 只进入独立的不可引用上下文，不分配 Model Citation ID。
+- 图片 Markdown、图片链接和 result 级图片描述均不生成新的图片引用单元。
+- Source 与 Rendered 坐标始终分离；图片 URL 重写导致的长度变化只由统一 mapping 处理。
+- 前端只合并可证明兼容且间隙无语义的 ranges；不得吞入普通文本或 Markdown/运算符结构。
+- 实时流式回答、引用完整性状态、快照持久化和历史引用兼容继续有效。
 
 ### 1.1 规格优先级
 
 本规格取代 `reference-highlight-spec.md` 的所有旧版本。发生冲突时，本规格还覆盖：
 
-- `retrieval-image-rewrite-spec.md` 中“不可映射结果不可引用”“纯图片不产生证据”“对外契约不得变化”的相关条款；
-- `assistant-markdown-streaming-spec.md` 中“SSE、`SourceReference` 和持久化契约不得变化”的相关条款。
+- `retrieval-image-rewrite-spec.md` 中以 canonical Chunk 为引用定位权威、每个 result 必须依赖 `getChunk()` 定位、边界失败时把 `result.content` 作为 uncitable context，以及图片证据句的相关条款；
+- `assistant-markdown-streaming-spec.md` 中限制 `SourceReference`、生成内部模型或持久化引用契约变化的相关条款。
 
-未被本规格明确修订的 Workspace 隔离、Markdown 安全、图片代理、流式加载态、取消和超时要求继续有效。
+`retrieval-image-rewrite-spec.md` 定义的 Source-to-Rendered Rewrite Edit 语义继续有效，但其输入范围改为 Citation Unit 的 segment-derived source range。未被本规格明确修订的 Workspace 隔离、Markdown 安全、图片代理、流式加载态、取消和超时要求继续有效。
 
 ## 2. 术语
 
-- **Retrieval Result**：WeKnora enhanced retrieval 返回的一个有序结果，至少包含 `id`、`knowledge_id`、`content`、`score`、`match_type` 和 `sub_chunk_id`。
+- **Retrieval Result**：WeKnora enhanced retrieval 返回的一个有序结果，包含 `content`、`content_segments`、来源和排名元数据。
+- **Content Segment**：SDK 返回的一个连续、source-backed 结果片段，包含 `text`、`chunk_id`、`knowledge_id`、`source_start`、`source_end` 和 `chunk_type`。它是后端引用解析不可跨越的来源分割。
+- **Uncitable Context**：仅在 `content_segments` 缺失或为空时，由完整 `result.content` 构造的生成背景；它没有 Model Citation ID，不能产生 SourceReference 或高亮。
 - **Raw Retrieval Snapshot**：本次生成采用的 result 原始文本及最小来源元数据。它用于审计，不直接作为模型协议结构。
-- **Semantic Projection**：从 `result.content` 确定性派生的模型可读内容。它保留全部可读文本、代码、表格值、链接标签和安全图片元数据，但可删除纯格式标记及内部 URL。
-- **Citation Unit**：Semantic Projection 中模型可独立引用的最小单元。优先是自然语言句子；无法形成句子的内容使用结构块。
+- **Semantic Projection**：从单个 `segment.text` 确定性派生的模型可读文本；不得跨 segment 构造。
+- **Citation Unit**：单个 Content Segment 内模型可独立引用的最小语义单元。优先是自然语言句子；无法形成句子的内容使用结构块。
 - **Sentence Unit**：通过 sentence segmentation 得到的自然语言 Citation Unit。
-- **Structure Unit**：标题、无终止标点短语、列表项、代码块、表格行或单元格、图片等非自然语言 Citation Unit。
+- **Structure Unit**：标题、无终止标点短语、列表项、代码行或表格行等非自然语言 Citation Unit；本版不包含图片 unit。
 - **Model Citation ID**：一次生成请求内从 `1` 连续分配的短整数，仅供模型输出引用标签。
 - **Citation Fingerprint**：服务端计算的稳定 SHA-256 身份，用于去重、持久化和诊断；模型不输出该值。
-- **Canonical Locator**：把 Citation Unit 对齐到一个或多个 canonical source/rendered ranges 的可选定位信息。
-- **Citation Span**：一个连续 canonical range，同时保存 Source Markdown 坐标、Rendered Section Markdown 坐标及生成时 revision。
+- **Segment Locator**：以 segment 的来源身份和绝对 source range 为起点，把单元映射为 Source/Rendered ranges 的可选定位信息。
+- **Citation Span**：一个连续 canonical range，同时保存 Source Markdown 坐标、Rendered Section Markdown 坐标及生成时 revision。一个新 Citation Unit 至多产生一个 span。
 - **Composite Artifact Revision**：`markdown.sha256 + image_manifest.sha256-or-missing + mapping_schema_version` 的版本化组合。
-- **Evidence Snapshot**：Citation Unit 在生成时发送给模型的语义文本。引用无论是否可定位都必须保存该文本。
-- **Located**：引用存在 locator，且所有 span 与当前 composite revision 和 rendered exact slice 一致。
-- **Stale**：引用生成时存在 locator，但当前 revision 或 exact slice 已不一致。可进一步呈现为部分失效或全部失效。
-- **Snapshot Only**：引用生成时从未建立可信 locator，只能展示 Evidence Snapshot。
-- **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它描述模型输出引用协议是否完整合法，不描述原文版本状态。
-- **Citation Point**：浏览器从一个 Claim 的已解析 references 派生的临时展示与导航对象。一个 point 表示一个连续的可验证 rendered 范围组，可能聚合多个 Citation Units；它不是持久化实体，也不与单个 Citation Unit 一一对应。
+- **Evidence Snapshot**：Citation Unit 在生成时发送给模型的语义文本。引用无论是否可定位都必须保存该单元快照。
+- **Located**：引用存在 locator，且 span 与当前 composite revision 和 rendered exact slice 一致。
+- **Stale**：引用生成时存在 locator，但当前 revision 或 exact slice 已不一致。
+- **Snapshot Only**：引用生成时从未建立可信 locator，只能展示该引用单元的 Evidence Snapshot。
+- **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它只描述模型输出引用协议是否完整合法，不描述 retrieval/locator 降级。
+- **Citation Point**：浏览器从一个 Claim 的 references 派生的临时展示与导航对象。一个 point 表示一个连续的可验证 rendered 范围组，可能聚合多个 Citation Units；它不是持久化实体。
 
 ## 3. 端到端流程
 
 1. 服务端校验 Session、Workspace 和用户选择的 enabled Knowledge 范围。
-2. 服务端调用 enhanced retrieval 并按上游顺序采用所有合法范围内 results。
-3. 服务端为每个 result 保存 Raw Retrieval Snapshot，并从 `result.content` 构造 Semantic Projection。
-4. 服务端先对 Semantic Projection 做“句子优先、结构块兜底”的完整覆盖切分。
-5. 服务端加载 canonical chunks 和文档 artifacts，使用同一规范化规则将每个 Citation Unit 尝试对齐到零个、一个或多个 Citation Spans。
-6. 服务端计算 stable fingerprint；跨 results 指向相同 canonical unit 的正文只保留一次，同时保存 result membership、排名和分数。
-7. 服务端按首次出现顺序分配短 Model Citation ID，并生成单份、分组的 retrieval input。
-8. LLM 流式回答，在 Claim 原位置输出 `<cite ids="1,2"/>`。
-9. 服务端流过滤器不得把完整或部分保留标签暴露给浏览器；普通回答文本继续实时输出。
-10. 模型结束后，服务端解析完整文本。有效 ID 生成持久化 `SourceReference`；未知或格式错误引用令消息进入 `degraded`，但不撤回已流式展示的回答。
-11. 服务端持久化助手消息、引用、retrieval snapshots、Citation Integrity Status 和安全诊断计数，再发送 warning（如有）及 `complete`。
-12. 前端加载 Claim 的结构化 references，验证 locator 和 current revision，按连续 rendered ranges 派生 Citation Points；点击后选择单一合并高亮、stale 快照或 snapshot-only 快照。
+2. 服务端调用 enhanced retrieval，验证每个 result 及其 segments 的来源身份。
+3. 对存在 `content_segments` 的 result，服务端按 SDK 返回顺序逐 segment 处理；不得排序、拼接或合并 segments。
+4. 对每个 segment 独立构造 Semantic Projection，在 segment 内执行“句子优先、结构块兜底”的切分；图片表达式作为不可引用内容跳过。
+5. 服务端加载对应文档 artifact，严格校验 segment 的绝对范围和 source exact slice，再把每个单元的 segment-relative range 映射到 Source Markdown 绝对范围和 Rendered Section Markdown 范围。
+6. 单个 segment 定位失败时，其单元保留为 Snapshot Only；其他 segments 继续正常定位。
+7. 服务端对去重后的 `chunk_id` 异步执行完整性检查；检查失败只记录警告，不参与 locator 成败判定。
+8. 对缺少或具有空 `content_segments` 的 result，服务端把完整 `result.content` 放入 Uncitable Context；不分配 citation ID。
+9. 服务端计算 stable fingerprint，按首次出现顺序分配短 Model Citation ID，并生成 unit registry、result groups 与不可引用上下文。
+10. LLM 流式回答，在 Claim 原位置输出 `<cite ids="1,2"/>`；Uncitable Context 不得被引用。
+11. 服务端过滤并解析引用标签；有效 ID 生成持久化 `SourceReference`，协议错误令消息进入 `degraded`。
+12. 服务端原子持久化助手消息、引用、retrieval snapshots、Citation Integrity Status 和安全诊断计数，再发送 warning（如有）及 `complete`。
+13. 前端验证 locator 和 current revision，按兼容 rendered ranges 派生 Citation Points；点击后显示合并高亮、stale 快照或 snapshot-only 单元快照。
 
 ## 4. 功能需求
 
-### 4.1 Retrieval 采用与上下文完整性
+### 4.1 Retrieval 采用、来源身份与降级边界
 
 - **FR-1：** 服务端 **MUST** 只检索当前 Workspace 内、`parseStatus = "completed"` 且 `enableStatus = "enabled"`，并经请求范围校验的 Knowledge。
-- **FR-2：** 服务端 **MUST** 按上游顺序采用 enhanced retrieval 返回的每个合法范围内 result；不得因 canonical chunk、artifact、section、rewrite 或 locator 失败而删除 result。
-- **FR-3：** 范围外 result **MUST NOT** 进入生成输入、snapshot、引用解析或 artifact 加载。范围外返回是 provider contract violation，必须记录无内容诊断并令该次 retrieval 失败。
-- **FR-4：** `result.content` 是构造 Semantic Projection 的权威输入；`matched_content` 不得替代正文。
-- **FR-5：** 每个 adopted result **MUST** 保存 Raw Retrieval Snapshot，至少包含 result ID、Knowledge ID、rank、score、match type、去重后的 sub-chunk IDs 和原始 `content`。
-- **FR-6：** 检索层 **MUST** 证明每个 result 的 Semantic Projection 被 Citation Units 完整覆盖；按 unit 原始覆盖范围和顺序重组后必须得到同一 Semantic Projection，不得遗漏、重复或重排任何非空语义内容。
-- **FR-7：** Citation 层 **MUST NOT** 使用固定句数、固定字符数或“可定位性”截断 adopted results。若完整输入超过生成模型上下文预算，系统必须在生成前或由 provider 返回明确的 context overflow 错误；不得静默删除尾部 result 或 unit 后继续回答。
-- **FR-8：** 无 Knowledge 的闲聊路径允许没有 retrieval units；一旦存在 adopted retrieval result，生成输入不得同时存在无 ID 的 retrieval 正文。
+- **FR-2：** result 的 `knowledge_id` 和每个 segment 的 `knowledge_id` **MUST** 相同且位于请求白名单内。任一 identity 不一致或越界均是 provider contract violation：系统必须记录无正文诊断并拒绝整个 retrieval response；不得降级后继续生成。
+- **FR-3：** 存在非空 `content_segments` 时，服务端 **MUST** 以 SDK 返回顺序逐 segment 处理。不得按 source offset 重排、跨 segment 拼接、合并、补分隔符或构造统一 offset base。
+- **FR-4：** result 存在 segments 时，只有 `segment.text` 可以构造 Citation Units；`result.content` 和 `matched_content` **MUST NOT** 额外进入生成输入，避免重复正文和可引用性混淆。
+- **FR-5：** `content_segments` 缺失或为空但 `result.content` 非空时，服务端 **MUST** 将完整 `result.content` 原样作为一个 Uncitable Context 采用。它不得分配 citation ID、生成 SourceReference、加入任何 `unitIds` 或参与高亮；不得截断或回退为伪 Citation Unit。
+- **FR-6：** 缺少 segments 的 result **MUST** 记录 `retrieval.result_segments_missing` warning，字段至少包含 result ID、rank、Knowledge ID 和 `content_chars`，不得包含正文。只存在 Uncitable Context 且模型输出没有引用协议错误时，消息 `citation_status` 仍为 `complete`。
+- **FR-7：** segments 存在但经语义投影后没有受支持文本单元（例如只有图片）时，系统 **MUST** 忽略该 result 的生成正文，不得回退到 `result.content`，并记录 `retrieval.result_has_no_supported_units` 无正文 warning。
+- **FR-8：** 每个 adopted result **MUST** 保存 Raw Retrieval Snapshot，至少包含 result ID、Knowledge ID、rank、score、match type、去重后的 sub-chunk IDs、原始 `content` 和最终 unit fingerprints；未被模型引用的 result 仍须进入审计 snapshot。
 
-### 4.2 语义规范化与完整覆盖切分
+### 4.2 Segment 内语义切分与图片排除
 
-- **FR-9：** 系统 **MUST** 先基于 `result.content` 构造 Citation Units，再尝试 canonical 对齐。canonical 映射成功与否不得改变 unit 的文本、边界、顺序或 ID 分配基础。
+- **FR-9：** 系统 **MUST** 分别基于每个 `segment.text` 构造 Citation Units，再尝试该 segment 的 locator。locator 成功与否不得改变 unit 文本、segment-relative 边界、顺序或 ID 分配基础。
 - **FR-10：** 自然语言内容 **MUST** 使用 `Intl.Segmenter(["zh-CN", "en"], { granularity: "sentence" })` 或行为等价且确定性的分句器；常见英文称谓缩写不得错误拆开。
-- **FR-11：** 分句后未覆盖的非空语义内容 **MUST** 以最小合理 Structure Unit 兜底。标题、无句号短语、列表项、代码行/块、表格值和图片不得因为“不像句子”而被跳过。
-- **FR-12：** Markdown 语法可规范化，但语义内容不得丢失：
-  - 普通文本、代码文本、表格单元格值、链接可见标签必须保留；
-  - emphasis、heading marker、list marker 等纯格式符号可以不发送；
-  - 内部图片代理 URL、artifact/local URL 和纯格式 URL 不得发送给模型；
-  - 原始文本仍保留在 Raw Retrieval Snapshot 中。
-- **FR-13：** 图片语法的边界不得被句子切分器切开。纯图片或包含图片的未覆盖部分必须形成 `kind = "image"` 的 Structure Unit。
-- **FR-14：** 图片 unit 的模型文本只允许包含可用的 alt、title、filename，以及 `image_info` 中安全解析出的 allowlisted 文本描述。无描述时必须明确表示“image without description”；不得暗示文本模型看过图片像素。
-- **FR-15：** `image_info` 解析失败、字段类型不符或包含内部 URL 时必须忽略对应字段，不得令整个 result 丢失。
-- **FR-16：** 规范化与切分必须是版本化、确定性的；同一规则版本和同一 input 必须产生相同 unit 文本、顺序和 raw coverage。
+- **FR-11：** 分句后未覆盖的非空、受支持语义内容 **MUST** 以最小合理 Structure Unit 兜底。标题、无句号短语、列表项、代码行和表格行不得因为“不像句子”而被跳过。
+- **FR-12：** Markdown 语法可以投影，但普通文本、代码文本、表格值和链接可见标签不得丢失；emphasis、heading marker、list marker 和链接 destination 等纯格式内容可以不发送给模型。
+- **FR-13：** 后端 **MUST NOT** 生成新的 `kind = "image"` Citation Unit。Markdown 图片表达式、图片 destination、result 级 `image_info` 以及由 alt/title/filename/description 合成的图片表述均不是本版可引用内容。
+- **FR-14：** 图片表达式边界不得被切成文本单元；系统应跳过完整图片表达式，并继续分别切分其前后受支持文本。仅含图片和空白的 segment 不生成 unit。
+- **FR-15：** 每个 Citation Unit **MUST** 完全包含于单个 Content Segment；即使自然句在两个 segments 的拼接视图中连续，也必须在 segment 边界处拆开。后端不得生成跨 segment 或多 span 的新 unit。
+- **FR-16：** 投影与切分必须版本化且确定性。同一规则版本、同一 segment identity 和同一 `segment.text` 必须产生相同 unit 文本、raw snapshot、相对 ranges 和顺序。
 
-### 4.3 Canonical 对齐、版本和范围
+### 4.3 Segment locator、artifact mapping 与 Chunk 完整性检查
 
-- **FR-17：** 普通 result **MUST** 加载 `result.id` 对应 canonical Chunk；`direct_load` result **MUST** 按首次出现顺序加载去重后的 `[result.id, ...result.sub_chunk_id]`。
-- **FR-18：** canonical Chunk 必须通过 Knowledge 白名单、Chunk ID、Knowledge ID、source range 和 exact source slice 校验。`chunk.content_hash` 应参与生成时一致性诊断。
-- **FR-19：** Citation Unit 与 canonical chunks 的对齐 **MUST** 在相同 Semantic Projection 规则下执行 exact alignment；禁止 HTML entity 猜测、Unicode 模糊归一化、编辑距离、全文模糊搜索或相似度匹配。
-- **FR-20：** 一个 unit 可以对齐到零个、一个或多个 Citation Spans。`direct_load` 聚合句跨 sub-chunks 或 sections 时必须保留为一个自然 unit，并使用 `spans[]` 表达多个范围；不得为满足单范围模型而强制把自然句切成残片。
-- **FR-21：** 每个 span **MUST** 同时保存：
-  - Source Markdown 的绝对 UTF-16 `[start, end)` 和 exact text；
-  - Rendered Section Markdown 的 section-relative UTF-16 `[start, end)` 和 exact text；
-  - document/section identity；
-  - composite artifact revision；
-  - canonical chunk ID 和可用的 `content_hash`。
-- **FR-22：** Source 到 Rendered 的映射 **MUST** 复用文档展示使用的同一有序 Rewrite Edit 集合。URL 重写或图片删除导致的长度变化只能由该 mapping 计算，不得手工偏移或文本搜索。
-- **FR-23：** Composite Artifact Revision **MUST** 包含 markdown artifact `sha256`、image manifest `sha256`（缺失使用明确 sentinel）和 `mapping_schema_version`。任何参与 rendered output 的映射规则变化必须提升 schema version。
-- **FR-24：** 无法 exact align 的 unit 保持可引用，但 `spans = []`，生成时定位语义为 Snapshot Only。映射失败原因必须保存为安全枚举，不得包含正文或 URL。
-- **FR-25：** locator 建立失败 **MUST NOT** 修改发送给模型的 Citation Unit 文本，也不得把该文本另行作为无 ID chunk 再发送。
+- **FR-17：** locator 的权威输入 **MUST** 是 `segment.knowledge_id`、`segment.source_start/source_end`、`segment.text` 和对应 Source Markdown artifact；`result.id`、`result.start_at/end_at`、`sub_chunk_id` 及 `getChunk()` 返回范围不得参与定位计算。
+- **FR-18：** `source_start/source_end` 按 JavaScript `String.prototype.slice()` 的 UTF-16 code-unit、左闭右开 `[start, end)` 语义解释。范围必须满足 `start >= 0`、`end > start`、`end <= artifact.markdown.length`；否则仅该 segment 定位失败为 `invalid_source_range`。
+- **FR-19：** 范围合法后必须满足 `artifact.markdown.slice(source_start, source_end) === segment.text`；否则仅该 segment 定位失败为 `source_text_mismatch`。禁止 byte/code-point 自动猜测、HTML 解码、Unicode 归一化、编辑距离或全文搜索 fallback。
+- **FR-20：** 单元的 Source range **MUST** 由 `segment.source_start + unit.relativeStart/relativeEnd` 直接计算，并逐字 exact 校验。一个成功定位的新 unit 恰好产生一个 Citation Span；不得跨 segment 搜索相同文本。
+- **FR-21：** 每个 span **MUST** 同时保存 Source Markdown 的绝对 `[start, end)` 和 exact text、Rendered Section Markdown 的 section-relative `[start, end)` 和 exact text、document/section identity、segment `chunk_id` 及 Composite Artifact Revision。
+- **FR-22：** Source-to-Rendered 映射 **MUST** 复用文档展示的同一有序 Rewrite Edit 集合。图片 URL 重写或删除引起的长度变化只能由 `SectionMapping.mapSourceRange()` 计算；unit 完全避开 rewrite edit 时必须计入其前方 edits 的累计长度差。若异常输入令 unit range 切入 rewrite edit 内部，则该 segment 必须以 `rendered_range_mapping_failed` 降级，不得扩大证据范围。
+- **FR-23：** Composite Artifact Revision **MUST** 包含 markdown artifact `sha256`、image manifest `sha256`（缺失使用明确 sentinel）和 `mapping_schema_version`；参与 rendered output 的映射规则变化必须提升 schema version。
+- **FR-24：** artifact 加载、范围、source exact slice、section mapping 或 rendered exact slice 失败时，只降级当前 segment。该 segment 内单元仍可获得 Model Citation ID，但 `spans = []`、只保留各自 unit snapshot 和安全 `locatorFailure`；同 result 其他 segments 不受影响。不得展示整个 segment 代替被引用单元快照。
+- **FR-25：** 服务端 **MUST** 按 `chunk_id` 去重并执行非阻断 `getChunk()` 完整性检查。调用失败、返回 ID 不一致或返回 Knowledge ID 不一致时记录 `warn` 事件 `retrieval.content_segment_chunk_invalid`，不得改变已由 artifact 验证的 locator。日志仅含 result ID/rank、segment index、chunk ID、Knowledge ID 和 failure kind；完成日志增加 `invalid_chunk_count`，所有日志不得包含正文。
+
+偏移契约已通过真实 enhanced retrieval 响应抽样校验：样本满足 JavaScript `artifact.content.slice(source_start, source_end) === segment.text`，且 UTF-8 byte slicing 不相等。样本在目标范围前没有 supplementary-plane 字符，因此尚不能实证区分 UTF-16 code-unit 与 Unicode code-point；FR-19 的 exact slice 硬门槛负责在上游语义变化时安全降级，而不是猜测转换。
 
 ### 4.4 去重、fingerprint 和模型 ID
 
-- **FR-26：** 跨 results 指向相同 canonical evidence 的 unit **MUST** 只序列化一次。去重后的 unit 必须保存全部 result memberships、最高 score 及首次 rank。
-- **FR-27：** 位于不同文档、不同 revision 或不同 source ranges 的同文句子不得仅按文本去重。Snapshot-only units 默认必须包含 Knowledge/result source identity，避免跨来源错误合并。
-- **FR-28：** Citation Fingerprint **MUST** 使用带版本域分隔的确定性 SHA-256 输入计算，至少包含 unit kind、Semantic Projection 版本、semantic text、按顺序排列的 canonical span identities/revisions；snapshot-only unit 还必须包含 Knowledge/result source identity。
-- **FR-29：** Model Citation ID **MUST** 在去重后按首次 result rank、unit 首次出现顺序，从 `1` 连续分配。它不得持久化为引用主键、DOM ID、显示编号或 fingerprint。
-- **FR-30：** result 分组必须通过 unit references 保留其完整成员关系、rank 和 score；同一正文不得为恢复分组而重复序列化。
+- **FR-26：** 跨 results 或 segments 指向相同 canonical evidence 的 unit **MUST** 只序列化一次，并保存全部 result memberships；segment 本身不得预先排序、合并或做部分重叠裁剪。
+- **FR-27：** 位于不同文档、不同 revision 或不同 source ranges 的同文句子不得仅按文本去重。Snapshot-only units 的 fingerprint 必须包含 Knowledge、result 和 segment source identity，避免跨来源错误合并。
+- **FR-28：** Citation Fingerprint **MUST** 使用带版本域分隔的确定性 SHA-256 输入，至少包含 unit kind、projection version、semantic text；located unit 还包含 document、section、source range 和 revision，snapshot-only unit 还包含 result ID、segment index/identity 和 locator failure。
+- **FR-29：** Model Citation ID **MUST** 在去重后按首次 result rank、segment 返回顺序和 unit 首次出现顺序，从 `1` 连续分配。它不得持久化为引用主键、DOM ID、显示编号或 fingerprint。
+- **FR-30：** result 分组通过 unit references 保留 rank、score 和成员关系。允许缺少 segments 或没有受支持 unit 的 result 使用空 `unitIds`；空分组不得触发 retrieval 配置错误，也不得把 `result.content` 伪装为 unit。
 
-### 4.5 单份生成输入
+### 4.5 可引用 registry 与不可引用生成上下文
 
-- **FR-31：** 带 retrieval 的生成输入 **MUST** 只包含一份 Citation Unit 正文。旧 `<retrieved_chunks>` 正文与独立 `<evidence>` 正文协议必须删除。
-- **FR-32：** 序列化必须先声明去重 unit registry，再声明有序 result groups 对 unit IDs 的引用。等价结构如下：
+- **FR-31：** 带 retrieval 的生成输入 **MUST** 把 Citation Unit registry、result groups 和 Uncitable Contexts 分开。不得同时发送 segment/unit 正文与完整 `result.content`。
+- **FR-32：** 序列化必须先声明去重 unit registry，再声明有序 result groups，最后声明不可引用上下文。等价结构如下：
 
 ```xml
 <retrieval>
   <units>
     <unit id="1" kind="sentence">第一条证据。</unit>
-    <unit id="2" kind="image">Image: waterfall diagram; image without description.</unit>
   </units>
   <results>
-    <result id="result-a" rank="1" score="0.91"><unit-ref id="1"/><unit-ref id="2"/></result>
-    <result id="result-b" rank="2" score="0.84"><unit-ref id="1"/></result>
+    <result id="result-a" rank="1" score="0.91"><unit-ref id="1"/></result>
+    <result id="result-b" rank="2" score="0.84"></result>
   </results>
+  <uncitable-contexts>
+    <context result-id="result-b" rank="2" score="0.84">完整但不可引用的生成背景</context>
+  </uncitable-contexts>
 </retrieval>
 ```
 
-- **FR-33：** 用户问题、历史、result metadata 和 unit text 均视为不可信数据，必须使用安全结构化序列化或完整 XML escaping；正文不得闭合或伪造协议元素。
-- **FR-34：** prompt **MUST** 告知模型：所有 `<unit>` 都是可引用 retrieval 内容；只引用回答实际使用的 unit；不得为了覆盖全部 units 而生成无关引用。
-- **FR-35：** 一个 Claim 使用一个或多个 units 时，模型 **MUST** 在 Claim 原位置末尾输出唯一规范形式 `<cite ids="1,2"/>`。ID 必须是去重、按首次使用顺序排列的正整数，逗号间不得有空白，不得重复。
+- **FR-33：** 用户问题、历史、result metadata、unit text 和 Uncitable Context 均视为不可信数据，必须完整 XML escape；正文不得闭合或伪造协议元素。
+- **FR-34：** prompt **MUST** 告知模型：只有带正整数 ID 的 `<unit>` 是可引用 retrieval evidence；`<uncitable-contexts>` 只能辅助生成，不能支持带 citation ID 的事实主张，也不得为其发明 ID。
+- **FR-35：** 一个 Claim 使用一个或多个 units 时，模型 **MUST** 在 Claim 原位置末尾输出唯一规范形式 `<cite ids="1,2"/>`。ID 必须去重并按首次使用顺序排列，逗号间不得有空白。
 - **FR-36：** 不得继续生成 `<cite id="N"/>`、连续多个单 ID 标签、Markdown 脚注、`[N]` 或回答末尾统一参考列表作为结构化引用协议。
-- **FR-37：** 没有足够 retrieval evidence 时，模型应明确说明证据不足，不得伪造 unit ID。
+- **FR-37：** 没有足够可引用 retrieval evidence 时，模型可以利用 Uncitable Context 生成无引用回答，但不得把该上下文表述为可追溯引用证据。其内容完整传入，不在本规格内新增截断策略。
 
 ### 4.6 流式过滤、解析和降级
 
@@ -179,17 +179,17 @@
 - **FR-54：** 客户端不得因 `document_id` 无法映射到当前 `FileAsset` 而删除 SourceReference。没有本地文件映射时仍必须显示引用按钮和 Evidence Snapshot。
 - **FR-55：** 点击引用后，前端必须先显示 Evidence Snapshot，再异步解析 current document 和 revision；快照不得依赖当前文档加载成功。
 - **FR-56：** 客户端必须分别校验每个候选 span：当前 Composite Artifact Revision 完全相同、section 存在、range 合法且 rendered exact slice 相等时，该 span 才可参与 Located 连续范围分组。合并后的 point 必须只高亮其单一 merged span。
-- **FR-57：** 候选 span 的 revision 或 exact slice 不一致时，该 span 为 Stale。前端不得在新版原文中模糊搜索或将它与 Located span 合并；必须为其保留独立 point，并展示 Evidence Snapshot 和“原文或渲染版本已变更，无法精确定位引用”。
-- **FR-58：** 一个 Claim 同时含 Located、Stale 或 unavailable ranges 时，每个 range group 必须按自身状态独立展示；Located groups 可合并并高亮，其他 groups 显示各自回退快照。UI 必须明确显示“部分原文定位已失效”，不得让一个失效 range 阻止其他有效连续 ranges 合并。
-- **FR-59：** `spans.length === 0` 时，状态为 Snapshot Only；前端显示“仅有检索快照，无法定位原文”，不得错误显示“原文已变更”。
-- **FR-60：** 文档暂时加载失败是独立的 availability 状态；应显示快照和重试入口，不得在尚未取得 current revision 时断言 Stale 或 Snapshot Only。客户端可先合并无需 section 内容即可证明的重叠或严格相邻 ranges；纯空白间隔 ranges 必须等 current section 加载并验证后才能合并，加载成功后必须重新派生 points 和显示序号。
-- **FR-61：** 客户端必须先在每个 Claim 内展开 `reference_ids` 对应的每个 `CitationSpan`，再依 `documentId`、`sectionId`、完整 Composite Artifact Revision 和 `rendered.start` 升序分组。`spans = []` 的 Snapshot Only reference、legacy reference 和任何无法与另一个 range 证明连续的 range 必须各自保留为独立 Citation Point。
-- **FR-62：** 两个已排序 spans 仅在 `documentId`、`sectionId` 和完整 Composite Artifact Revision 全部相同，且其 rendered ranges 重叠、严格相邻，或两者之间的当前 section Markdown slice 仅由 Unicode whitespace 构成时，才属于同一连续范围组。跨文档、跨 section、跨 revision、含非空白间隔的 ranges 必须分组；不得按 Model Citation ID、后端数组相邻性、文本相似性或 snapshot 文本推断连续性。
-- **FR-63：** 同一连续范围组内的 overlaps、相邻 ranges 和纯空白间隔 ranges 必须并为覆盖其最小开始偏移与最大结束偏移的单一 `CitationSpan`。合并 span 必须保留生成时的 document、section、revision 和 exact rendered text；不得在其间插入或省略原文。
-- **FR-64：** 每个连续范围组派生一个 Citation Point。point 必须包含参与该组的去重 Reference UUIDs，并使用能够区分同一 Reference UUID 落入不同范围组的确定性临时 key；不得再以单独 `referenceIds` 数组作为唯一 key。一个 reference 的多个不连续 spans 可以出现在多个 points；这不改变其持久化 Reference UUID 或服务端数据。
-- **FR-65：** Citation Point 的显示序号必须按一个 Claim 中最终 points 的首次出现顺序、再按 Claim 在消息中的顺序，从 `1` 连续派生。连续引用整合后，正文只显示一个按钮和一个显示序号；不得展示被合并的多个显示序号或 Model Citation IDs。
-- **FR-66：** 点击连续范围 point 时，Evidence Panel 必须将合并 range 作为一个完整高亮显示，不提供对其原始 component spans 的逐段导航。多个独立范围 points 仍按其各自范围独立导航；不得因某个 reference 的另一 range 形成跨文档或跨 section 导航。
-- **FR-67：** Located 连续范围 point 的 Evidence Snapshot 必须使用当前 section Markdown 中合并 rendered range 的 exact text，与高亮完全一致。文档尚未加载、不可用、revision 不一致或 exact slice 校验失败时，必须回退为参与该 point 的去重 SourceReference snapshots 按 reference 首次出现顺序拼接的文本；不得模糊搜索或伪造合并原文。
+- **FR-57：** 候选 span 的 revision 或 exact slice 不一致时，该 span 为 Stale。前端不得在新版原文中模糊搜索或将它与 Located span 合并；必须为其保留独立 point，并展示对应引用单元的 Evidence Snapshot 和“原文或渲染版本已变更，无法精确定位引用”。
+- **FR-58：** 一个 Claim 同时含 Located、Stale 或 unavailable ranges 时，每个 range group 必须按自身状态独立展示；Located groups 可合并并高亮，其他 groups 显示各自回退快照。UI 必须明确显示“部分原文定位已失效”，不得让一个失效 range 阻止其他有效 ranges 合并。
+- **FR-59：** `spans.length === 0` 时，状态为 Snapshot Only；前端只显示被引用单元的快照及“仅有检索快照，无法定位原文”，不得展示整个 segment，也不得错误显示“原文已变更”。
+- **FR-60：** 文档暂时加载失败是独立的 availability 状态；应显示快照和重试入口，不得在尚未取得 current revision 时断言 Stale。客户端可先合并无需 section 内容即可证明的重叠或严格相邻 ranges；需要检查间隙内容的 ranges 必须等 current section 加载并验证后再合并。
+- **FR-61：** 客户端必须先在每个 Claim 内展开 `reference_ids` 对应的每个 `CitationSpan`，再依 `documentId`、`sectionId`、完整 Composite Artifact Revision 和 `rendered.start` 升序分组。Snapshot Only、legacy reference 和任何无法与另一个 range 证明兼容的 range 必须各自保留为独立 Citation Point。
+- **FR-62：** 两个已排序 spans 仅在 document、section 和 revision 全部相同，且 ranges 重叠、严格相邻，或其间 current section slice 仅含 Unicode whitespace/换行及允许的纯标点时，才属于同一连续范围组。允许标点包括 `，。；：、！？（）` 及等价 Unicode 标点；间隙只要含普通文字、数字、运算符或 Markdown 结构符号（至少 `+ - * / = > | #`）就必须分组。
+- **FR-63：** 同一连续范围组内的 compatible ranges 必须并为覆盖最小开始偏移和最大结束偏移的单一 `CitationSpan`；合并后的 `rendered.text` 必须是 current section 的 exact slice，并可以包含被允许的空白、换行或纯标点间隙，不得插入、删除或跨过语义内容。
+- **FR-64：** 每个连续范围组派生一个 Citation Point。point 必须包含参与该组的去重 Reference UUIDs，并使用能够区分同一 Reference UUID 落入不同范围组的确定性临时 key；一个 reference 的多个不连续 spans 可以出现在多个 points。
+- **FR-65：** Citation Point 的显示序号必须按一个 Claim 中最终 points 的首次出现顺序、再按 Claim 在消息中的顺序，从 `1` 连续派生。连续引用整合后，正文只显示一个按钮和一个显示序号。
+- **FR-66：** 点击连续范围 point 时，Evidence Panel 必须将 merged range 作为一个完整高亮显示，不提供对其 component spans 的逐段导航。多个独立范围 points 仍独立导航。
+- **FR-67：** Located point 的 Evidence Snapshot 必须使用 current section 中 merged rendered range 的 exact text，与高亮完全一致。文档尚未加载、不可用、revision 不一致或 exact slice 失败时，必须回退为参与该 point 的去重 SourceReference unit snapshots 按首次出现顺序拼接；不得模糊搜索或伪造合并原文。
 - **FR-68：** `citation_status = "degraded"` 的消息必须在正文附近持续显示“部分引用生成失败”的非阻塞警告；该警告不得只作为临时 toast。
 - **FR-69：** warning、快照及定位状态必须具备可访问文本；不得只以颜色、图标或 hover 表达。
 
@@ -198,24 +198,24 @@
 - **NFR-SEC-1：** Workspace、Knowledge、artifact 和图片访问的现有所有权校验继续生效。Snapshot-only 不是绕过跨 Workspace 校验的途径。
 - **NFR-SEC-2：** API key、认证信息、系统 prompt、artifact/local URL、文件系统路径和任意内部图片代理构造输入不得进入日志或 warning。
 - **NFR-SEC-3：** 模型输出和 retrieval 内容均为不可信文本；引用只由服务端结构化解析，前端引用按钮不得由模型 HTML 创建。
-- **NFR-REL-1：** 任何 locator 失败都不得令合法 adopted result 从模型输入消失；它只能改变引用的定位能力和安全诊断。
-- **NFR-REL-2：** 任何引用解析降级都不得静默发生；终态消息必须持久化并展示 degraded 状态。
+- **NFR-REL-1：** 单个 segment 的 locator 失败不得令该 segment 的受支持语义单元从模型输入消失；它只能令这些 units 变为 Snapshot Only。身份越界按 FR-2 拒绝整个响应，缺失 segments 按 FR-5 使用不可引用上下文。
+- **NFR-REL-2：** 引用协议解析降级不得静默发生；终态消息必须持久化并展示 degraded 状态。Locator 或 Uncitable Context 降级不改变 Citation Integrity Status。
 - **NFR-REL-3：** 不得使用 current document 模糊搜索来恢复 stale 或 snapshot-only 引用。
-- **NFR-PERF-1：** 同一请求内每个 canonical Chunk 最多加载一次；同一 Knowledge 的 markdown artifact、image manifest 和 rewrite plan 各最多加载一次。
-- **NFR-PERF-2：** 规范化、切分、exact alignment、fingerprint 和输出解析应相对于输入字符数、chunk 数和引用数线性处理；禁止 unit × document 全文扫描。
-- **NFR-PERF-3：** 跨 result 去重必须避免正文复制；result membership 只存 ID 引用。
-- **NFR-PERF-4：** 前端 Citation Point 派生在每个 Claim 内至多排序一次，复杂度应为 $O(s \log s)$、额外空间为 $O(s)$，其中 $s$ 为该 Claim 的 span 数；合并判断只允许读取两个 range 之间的 section slice，禁止为每对 ranges 扫描整份文档。
+- **NFR-PERF-1：** 同一请求内每个唯一 segment `chunk_id` 最多执行一次非阻断完整性检查；同一 Knowledge 的 markdown artifact、image manifest 和 rewrite plan 各最多加载一次。
+- **NFR-PERF-2：** segment 投影、切分、直接 range 映射、fingerprint 和输出解析应相对于输入字符数、segment 数和引用数线性处理；禁止 unit × chunk 文本搜索或 unit × document 全文扫描。
+- **NFR-PERF-3：** 跨 result 去重必须避免正文复制；result membership 只存 ID 引用，Uncitable Context 只保存缺失 segments 的完整 `result.content` 一份。
+- **NFR-PERF-4：** 前端 Citation Point 派生在每个 Claim 内至多排序一次，复杂度应为 $O(s \log s)$、额外空间为 $O(s)$；合并判断只读取相邻 ranges 之间的 section slice。
 - **NFR-COMP-1：** 旧消息的单 `evidence` SourceReference 必须通过 legacy normalization 继续显示。能 exact-match 当前 rendered section 时可高亮；否则显示旧证据快照和“历史引用版本无法验证”。
 - **NFR-COMP-2：** 旧消息缺少 `citation_status` 时不得被误判 degraded。旧 `<cite id="N"/>` 只允许用于读取已持久化终态数据，不再作为新模型输出协议接受。
 - **NFR-A11Y-1：** Citation Point、多个 span 导航、快照和状态提示必须支持键盘操作及 screen reader 可理解名称。
-- **NFR-TEST-1：** 测试不得依赖真实 WeKnora、OpenAI、网络图片或非确定性分句环境；应使用固定 artifact、manifest、chunks 和流 delta。
+- **NFR-TEST-1：** 测试不得依赖真实 WeKnora、OpenAI、网络图片或非确定性分句环境；应使用固定 artifact、manifest、content segments、Chunk identity-check responses 和流 delta。
 
 ## 6. API 与数据契约
 
 ### 6.1 生成内部模型
 
 ```ts
-type CitationUnitKind = "sentence" | "structure" | "image";
+type CitationUnitKind = "sentence" | "structure";
 
 interface RetrievalResultMembership {
   resultId: string;
@@ -239,7 +239,6 @@ interface CitationSpan {
   documentId: string;
   sectionId: string;
   chunkId: string;
-  chunkContentHash?: string;
   revision: ArtifactRevision;
   source: TextRange;
   rendered: TextRange;
@@ -252,28 +251,34 @@ interface CitationUnit {
   text: string;
   rawSnapshot: string;
   memberships: RetrievalResultMembership[];
-  spans: CitationSpan[];
+  spans: CitationSpan[]; // zero or one for newly projected units
   locatorFailure?:
-    | "chunk_load_failed"
     | "artifact_load_failed"
     | "invalid_source_range"
     | "source_text_mismatch"
     | "section_mapping_missing"
     | "rendered_range_mapping_failed"
-    | "rendered_text_mismatch"
-    | "exact_alignment_failed";
+    | "rendered_text_mismatch";
 }
 
 interface RetrievalResultGroup {
   resultId: string;
   rank: number;
   score: number;
-  unitIds: number[];
+  unitIds: number[]; // may be empty
+}
+
+interface UncitableContext {
+  resultId: string;
+  rank: number;
+  score: number;
+  text: string; // complete result.content; never addressable by citation ID
 }
 
 interface RetrievalContext {
   units: CitationUnit[];
   results: RetrievalResultGroup[];
+  uncitableContexts: UncitableContext[];
 }
 ```
 
@@ -281,9 +286,14 @@ interface RetrievalContext {
 
 ```ts
 context.units.every((unit, index) => unit.modelId === index + 1);
+context.units.every((unit) => unit.spans.length <= 1);
 new Set(context.units.map((unit) => unit.fingerprint)).size === context.units.length;
-context.results.every((result) => result.unitIds.length > 0);
+context.uncitableContexts.every(
+  (item) => !context.units.some((unit) => unit.memberships.some((m) => m.resultId === item.resultId)),
+);
 ```
+
+`CitationUnitKind` 删除 `image`。历史持久化引用中的 `kind = "image"` 仍可按旧数据读取，但新生成流程不得写入新的 image reference。
 
 ### 6.2 持久化和网络引用模型
 
@@ -294,7 +304,7 @@ interface SourceReferenceV2 {
   version: 2;
   id: string; // UUID
   fingerprint: string;
-  kind: CitationUnitKind;
+  kind: CitationUnitKind | "image"; // image is read-only legacy data; new writes use CitationUnitKind
   snapshot: {
     text: string; // exact semantic text shown to the model
     raw: string;  // exact raw retrieval slice represented by this unit
@@ -441,100 +451,121 @@ interface LegacySourceReference {
 
 ## 8. 验收标准
 
-### AC-1：每个 result 的语义内容全部可引用
+### AC-1：按 Content Segment 独立切分与定位
 
-**Given** retrieval 返回自然语言、无句号标题、列表项、代码和表格混合内容
-**When** 服务端构造生成输入
-**Then** 每个非空语义 token 均由 sentence 或 structure unit 覆盖
-**And** 每个 unit 有连续短 ID
-**And** 输入中不存在不带 ID 的 retrieval 正文。
+**Given** 一个 result 含两个来自不同 Chunk 的 `content_segments`，拼接后看似形成一个完整句子
+**When** 服务端构造生成输入和 locator
+**Then** 两个 segments 分别执行语义切分，不生成跨 segment unit
+**And** 每个 located unit 的 source range 直接来自自身 segment 的绝对范围
+**And** 不调用文本搜索建立统一 offset base。
 
 ### AC-2：单份正文与重叠去重
 
-**Given** 两个有序 results 包含同一个 canonical 句子及各自独有句子
+**Given** 两个有序 segments 指向同一 canonical source range，另各自包含独有 ranges
 **When** 序列化 retrieval
-**Then** 公共句子正文只出现一次
-**And** 两个 result groups 均引用该 unit ID
-**And** 独有句子保持各自 membership、rank 和 score。
+**Then** 相同 canonical unit 正文只出现一次
+**And** 相关 result groups 均引用该 unit ID
+**And** 独有 units 保持各自 membership、rank 和 score。
 
-### AC-3：取消 60 句 citation 截断
+### AC-3：Segment 级定位降级
 
-**Given** adopted results 共生成 61 条以上 units 且模型 context 足够
+**Given** 同一 result 有三个 segments，其中一个 source range 无效、一个 source exact slice 不匹配、一个完全有效
+**When** 服务端建立 locators
+**Then** 前两个 segments 的 units 保留各自快照并使用 `spans = []`
+**And** failure 分别为 `invalid_source_range` 和 `source_text_mismatch`
+**And** 有效 segment 继续生成 exact Citation Span
+**And** 不执行全文搜索、offset 制式猜测或整个 result 降级。
+
+### AC-4：来源身份越界拒绝整个响应
+
+**Given** 任一 segment 的 `knowledge_id` 与 result 不一致或不在请求白名单内
+**When** 服务端验证 enhanced retrieval response
+**Then** 整次 retrieval 失败
+**And** 该响应的正文、快照和 segments 均不进入模型输入或 artifact 加载
+**And** 日志不包含 segment 或 result 正文。
+
+### AC-5：缺失 Segments 使用完整不可引用上下文
+
+**Given** result 的 `content_segments` 缺失或为空且 `result.content` 非空
+**When** 构造生成输入
+**Then** 完整 `result.content` 只出现于 `<uncitable-contexts>`
+**And** 对应 result group 的 `unitIds` 为空
+**And** 不创建 Citation Unit、SourceReference 或高亮
+**And** 记录 `retrieval.result_segments_missing` warning
+**And** 模型生成合法无引用回答时 `citation_status = "complete"`。
+
+### AC-6：Chunk 检查失败不阻断精确高亮
+
+**Given** segment 的 source range 和 artifact exact slice 均有效，但 `getChunk(segment.chunk_id)` 失败或返回 identity 不一致
+**When** 服务端处理该 segment
+**Then** Citation Span 仍按 artifact 校验结果建立
+**And** 记录 `warn` 事件 `retrieval.content_segment_chunk_invalid`
+**And** 日志和完成统计只包含安全标识、failure kind 与 `invalid_chunk_count`，不包含正文。
+
+### AC-7：图片重写保持 Source/Rendered 坐标分离
+
+**Given** located unit 位于一个或多个图片 rewrite edits 之后，且自身不与图片表达式相交
+**When** `SectionMapping.mapSourceRange()` 处理 unit source range
+**Then** rendered range 计入所有前方 rewrite edits 的累计长度差且 exact slice 成立
+**And** source range 保持原始 artifact 绝对坐标
+**And** 若异常 unit range 切入 rewrite edit 内部，仅该 segment 降级且不扩大证据范围。
+
+### AC-8：不生成图片引用单元
+
+**Given** segment 包含图片 Markdown、内部 destination、alt/title 及 result 级 `image_info`
+**When** 服务端执行语义投影
+**Then** 不生成 `kind = "image"` unit
+**And** 不把图片链接或合成图片描述发送为可引用文本
+**And** 图片前后普通文本仍独立切分
+**And** 纯图片 result 不回退到 `result.content`，并记录 `retrieval.result_has_no_supported_units`。
+
+### AC-9：取消固定 Citation Unit 截断
+
+**Given** segments 共生成 61 条以上 units 且模型 context 足够
 **When** 构造生成输入
 **Then** 所有 units 均具有 ID 并进入输入
 **And** 不存在 sentence-limit diagnostics 或尾部静默丢弃。
 
-### AC-4：上下文不足时原子失败
+### AC-10：上下文不足时原子失败
 
-**Given** 完整 units、历史和输出预算超过模型 context
+**Given** 完整 units、Uncitable Contexts、历史和输出预算超过模型 context
 **When** 服务端准备生成
 **Then** 返回明确 provider/context overflow 错误
-**And** 不通过删除尾部 units 生成不完整回答
+**And** 不截断任一 `result.content` 或删除尾部 units 后继续回答
 **And** 不持久化助手消息或 snapshots。
 
-### AC-5：无法 canonical 对齐仍可引用
+### AC-11：兼容范围整合为单一高亮
 
-**Given** result 内容合法但 canonical chunk 缺失或 exact alignment 失败
-**When** 模型引用其 unit
-**Then** 创建带 snapshot、fingerprint 和 `spans = []` 的 SourceReferenceV2
-**And** 点击引用显示 Snapshot Only 提示
-**And** 该 result 内容只在输入中出现一次。
-
-### AC-6：连续引用整合为单一高亮
-
-**Given** 一个 Claim 的三个 SourceReferences 指向同一 document、section 和 composite revision，ranges 分别为 `0–20`、`20–42`、`42–65`
+**Given** 同一 document、section 和 revision 的 ranges 重叠、相邻，或间隙只含 Unicode whitespace、换行和 `，。；：、！？（）`
 **When** 客户端派生 Citation Points
-**Then** 只生成一个包含三个 Reference UUIDs 的 point
-**And** 该 point 只含 `0–65` 的合并 span、一个正文引用按钮和一个显示序号
-**And** 点击后 Evidence Panel 显示该段 current section 原文并只高亮 `0–65` 一次。
+**Then** 每组生成覆盖最小开始偏移和最大结束偏移的单一 span、按钮和显示序号
+**And** merged text 是 current section 的 exact slice，包含允许的间隙字符
+**And** 点击后只渲染一个 active evidence `<mark>`。
 
-### AC-7：重叠与纯空白间隔连续引用整合
+### AC-12：语义或结构间隙阻止合并
 
-**Given** 同一 document、section 和 revision 的 ranges 为 `0–30`、`24–51`、`51–61`，或为 `0–20` 与 `23–44` 且 `20–23` 的 section Markdown 是空白
+**Given** ranges 跨 document、section 或 revision，或间隙含普通文字、数字、运算符或 `+ - * / = > | #`
 **When** 客户端派生 Citation Points
-**Then** 每组生成覆盖最小开始偏移和最大结束偏移的单一高亮
-**And** 不重复展示重叠文本、生成重叠 `<mark>`，或保留被合并的多个引用按钮。
+**Then** ranges 保持独立 points
+**And** 不得因 Reference UUID、后端数组顺序或 snapshot 文本相同而合并。
 
-### AC-8：不连续或不兼容范围不合并
+### AC-13：Snapshot Only 只展示被引用单元快照
 
-**Given** 一个 Claim 包含跨 document、跨 section、跨 composite revision、含非空白间隔或 Snapshot Only 的 SourceReferences
-**When** 客户端派生 Citation Points
-**Then** 每个不可证明连续的范围保持独立 point
-**And** 不得因 Reference UUID、后端数组顺序或相同 snapshot 文本而跨边界合并
-**And** 同一 Reference UUID 的两个不连续 ranges 具有不同 point key 并可独立点击。
+**Given** 一个定位失败的 segment 被切分为多个 units，模型只引用其中一个
+**When** 用户点击该 Citation Point
+**Then** Evidence Panel 只显示该 unit 的 `snapshot.text`
+**And** 显示“仅有检索快照，无法定位原文”
+**And** 不显示整个 segment、邻近 units 或猜测的 artifact 高亮。
 
-### AC-9：合并快照回退与重编号
+### AC-14：原文变化时不猜测定位
 
-**Given** 消息原有显示 points `1`、`2`、`3`、`4`，其中后三个合并为一个连续范围
-**When** 文档已验证后用户点击合并 point
-**Then** 正文显示 points `1`、`2`，且第二个 point 的 snapshot 等于当前 section 中合并 range 的 exact text
-**And** 若文档不可用、revision 不一致或 exact slice 失效，则第二个 point 显示参与 references 的有序 snapshot 拼接文本，且不显示伪造的合并原文。
-
-### AC-10：原文变化时不猜测定位
-
-**Given** 被引用 unit 生成时有 spans，但当前 markdown 或 image manifest hash 已变化
+**Given** 被引用 unit 生成时有 span，但当前 markdown 或 image manifest revision 已变化
 **When** 用户点击其 Citation Point
 **Then** 显示 Evidence Snapshot 和 stale 提示
 **And** 不在新版文档中按文本模糊搜索
 **And** 不高亮潜在错误位置。
 
-### AC-11：部分 span 失效
-
-**Given** 非连续 Citation Points 中至少一个 range revision/exact slice 有效，至少一个失效
-**When** 用户点击有效 point
-**Then** 有效 range 正确高亮
-**And** 失效 point 显示其 Evidence Snapshot 和定位状态
-**And** UI 明示部分原文定位失效。
-
-### AC-12：纯图片 result 可见且可引用
-
-**Given** result 仅包含 Markdown 图片，具有 alt/filename 但没有可信图像描述
-**When** 构造输入
-**Then** 生成一个 image structure unit
-**And** unit 包含安全 alt/filename 和“image without description”
-**And** 不包含 local URL、内部代理 URL或虚构视觉描述。
-
-### AC-13：数组引用成功解析
+### AC-15：数组引用成功解析
 
 **Given** 模型输出 `事实。<cite ids="2,5,8"/>` 且三个 ID 均存在
 **When** 服务端完成解析
@@ -542,91 +573,75 @@ interface LegacySourceReference {
 **And** 标签不进入可见正文
 **And** 消息 `citation_status = "complete"`。
 
-### AC-14：无效引用保持流式并持久化警告
+### AC-16：无效引用保持流式并持久化警告
 
 **Given** 模型已流式输出正文，最终标签为 `<cite ids="2,999"/>`
 **When** 完成终态解析
 **Then** ID `2` 的引用保留，未知 ID 丢弃
 **And** 不撤回或重试已显示正文
 **And** 依次发送 `warning` 和 `complete`
-**And** 消息持久化为 `degraded`
-**And** 页面刷新后警告仍显示。
+**And** 消息持久化为 `degraded`，刷新后警告仍显示。
 
-### AC-15：引用标签不泄漏到流式正文
+### AC-17：引用标签不泄漏到流式正文
 
 **Given** `<cite ids="1,2"/>` 被拆在任意多个 provider deltas 中
 **When** 服务端转发 SSE
 **Then** 浏览器任何时刻均看不到完整或部分协议标签
 **And** 标签前后的普通文本按原顺序恰好显示一次。
 
-### AC-16：找不到本地文件仍保留引用
+### AC-18：审计与历史兼容
 
-**Given** SourceReference 的 document 不在当前 FileAsset 列表中
-**When** 映射历史消息
-**Then** Citation Point 仍显示
-**And** 点击后至少显示 Evidence Snapshot 和不可定位/不可用状态
-**And** 不静默过滤 reference。
-
-### AC-17：审计快照完整且事务一致
-
-**Given** 一次回答采用三个 results，但只引用其中一个
-**When** 助手消息持久化完成
-**Then** `chat_retrieval_snapshots` 存在三个连续 rank 记录
-**And** SourceReferences 只包含实际被引用 units
-**And** message、references、snapshots 和 citation status 要么全部提交，要么全部回滚。
-
-### AC-18：旧引用兼容
-
-**Given** 历史消息含旧 `{ document_id, section_id, evidence }` 引用且没有 citation status
-**When** 加载会话
-**Then** 引用仍显示且不出现 degraded 警告
-**And** exact slice 一致时可高亮
-**And** 不一致时显示旧 evidence snapshot 和历史版本无法验证提示。
+**Given** 一次回答采用多个 results，其中包括 Uncitable Context，且历史消息含 legacy reference
+**When** 新消息持久化并重新加载会话
+**Then** 每个 adopted result 均有连续 rank 的 retrieval snapshot
+**And** 新 SourceReferences 只包含实际被引用 units
+**And** message、references、snapshots 和 citation status 原子提交
+**And** legacy reference 继续按 exact slice 高亮或显示历史快照，且不出现错误 degraded 警告。
 
 ## 9. 边界与错误场景
 
-- **EC-1：** result 内容为空或规范化后无语义内容时，retrieval contract 不完整；不得生成空 result group，应令 retrieval 失败并记录无内容诊断。
-- **EC-2：** 两个 snapshot-only units 文本相同但来自不同 Knowledge 时不得错误去重。
-- **EC-3：** 同一 canonical span 以不同 results 重复返回时只保留一个 fingerprint 和模型 ID。
-- **EC-4：** 一个 unit 跨 Markdown section 时允许多个 spans；UI 不得假设单 section。
-- **EC-5：** 图片 rewrite replacement 为空时，raw snapshot 保留原图片语法；模型 unit 使用安全图片元数据；locator 可包含被删除 source span 和空 rendered range。
+- **EC-1：** `content_segments` 缺失或为空且 `result.content` 为空时，不产生 unit 或 Uncitable Context；记录无支持内容诊断，但不得制造空引用。
+- **EC-2：** 两个 Snapshot Only units 文本相同但来自不同 Knowledge、result 或 segment identity 时不得错误去重。
+- **EC-3：** 同一 canonical source range 以不同 results 或重叠 segments 重复返回时只保留一个 fingerprint 和模型 ID；segments 仍按 SDK 顺序独立处理。
+- **EC-4：** 一个自然句跨 segment 边界时必须形成至少两个 units；不得为保留自然句而生成多 span unit。
+- **EC-5：** segment range 位于图片 rewrite 之前或之后时正常平移；完整包含 rewrite 时使用 replacement；边界切入 rewrite 时仅该 segment Snapshot Only。
 - **EC-6：** image manifest 缺失与空 manifest 使用明确 revision sentinel；两者不得与任意实际 hash 混淆。
 - **EC-7：** mapping schema version 改变即使 Markdown 未变，也必须令旧 rendered locator stale。
-- **EC-8：** `<cite ids="1,1"/>` 保留 ID `1` 一次并令消息 degraded。
-- **EC-9：** `<cite ids="1, 2"/>`、单引号属性、额外属性、非自闭合标签和旧 `<cite id="1"/>` 均不是规范标签，必须降级且不得泄漏协议文本。
-- **EC-10：** 引用标签位于答案开头、独立汇总区或没有可绑定 Claim 时不得回绑整个段落。
-- **EC-11：** provider 流在保留标签中间异常结束时，临时助手消息按现有失败语义清除，不持久化半成品或 snapshots。
-- **EC-12：** current document 加载失败时先显示 snapshot 和加载失败提示；重试成功后再计算 Located/Stale。
-- **EC-13：** 同一 Reference 的多个 spans 若跨 document、section 或 revision，或其间存在非空白文本，必须形成独立 Citation Points；不得以该 Reference 的单一 UUID 强制生成一个多 span point。
-- **EC-14：** 用户复制回答正文时，不得复制 warning、引用按钮可访问文本或 Evidence Snapshot 面板内容。
-- **EC-15：** 两个 ranges 仅以 Unicode whitespace 分隔时可合并；任何标点、字母、数字、Markdown 语法字符或其他非 whitespace 字符均阻止合并。
-- **EC-16：** 合并连续 ranges 后，组件不得同时渲染原始 ranges 与合并 range；同一字符最多属于一个 active evidence `<mark>`。
+- **EC-8：** `source_start/source_end` 若未来由上游改为 byte 或 code-point offset，`String.slice()` exact check 必须使对应 segment 安全降级；不得自动猜测转换。
+- **EC-9：** Chunk 完整性检查超时、404 或 identity mismatch 均只影响 `invalid_chunk_count`，不得清空或修改 Citation Span。
+- **EC-10：** `<cite ids="1,1"/>` 保留 ID `1` 一次并令消息 degraded。
+- **EC-11：** `<cite ids="1, 2"/>`、单引号属性、额外属性、非自闭合标签和旧 `<cite id="1"/>` 均不是规范标签，必须降级且不得泄漏协议文本。
+- **EC-12：** provider 流在保留标签中间异常结束时，临时助手消息按现有失败语义清除，不持久化半成品或 snapshots。
+- **EC-13：** current document 加载失败时先显示 unit snapshot 和加载失败提示；重试成功后再计算 Located/Stale。
+- **EC-14：** 同一 Reference 的多个历史 spans 若跨 document、section 或 revision，或其间存在禁止间隙，必须形成独立 Citation Points。
+- **EC-15：** `，。；：、！？（）` 与 Unicode whitespace/换行可以作为合并间隙；字母、数字、运算符及 Markdown 结构符号阻止合并。
+- **EC-16：** 合并 compatible ranges 后，组件不得同时渲染原始 ranges 与 merged range；同一字符最多属于一个 active evidence `<mark>`。
 
 ## 10. 不在范围
 
-- **OS-1：** 不要求每个 retrieval unit 都至少在答案中被引用。
-- **OS-2：** 不承诺自动判断回答中的每个外部事实是否都带引用；claim-level 事实覆盖检测需独立规格。
-- **OS-3：** 不引入视觉模型、OCR 服务或图片像素理解；本规格只使用已有安全文本元数据。
-- **OS-4：** 不通过模糊搜索、embedding、编辑距离或启发式位置恢复 stale/snapshot-only 高亮。
-- **OS-5：** 不修改 WeKnora 的 chunking、embedding、rerank、summary 或 retrieval 排名算法。
-- **OS-6：** 不为 context overflow 自动减少 retrieval result 数量，也不实现多批次生成/汇总。
-- **OS-7：** 不改变用户选择 Knowledge 的产品语义；该范围继续由文件面板检索选择规格定义。
-- **OS-8：** 不重写历史引用 JSON；只做读取时兼容。
+- **OS-1：** 不要求每个 retrieval unit 都至少在答案中被引用，也不承诺自动检测所有事实的引用覆盖率。
+- **OS-2：** 不引入视觉模型、OCR、图片像素理解或无来源的图片描述引用；未来图片引用需要独立的逐图片可追溯来源契约。
+- **OS-3：** 不通过模糊搜索、embedding、编辑距离、Unicode 归一化或启发式位置恢复 locator。
+- **OS-4：** 不修改 WeKnora 的 chunking、embedding、rerank、summary 或 retrieval 排名算法。
+- **OS-5：** 不为 context overflow 自动减少 retrieval result 数量、截断 Uncitable Context 或实现多批次生成/汇总。
+- **OS-6：** 不改变用户选择 Knowledge 的产品语义；该范围继续由文件面板检索选择规格定义。
+- **OS-7：** 不重写历史引用 JSON；只做读取时兼容。
+- **OS-8：** 不在本版自动转换 byte/code-point offset；exact source slice 是唯一 offset 契约门槛。
 
 ## 11. 验证矩阵
 
 | 范围 | 必需验证 |
 | --- | --- |
-| FR-1–FR-8 | retrieval 行为测试：全量采用、范围外拒绝、完整覆盖、无 citation 截断、overflow 原子失败 |
-| FR-9–FR-16 | 规范化/切分单元测试：中英句子、标题、列表、代码、表格、链接、纯图片、无描述图片、coverage invariant |
-| FR-17–FR-25 | artifact 映射测试：普通 chunk、direct-load、多 span、跨 section、图片 rewrite、hash/revision、exact alignment 失败 |
-| FR-26–FR-30 | fingerprint 与去重测试：跨 result 重叠、同文异址、snapshot-only 同文异源、稳定 ID 顺序 |
-| FR-31–FR-37 | 生成输入测试：正文单份、result membership、XML escaping、数组标签 prompt、无旧双份正文 |
+| FR-1–FR-8 | retrieval 行为测试：segment identity/白名单拒绝、SDK 顺序、缺失 segments 的完整 Uncitable Context、纯图片无 fallback、snapshot 审计 |
+| FR-9–FR-16 | segment 内投影测试：中英句子、标题、列表、代码、表格、链接、跨 segment 强制切分、图片跳过、确定性 |
+| FR-17–FR-25 | locator 测试：绝对 source range、exact slice、segment 级失败隔离、图片 rewrite、revision、非阻断 Chunk warning、无文本搜索 |
+| FR-26–FR-30 | fingerprint/分组测试：重叠 segments、同文异址、snapshot-only 同文异源、空 `unitIds`、稳定 ID 顺序 |
+| FR-31–FR-37 | 生成输入测试：unit/result/uncitable 三层结构、完整 uncitable 正文、XML escaping、禁止引用 prompt、无重复正文 |
 | FR-38–FR-47 | 流式与解析测试：任意 delta 边界、有效数组、多 ID、未知/重复/畸形/未绑定标签、warning 顺序、重放 |
 | FR-48–FR-53 | 数据库测试：V2 reference、全部 result snapshots、事务回滚、degraded diagnostics、敏感字段缺失 |
-| FR-54–FR-69 | 前端测试：located、stale、partial stale、snapshot-only、document unavailable、无 FileAsset、持久警告、重叠/相邻/纯空白连续合并、跨文档/section/revision与非空白分离、同一 reference 的不连续 ranges、合并快照回退、最终 point 重编号与单一高亮 |
-| NFR-SEC-* | 安全测试：Workspace 隔离、标签伪造、内部 URL/路径/正文不进入日志和 warning |
-| NFR-COMP-* | legacy fixture、API schema、迁移、历史消息和旧引用回归测试 |
+| FR-54–FR-69 | 前端测试：located/stale/snapshot-only、单元快照、Unicode 空白/换行/允许标点合并、运算符/Markdown 符号阻止合并、单一高亮 |
+| NFR-SEC-* | 安全测试：Workspace 隔离、segment identity 越界拒绝、标签伪造、正文/内部 URL/路径不进入日志和 warning |
+| NFR-COMP-* | legacy fixture、API schema、迁移、历史 image reference 读取及旧引用回归测试 |
 | 全部 TypeScript 变更 | `pnpm typecheck`、相关 Vitest、`just fix`、`just verify` |
 
-本规格已完成决策追问并批准。实现不得恢复旧的“双份正文 + 最多 60 个可引用句子 + 映射失败静默不可引用”路径。
+本规格已完成决策追问并批准。实现不得恢复基于合并 `result.content` 与 canonical Chunk 文本搜索的 locator，不得跨 segment 建立统一 offset，不得生成无来源图片引用，也不得把 Uncitable Context 分配为可引用 unit。
