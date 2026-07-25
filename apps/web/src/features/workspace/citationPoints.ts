@@ -1,7 +1,31 @@
 import type { ArtifactRevision, CitationSpan } from "@/shared/contracts";
 import type { ChatMessage, ChatReference, CitationPoint, FileAsset, MessagePart } from "./model";
 
-const citationKey = (referenceIds: readonly string[]): string => JSON.stringify(referenceIds);
+const revisionKey = (revision: ArtifactRevision): string =>
+  JSON.stringify([
+    revision.markdownSha256,
+    revision.imageManifestSha256,
+    revision.mappingSchemaVersion,
+  ]);
+
+const citationKey = (
+  claimIndex: number,
+  referenceIds: readonly string[],
+  span?: CitationSpan,
+): string =>
+  JSON.stringify([
+    claimIndex,
+    referenceIds,
+    span
+      ? [
+          span.documentId,
+          span.sectionId,
+          revisionKey(span.revision),
+          span.rendered.start,
+          span.rendered.end,
+        ]
+      : null,
+  ]);
 
 const sameRevision = (left: ArtifactRevision, right: ArtifactRevision): boolean =>
   left.markdownSha256 === right.markdownSha256 &&
@@ -11,53 +35,172 @@ const sameRevision = (left: ArtifactRevision, right: ArtifactRevision): boolean 
 const spanOrder = (left: CitationSpan, right: CitationSpan): number =>
   left.documentId.localeCompare(right.documentId) ||
   left.sectionId.localeCompare(right.sectionId) ||
+  revisionKey(left.revision).localeCompare(revisionKey(right.revision)) ||
   left.rendered.start - right.rendered.start ||
   left.rendered.end - right.rendered.end;
 
-const pointFromReferences = (
-  references: readonly ChatReference[],
-): Omit<CitationPoint, "ordinal"> | undefined => {
-  const first = references[0];
-  if (!first) return undefined;
+const unicodeWhitespaceOnly = (value: string): boolean => /^\p{White_Space}*$/u.test(value);
+
+interface SpanCandidate {
+  reference: ChatReference;
+  span: CitationSpan;
+  referenceOrder: number;
+}
+
+interface LocatedSpan {
+  status: "valid" | "invalid" | "unavailable";
+  sectionMarkdown?: string;
+}
+
+const locateSpan = (span: CitationSpan, files: readonly FileAsset[]): LocatedSpan => {
+  const file = fileForDocument(files, span.documentId);
+  if (!file?.document) return { status: "unavailable" };
+  const section = file.document.sections.find((candidate) => candidate.id === span.sectionId);
+  const range = span.rendered;
+  if (
+    !sameRevision(span.revision, file.document.revision) ||
+    !section ||
+    range.start < 0 ||
+    range.end < range.start ||
+    range.end > section.markdown.length ||
+    section.markdown.slice(range.start, range.end) !== range.text
+  )
+    return { status: "invalid" };
+  return { status: "valid", sectionMarkdown: section.markdown };
+};
+
+const uniqueReferences = (candidates: readonly SpanCandidate[]): ChatReference[] => {
+  const byId = new Map<string, ChatReference>();
+  for (const candidate of [...candidates].sort(
+    (left, right) => left.referenceOrder - right.referenceOrder,
+  )) {
+    if (!byId.has(candidate.reference.id)) byId.set(candidate.reference.id, candidate.reference);
+  }
+  return [...byId.values()];
+};
+
+const pointFromCandidates = (
+  claimIndex: number,
+  candidates: readonly SpanCandidate[],
+  sectionMarkdown: string,
+): Omit<CitationPoint, "ordinal"> => {
+  const references = uniqueReferences(candidates);
+  const first = candidates[0];
+  if (!first) throw new Error("Citation point requires at least one span");
+  const start = first.span.rendered.start;
+  const end = Math.max(...candidates.map((candidate) => candidate.span.rendered.end));
+  const text = sectionMarkdown.slice(start, end);
+  const mergedSpan: CitationSpan = {
+    ...first.span,
+    source:
+      candidates.length === 1
+        ? first.span.source
+        : {
+            start: Math.min(...candidates.map((candidate) => candidate.span.source.start)),
+            end: Math.max(...candidates.map((candidate) => candidate.span.source.end)),
+            text: candidates.map((candidate) => candidate.span.source.text).join(""),
+          },
+    rendered: { start, end, text },
+  };
   const referenceIds = references.map((reference) => reference.id);
-  const spans = references.flatMap((reference) => reference.spans).sort(spanOrder);
-  const legacyLocation = references.length === 1 ? first.legacyLocation : undefined;
-  const firstLocation = spans[0];
   return {
-    key: citationKey(referenceIds),
+    key: citationKey(claimIndex, referenceIds, mergedSpan),
     referenceIds,
-    snapshot: {
-      text: references.map((reference) => reference.snapshot.text).join("\n"),
-      raw: references.map((reference) => reference.snapshot.raw).join("\n"),
-    },
-    spans,
-    ...(legacyLocation ? { legacyLocation } : {}),
-    ...(firstLocation
-      ? {
-          sectionId: firstLocation.sectionId,
-          evidence: firstLocation.rendered,
-        }
-      : legacyLocation
-        ? {
-            sectionId: legacyLocation.sectionId,
-            evidence: legacyLocation.rendered,
-          }
-        : {}),
+    snapshot: { text, raw: references.map((reference) => reference.snapshot.raw).join("\n") },
+    spans: [mergedSpan],
+    sectionId: mergedSpan.sectionId,
+    evidence: mergedSpan.rendered,
   };
 };
 
+const fallbackPoint = (
+  claimIndex: number,
+  reference: ChatReference,
+  span?: CitationSpan,
+): Omit<CitationPoint, "ordinal"> => ({
+  key: citationKey(claimIndex, [reference.id], span),
+  referenceIds: [reference.id],
+  snapshot: reference.snapshot,
+  spans: span ? [span] : [],
+  ...(reference.legacyLocation ? { legacyLocation: reference.legacyLocation } : {}),
+  ...(span
+    ? { sectionId: span.sectionId, evidence: span.rendered }
+    : reference.legacyLocation
+      ? {
+          sectionId: reference.legacyLocation.sectionId,
+          evidence: reference.legacyLocation.rendered,
+        }
+      : {}),
+});
+
 const deriveClaimPoints = (
+  claimIndex: number,
   referenceIds: readonly string[],
   referencesById: ReadonlyMap<string, ChatReference>,
+  files: readonly FileAsset[],
 ): Array<Omit<CitationPoint, "ordinal">> => {
   const seen = new Set<string>();
-  return referenceIds.flatMap((id) => {
+  const references = referenceIds.flatMap((id) => {
     if (seen.has(id)) return [];
     seen.add(id);
     const reference = referencesById.get(id);
-    if (!reference) return [];
-    const point = pointFromReferences([reference]);
-    return point ? [point] : [];
+    return reference ? [reference] : [];
+  });
+  const candidates = references.flatMap((reference, referenceOrder) =>
+    reference.spans.map((span) => ({ reference, span, referenceOrder })),
+  );
+  const valid = new Set<CitationSpan>();
+  for (const candidate of candidates) {
+    if (locateSpan(candidate.span, files).status === "valid") valid.add(candidate.span);
+  }
+
+  const groups: SpanCandidate[][] = [];
+  for (const candidate of candidates
+    .filter((item) => valid.has(item.span))
+    .sort((left, right) => spanOrder(left.span, right.span))) {
+    const group = groups.at(-1);
+    const previous = group?.at(-1);
+    const file = fileForDocument(files, candidate.span.documentId);
+    const section = file?.document?.sections.find((item) => item.id === candidate.span.sectionId);
+    const gap = previous
+      ? section?.markdown.slice(previous.span.rendered.end, candidate.span.rendered.start)
+      : undefined;
+    if (
+      group &&
+      previous &&
+      previous.span.documentId === candidate.span.documentId &&
+      previous.span.sectionId === candidate.span.sectionId &&
+      sameRevision(previous.span.revision, candidate.span.revision) &&
+      (candidate.span.rendered.start <= previous.span.rendered.end ||
+        unicodeWhitespaceOnly(gap ?? "x"))
+    ) {
+      group.push(candidate);
+    } else {
+      groups.push([candidate]);
+    }
+  }
+
+  const locatedPoints = groups.flatMap((group) => {
+    const first = group[0];
+    if (!first) return [];
+    const section = fileForDocument(files, first.span.documentId)?.document?.sections.find(
+      (item) => item.id === first.span.sectionId,
+    );
+    return section ? [pointFromCandidates(claimIndex, group, section.markdown)] : [];
+  });
+  const fallbackPoints = references.flatMap((reference) => {
+    if (reference.legacyLocation || reference.spans.length === 0)
+      return [fallbackPoint(claimIndex, reference)];
+    return reference.spans.flatMap((span) =>
+      valid.has(span) ? [] : [fallbackPoint(claimIndex, reference, span)],
+    );
+  });
+  return [...locatedPoints, ...fallbackPoints].sort((left, right) => {
+    const leftSpan = left.spans[0];
+    const rightSpan = right.spans[0];
+    if (!leftSpan) return rightSpan ? 1 : 0;
+    if (!rightSpan) return -1;
+    return spanOrder(leftSpan, rightSpan);
   });
 };
 
@@ -89,25 +232,10 @@ export const locateCitationSpans = (
   const invalid: CitationSpan[] = [];
   const unavailable: CitationSpan[] = [];
   for (const span of citation.spans) {
-    const file = fileForDocument(files, span.documentId);
-    if (!file?.document) {
-      unavailable.push(span);
-      continue;
-    }
-    const section = file.document.sections.find((candidate) => candidate.id === span.sectionId);
-    const range = span.rendered;
-    if (
-      !sameRevision(span.revision, file.document.revision) ||
-      !section ||
-      range.start < 0 ||
-      range.end < range.start ||
-      range.end > section.markdown.length ||
-      section.markdown.slice(range.start, range.end) !== range.text
-    ) {
-      invalid.push(span);
-      continue;
-    }
-    valid.push(span);
+    const location = locateSpan(span, files);
+    if (location.status === "valid") valid.push(span);
+    else if (location.status === "invalid") invalid.push(span);
+    else unavailable.push(span);
   }
   return { valid, invalid, unavailable };
 };
@@ -120,20 +248,17 @@ export const deriveCitationPoints = (
   const referencesById = new Map(
     (message.references ?? []).map((reference) => [reference.id, reference]),
   );
-  const ordinals = new Map<string, number>();
   let nextOrdinal = 1;
-  const content: MessagePart[] = message.content.map((part) => {
+  const content: MessagePart[] = message.content.map((part, claimIndex) => {
     if (part.type !== "claim") return part;
-    const citations = deriveClaimPoints(part.referenceIds, referencesById).map((point) => {
-      let ordinal = ordinals.get(point.key);
-      if (!ordinal) {
-        ordinal = nextOrdinal++;
-        ordinals.set(point.key, ordinal);
-      }
-      const documentId = point.spans[0]?.documentId ?? point.legacyLocation?.documentId;
-      const file = documentId ? fileForDocument(files, documentId) : undefined;
-      return { ...point, ordinal, ...(file ? { fileId: file.id } : {}) };
-    });
+    const citations = deriveClaimPoints(claimIndex, part.referenceIds, referencesById, files).map(
+      (point) => {
+        const ordinal = nextOrdinal++;
+        const documentId = point.spans[0]?.documentId ?? point.legacyLocation?.documentId;
+        const file = documentId ? fileForDocument(files, documentId) : undefined;
+        return { ...point, ordinal, ...(file ? { fileId: file.id } : {}) };
+      },
+    );
     return { ...part, citations };
   });
   return { ...message, content };

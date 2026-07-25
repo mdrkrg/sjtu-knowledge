@@ -213,6 +213,27 @@ export function createWorkspaceController(
           : session,
       ),
     );
+    const active = state.activeReference;
+    if (active?.workspaceId !== workspaceId || active.sessionId !== sessionId) return;
+    const refreshed = state.workspaces[wi]?.sessions
+      .find((session) => session.id === sessionId)
+      ?.messages.find((message) => message.id === active.messageId)
+      ?.content.flatMap((part) => (part.type === "claim" ? part.citations : []))
+      .find((point) => {
+        if (point.key === active.citation.key) return true;
+        if (!active.citation.referenceIds.every((id) => point.referenceIds.includes(id)))
+          return false;
+        const activeSpan = active.citation.spans[active.spanIndex] ?? active.citation.spans[0];
+        if (!activeSpan) return true;
+        return point.spans.some(
+          (span) =>
+            span.documentId === activeSpan.documentId &&
+            span.sectionId === activeSpan.sectionId &&
+            span.rendered.start <= activeSpan.rendered.start &&
+            span.rendered.end >= activeSpan.rendered.end,
+        );
+      });
+    if (refreshed) setState("activeReference", { ...active, citation: refreshed, spanIndex: 0 });
   };
   const hydrateCitationPoints = async (
     workspaceId: string,
@@ -758,6 +779,19 @@ export function createWorkspaceController(
                   : item,
               ),
             );
+            for (const session of state.workspaces[index(workspace.id)]?.sessions ?? []) {
+              const requiresRegrouping = session.messages.some((message) =>
+                message.references?.some(
+                  (reference) =>
+                    reference.version === 2 &&
+                    reference.spans.some(
+                      (span) =>
+                        span.documentId === file.backendDocumentId || span.documentId === file.id,
+                    ),
+                ),
+              );
+              if (requiresRegrouping) applyCitationPoints(workspace.id, session.id);
+            }
             return true;
           },
           () => {

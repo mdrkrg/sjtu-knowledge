@@ -48,6 +48,18 @@ describe("MarkdownView evidence positioning", () => {
     expect(result.container.textContent).not.toMatch(/[\uE000\uE001]/u);
   });
 
+  it("renders a merged contiguous range as one highlight", async () => {
+    const markdown = "First **evidence**. Second [evidence](https://example.test).";
+    const result = renderEvidence(markdown, 0, markdown);
+
+    await waitFor(() => expect(result.statuses.at(-1)).toBe("highlighted"));
+
+    const highlights = result.container.querySelectorAll("mark.workspace-evidence-highlight");
+    expect(highlights).toHaveLength(1);
+    expect(highlights[0]?.textContent).toBe("First evidence. Second evidence.");
+    expect(result.evidenceRef).toHaveBeenLastCalledWith("message:reference", highlights[0]);
+  });
+
   it.each([
     {
       name: "table header",

@@ -614,7 +614,11 @@ describe("workspace controller", () => {
             referenceIds: ["reference-one"],
             citations: [
               {
-                key: JSON.stringify(["reference-one"]),
+                key: JSON.stringify([
+                  0,
+                  ["reference-one"],
+                  ["doc-A", "section", JSON.stringify(["markdown", null, 2]), 0, 5],
+                ]),
                 ordinal: 1,
                 referenceIds: ["reference-one"],
                 snapshot: { text: "First", raw: "First" },
@@ -644,7 +648,11 @@ describe("workspace controller", () => {
             referenceIds: ["reference-two"],
             citations: [
               {
-                key: JSON.stringify(["reference-two"]),
+                key: JSON.stringify([
+                  1,
+                  ["reference-two"],
+                  ["doc-A", "section", JSON.stringify(["markdown", null, 2]), 6, 12],
+                ]),
                 ordinal: 2,
                 referenceIds: ["reference-two"],
                 snapshot: { text: "Second", raw: "Second" },

@@ -62,43 +62,150 @@ const message = (spans: CitationSpan[]): ChatMessage => ({
   content: [{ type: "claim", text: "Claim.", referenceIds: ["reference"], citations: [] }],
 });
 
+const reference = (id: string, spans: CitationSpan[], text = id) => ({
+  id,
+  version: 2 as const,
+  snapshot: { text, raw: text },
+  kind: "sentence" as const,
+  spans,
+});
+
+const claimMessage = (
+  references: NonNullable<ChatMessage["references"]>,
+  referenceIds = references.map((item) => item.id),
+): ChatMessage => ({
+  id: "message",
+  role: "assistant",
+  deliveryState: "complete",
+  references,
+  content: [{ type: "claim", text: "Claim.", referenceIds, citations: [] }],
+});
+
+const points = (value: ChatMessage) => {
+  const part = value.content[0];
+  return part?.type === "claim" ? part.citations : [];
+};
+
 describe("versioned citation points", () => {
-  it("keeps one citation point with deterministic multi-span navigation", () => {
+  it("merges adjacent ranges from multiple references into one citation point", () => {
+    const markdown = "First second third";
+    const value = deriveCitationPoints(
+      claimMessage([
+        reference("first", [span("document", 0, "First ")]),
+        reference("second", [span("document", 6, "second ")]),
+        reference("third", [span("document", 13, "third")]),
+      ]),
+      [file("document", markdown)],
+    );
+
+    expect(points(value)).toMatchObject([
+      {
+        ordinal: 1,
+        referenceIds: ["first", "second", "third"],
+        snapshot: { text: markdown },
+        spans: [{ rendered: { start: 0, end: markdown.length, text: markdown } }],
+        fileId: "document",
+        sectionId: "section",
+        evidence: { start: 0, end: markdown.length, text: markdown },
+      },
+    ]);
+  });
+
+  it("merges overlaps and Unicode-whitespace gaps but not semantic gaps", () => {
+    const markdown = "Alpha beta\u3000\n gamma. STOP Delta";
+    const value = deriveCitationPoints(
+      claimMessage([
+        reference("overlap", [span("document", 0, "Alpha beta")]),
+        reference("whitespace", [span("document", 6, "beta\u3000\n gamma.")]),
+        reference("separate", [span("document", 24, "Delta")]),
+      ]),
+      [file("document", markdown)],
+    );
+
+    expect(points(value).map((point) => point.spans[0]?.rendered)).toEqual([
+      { start: 0, end: 19, text: "Alpha beta\u3000\n gamma." },
+      { start: 24, end: 29, text: "Delta" },
+    ]);
+    expect(points(value).map((point) => point.ordinal)).toEqual([1, 2]);
+  });
+
+  it("does not merge snapshot-only references with located ranges", () => {
+    const value = deriveCitationPoints(
+      claimMessage([
+        reference("located", [span("document", 0, "Located")]),
+        reference("snapshot", [], "Snapshot only"),
+      ]),
+      [file("document", "Located")],
+    );
+
+    expect(points(value)).toMatchObject([
+      { ordinal: 1, referenceIds: ["located"], spans: [{ rendered: { text: "Located" } }] },
+      {
+        ordinal: 2,
+        referenceIds: ["snapshot"],
+        spans: [],
+        snapshot: { text: "Snapshot only" },
+      },
+    ]);
+  });
+
+  it("renumbers final points after regrouping each claim", () => {
+    const firstClaim = claimMessage([
+      reference("first", [span("document", 0, "First ")]),
+      reference("second", [span("document", 6, "second")]),
+    ]);
+    const value = deriveCitationPoints(
+      {
+        ...firstClaim,
+        references: [
+          ...firstClaim.references!,
+          reference("third", [span("document", 13, "Third")]),
+        ],
+        content: [
+          firstClaim.content[0]!,
+          { type: "claim", text: "Next.", referenceIds: ["third"], citations: [] },
+        ],
+      },
+      [file("document", "First second Third")],
+    );
+
+    expect(
+      value.content.flatMap((part) =>
+        part.type === "claim" ? part.citations.map((point) => point.ordinal) : [],
+      ),
+    ).toEqual([1, 2]);
+  });
+  it("splits one reference across incompatible documents into independent points", () => {
     const value = deriveCitationPoints(message([span("b", 0, "Beta"), span("a", 6, "Alpha")]), [
       file("a", "Start Alpha"),
       file("b", "Beta end"),
     ]);
-    const part = value.content[0];
-    const point = part?.type === "claim" ? part.citations[0] : undefined;
+    const derived = points(value);
 
-    expect(point).toMatchObject({
-      referenceIds: ["reference"],
-      snapshot: { text: "complete snapshot", raw: "complete raw snapshot" },
-      fileId: "a",
-    });
-    expect(point?.spans.map((item) => item.documentId)).toEqual(["a", "b"]);
-    expect(
-      locateCitationSpans(point!, [file("a", "Start Alpha"), file("b", "Beta end")]),
-    ).toMatchObject({
-      valid: [{ documentId: "a" }, { documentId: "b" }],
-      invalid: [],
-    });
+    expect(derived).toHaveLength(2);
+    expect(derived.map((point) => point.spans[0]?.documentId)).toEqual(["a", "b"]);
+    expect(new Set(derived.map((point) => point.key)).size).toBe(2);
+    expect(derived.map((point) => point.referenceIds)).toEqual([["reference"], ["reference"]]);
   });
 
-  it("never guesses after a revision change and permits partial validity", () => {
+  it("keeps valid and stale spans in independent points", () => {
     const value = deriveCitationPoints(message([span("a", 0, "Valid"), span("b", 0, "Stale")]), [
       file("a", "Valid text"),
       file("b", "Stale text", { ...revision, markdownSha256: "markdown-v2" }),
     ]);
-    const part = value.content[0];
-    const point = part?.type === "claim" ? part.citations[0] : undefined;
-    const locations = locateCitationSpans(point!, [
-      file("a", "Valid text"),
-      file("b", "Stale text", { ...revision, markdownSha256: "markdown-v2" }),
-    ]);
+    const derived = points(value);
 
-    expect(locations.valid.map((item) => item.documentId)).toEqual(["a"]);
-    expect(locations.invalid.map((item) => item.documentId)).toEqual(["b"]);
+    expect(derived).toHaveLength(2);
+    expect(locateCitationSpans(derived[0]!, [file("a", "Valid text")])).toMatchObject({
+      valid: [{ documentId: "a" }],
+      invalid: [],
+    });
+    expect(
+      locateCitationSpans(derived[1]!, [
+        file("b", "Stale text", { ...revision, markdownSha256: "markdown-v2" }),
+      ]),
+    ).toMatchObject({ valid: [], invalid: [{ documentId: "b" }] });
+    expect(derived[1]?.snapshot.text).toBe("complete snapshot");
   });
 
   it("retains a snapshot-only citation without a FileAsset", () => {
