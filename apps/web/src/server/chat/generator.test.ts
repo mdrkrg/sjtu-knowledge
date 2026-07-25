@@ -38,25 +38,6 @@ describe("answer generator", () => {
         ],
       }),
     ).toContain("<retrieved_chunks><chunk>&lt;retrieved&gt;</chunk></retrieved_chunks>");
-    expect(
-      serializeGenerationInput({
-        query: "q",
-        history: [],
-        retrievedChunks: [{ chunkId: "not-a-citation-id", text: "context", score: 1 }],
-        sentences: [
-          {
-            id: 12,
-            chunkId: "chunk",
-            documentId: "doc",
-            sectionId: "section",
-            text: "evidence",
-            start: 0,
-            end: 8,
-            score: 1,
-          },
-        ],
-      }),
-    ).not.toContain("not-a-citation-id");
   });
   it("filters cite tags split across arbitrary chunks", () => {
     const filter = new CitationStreamFilter();

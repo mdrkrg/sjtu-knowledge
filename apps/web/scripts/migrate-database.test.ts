@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -87,7 +87,7 @@ describe("database migration runner", () => {
   });
   it("adds the OAuth transaction schema to an existing session database idempotently", () => {
     databasePath = `/tmp/sjtu-migrate-${crypto.randomUUID()}.db`;
-    copyFileSync("data/sjtu-knowledge.db", databasePath);
+    migrate();
     const sqlite = new Database(databasePath);
     sqlite.exec(
       "CREATE TABLE IF NOT EXISTS app_migrations (name text PRIMARY KEY NOT NULL, applied_at text NOT NULL); DROP TABLE IF EXISTS app_oauth_transactions; DELETE FROM app_migrations WHERE name = 'oauth-login-v1'",

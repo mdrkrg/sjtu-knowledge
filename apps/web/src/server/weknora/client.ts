@@ -114,6 +114,7 @@ export function toKnowledgeBaseDetail(base: KnowledgeBase): KnowledgeBaseDetail 
     ...(base.type === undefined ? {} : { type: base.type }),
     ...(base.description === undefined ? {} : { description: base.description }),
     ...(base.tenant_id === undefined ? {} : { tenant_id: base.tenant_id }),
+    ...(base.summary_model_id === undefined ? {} : { summary_model_id: base.summary_model_id }),
     ...(base.is_pinned === undefined ? {} : { is_pinned: base.is_pinned }),
     ...(base.pinned_at === undefined ? {} : { pinned_at: base.pinned_at }),
     ...(base.knowledge_count === undefined ? {} : { knowledge_count: base.knowledge_count }),

@@ -13,6 +13,7 @@ import {
 import {
   type EvidenceSentence,
   InvalidKnowledgeScopeError,
+  RetrievalConfigurationError,
   retrieve,
   withoutRetrieval,
 } from "./retrieval";
@@ -341,7 +342,9 @@ export class ChatService {
             ? "empty_answer"
             : error instanceof AnswerGenerationTimeoutError
               ? "generation_timeout"
-              : error instanceof AnswerConfigurationError || isWeKnoraConfigurationError(error)
+              : error instanceof AnswerConfigurationError ||
+                  error instanceof RetrievalConfigurationError ||
+                  isWeKnoraConfigurationError(error)
                 ? "configuration_error"
                 : "provider_error";
       const retryable = code !== "configuration_error";

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/shared/contracts";
 import { AnswerGenerationTimeoutError } from "./generator";
+import { RetrievalConfigurationError } from "./retrieval";
 import { ChatService, type ChatTurnStateError } from "./service";
 
 const sessionId = "10000000-0000-4000-8000-000000000001";
@@ -29,7 +30,7 @@ const assistantMessage: ChatMessage = {
 
 const service = () => ({
   workspaceId: 10001,
-  listKnowledgeFiles: vi.fn().mockResolvedValue([]),
+  listKnowledgeCatalog: vi.fn().mockResolvedValue({ knowledgeBases: [], files: [] }),
   client: { search: { retrieve: vi.fn() } },
 });
 
@@ -133,7 +134,7 @@ describe("ChatService durable turns", () => {
         },
       },
     ]);
-    expect(upstream.listKnowledgeFiles).not.toHaveBeenCalled();
+    expect(upstream.listKnowledgeCatalog).not.toHaveBeenCalled();
     expect(generator.stream).not.toHaveBeenCalled();
     expect(sessionStore.markTurnStreaming).not.toHaveBeenCalled();
     expect(sessionStore.completeTurn).not.toHaveBeenCalled();
@@ -177,6 +178,44 @@ describe("ChatService durable turns", () => {
     });
     expect(sessionStore.terminateTurn).toHaveBeenCalledWith(turnId, "failed", "provider_error");
     expect(sessionStore.completeTurn).not.toHaveBeenCalled();
+  });
+
+  it("persists retrieval model configuration failures as non-retryable terminals", async () => {
+    const sessionStore = sessions();
+    const upstream = service();
+    upstream.listKnowledgeCatalog.mockResolvedValue({
+      knowledgeBases: [{ id: "kb-1", name: "Base" }],
+      files: [
+        {
+          id: "knowledge-1",
+          knowledgeBaseId: "kb-1",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+        },
+      ],
+    });
+    const generator = { stream: vi.fn() };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, upstream as never, generator as never),
+    );
+
+    expect(events.at(-1)).toEqual({
+      name: "error",
+      data: {
+        turn_id: turnId,
+        code: "configuration_error",
+        message: new RetrievalConfigurationError().message,
+        retryable: false,
+      },
+    });
+    expect(sessionStore.terminateTurn).toHaveBeenCalledWith(
+      turnId,
+      "failed",
+      "configuration_error",
+    );
+    expect(sessionStore.completeTurn).not.toHaveBeenCalled();
+    expect(generator.stream).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -246,6 +285,6 @@ describe("ChatService durable turns", () => {
       ),
     ).toEqual([]);
     expect(sessionStore.terminateTurn).toHaveBeenCalledWith(turnId, "cancelled");
-    expect(upstream.listKnowledgeFiles).not.toHaveBeenCalled();
+    expect(upstream.listKnowledgeCatalog).not.toHaveBeenCalled();
   });
 });

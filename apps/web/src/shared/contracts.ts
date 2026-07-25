@@ -65,6 +65,7 @@ export interface KnowledgeBaseSummary {
   type?: KnowledgeBaseType;
   description?: string;
   tenant_id?: number;
+  summary_model_id?: string;
   is_pinned?: boolean;
   pinned_at?: string | null;
   knowledge_count?: number;

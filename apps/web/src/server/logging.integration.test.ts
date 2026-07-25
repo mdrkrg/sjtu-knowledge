@@ -1,4 +1,4 @@
-import type { SearchResult } from "@sjtu-knowledge/weknora-sdk";
+import type { KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { retrieve } from "./chat/retrieval";
 import { ChatService, type CitationParseDiagnostics } from "./chat/service";
@@ -17,8 +17,8 @@ describe("retrieval and citation observability", () => {
     setLogSinkForTests((record) => records.push(record as Record<string, unknown>));
     const searchMock = vi.fn();
     const context = await retrieve("private question", {
-      listKnowledgeFiles: vi.fn().mockResolvedValue([]),
-      client: { search: { knowledge: searchMock } },
+      listKnowledgeCatalog: vi.fn().mockResolvedValue({ knowledgeBases: [], files: [] }),
+      client: { search: { retrieve: searchMock } },
     } as never);
 
     expect(context).toEqual({ sentences: [], retrievedChunks: [] });
@@ -56,19 +56,28 @@ describe("retrieval and citation observability", () => {
         end_at: 0,
         score: 0.5,
       },
-    ] as SearchResult[];
+    ] as KnowledgeRetrieveResult[];
     await retrieve("question", {
       workspaceId: 1,
-      listKnowledgeFiles: vi.fn().mockResolvedValue([
-        {
-          id: "knowledge-1",
-          knowledgeBaseId: "kb-1",
-          parseStatus: "completed",
-          enableStatus: "enabled",
-        },
-      ]),
+      listKnowledgeCatalog: vi.fn().mockResolvedValue({
+        knowledgeBases: [{ id: "kb-1", name: "Base", summary_model_id: "model-1" }],
+        files: [
+          {
+            id: "knowledge-1",
+            knowledgeBaseId: "kb-1",
+            parseStatus: "completed",
+            enableStatus: "enabled",
+          },
+        ],
+      }),
       client: {
-        search: { knowledge: vi.fn().mockResolvedValue(results) },
+        search: {
+          retrieve: vi.fn().mockResolvedValue({
+            rewrite_query: "question",
+            intent: "kb_search",
+            results,
+          }),
+        },
         knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
         knowledge: {
           get: vi.fn().mockResolvedValue({
@@ -134,7 +143,7 @@ describe("retrieval and citation observability", () => {
         end_at: imageEnd,
         score: 0.9,
       },
-    ] as SearchResult[];
+    ] as KnowledgeRetrieveResult[];
     const getArtifact = vi.fn((_: string, type: string) =>
       Promise.resolve({
         knowledge_id: "knowledge-1",
@@ -154,16 +163,25 @@ describe("retrieval and citation observability", () => {
 
     const context = await retrieve("question", {
       workspaceId: 1,
-      listKnowledgeFiles: vi.fn().mockResolvedValue([
-        {
-          id: "knowledge-1",
-          knowledgeBaseId: "kb-1",
-          parseStatus: "completed",
-          enableStatus: "enabled",
-        },
-      ]),
+      listKnowledgeCatalog: vi.fn().mockResolvedValue({
+        knowledgeBases: [{ id: "kb-1", name: "Base", summary_model_id: "model-1" }],
+        files: [
+          {
+            id: "knowledge-1",
+            knowledgeBaseId: "kb-1",
+            parseStatus: "completed",
+            enableStatus: "enabled",
+          },
+        ],
+      }),
       client: {
-        search: { knowledge: vi.fn().mockResolvedValue(results) },
+        search: {
+          retrieve: vi.fn().mockResolvedValue({
+            rewrite_query: "question",
+            intent: "kb_search",
+            results,
+          }),
+        },
         knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
         knowledge: {
           get: vi.fn().mockResolvedValue({
@@ -212,6 +230,36 @@ describe("retrieval and citation observability", () => {
     expect(JSON.stringify(terminal)).not.toContain("private.png");
     expect(JSON.stringify(terminal)).not.toContain("secret-tenant");
     expect(JSON.stringify(terminal)).not.toContain("/api/documents/");
+  });
+
+  it("logs enhanced retrieval failures without query or result content", async () => {
+    setLogSinkForTests((record) => records.push(record as Record<string, unknown>));
+    const retrieveMock = vi.fn().mockRejectedValue(new Error("upstream unavailable"));
+
+    await expect(
+      retrieve("private failed question", {
+        listKnowledgeCatalog: vi.fn().mockResolvedValue({
+          knowledgeBases: [{ id: "kb-1", name: "Base", summary_model_id: "model-1" }],
+          files: [
+            {
+              id: "knowledge-1",
+              knowledgeBaseId: "kb-1",
+              parseStatus: "completed",
+              enableStatus: "enabled",
+            },
+          ],
+        }),
+        client: { search: { retrieve: retrieveMock } },
+      } as never),
+    ).rejects.toThrow("upstream unavailable");
+
+    const terminal = records.find((record) => record.event === "retrieval.failed");
+    expect(terminal).toMatchObject({
+      attempt_count: 1,
+      upstream: expect.objectContaining({ operation: "search.retrieve", attempt: 1 }),
+    });
+    expect(JSON.stringify(terminal)).not.toContain("private failed question");
+    expect(JSON.stringify(terminal)).not.toContain("Retrieved summary");
   });
 
   it("classifies citation tags while preserving the parse result contract", () => {
