@@ -1,10 +1,12 @@
-import type { DocumentResponse, DocumentSection } from "@/shared/contracts";
+import { createHash } from "node:crypto";
+import type { ArtifactRevision, DocumentResponse, DocumentSection } from "@/shared/contracts";
 import type { WeKnoraService } from "../weknora/client";
 
 const headingPattern = /^(#{1,6})\s+(.+?)\s*$/gm;
 const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
 const exactImagePattern = new RegExp(`^(?:${imagePattern.source})$`);
 const storageSchemePattern = /^(?:local|minio|s3|tos|oss|ks3|obs|cos):\/\//;
+export const MAPPING_SCHEMA_VERSION = 2;
 const relativeExportsPathPattern = /^[^/:?#\\]+\/exports\/[^/:?#\\]+$/;
 interface ImageManifestEntry {
   serving_url: unknown;
@@ -91,12 +93,12 @@ interface RewriteEdit {
   sourceEnd: number;
   replacement: string;
 }
-interface MappedSourceRange {
+export interface MappedSourceRange {
   start: number;
   end: number;
   text: string;
 }
-interface SectionMapping {
+export interface SectionMapping {
   sectionId: string;
   sourceStart: number;
   sourceEnd: number;
@@ -204,6 +206,7 @@ export interface DocumentArtifact {
   document: DocumentResponse;
   markdown: string;
   sectionMappings: readonly SectionMapping[];
+  revision: ArtifactRevision;
 }
 export async function requireWorkspaceDocument(documentId: string, service: WeKnoraService) {
   const knowledge = await service.client.knowledge.get(documentId);
@@ -240,12 +243,22 @@ export async function getDocumentArtifact(
       ? resolveArtifactImages(artifact.content, imageManifest.content)
       : new Map<string, string>();
   const sections = sectionsFromArtifact(documentId, service.workspaceId, artifact.content, images);
+  const revision: ArtifactRevision = {
+    markdownSha256: artifact.sha256 || createHash("sha256").update(artifact.content).digest("hex"),
+    imageManifestSha256:
+      imageManifest?.knowledge_id === documentId
+        ? imageManifest.sha256 || createHash("sha256").update(imageManifest.content).digest("hex")
+        : null,
+    mappingSchemaVersion: MAPPING_SCHEMA_VERSION,
+  };
   return {
     markdown: artifact.content,
     sectionMappings: sections.mappings,
+    revision,
     document: {
       id: knowledge.id,
       name: knowledge.title || knowledge.file_name || knowledge.id,
+      revision,
       sections: sections.sections,
     },
   };

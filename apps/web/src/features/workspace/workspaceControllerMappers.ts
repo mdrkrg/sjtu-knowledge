@@ -1,4 +1,4 @@
-import type { WorkspaceRecord } from "@/shared/contracts";
+import type { SourceReference, WorkspaceRecord } from "@/shared/contracts";
 import type { ChatResponse, SessionDetail, SessionSummary } from "./api";
 import type { ChatMessage, FileAsset, Session, Workspace, WorkspaceState } from "./model";
 
@@ -36,8 +36,32 @@ export const initialWorkspaceState = (): WorkspaceState => ({
   activeReference: null,
 });
 
+const normalizeReference = (
+  reference: SourceReference,
+): NonNullable<ChatMessage["references"]>[number] =>
+  "version" in reference
+    ? {
+        id: reference.id,
+        version: 2,
+        snapshot: reference.snapshot,
+        kind: reference.kind,
+        spans: reference.spans,
+      }
+    : {
+        id: reference.id,
+        version: "legacy",
+        snapshot: { text: reference.evidence.text, raw: reference.evidence.text },
+        kind: "legacy",
+        spans: [],
+        legacyLocation: {
+          documentId: reference.document_id,
+          sectionId: reference.section_id,
+          rendered: reference.evidence,
+        },
+      };
+
 export const mapSessionMessage = (
-  files: readonly FileAsset[],
+  _files: readonly FileAsset[],
   message: SessionDetail["messages"]["items"][number] | ChatResponse,
 ): ChatMessage => ({
   id: message.id,
@@ -53,19 +77,9 @@ export const mapSessionMessage = (
           citations: [],
         },
   ),
-  references: message.references
-    .map((reference) => {
-      const fileId = files.find((file) => file.backendDocumentId === reference.document_id)?.id;
-      return fileId
-        ? {
-            id: reference.id,
-            fileId,
-            sectionId: reference.section_id,
-            evidence: reference.evidence,
-          }
-        : undefined;
-    })
-    .filter((reference): reference is NonNullable<typeof reference> => Boolean(reference)),
+  references: message.references.map(normalizeReference),
+  citationStatus: message.citation_status ?? "legacy",
+  ...(message.citation_diagnostics ? { citationDiagnostics: message.citation_diagnostics } : {}),
 });
 
 export const mapSessionSummary = (summary: SessionSummary): Session => ({

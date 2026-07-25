@@ -820,7 +820,7 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(scrollIntoView.mock.calls.length).toBeGreaterThan(scrollCount));
   });
 
-  it("renders one merged citation button and highlights the complete source range", async () => {
+  it("renders one citation point per unit and highlights each legacy source range", async () => {
     const markdown = "First **evidence**.\n\nSecond [evidence](https://example.test).";
     const first = "First **evidence**.";
     const second = "Second [evidence](https://example.test).";
@@ -910,19 +910,26 @@ describe("WorkspacePage", () => {
     ));
 
     fireEvent.click(await screen.findByRole("tab", { name: "会话" }));
-    const button = await screen.findByRole("button", {
-      name: "查看引用 1：Merged claim.，2句证据",
+    const firstButton = await screen.findByRole("button", {
+      name: "查看引用 1：Merged claim.",
     });
-    expect(screen.getAllByText("1")).toContain(button);
+    const secondButton = screen.getByRole("button", {
+      name: "查看引用 2：Merged claim.",
+    });
     expect(screen.queryByText("9")).toBeNull();
-    button.focus();
-    fireEvent.keyDown(button, { key: "Enter" });
-    button.click();
-
+    firstButton.click();
     await waitFor(() => {
-      expect(button.getAttribute("aria-pressed")).toBe("true");
-      const mark = document.querySelector("mark.workspace-evidence-highlight");
-      expect(mark?.textContent).toBe("First evidence.\nSecond evidence.");
+      expect(firstButton.getAttribute("aria-pressed")).toBe("true");
+      expect(document.querySelector("mark.workspace-evidence-highlight")?.textContent).toBe(
+        "Second evidence.",
+      );
+    });
+    secondButton.click();
+    await waitFor(() => {
+      expect(secondButton.getAttribute("aria-pressed")).toBe("true");
+      expect(document.querySelector("mark.workspace-evidence-highlight")?.textContent).toBe(
+        "First evidence.",
+      );
     });
   });
 

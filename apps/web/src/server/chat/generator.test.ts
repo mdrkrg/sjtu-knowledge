@@ -2,10 +2,28 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AnswerConfigurationError,
   AnswerGenerationTimeoutError,
+  CITATION_SYSTEM_PROMPT,
   CitationStreamFilter,
   getAnswerGenerator,
   serializeGenerationInput,
 } from "./generator";
+
+const retrieval = {
+  units: [
+    {
+      modelId: 12,
+      fingerprint: "fingerprint-12",
+      kind: "sentence" as const,
+      text: "<evidence>",
+      rawSnapshot: "<evidence>",
+      memberships: [{ resultId: "result<&\"'", rank: 1, score: 1 }],
+      spans: [],
+    },
+  ],
+  results: [{ resultId: "result<&\"'", rank: 1, score: 1, unitIds: [12] }],
+};
+
+const emptyRetrieval = { units: [], results: [] };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -18,33 +36,29 @@ afterEach(() => {
 });
 
 describe("answer generator", () => {
-  it("escapes dynamic generation input", () => {
-    expect(
-      serializeGenerationInput({
-        query: "<x>&\"'",
-        history: [{ role: "user", content: "<history>" }],
-        retrievedChunks: [{ chunkId: "chunk<&\"'", text: "<retrieved>", score: 1 }],
-        sentences: [
-          {
-            id: 12,
-            chunkId: "chunk",
-            documentId: "doc",
-            sectionId: "section",
-            text: "<evidence>",
-            start: 0,
-            end: 10,
-            score: 1,
-          },
-        ],
-      }),
-    ).toContain("<retrieved_chunks><chunk>&lt;retrieved&gt;</chunk></retrieved_chunks>");
+  it("escapes dynamic generation input and serializes one unit registry", () => {
+    const serialized = serializeGenerationInput({
+      query: "<x>&\"'",
+      history: [{ role: "user", content: "<history>" }],
+      retrieval,
+    });
+
+    expect(serialized).toBe(
+      '<query>&lt;x&gt;&amp;&quot;&apos;</query>\n<history><message role="user">&lt;history&gt;</message></history>\n<retrieval><units><unit id="12" kind="sentence">&lt;evidence&gt;</unit></units><results><result id="result&lt;&amp;&quot;&apos;" rank="1" score="1"><unit-ref id="12"/></result></results></retrieval>',
+    );
   });
-  it("filters cite tags split across arbitrary chunks", () => {
+
+  it("uses the canonical multi-id citation prompt and filters split tags", () => {
+    expect(CITATION_SYSTEM_PROMPT).toContain('<cite ids="1,2"/>');
+    expect(CITATION_SYSTEM_PROMPT).toContain("unique positive unit IDs in first-use order");
+
     const filter = new CitationStreamFilter();
     expect(filter.push("Claim <ci")).toBe("Claim ");
-    expect(filter.push('te id="12"/> tail')).toBe(" tail");
+    expect(filter.push('te ids="12"/> tail')).toBe(" tail");
     expect(filter.finish()).toBe("");
+    expect(filter.output()).toBe('Claim <cite ids="12"/> tail');
   });
+
   it("streams chat completion deltas and requires done marker", async () => {
     process.env.OPENAI_API_KEY = "secret";
     process.env.OPENAI_MODEL = "model";
@@ -59,8 +73,7 @@ describe("answer generator", () => {
     for await (const value of getAnswerGenerator().stream({
       query: "q",
       history: [],
-      retrievedChunks: [],
-      sentences: [],
+      retrieval: emptyRetrieval,
     }))
       values.push(value);
     expect(values).toEqual(["hello"]);
@@ -69,6 +82,7 @@ describe("answer generator", () => {
       expect.objectContaining({ method: "POST" }),
     );
   });
+
   it("classifies missing credentials without exposing values", () => {
     expect(() => getAnswerGenerator()).toThrow(AnswerConfigurationError);
     expect(() => getAnswerGenerator()).toThrow(
@@ -101,7 +115,7 @@ describe("answer generator", () => {
       vi.fn(() => new Promise<Response>(() => undefined)),
     );
     const pending = getAnswerGenerator()
-      .stream({ query: "q", history: [], retrievedChunks: [], sentences: [] })
+      .stream({ query: "q", history: [], retrieval: emptyRetrieval })
       [Symbol.asyncIterator]()
       .next();
     void pending.catch(() => undefined);
@@ -126,7 +140,7 @@ describe("answer generator", () => {
     });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status: 200 })));
     const iterator = getAnswerGenerator()
-      .stream({ query: "q", history: [], retrievedChunks: [], sentences: [] })
+      .stream({ query: "q", history: [], retrieval: emptyRetrieval })
       [Symbol.asyncIterator]();
     const pending = iterator.next();
     void pending.catch(() => undefined);
@@ -152,10 +166,7 @@ describe("answer generator", () => {
       vi.fn(() => new Promise<Response>(() => undefined)),
     );
     const pending = getAnswerGenerator()
-      .stream(
-        { query: "q", history: [], retrievedChunks: [], sentences: [] },
-        { signal: controller.signal },
-      )
+      .stream({ query: "q", history: [], retrieval: emptyRetrieval }, { signal: controller.signal })
       [Symbol.asyncIterator]()
       .next();
     void pending.catch(() => undefined);

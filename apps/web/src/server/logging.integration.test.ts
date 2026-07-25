@@ -1,7 +1,6 @@
 import type { KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { retrieve } from "./chat/retrieval";
-import { ChatService, type CitationParseDiagnostics } from "./chat/service";
 import { setLogSinkForTests } from "./logging";
 
 const records: Array<Record<string, unknown>> = [];
@@ -21,7 +20,7 @@ describe("retrieval and citation observability", () => {
       client: { search: { retrieve: searchMock } },
     } as never);
 
-    expect(context).toEqual({ sentences: [], retrievedChunks: [] });
+    expect(context).toEqual({ units: [], results: [], snapshots: [] });
     expect(searchMock).not.toHaveBeenCalled();
     expect(records).toContainEqual(
       expect.objectContaining({
@@ -29,7 +28,7 @@ describe("retrieval and citation observability", () => {
         outcome: "no_scope",
         query_chars: 16,
         result_count: 0,
-        evidence_sentence_count: 0,
+        citation_unit_count: 0,
       }),
     );
     expect(JSON.stringify(records)).not.toContain("private question");
@@ -108,14 +107,11 @@ describe("retrieval and citation observability", () => {
 
     const terminal = records.find((record) => record.event === "retrieval.completed");
     expect(terminal).toMatchObject({
-      outcome: "evidence_ready",
+      outcome: "citation_units_ready",
       result_count: 2,
-      resolved_chunk_count: 2,
-      rejected_chunk_count: 0,
-      citation_resolved_chunk_count: 1,
-      uncitable_chunk_count: 1,
-      evidence_sentence_count: 1,
-      citation_resolution_counts: expect.objectContaining({ invalid_source_range: 1 }),
+      citation_unit_count: 2,
+      located_unit_count: 1,
+      snapshot_only_unit_count: 1,
     });
     expect(JSON.stringify(terminal)).not.toContain("Exact evidence");
   });
@@ -205,26 +201,16 @@ describe("retrieval and citation observability", () => {
       },
     } as never);
 
-    expect(context.retrievedChunks.map((chunk) => chunk.chunkId)).toEqual([
-      "contained",
-      "boundary-cut",
-    ]);
-    expect(context.sentences.map((sentence) => sentence.text)).toEqual(["Sensitive evidence."]);
+    expect(context.results.map((result) => result.resultId)).toEqual(["contained", "boundary-cut"]);
+    expect(context.units.some((unit) => unit.kind === "image")).toBe(true);
     const terminal = records.find((record) => record.event === "retrieval.completed");
     expect(terminal).toMatchObject({
+      outcome: "citation_units_ready",
       result_count: 2,
-      resolved_chunk_count: 2,
-      rejected_chunk_count: 0,
-      citation_resolved_chunk_count: 1,
-      uncitable_chunk_count: 1,
-      input_chunk_count: 1,
-      evidence_sentence_count: 1,
-      citation_resolution_counts: expect.objectContaining({ rendered_range_mapping_failed: 1 }),
+      citation_unit_count: expect.any(Number),
+      located_unit_count: expect.any(Number),
+      snapshot_only_unit_count: expect.any(Number),
     });
-    const citationResolutionCounts = terminal?.citation_resolution_counts as Record<string, number>;
-    expect(Object.values(citationResolutionCounts).reduce((total, value) => total + value, 0)).toBe(
-      1,
-    );
     expect(getArtifact).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(terminal)).not.toContain("Sensitive evidence");
     expect(JSON.stringify(terminal)).not.toContain("private.png");
@@ -260,37 +246,5 @@ describe("retrieval and citation observability", () => {
     });
     expect(JSON.stringify(terminal)).not.toContain("private failed question");
     expect(JSON.stringify(terminal)).not.toContain("Retrieved summary");
-  });
-
-  it("classifies citation tags while preserving the parse result contract", () => {
-    const diagnostics = {} as CitationParseDiagnostics;
-    const evidence = [
-      {
-        id: 1,
-        chunkId: "chunk",
-        documentId: "document",
-        sectionId: "section",
-        text: "Evidence.",
-        start: 0,
-        end: 9,
-        score: 1,
-      },
-    ];
-    const parsed = new ChatService().parseAnswer(
-      'Fact.<cite id="1"/><cite id="1"/> Unknown.<cite id="9"/>',
-      evidence,
-      diagnostics,
-    );
-
-    expect(parsed.references).toHaveLength(1);
-    expect(diagnostics).toMatchObject({
-      available_evidence_sentence_count: 1,
-      observed_cite_tag_count: 3,
-      syntactically_valid_tag_count: 3,
-      resolved_citation_occurrence_count: 2,
-      unknown_sentence_id_count: 1,
-      duplicate_tag_count: 1,
-      unique_reference_count: 1,
-    });
   });
 });

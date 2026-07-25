@@ -1,4 +1,6 @@
+import { ChevronLeft, ChevronRight } from "lucide-solid";
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { locateCitationSpans } from "../citationPoints";
 import type { CitationPoint } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 import { type EvidenceLocationStatus, MarkdownView } from "./MarkdownView";
@@ -17,16 +19,115 @@ export function EvidencePanel(props: EvidencePanelProps) {
       ?.files.find((file) => file.id === props.controller.state.previewFileId),
   );
   const activeCitation = () => props.controller.state.activeReference?.citation;
+  const workspaceFiles = () => props.controller.activeWorkspace()?.files ?? [];
+  const locations = createMemo(() => {
+    const citation = activeCitation();
+    return citation
+      ? locateCitationSpans(citation, workspaceFiles())
+      : { valid: [], invalid: [], unavailable: [] };
+  });
+  const navigableSpanIndexes = createMemo(() => {
+    const citation = activeCitation();
+    if (!citation) return [];
+    const valid = new Set(locations().valid);
+    return citation.spans.flatMap((span, index) => (valid.has(span) ? [index] : []));
+  });
+  const navigationPosition = createMemo(() => {
+    const activeIndex = props.controller.state.activeReference?.spanIndex ?? 0;
+    const index = navigableSpanIndexes().indexOf(activeIndex);
+    return index < 0 ? 0 : index;
+  });
+  const navigate = (offset: number) => {
+    const indexes = navigableSpanIndexes();
+    if (!indexes.length) return;
+    const position = (navigationPosition() + offset + indexes.length) % indexes.length;
+    const index = indexes[position];
+    if (index !== undefined) void props.controller.selectReferenceSpan(index);
+  };
+  const legacyLocationStatus = createMemo(() => {
+    const citation = activeCitation();
+    const location = citation?.legacyLocation;
+    if (!location) return undefined;
+    const file = workspaceFiles().find(
+      (candidate) =>
+        candidate.backendDocumentId === location.documentId || candidate.id === location.documentId,
+    );
+    if (!file?.document) return "unavailable" as const;
+    const section = file.document.sections.find((candidate) => candidate.id === location.sectionId);
+    const range = location.rendered;
+    return section && section.markdown.slice(range.start, range.end) === range.text
+      ? ("valid" as const)
+      : ("invalid" as const);
+  });
   return (
     <section class="min-h-0 flex h-full flex-col">
       <header class="border-b border-slate-200 p-4">
         <p class="workspace-eyebrow">会话证据</p>
         <h2 class="mt-1 text-base font-semibold">原文</h2>
       </header>
+      <Show when={activeCitation()}>
+        {(citation) => (
+          <aside class="border-b border-slate-200 bg-amber-50 p-3">
+            <p class="workspace-eyebrow">Evidence Snapshot</p>
+            <p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">
+              {citation().snapshot.text}
+            </p>
+            <Show when={navigableSpanIndexes().length > 1}>
+              <nav class="mt-3 flex items-center gap-2" aria-label="引用原文范围">
+                <button
+                  type="button"
+                  class="workspace-icon-button"
+                  aria-label="上一个引用范围"
+                  title="上一个引用范围"
+                  onClick={() => navigate(-1)}
+                >
+                  <ChevronLeft size={16} aria-hidden="true" />
+                </button>
+                <span class="text-xs text-slate-600" aria-live="polite">
+                  范围 {navigationPosition() + 1} / {navigableSpanIndexes().length}
+                </span>
+                <button
+                  type="button"
+                  class="workspace-icon-button"
+                  aria-label="下一个引用范围"
+                  title="下一个引用范围"
+                  onClick={() => navigate(1)}
+                >
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
+              </nav>
+            </Show>
+            <Show when={citation().spans.length === 0 && !citation().legacyLocation}>
+              <p class="workspace-evidence-unlocatable">仅有检索快照，无法定位到当前原文。</p>
+            </Show>
+            <Show when={locations().invalid.length > 0 && locations().valid.length === 0}>
+              <p class="workspace-evidence-unlocatable">原文版本已变化，已停止定位。</p>
+            </Show>
+            <Show when={locations().invalid.length > 0 && locations().valid.length > 0}>
+              <p class="workspace-evidence-unlocatable">部分原文定位已失效，其余范围仍可高亮。</p>
+            </Show>
+            <Show when={locations().unavailable.length > 0}>
+              <p class="workspace-evidence-unlocatable">部分引用文档不可用或尚未加载。</p>
+            </Show>
+            <Show when={legacyLocationStatus() === "invalid"}>
+              <p class="workspace-evidence-unlocatable">历史引用版本无法验证。</p>
+            </Show>
+            <Show when={legacyLocationStatus() === "unavailable"}>
+              <p class="workspace-evidence-unlocatable">历史引用原文不可用。</p>
+            </Show>
+          </aside>
+        )}
+      </Show>
       <div class="min-h-0 flex-1 overflow-y-auto p-3">
         <Show
           when={selectedFile()}
-          fallback={<p class="workspace-empty">请选择文件或引用以预览原文。</p>}
+          fallback={
+            activeCitation() ? (
+              <p class="workspace-empty">引用原文不可用；已保留上方 Evidence Snapshot。</p>
+            ) : (
+              <p class="workspace-empty">请选择文件或引用以预览原文。</p>
+            )
+          }
         >
           {(file) => {
             const status = () => props.controller.documentStatus(file().id);
@@ -78,11 +179,29 @@ export function EvidencePanel(props: EvidencePanelProps) {
                           .find(
                             (item) => item.fileId === file().id && item.sectionId === section.id,
                           );
-                      const highlighted = () =>
-                        activeCitation()?.fileId === file().id &&
-                        activeCitation()?.sectionId === section.id;
-                      const activeEvidence = () =>
-                        highlighted() ? activeCitation()?.evidence : undefined;
+                      const sectionRanges = () => {
+                        const citation = activeCitation();
+                        if (!citation) return [];
+                        const valid = locations()
+                          .valid.filter(
+                            (span) =>
+                              (file().backendDocumentId === span.documentId ||
+                                file().id === span.documentId) &&
+                              span.sectionId === section.id,
+                          )
+                          .map((span) => span.rendered);
+                        if (
+                          citation.legacyLocation &&
+                          legacyLocationStatus() === "valid" &&
+                          (file().backendDocumentId === citation.legacyLocation.documentId ||
+                            file().id === citation.legacyLocation.documentId) &&
+                          citation.legacyLocation.sectionId === section.id
+                        )
+                          valid.push(citation.legacyLocation.rendered);
+                        return valid;
+                      };
+                      const highlighted = () => sectionRanges().length > 0;
+                      const activeEvidence = () => sectionRanges();
                       const evidenceKey = () => {
                         const active = props.controller.state.activeReference;
                         return highlighted() && active

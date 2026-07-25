@@ -154,6 +154,11 @@ export function ConversationPanel(props: ConversationPanelProps) {
                             }
                             onClaim={(citation) => props.onClaim(message.id, citation)}
                           />
+                          <Show when={message.citationStatus === "degraded"}>
+                            <p class="mt-2 text-xs text-amber-700" role="status">
+                              部分引用标签无效，已保留可验证的引用。
+                            </p>
+                          </Show>
                         </Show>
                       </div>
                     </article>

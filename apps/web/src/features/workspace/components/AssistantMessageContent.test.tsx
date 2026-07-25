@@ -9,9 +9,17 @@ const citation: CitationPoint = {
   key: '["reference"]',
   ordinal: 1,
   referenceIds: ["reference"],
-  fileId: "document",
-  sectionId: "section",
-  evidence: { start: 0, end: 8, text: "Evidence" },
+  snapshot: { text: "Evidence", raw: "Evidence" },
+  spans: [
+    {
+      documentId: "document",
+      sectionId: "section",
+      chunkId: "chunk",
+      revision: { markdownSha256: "markdown", imageManifestSha256: null, mappingSchemaVersion: 2 },
+      source: { start: 0, end: 8, text: "Evidence" },
+      rendered: { start: 0, end: 8, text: "Evidence" },
+    },
+  ],
 };
 
 const message = (

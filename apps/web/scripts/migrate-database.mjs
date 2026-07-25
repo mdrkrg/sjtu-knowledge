@@ -60,6 +60,21 @@ try {
       for (const statement of migrationSql("0003_auth_maintenance.sql")) sqlite.exec(statement);
     }
 
+    const messageColumns = new Set(
+      sqlite
+        .prepare("PRAGMA table_info(chat_messages)")
+        .all()
+        .map(({ name }) => name),
+    );
+    if (
+      !messageColumns.has("citation_status") ||
+      !messageColumns.has("citation_diagnostics_json") ||
+      !hasTable("chat_retrieval_snapshots")
+    ) {
+      for (const statement of migrationSql("0004_reference_highlight_v2.sql"))
+        sqlite.exec(statement);
+    }
+
     sqlite.exec(
       "CREATE TABLE IF NOT EXISTS app_migrations (name text PRIMARY KEY NOT NULL, applied_at text NOT NULL)",
     );
@@ -72,6 +87,9 @@ try {
     sqlite
       .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
       .run("auth-maintenance-v1", new Date().toISOString());
+    sqlite
+      .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
+      .run("reference-highlight-v2", new Date().toISOString());
   })();
 
   process.stdout.write(`${JSON.stringify({ event: "database.migrations_applied" })}\n`);

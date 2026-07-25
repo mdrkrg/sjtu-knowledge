@@ -36,6 +36,7 @@ describe("database migration runner", () => {
       { name: "app_migrations" },
       { name: "app_oauth_transactions" },
       { name: "chat_messages" },
+      { name: "chat_retrieval_snapshots" },
       { name: "chat_session_bootstraps" },
       { name: "chat_sessions" },
       { name: "chat_turns" },
@@ -45,6 +46,7 @@ describe("database migration runner", () => {
     expect(migrated.prepare("SELECT name FROM app_migrations ORDER BY name").all()).toEqual([
       { name: "auth-maintenance-v1" },
       { name: "oauth-login-v1" },
+      { name: "reference-highlight-v2" },
       { name: "session-management-repair-v1" },
     ]);
     migrated.close();

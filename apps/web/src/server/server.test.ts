@@ -1,10 +1,9 @@
 import { readdirSync, readFileSync, rmSync } from "node:fs";
-import type { KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeBaseSummary } from "@/shared/contracts";
 import { CardService } from "./cards/service";
-import { resolveRetrievedChunks, retrieve, splitEvidenceSentences } from "./chat/retrieval";
+import { retrieve } from "./chat/retrieval";
 import { ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
 import { getDocument } from "./documents/catalog";
@@ -51,11 +50,20 @@ const useDatabase = (): void => {
     CREATE TABLE chat_messages (
       id text primary key, session_id text not null references chat_sessions(id) on delete cascade,
       sequence integer not null, turn_id text, role text not null,
-      parts_json text not null, references_json text not null, created_at text not null
+      parts_json text not null, references_json text not null, citation_status text,
+      citation_diagnostics_json text, created_at text not null
     );
     CREATE UNIQUE INDEX ux_chat_messages_session_sequence
       ON chat_messages(session_id, sequence);
     CREATE INDEX ix_chat_messages_session_sequence ON chat_messages(session_id, sequence);
+    CREATE TABLE chat_retrieval_snapshots (
+      assistant_message_id text not null references chat_messages(id) on delete cascade,
+      rank integer not null, result_id text not null, knowledge_id text not null,
+      score real not null, match_type text not null, sub_chunk_ids_json text not null,
+      content text not null, unit_fingerprints_json text not null
+    );
+    CREATE UNIQUE INDEX ux_chat_retrieval_snapshots_message_rank
+      ON chat_retrieval_snapshots(assistant_message_id, rank);
     CREATE TABLE chat_turns (
       id text primary key, session_id text not null references chat_sessions(id) on delete cascade,
       idempotency_key text not null, status text not null, user_message_id text not null,
@@ -84,22 +92,7 @@ const useDatabase = (): void => {
   `);
 };
 
-type TestChunk = { content?: string; start_at: number; end_at: number };
-const retrieveResult = (
-  markdown: string,
-  id: string,
-  chunk: TestChunk,
-  score = 1,
-): KnowledgeRetrieveResult =>
-  ({
-    id,
-    knowledge_id: "knowledge-1",
-    content: chunk.content ?? markdown.slice(chunk.start_at, chunk.end_at),
-    start_at: chunk.start_at,
-    end_at: chunk.end_at,
-    score,
-  }) as KnowledgeRetrieveResult;
-const retrieveEnvelope = (results: KnowledgeRetrieveResult[] = []) => ({
+const retrieveEnvelope = (results: unknown[] = []) => ({
   rewrite_query: "question",
   intent: "kb_search" as const,
   results,
@@ -117,53 +110,6 @@ const readyCatalog = (
     enableStatus: "enabled" as const,
   })),
 });
-const artifactService = (
-  markdown: string,
-  manifest: Record<string, unknown>,
-  chunks: Readonly<Record<string, TestChunk>>,
-) => {
-  const getArtifact = vi.fn((_: string, type: string) =>
-    Promise.resolve({
-      knowledge_id: "knowledge-1",
-      content: type === "markdown" ? markdown : JSON.stringify(manifest),
-    }),
-  );
-  const getChunk = vi.fn((id: string) => {
-    const chunk = chunks[id];
-    if (!chunk) return Promise.reject(new Error("missing test chunk"));
-    return Promise.resolve({
-      id,
-      knowledge_id: "knowledge-1",
-      ...chunk,
-      content: chunk.content ?? markdown.slice(chunk.start_at, chunk.end_at),
-    });
-  });
-  const downloadFile = vi.fn();
-  return {
-    getArtifact,
-    getChunk,
-    downloadFile,
-    service: {
-      workspaceId: 1,
-      client: {
-        knowledgeBases: {
-          list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]),
-          downloadFile,
-        },
-        knowledge: {
-          get: vi.fn().mockResolvedValue({
-            id: "knowledge-1",
-            title: "Document",
-            tenant_id: 1,
-            knowledge_base_id: "kb-1",
-          }),
-          getArtifact,
-          getChunk,
-        },
-      },
-    },
-  };
-};
 
 describe("server domain", () => {
   it("requires a configured Weknora base URL for request-scoped sessions", () => {
@@ -436,6 +382,7 @@ describe("server domain", () => {
     await expect(getDocument("knowledge-1", service as never)).resolves.toEqual({
       id: "knowledge-1",
       name: "Document",
+      revision: expect.objectContaining({ mappingSchemaVersion: 2 }),
       sections: [
         {
           id: "knowledge-1-0",
@@ -568,143 +515,6 @@ describe("server domain", () => {
       ).rejects.toThrow();
     }
   });
-  it("retrieves ordered sentence evidence through scoped enhanced retrieval", async () => {
-    const markdown = "# Heading\nDr. Li released v1.2.\nVisit https://example.test/a.\n";
-    const canonicalChunk = { start_at: 10, end_at: markdown.length - 1 };
-    const result = {
-      ...retrieveResult(markdown, "chunk-1", canonicalChunk, 0.9),
-      content: "Search excerpt",
-      matched_content: "Matched search excerpt",
-    } as KnowledgeRetrieveResult;
-    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope([result]));
-    const getChunk = vi.fn().mockResolvedValue({
-      id: "chunk-1",
-      knowledge_id: "knowledge-1",
-      ...canonicalChunk,
-      content: markdown.slice(canonicalChunk.start_at, canonicalChunk.end_at),
-    });
-    const service = {
-      workspaceId: 1,
-      listKnowledgeCatalog: vi
-        .fn()
-        .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
-      client: {
-        search: { retrieve: retrieveMock },
-        knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
-        knowledge: {
-          get: vi.fn().mockResolvedValue({
-            id: "knowledge-1",
-            title: "Document",
-            tenant_id: 1,
-            knowledge_base_id: "kb-1",
-          }),
-          getArtifact: vi.fn((_: string, type: string) =>
-            Promise.resolve({
-              knowledge_id: "knowledge-1",
-              content: type === "markdown" ? markdown : "{}",
-            }),
-          ),
-          getChunk,
-        },
-      },
-    };
-    const context = await retrieve("question", service as never, ["knowledge-1"]);
-    expect(retrieveMock).toHaveBeenCalledWith({
-      query: "question",
-      knowledge_ids: ["knowledge-1"],
-      chat_model_id: "model-1",
-    });
-    expect(getChunk).toHaveBeenCalledWith("chunk-1");
-    expect(context.retrievedChunks).toEqual([
-      {
-        chunkId: "chunk-1",
-        text: "Search excerpt",
-        score: 0.9,
-        citations: [expect.any(Object)],
-      },
-    ]);
-    expect(context.sentences.map((sentence) => [sentence.id, sentence.text])).toEqual([
-      [1, "Dr. Li released v1.2."],
-      [2, "Visit https://example.test/a."],
-    ]);
-  });
-  it("expands direct-load sub-chunks into exact citation evidence", async () => {
-    const image = "![diagram](local://tenant/exports/waterfall.png)";
-    const definition = "瀑布模型是一种按顺序推进软件生命周期阶段的开发模型。";
-    const markdown = `${image}\n${definition}`;
-    const definitionStart = markdown.indexOf(definition);
-    const fixture = artifactService(
-      markdown,
-      {
-        "local://tenant/exports/waterfall.png": {
-          serving_url: "local://tenant/exports/waterfall.png",
-          original_refs: [],
-          mime_type: "image/png",
-          size: 1,
-        },
-      },
-      {
-        image: { start_at: 0, end_at: image.length },
-        definition: { start_at: definitionStart, end_at: markdown.length },
-      },
-    );
-    const result = {
-      ...retrieveResult(markdown, "image", { start_at: 0, end_at: image.length }, 0.9),
-      content: markdown,
-      match_type: "direct_load",
-      sub_chunk_id: ["image", "definition", "definition"],
-    } as KnowledgeRetrieveResult;
-    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope([result]));
-    const service = {
-      ...fixture.service,
-      listKnowledgeCatalog: vi
-        .fn()
-        .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
-      client: { ...fixture.service.client, search: { retrieve: retrieveMock } },
-    };
-
-    const context = await retrieve("什么是瀑布模型", service as never, ["knowledge-1"]);
-
-    expect(context.retrievedChunks).toEqual([
-      {
-        chunkId: "image",
-        text: markdown,
-        score: 0.9,
-        citations: [
-          expect.objectContaining({ chunkId: "image" }),
-          expect.objectContaining({ chunkId: "definition", text: definition }),
-        ],
-      },
-    ]);
-    expect(context.sentences.map((sentence) => sentence.text)).toEqual([definition]);
-    expect(fixture.getChunk).toHaveBeenCalledTimes(2);
-    expect(fixture.getChunk).toHaveBeenCalledWith("image");
-    expect(fixture.getChunk).toHaveBeenCalledWith("definition");
-  });
-  it("keeps enhanced results uncitable when canonical chunks cannot be loaded", async () => {
-    const result = {
-      ...retrieveResult("Search context.", "missing", { start_at: 0, end_at: 15 }),
-      matched_content: "Matched search context.",
-    } as KnowledgeRetrieveResult;
-    const context = await retrieve(
-      "question",
-      {
-        listKnowledgeCatalog: vi
-          .fn()
-          .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
-        client: {
-          search: { retrieve: vi.fn().mockResolvedValue(retrieveEnvelope([result])) },
-          knowledge: { getChunk: vi.fn().mockRejectedValue(new Error("missing chunk")) },
-        },
-      } as never,
-      ["knowledge-1"],
-    );
-
-    expect(context.retrievedChunks).toEqual([
-      { chunkId: "missing", text: "Search context.", score: 1, citations: [] },
-    ]);
-    expect(context.sentences).toEqual([]);
-  });
   it("uses every ready knowledge across bases sharing one model", async () => {
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
     const listKnowledgeCatalog = vi.fn().mockResolvedValue(
@@ -767,7 +577,7 @@ describe("server domain", () => {
         listKnowledgeCatalog: vi.fn().mockResolvedValue({ knowledgeBases: [], files: [] }),
         client: { search: { retrieve: retrieveMock } },
       } as never),
-    ).resolves.toEqual({ retrievedChunks: [], sentences: [] });
+    ).resolves.toEqual({ units: [], results: [], snapshots: [] });
     expect(retrieveMock).not.toHaveBeenCalled();
   });
   it.each([
@@ -810,7 +620,7 @@ describe("server domain", () => {
       client: { search: { retrieve: retrieveMock } },
     } as never);
 
-    expect(context).toEqual({ retrievedChunks: [], sentences: [] });
+    expect(context).toEqual({ units: [], results: [], snapshots: [] });
   });
   it("forwards the exact abort signal to enhanced retrieval", async () => {
     const controller = new AbortController();
@@ -831,295 +641,6 @@ describe("server domain", () => {
       { query: "question", knowledge_ids: ["knowledge-1"], chat_model_id: "model-1" },
       { signal: controller.signal },
     );
-  });
-  it("rewrites contained images once and maps following text into rendered coordinates", async () => {
-    const first = "![one](local://tenant/exports/a.png)";
-    const removed = "![removed](unmapped.png)";
-    const second = '![two](images/b.png "figure")';
-    const markdown = `Lead.\n${first}\n${removed}\n${second}\nEvidence after images.`;
-    const firstReplacement =
-      "![one](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fa.png&workspace_id=1)";
-    const secondReplacement =
-      '![two](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fb.png&workspace_id=1 "figure")';
-    const rendered = `Lead.\n${firstReplacement}\n\n${secondReplacement}\nEvidence after images.`;
-    const chunkStart = markdown.indexOf(first);
-    const evidenceStart = markdown.indexOf("Evidence");
-    const fixture = artifactService(
-      markdown,
-      {
-        "local://tenant/exports/a.png": {
-          serving_url: "local://tenant/exports/a.png",
-          original_refs: [],
-          mime_type: "image/png",
-          size: 1,
-        },
-        "local://tenant/exports/b.png": {
-          serving_url: "local://tenant/exports/b.png",
-          original_refs: ["images/b.png"],
-          mime_type: "image/jpeg",
-          size: 2,
-        },
-      },
-      {
-        contained: { start_at: chunkStart, end_at: markdown.length },
-        after: { start_at: evidenceStart, end_at: markdown.length },
-      },
-    );
-    const chunks = await resolveRetrievedChunks(
-      [
-        retrieveResult(markdown, "contained", {
-          start_at: chunkStart,
-          end_at: markdown.length,
-        }),
-        retrieveResult(
-          markdown,
-          "after",
-          { start_at: evidenceStart, end_at: markdown.length },
-          0.9,
-        ),
-      ],
-      new Set(["knowledge-1"]),
-      fixture.service as never,
-    );
-
-    expect(chunks[0]?.citations[0]).toEqual({
-      chunkId: "contained",
-      documentId: "knowledge-1",
-      sectionId: "knowledge-1-0",
-      text: rendered.slice(chunkStart),
-      start: chunkStart,
-      end: rendered.length,
-      score: 1,
-    });
-    expect(chunks[1]?.citations[0]).toMatchObject({
-      chunkId: "after",
-      text: "Evidence after images.",
-      start: rendered.indexOf("Evidence"),
-      end: rendered.length,
-    });
-    const sentences = splitEvidenceSentences(chunks.flatMap((chunk) => chunk.citations));
-    expect(sentences.map((sentence) => sentence.text)).toEqual(["Evidence after images."]);
-    for (const sentence of sentences)
-      expect(rendered.slice(sentence.start, sentence.end)).toBe(sentence.text);
-    expect(fixture.getArtifact).toHaveBeenCalledTimes(2);
-    expect(fixture.getArtifact).toHaveBeenCalledWith("knowledge-1", "markdown");
-    expect(fixture.getArtifact).toHaveBeenCalledWith("knowledge-1", "image_manifest");
-    expect(fixture.getChunk).toHaveBeenCalledTimes(2);
-    expect(fixture.downloadFile).not.toHaveBeenCalled();
-  });
-
-  it("adopts every in-scope result while limiting citations to exact rendered ranges", async () => {
-    const image = "![image](local://tenant/exports/a.png)";
-    const markdown = `Before.${image}After.\n# Next\nOther.`;
-    const imageStart = markdown.indexOf(image);
-    const imageEnd = imageStart + image.length;
-    const nextSection = markdown.indexOf("# Next");
-    const candidates: Array<[string, TestChunk]> = [
-      ["beforeTouch", { start_at: 0, end_at: imageStart }],
-      ["contained", { start_at: imageStart, end_at: imageEnd }],
-      ["startCut", { start_at: imageStart + 1, end_at: nextSection }],
-      ["endCut", { start_at: 0, end_at: imageEnd - 1 }],
-      ["afterTouch", { start_at: imageEnd, end_at: nextSection }],
-      ["summary", { content: "Generated summary", start_at: 0, end_at: 0 }],
-      ["mismatch", { content: "Different", start_at: 0, end_at: imageStart }],
-      ["crossSection", { start_at: imageStart, end_at: markdown.length }],
-    ];
-    const fixture = artifactService(
-      markdown,
-      {
-        "local://tenant/exports/a.png": {
-          serving_url: "local://tenant/exports/a.png",
-          original_refs: [],
-          mime_type: "image/png",
-          size: 1,
-        },
-      },
-      Object.fromEntries(candidates),
-    );
-    const chunks = await resolveRetrievedChunks(
-      candidates.map(([id, chunk], index) => retrieveResult(markdown, id, chunk, 1 - index / 10)),
-      new Set(["knowledge-1"]),
-      fixture.service as never,
-    );
-
-    expect(chunks.map((chunk) => chunk.chunkId)).toEqual(candidates.map(([id]) => id));
-    expect(chunks.map((chunk) => chunk.text)).toEqual(
-      candidates.map(([, chunk]) => chunk.content ?? markdown.slice(chunk.start_at, chunk.end_at)),
-    );
-    expect(chunks.map((chunk) => chunk.citations[0]?.chunkId)).toEqual([
-      "beforeTouch",
-      "contained",
-      undefined,
-      undefined,
-      "afterTouch",
-      undefined,
-      undefined,
-      undefined,
-    ]);
-    expect(chunks[0]?.citations[0]).toMatchObject({ text: "Before.", start: 0, end: imageStart });
-    expect(chunks[1]?.citations[0]?.text).toBe(
-      "![image](/api/documents/knowledge-1/images?file_path=local%3A%2F%2Ftenant%2Fexports%2Fa.png&workspace_id=1)",
-    );
-    expect(chunks[4]?.citations[0]).toMatchObject({ text: "After.\n" });
-    expect(fixture.getArtifact).toHaveBeenCalledTimes(2);
-    expect(fixture.getChunk).toHaveBeenCalledTimes(candidates.length);
-  });
-
-  it("resolves mapped and deleted pure images without creating image evidence", async () => {
-    const mapped = "![mapped](local://tenant/exports/a.png)";
-    const removed = "![removed](unmapped.png)";
-    const mixed = `Mixed ${mapped} Tail.`;
-    const markdown = `${mapped}\n${removed}\n${mixed}`;
-    const mappedStart = 0;
-    const removedStart = markdown.indexOf(removed);
-    const mixedStart = markdown.indexOf(mixed);
-    const fixture = artifactService(
-      markdown,
-      {
-        "local://tenant/exports/a.png": {
-          serving_url: "local://tenant/exports/a.png",
-          original_refs: [],
-          mime_type: "image/png",
-          size: 1,
-        },
-      },
-      {
-        mapped: { start_at: mappedStart, end_at: mapped.length },
-        removed: { start_at: removedStart, end_at: removedStart + removed.length },
-        mixed: { start_at: mixedStart, end_at: markdown.length },
-      },
-    );
-    const chunks = await resolveRetrievedChunks(
-      [
-        retrieveResult(markdown, "mapped", { start_at: mappedStart, end_at: mapped.length }),
-        retrieveResult(markdown, "removed", {
-          start_at: removedStart,
-          end_at: removedStart + removed.length,
-        }),
-        retrieveResult(markdown, "mixed", { start_at: mixedStart, end_at: markdown.length }),
-      ],
-      new Set(["knowledge-1"]),
-      fixture.service as never,
-    );
-
-    expect(chunks[0]?.citations[0]?.text).toMatch(
-      /^!\[mapped\]\(\/api\/documents\/knowledge-1\/images\?/,
-    );
-    expect(chunks[1]?.citations[0]).toMatchObject({ text: "" });
-    expect(chunks[1]?.citations[0]?.start).toBe(chunks[1]?.citations[0]?.end);
-    const mappedSentences = splitEvidenceSentences(chunks[0]?.citations ?? []);
-    const removedSentences = splitEvidenceSentences(chunks[1]?.citations ?? []);
-    expect(mappedSentences).toEqual([]);
-    expect(removedSentences).toEqual([]);
-
-    const mixedChunk = chunks[2]?.citations[0];
-    expect(mixedChunk).toBeDefined();
-    const mixedSentences = splitEvidenceSentences(mixedChunk ? [mixedChunk] : []);
-    expect(mixedSentences.some((sentence) => sentence.text.includes("Mixed"))).toBe(true);
-    expect(mixedSentences.some((sentence) => sentence.text.includes("Tail."))).toBe(true);
-    expect(JSON.stringify(mixedSentences)).not.toContain("local://");
-    expect(JSON.stringify(mixedSentences)).not.toContain("tenant/exports/");
-    expect(JSON.stringify(mixedSentences)).toContain("/api/documents/knowledge-1/images?");
-    for (const sentence of mixedSentences) {
-      const relativeStart = sentence.start - (mixedChunk?.start ?? 0);
-      expect(mixedChunk?.text.slice(relativeStart, relativeStart + sentence.text.length)).toBe(
-        sentence.text,
-      );
-    }
-  });
-  it("propagates cancellation while loading document artifacts", async () => {
-    const controller = new AbortController();
-    const cancellation = new DOMException("The operation was aborted.", "AbortError");
-    const fixture = artifactService(
-      "Evidence.",
-      {},
-      {
-        chunk: { start_at: 0, end_at: 9 },
-      },
-    );
-    fixture.getArtifact.mockImplementation((_, type) => {
-      if (type === "image_manifest") {
-        controller.abort();
-        return Promise.reject(cancellation);
-      }
-      return Promise.resolve({ knowledge_id: "knowledge-1", content: "Evidence." });
-    });
-
-    await expect(
-      resolveRetrievedChunks(
-        [retrieveResult("Evidence.", "chunk", { start_at: 0, end_at: 9 })],
-        new Set(["knowledge-1"]),
-        fixture.service as never,
-        controller.signal,
-      ),
-    ).rejects.toBe(cancellation);
-    expect(fixture.getChunk).toHaveBeenCalledWith("chunk", { signal: controller.signal });
-  });
-
-  it("loads canonical chunks for citation mapping", async () => {
-    const markdown = "First. Second.";
-    const fixture = artifactService(
-      markdown,
-      {},
-      {
-        first: { start_at: 0, end_at: 6 },
-        second: { start_at: 7, end_at: 14 },
-      },
-    );
-    const chunks = await resolveRetrievedChunks(
-      [
-        retrieveResult(markdown, "first", { start_at: 0, end_at: 6 }),
-        retrieveResult(markdown, "second", { start_at: 7, end_at: 14 }),
-      ],
-      new Set(["knowledge-1"]),
-      fixture.service as never,
-    );
-
-    expect(chunks).toHaveLength(2);
-    expect(chunks.every((chunk) => chunk.citations.length === 1)).toBe(true);
-    expect(fixture.getChunk).toHaveBeenCalledTimes(2);
-  });
-  it("assigns stable evidence IDs and retains duplicate text at distinct offsets", () => {
-    const sentences = splitEvidenceSentences([
-      {
-        chunkId: "one",
-        documentId: "doc",
-        sectionId: "section",
-        text: "Same. Same.",
-        start: 3,
-        end: 14,
-        score: 1,
-      },
-    ]);
-    expect(sentences.map((sentence) => [sentence.id, sentence.start, sentence.text])).toEqual([
-      [1, 3, "Same."],
-      [2, 9, "Same."],
-    ]);
-  });
-  it("rejects unsplittable whole chunks without dropping precise sentences", () => {
-    const sentences = splitEvidenceSentences([
-      {
-        chunkId: "whole",
-        documentId: "doc",
-        sectionId: "section",
-        text: "Whole chunk without sentence boundary",
-        start: 0,
-        end: 37,
-        score: 1,
-      },
-      {
-        chunkId: "precise",
-        documentId: "doc",
-        sectionId: "section",
-        text: "Exact evidence.",
-        start: 40,
-        end: 55,
-        score: 1,
-      },
-    ]);
-    expect(sentences.map((sentence) => [sentence.id, sentence.text])).toEqual([
-      [1, "Exact evidence."],
-    ]);
   });
   it("returns invalid scope before invoking the answer generator", async () => {
     useDatabase();
@@ -1192,8 +713,7 @@ describe("server domain", () => {
       {
         query: "hello",
         history: [],
-        retrievedChunks: [],
-        sentences: [],
+        retrieval: { units: [], results: [], snapshots: [] },
       },
       expect.any(Object),
     );
@@ -1209,7 +729,7 @@ describe("server domain", () => {
     const generator = {
       async *stream() {
         yield "Supported sentence.<ci";
-        yield 'te id="1"/>';
+        yield 'te ids="1"/>';
       },
     };
     const service = {
@@ -1234,116 +754,87 @@ describe("server domain", () => {
     ).toBe("Supported sentence.");
     expect(events.at(-1)).toMatchObject({
       name: "complete",
-      data: { parts: [{ type: "text", text: "Supported sentence." }], references: [] },
+      data: {
+        parts: [{ type: "text", text: "Supported sentence." }],
+        references: [],
+        citation_status: "degraded",
+      },
     });
   });
-  it("parses only valid sentence-terminal citations and reuses references", () => {
-    const evidence = [
-      {
-        id: 12,
-        chunkId: "chunk",
-        documentId: "doc",
-        sectionId: "section",
-        text: "Evidence.",
-        start: 2,
-        end: 11,
-        score: 1,
-      },
-    ];
-    const parsed = new ChatService().parseAnswer(
-      'A fact.<cite id="12"/> Another fact.<cite id="12"/> Invalid<cite id="0"/>',
-      evidence,
+  it("atomically persists citation integrity and every retrieval snapshot", () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const session = sessions.create(10000, "user-1", "Audit", "blank");
+    const turn = sessions.beginTurn(session.id, "user-1", 10000, "audit-turn", "question");
+    const diagnostics = {
+      malformedTagCount: 0,
+      unknownIdCount: 1,
+      duplicateIdCount: 0,
+      unboundTagCount: 0,
+    };
+    const assistant = sessions.completeTurn(
+      turn.turnId,
+      [{ type: "text", text: "answer" }],
+      [],
+      "degraded",
+      diagnostics,
+      [
+        {
+          resultId: "result-1",
+          knowledgeId: "knowledge-1",
+          rank: 1,
+          score: 0.9,
+          matchType: "embedding",
+          subChunkIds: ["chunk-1"],
+          content: "first raw result",
+          unitFingerprints: ["fingerprint-1"],
+        },
+        {
+          resultId: "result-2",
+          knowledgeId: "knowledge-2",
+          rank: 2,
+          score: 0.8,
+          matchType: "keyword",
+          subChunkIds: [],
+          content: "second raw result",
+          unitFingerprints: ["fingerprint-2"],
+        },
+      ],
     );
-    expect(parsed.parts).toMatchObject([
-      { type: "claim", text: "A fact." },
-      { type: "claim", text: " Another fact." },
-      { type: "text", text: " Invalid" },
-    ]);
-    expect(parsed.references).toHaveLength(1);
-    expect(parsed.references[0]).not.toHaveProperty("ordinal");
-    expect(parsed.parts[0]).toMatchObject({ reference_ids: [parsed.references[0]?.id] });
-    expect(parsed.parts[1]).toMatchObject({ reference_ids: [parsed.references[0]?.id] });
-  });
-  it("accepts citation tags with model-generated whitespace around the self-closing slash", () => {
-    const evidence = [
+    const persisted = sessions.get(session.id, "user-1").messages.items.at(-1);
+    expect(persisted).toMatchObject({
+      id: assistant.id,
+      citation_status: "degraded",
+      citation_diagnostics: diagnostics,
+    });
+    expect(
+      getDatabase()
+        .sqlite.prepare(
+          "SELECT rank, result_id, knowledge_id, content FROM chat_retrieval_snapshots WHERE assistant_message_id = ? ORDER BY rank",
+        )
+        .all(assistant.id),
+    ).toEqual([
       {
-        id: 12,
-        chunkId: "chunk",
-        documentId: "doc",
-        sectionId: "section",
-        text: "Evidence.",
-        start: 2,
-        end: 11,
-        score: 1,
+        rank: 1,
+        result_id: "result-1",
+        knowledge_id: "knowledge-1",
+        content: "first raw result",
       },
-    ];
+      {
+        rank: 2,
+        result_id: "result-2",
+        knowledge_id: "knowledge-2",
+        content: "second raw result",
+      },
+    ]);
+  });
 
-    const parsed = new ChatService().parseAnswer(
-      'A fact.<cite id="12" /> Another fact.<cite id="12"/ > Third fact.<cite id=\'12\'></cite>',
-      evidence,
-    );
-
-    expect(parsed.references).toHaveLength(1);
-    expect(parsed.parts).toEqual([
-      { type: "claim", text: "A fact.", reference_ids: [parsed.references[0]?.id] },
-      { type: "claim", text: " Another fact.", reference_ids: [parsed.references[0]?.id] },
-      { type: "claim", text: " Third fact.", reference_ids: [parsed.references[0]?.id] },
-    ]);
-  });
-  it("places citations at list item boundaries and strips raw tags", () => {
-    const evidence = [
-      {
-        id: 19,
-        chunkId: "one",
-        documentId: "doc",
-        sectionId: "section",
-        text: "Date.",
-        start: 0,
-        end: 5,
-        score: 1,
-      },
-      {
-        id: 20,
-        chunkId: "two",
-        documentId: "doc",
-        sectionId: "section",
-        text: "Group.",
-        start: 6,
-        end: 12,
-        score: 1,
-      },
-      {
-        id: 22,
-        chunkId: "three",
-        documentId: "doc",
-        sectionId: "section",
-        text: "Iteration.",
-        start: 13,
-        end: 23,
-        score: 1,
-      },
-    ];
-    const parsed = new ChatService().parseAnswer(
-      '- 评估日期 <cite id="19"/>\n- 组号 <cite id="20"/>\n- 迭代名称 <cite id="22"/>',
-      evidence,
-    );
-    expect(parsed.parts).toEqual([
-      { type: "claim", text: "- 评估日期 ", reference_ids: [parsed.references[0]?.id] },
-      { type: "text", text: "\n" },
-      { type: "claim", text: "- 组号 ", reference_ids: [parsed.references[1]?.id] },
-      { type: "text", text: "\n" },
-      { type: "claim", text: "- 迭代名称 ", reference_ids: [parsed.references[2]?.id] },
-    ]);
-    expect(parsed.parts.every((part) => !part.text.includes("<cite"))).toBe(true);
-    expect(parsed.references).toHaveLength(3);
-    expect(parsed.references.every((reference) => !("ordinal" in reference))).toBe(true);
-  });
   it("initializes the session-management migration schema", () => {
     path = `/tmp/sjtu-migration-${crypto.randomUUID()}.db`;
     const sqlite = new Database(path);
     sqlite.pragma("foreign_keys = ON");
     const migrations = readdirSync("drizzle").filter((file) => /^\d{4}_.+\.sql$/.test(file));
-    expect(migrations).toHaveLength(4);
+    expect(migrations).toHaveLength(5);
     for (const migration of migrations)
       sqlite.exec(
         readFileSync(`drizzle/${migration}`, "utf8").replaceAll("--> statement-breakpoint", ""),
@@ -1358,6 +849,7 @@ describe("server domain", () => {
       { name: "app_auth_sessions" },
       { name: "app_oauth_transactions" },
       { name: "chat_messages" },
+      { name: "chat_retrieval_snapshots" },
       { name: "chat_session_bootstraps" },
       { name: "chat_sessions" },
       { name: "chat_turns" },

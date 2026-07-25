@@ -52,7 +52,12 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
     }),
     switchWorkspace: async (id) => record(id),
     listDocuments: async (id) => catalog(id),
-    fetchDocument: async (_workspace, id) => ({ id, name: id, sections: [] }),
+    fetchDocument: async (_workspace, id) => ({
+      id,
+      name: id,
+      revision: { markdownSha256: "markdown", imageManifestSha256: null, mappingSchemaVersion: 2 },
+      sections: [],
+    }),
     listSessions: async () => ({ items: [], next_cursor: null }),
     bootstrapSession: async (workspaceId) => ({
       id: `created-${workspaceId}`,
@@ -535,20 +540,51 @@ describe("workspace controller", () => {
       ],
       references: [
         {
+          version: 2,
           id: "reference-one",
-          ordinal: 1,
-          document_id: "doc-A",
-          section_id: "section",
-          evidence: { start: 0, end: 5, text: "First" },
+          fingerprint: "fingerprint-one",
+          kind: "sentence",
+          snapshot: { text: "First", raw: "First" },
+          memberships: [],
+          spans: [
+            {
+              documentId: "doc-A",
+              sectionId: "section",
+              chunkId: "chunk-one",
+              revision: {
+                markdownSha256: "markdown",
+                imageManifestSha256: null,
+                mappingSchemaVersion: 2,
+              },
+              source: { start: 0, end: 5, text: "First" },
+              rendered: { start: 0, end: 5, text: "First" },
+            },
+          ],
         },
         {
+          version: 2,
           id: "reference-two",
-          ordinal: 2,
-          document_id: "doc-A",
-          section_id: "section",
-          evidence: { start: 6, end: 12, text: "Second" },
+          fingerprint: "fingerprint-two",
+          kind: "sentence",
+          snapshot: { text: "Second", raw: "Second" },
+          memberships: [],
+          spans: [
+            {
+              documentId: "doc-A",
+              sectionId: "section",
+              chunkId: "chunk-two",
+              revision: {
+                markdownSha256: "markdown",
+                imageManifestSha256: null,
+                mappingSchemaVersion: 2,
+              },
+              source: { start: 6, end: 12, text: "Second" },
+              rendered: { start: 6, end: 12, text: "Second" },
+            },
+          ],
         },
       ],
+      citation_status: "complete",
     });
     expect(cancelFrame).toHaveBeenCalledWith(2);
     resolveStream?.();
@@ -581,6 +617,21 @@ describe("workspace controller", () => {
                 key: JSON.stringify(["reference-one"]),
                 ordinal: 1,
                 referenceIds: ["reference-one"],
+                snapshot: { text: "First", raw: "First" },
+                spans: [
+                  {
+                    documentId: "doc-A",
+                    sectionId: "section",
+                    chunkId: "chunk-one",
+                    revision: {
+                      markdownSha256: "markdown",
+                      imageManifestSha256: null,
+                      mappingSchemaVersion: 2,
+                    },
+                    source: { start: 0, end: 5, text: "First" },
+                    rendered: { start: 0, end: 5, text: "First" },
+                  },
+                ],
                 fileId: "doc-A",
                 sectionId: "section",
                 evidence: { start: 0, end: 5, text: "First" },
@@ -596,6 +647,21 @@ describe("workspace controller", () => {
                 key: JSON.stringify(["reference-two"]),
                 ordinal: 2,
                 referenceIds: ["reference-two"],
+                snapshot: { text: "Second", raw: "Second" },
+                spans: [
+                  {
+                    documentId: "doc-A",
+                    sectionId: "section",
+                    chunkId: "chunk-two",
+                    revision: {
+                      markdownSha256: "markdown",
+                      imageManifestSha256: null,
+                      mappingSchemaVersion: 2,
+                    },
+                    source: { start: 6, end: 12, text: "Second" },
+                    rendered: { start: 6, end: 12, text: "Second" },
+                  },
+                ],
                 fileId: "doc-A",
                 sectionId: "section",
                 evidence: { start: 6, end: 12, text: "Second" },
@@ -606,17 +672,46 @@ describe("workspace controller", () => {
         references: [
           {
             id: "reference-one",
-            fileId: "doc-A",
-            sectionId: "section",
-            evidence: { start: 0, end: 5, text: "First" },
+            version: 2,
+            snapshot: { text: "First", raw: "First" },
+            kind: "sentence",
+            spans: [
+              {
+                documentId: "doc-A",
+                sectionId: "section",
+                chunkId: "chunk-one",
+                revision: {
+                  markdownSha256: "markdown",
+                  imageManifestSha256: null,
+                  mappingSchemaVersion: 2,
+                },
+                source: { start: 0, end: 5, text: "First" },
+                rendered: { start: 0, end: 5, text: "First" },
+              },
+            ],
           },
           {
             id: "reference-two",
-            fileId: "doc-A",
-            sectionId: "section",
-            evidence: { start: 6, end: 12, text: "Second" },
+            version: 2,
+            snapshot: { text: "Second", raw: "Second" },
+            kind: "sentence",
+            spans: [
+              {
+                documentId: "doc-A",
+                sectionId: "section",
+                chunkId: "chunk-two",
+                revision: {
+                  markdownSha256: "markdown",
+                  imageManifestSha256: null,
+                  mappingSchemaVersion: 2,
+                },
+                source: { start: 6, end: 12, text: "Second" },
+                rendered: { start: 6, end: 12, text: "Second" },
+              },
+            ],
           },
         ],
+        citationStatus: "complete",
       },
     ]);
   });
@@ -633,6 +728,7 @@ describe("workspace controller", () => {
           role: "assistant",
           parts: [],
           references: [],
+          citation_status: "complete",
         });
       },
     });
@@ -643,8 +739,49 @@ describe("workspace controller", () => {
 
     expect(requests).toEqual([{ message: "No evidence", knowledge_ids: [] }]);
   });
+  it("persists degraded citation status and diagnostics from the completed response", async () => {
+    const controller = await loadedController({
+      streamChat: async (_sessionId, _request, handlers) => {
+        handlers.start({ turn_id: "turn", message_id: "user-message" });
+        handlers.warning?.({
+          turn_id: "turn",
+          code: "citation_degraded",
+          malformed_tag_count: 1,
+          unknown_id_count: 2,
+          duplicate_id_count: 0,
+          unbound_tag_count: 1,
+        });
+        handlers.complete({
+          turn_id: "turn",
+          id: "assistant",
+          role: "assistant",
+          parts: [{ type: "text", text: "Partial answer" }],
+          references: [],
+          citation_status: "degraded",
+          citation_diagnostics: {
+            malformedTagCount: 1,
+            unknownIdCount: 2,
+            duplicateIdCount: 0,
+            unboundTagCount: 1,
+          },
+        });
+      },
+    });
+    controller.setDraft("Needs citations");
 
-  it("opens referenced files for preview without changing retrieval selection", async () => {
+    await expect(controller.sendMessage()).resolves.toBe(true);
+
+    expect(controller.activeSession()?.messages.at(-1)).toMatchObject({
+      citationStatus: "degraded",
+      citationDiagnostics: {
+        malformedTagCount: 1,
+        unknownIdCount: 2,
+        duplicateIdCount: 0,
+        unboundTagCount: 1,
+      },
+    });
+  });
+  it("opens legacy referenced files for preview without changing retrieval selection", async () => {
     const controller = await loadedController({
       fetchSession: async () =>
         sessionDetail([
@@ -665,6 +802,7 @@ describe("workspace controller", () => {
                 evidence: { start: 0, end: 5, text: "Claim" },
               },
             ],
+            citation_status: "complete",
           },
         ]),
     });

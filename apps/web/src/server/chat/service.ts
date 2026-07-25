@@ -1,26 +1,34 @@
 import type { KnowledgeRetrieveHistoryMessage } from "@sjtu-knowledge/weknora-sdk";
-import type { AnswerPart, ChatMessage, ChatResponse, SourceReference } from "@/shared/contracts";
+import type {
+  AnswerPart,
+  ChatMessage,
+  ChatResponse,
+  CitationDiagnostics,
+  SourceReference,
+  SourceReferenceV2,
+} from "@/shared/contracts";
 import { createOperationId, errorFields, logger, runWithLogContext } from "../logging";
 import { SessionService } from "../sessions/service";
 import type { WeKnoraService } from "../weknora/client";
 import {
   AnswerConfigurationError,
+  AnswerContextOverflowError,
   AnswerGenerationTimeoutError,
   type AnswerGenerator,
   CitationStreamFilter,
   getAnswerGenerator,
 } from "./generator";
 import {
-  type EvidenceSentence,
+  type CitationUnit,
   InvalidKnowledgeScopeError,
   RetrievalConfigurationError,
   retrieve,
   withoutRetrieval,
 } from "./retrieval";
 
-const exactCitationPattern = /<cite\s+id\s*=\s*["']([1-9]\d*)["']\s*(?:\/\s*)?>/gi;
-const citationGroupPattern = /(?:[ \t]*<cite\s+id\s*=\s*["'][1-9]\d*["']\s*(?:\/\s*)?>)+/gi;
-const anyCitationTagPattern = /<\/?cite\b[^>]*>/gi;
+const exactCitationPattern = /<cite ids="([1-9][0-9]*(?:,[1-9][0-9]*)*)"\/>/g;
+const citationCandidatePattern = /<\/?cite\b[^>]*>/gi;
+const anyCitationTagPattern = /<\/?cite\b[^>]*(?:>|$)/gi;
 const isAbortError = (error: unknown, signal?: AbortSignal): boolean =>
   Boolean(signal?.aborted) || (error instanceof DOMException && error.name === "AbortError");
 const isWeKnoraConfigurationError = (error: unknown): boolean =>
@@ -31,6 +39,17 @@ export type ChatEvent =
   | { name: "start"; data: { turn_id: string; message_id: string } }
   | { name: "title"; data: { turn_id: string; title: string } }
   | { name: "delta"; data: { turn_id: string; text: string } }
+  | {
+      name: "warning";
+      data: {
+        turn_id: string;
+        code: "citation_degraded";
+        malformed_tag_count: number;
+        unknown_id_count: number;
+        duplicate_id_count: number;
+        unbound_tag_count: number;
+      };
+    }
   | { name: "complete"; data: ChatResponse & { turn_id: string } }
   | {
       name: "error";
@@ -64,19 +83,14 @@ interface DurableTurn {
   assistantMessageId: string | null;
 }
 export class EmptyAnswerError extends Error {}
-export interface CitationParseDiagnostics {
-  available_evidence_sentence_count: number;
+export interface CitationParseDiagnostics extends CitationDiagnostics {
+  available_unit_count: number;
   observed_cite_tag_count: number;
   syntactically_valid_tag_count: number;
   resolved_citation_occurrence_count: number;
-  unknown_sentence_id_count: number;
-  unattached_tag_count: number;
-  duplicate_tag_count: number;
   claim_part_count: number;
   text_part_count: number;
   unique_reference_count: number;
-  referenced_document_count: number;
-  referenced_section_count: number;
   duration_ms: number;
 }
 
@@ -139,6 +153,20 @@ export class ChatService {
     if (assistant?.role !== "assistant")
       throw new Error(`Turn assistant message missing: ${turn.id}`);
     yield { name: "start", data: { turn_id: turn.id, message_id: userMessage.id } };
+    if (assistant.citation_status === "degraded" && assistant.citation_diagnostics) {
+      const diagnostics = assistant.citation_diagnostics;
+      yield {
+        name: "warning",
+        data: {
+          turn_id: turn.id,
+          code: "citation_degraded",
+          malformed_tag_count: diagnostics.malformedTagCount,
+          unknown_id_count: diagnostics.unknownIdCount,
+          duplicate_id_count: diagnostics.duplicateIdCount,
+          unbound_tag_count: diagnostics.unboundTagCount,
+        },
+      };
+    }
     yield {
       name: "complete",
       data: {
@@ -147,6 +175,10 @@ export class ChatService {
         role: "assistant",
         parts: assistant.parts,
         references: assistant.references,
+        citation_status: assistant.citation_status ?? "complete",
+        ...(assistant.citation_diagnostics
+          ? { citation_diagnostics: assistant.citation_diagnostics }
+          : {}),
       },
     };
   }
@@ -256,12 +288,7 @@ export class ChatService {
       failureStage = "generation";
       const filter = new CitationStreamFilter();
       for await (const chunk of this.generator.stream(
-        {
-          query: message,
-          history,
-          retrievedChunks: retrieval.retrievedChunks,
-          sentences: retrieval.sentences,
-        },
+        { query: message, history, retrieval },
         { signal },
       )) {
         throwIfStopped();
@@ -279,23 +306,49 @@ export class ChatService {
         throw new EmptyAnswerError("回答服务未返回内容，请重试。");
       failureStage = "citation_parsing";
       const diagnostics = {} as CitationParseDiagnostics;
-      const { parts, references } = this.parseAnswer(output, retrieval.sentences, diagnostics);
-      logger[
-        diagnostics.unknown_sentence_id_count > 0 ||
-        diagnostics.unattached_tag_count > 0 ||
-        (retrieval.sentences.length > 0 && diagnostics.observed_cite_tag_count === 0)
-          ? "warn"
-          : "info"
-      ]("citation.parsed", diagnostics as unknown as Record<string, unknown>);
+      const { parts, references } = this.parseAnswer(output, retrieval.units, diagnostics);
+      const publicDiagnostics: CitationDiagnostics = {
+        malformedTagCount: diagnostics.malformedTagCount,
+        unknownIdCount: diagnostics.unknownIdCount,
+        duplicateIdCount: diagnostics.duplicateIdCount,
+        unboundTagCount: diagnostics.unboundTagCount,
+      };
+      const degraded = Object.values(publicDiagnostics).some((count) => count > 0);
+      const citationStatus = degraded ? "degraded" : "complete";
+      logger[degraded ? "warn" : "info"](
+        "citation.parsed",
+        diagnostics as unknown as Record<string, unknown>,
+      );
       throwIfStopped();
       failureStage = "persistence";
-      const assistant = this.sessions.completeTurn(turnId, parts, references);
+      const assistant = this.sessions.completeTurn(
+        turnId,
+        parts,
+        references,
+        citationStatus,
+        degraded ? publicDiagnostics : undefined,
+        retrieval.snapshots,
+      );
       terminalPersisted = true;
+      if (degraded)
+        yield {
+          name: "warning",
+          data: {
+            turn_id: turnId,
+            code: "citation_degraded",
+            malformed_tag_count: publicDiagnostics.malformedTagCount,
+            unknown_id_count: publicDiagnostics.unknownIdCount,
+            duplicate_id_count: publicDiagnostics.duplicateIdCount,
+            unbound_tag_count: publicDiagnostics.unboundTagCount,
+          },
+        };
       const response: ChatResponse = {
         id: assistant.id,
         role: "assistant",
         parts,
         references,
+        citation_status: citationStatus,
+        ...(degraded ? { citation_diagnostics: publicDiagnostics } : {}),
       };
       logger.info("message.generation.completed", {
         workspace_id: String(workspaceId),
@@ -308,8 +361,8 @@ export class ChatService {
         input_chars: Array.from(message).length,
         output_chars: outputChars,
         time_to_first_token_ms: firstTokenAt ? firstTokenAt - startedAt : undefined,
-        evidence_sentence_count: retrieval.sentences.length,
-        retrieved_chunk_count: retrieval.retrievedChunks.length,
+        citation_unit_count: retrieval.units.length,
+        retrieval_result_count: retrieval.results.length,
         unique_reference_count: references.length,
         duration_ms: performance.now() - startedAt,
         cancelled: false,
@@ -342,11 +395,13 @@ export class ChatService {
             ? "empty_answer"
             : error instanceof AnswerGenerationTimeoutError
               ? "generation_timeout"
-              : error instanceof AnswerConfigurationError ||
-                  error instanceof RetrievalConfigurationError ||
-                  isWeKnoraConfigurationError(error)
-                ? "configuration_error"
-                : "provider_error";
+              : error instanceof AnswerContextOverflowError
+                ? "context_overflow"
+                : error instanceof AnswerConfigurationError ||
+                    error instanceof RetrievalConfigurationError ||
+                    isWeKnoraConfigurationError(error)
+                  ? "configuration_error"
+                  : "provider_error";
       const retryable = code !== "configuration_error";
       this.sessions.terminateTurn(turnId, "failed", code);
       terminalPersisted = true;
@@ -370,9 +425,11 @@ export class ChatService {
       const publicMessage =
         error instanceof AnswerGenerationTimeoutError
           ? "回答服务响应超时，请重试。"
-          : error instanceof Error
-            ? error.message
-            : String(error);
+          : error instanceof AnswerContextOverflowError
+            ? "检索上下文超出模型限制，请缩小检索范围后重试。"
+            : error instanceof Error
+              ? error.message
+              : String(error);
       yield {
         name: "error",
         data: {
@@ -404,108 +461,102 @@ export class ChatService {
   }
   parseAnswer(
     output: string,
-    sentences: readonly EvidenceSentence[],
+    units: readonly CitationUnit[],
     diagnostics?: CitationParseDiagnostics,
   ): { parts: AnswerPart[]; references: SourceReference[] } {
     const startedAt = performance.now();
     const parts: AnswerPart[] = [];
-    const references: SourceReference[] = [];
-    const evidenceById = new Map(sentences.map((sentence) => [sentence.id, sentence]));
-    const referencesByEvidenceId = new Map<number, string>();
-    const observedTags = [...output.matchAll(/<cite\b[^>]*>/gi)];
-    const syntacticallyValidTags = [...output.matchAll(exactCitationPattern)];
-    const unknownSentenceIds = new Set<number>();
-    let resolvedCitationOccurrences = 0;
-    let duplicateTagCount = 0;
-    let unattachedTagCount = 0;
+    const references: SourceReferenceV2[] = [];
+    const unitById = new Map(units.map((unit) => [unit.modelId, unit]));
+    const referenceByUnitId = new Map<number, string>();
+    const candidates = [...output.matchAll(citationCandidatePattern)];
+    let malformedTagCount = 0;
+    let unknownIdCount = 0;
+    let duplicateIdCount = 0;
+    let unboundTagCount = 0;
+    let resolvedOccurrences = 0;
+    let validTagCount = 0;
     const appendText = (text: string) => {
-      const stripped = text.replace(anyCitationTagPattern, "");
-      if (!stripped) return;
+      const clean = text.replace(anyCitationTagPattern, "");
+      if (!clean) return;
       const previous = parts.at(-1);
-      if (previous?.type === "text") previous.text += stripped;
-      else parts.push({ type: "text", text: stripped });
+      if (previous?.type === "text") previous.text += clean;
+      else parts.push({ type: "text", text: clean });
     };
-    const appendClaim = (text: string, referenceIds: string[]) => {
-      const stripped = text.replace(anyCitationTagPattern, "");
-      if (stripped && referenceIds.length)
-        parts.push({ type: "claim", text: stripped, reference_ids: referenceIds });
-      else appendText(stripped);
-    };
-    const addReference = (evidenceId: number) => {
-      const sentence = evidenceById.get(evidenceId);
-      if (!sentence) return undefined;
-      let id = referencesByEvidenceId.get(evidenceId);
+    const referenceFor = (unitId: number): string | undefined => {
+      const unit = unitById.get(unitId);
+      if (!unit) return undefined;
+      let id = referenceByUnitId.get(unitId);
       if (!id) {
         id = crypto.randomUUID();
-        referencesByEvidenceId.set(evidenceId, id);
+        referenceByUnitId.set(unitId, id);
         references.push({
+          version: 2,
           id,
-          document_id: sentence.documentId,
-          section_id: sentence.sectionId,
-          evidence: { start: sentence.start, end: sentence.end, text: sentence.text },
+          fingerprint: unit.fingerprint,
+          kind: unit.kind,
+          snapshot: { text: unit.text, raw: unit.rawSnapshot },
+          memberships: unit.memberships,
+          spans: unit.spans,
+          ...(unit.locatorFailure ? { locatorFailure: unit.locatorFailure } : {}),
         });
       }
       return id;
     };
     let cursor = 0;
-    for (const match of output.matchAll(citationGroupPattern)) {
-      const textBeforeGroup = output.slice(cursor, match.index);
-      const groupText = match[0];
-      const evidenceIds = [...groupText.matchAll(exactCitationPattern)].map((citation) =>
-        Number(citation[1]),
-      );
-      const uniqueEvidenceIds = [...new Set(evidenceIds)];
-      duplicateTagCount += evidenceIds.length - uniqueEvidenceIds.length;
-      for (const evidenceId of uniqueEvidenceIds)
-        if (!evidenceById.has(evidenceId)) unknownSentenceIds.add(evidenceId);
-      const referenceIds = uniqueEvidenceIds
-        .map(addReference)
-        .filter((id): id is string => Boolean(id));
-      resolvedCitationOccurrences += evidenceIds.filter((id) => evidenceById.has(id)).length;
-      if (!referenceIds.length) {
-        unattachedTagCount += evidenceIds.filter((id) => evidenceById.has(id)).length;
-        appendText(textBeforeGroup);
-        cursor = match.index + groupText.length;
+    for (const candidate of candidates) {
+      const before = output.slice(cursor, candidate.index);
+      const exact = new RegExp(`^(?:${exactCitationPattern.source})$`).exec(candidate[0]);
+      if (!exact) {
+        malformedTagCount += 1;
+        appendText(before);
+        cursor = (candidate.index ?? 0) + candidate[0].length;
         continue;
       }
-      const lineStart = textBeforeGroup.lastIndexOf("\n") + 1;
-      const terminalRuns = [...textBeforeGroup.matchAll(/[.!?。！？]["'”’）)\]】》」』]*/g)];
+      validTagCount += 1;
+      const ids = (exact[1] ?? "").split(",").map(Number);
+      const uniqueIds = [...new Set(ids)];
+      duplicateIdCount += ids.length - uniqueIds.length;
+      unknownIdCount += uniqueIds.filter((id) => !unitById.has(id)).length;
+      const knownIds = uniqueIds.filter((id) => unitById.has(id));
+      const lineStart = before.lastIndexOf("\n") + 1;
+      const terminalRuns = [...before.matchAll(/[.!?。！？]["'”’）)\]】》」』]*/gu)];
       const sentenceStart =
         terminalRuns.length <= 1
           ? 0
           : (terminalRuns.at(-2)?.index ?? 0) + (terminalRuns.at(-2)?.[0].length ?? 0);
       const claimStart = Math.max(lineStart, sentenceStart);
-      if (!textBeforeGroup.slice(claimStart).trim()) {
-        unattachedTagCount += evidenceIds.filter((id) => evidenceById.has(id)).length;
-        appendText(textBeforeGroup);
+      if (!knownIds.length || !before.slice(claimStart).trim()) {
+        if (knownIds.length) unboundTagCount += 1;
+        appendText(before);
       } else {
-        appendText(textBeforeGroup.slice(0, claimStart));
-        appendClaim(
-          `${textBeforeGroup.slice(claimStart)}${groupText.replace(exactCitationPattern, "")}`,
-          referenceIds,
-        );
+        const referenceIds = knownIds.map(referenceFor).filter((id): id is string => Boolean(id));
+        resolvedOccurrences += referenceIds.length;
+        appendText(before.slice(0, claimStart));
+        parts.push({
+          type: "claim",
+          text: before.slice(claimStart).replace(anyCitationTagPattern, ""),
+          reference_ids: referenceIds,
+        });
       }
-      cursor = match.index + groupText.length;
+      cursor = (candidate.index ?? 0) + candidate[0].length;
     }
     appendText(output.slice(cursor));
+    if (/<\/?cite\b[^>]*$/i.test(output)) malformedTagCount += 1;
     if (!parts.length) appendText(output);
     if (diagnostics)
       Object.assign(diagnostics, {
-        available_evidence_sentence_count: sentences.length,
-        observed_cite_tag_count: observedTags.length,
-        syntactically_valid_tag_count: syntacticallyValidTags.length,
-        resolved_citation_occurrence_count: resolvedCitationOccurrences,
-        unknown_sentence_id_count: unknownSentenceIds.size,
-        unattached_tag_count: unattachedTagCount,
-        duplicate_tag_count: duplicateTagCount,
+        malformedTagCount,
+        unknownIdCount,
+        duplicateIdCount,
+        unboundTagCount,
+        available_unit_count: units.length,
+        observed_cite_tag_count: candidates.length,
+        syntactically_valid_tag_count: validTagCount,
+        resolved_citation_occurrence_count: resolvedOccurrences,
         claim_part_count: parts.filter((part) => part.type === "claim").length,
         text_part_count: parts.filter((part) => part.type === "text").length,
         unique_reference_count: references.length,
-        referenced_document_count: new Set(references.map((reference) => reference.document_id))
-          .size,
-        referenced_section_count: new Set(
-          references.map((reference) => `${reference.document_id}\u0000${reference.section_id}`),
-        ).size,
         duration_ms: performance.now() - startedAt,
       });
     return { parts, references };

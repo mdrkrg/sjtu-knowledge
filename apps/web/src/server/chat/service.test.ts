@@ -99,6 +99,7 @@ describe("ChatService durable turns", () => {
         role: "assistant",
         parts: [{ type: "text", text: "answer" }],
         references: [],
+        citation_status: "complete",
       },
     });
     expect(sessionStore.markTurnStreaming).toHaveBeenCalledWith(turnId);
@@ -106,6 +107,9 @@ describe("ChatService durable turns", () => {
     expect(sessionStore.completeTurn).toHaveBeenCalledWith(
       turnId,
       [{ type: "text", text: "answer" }],
+      [],
+      "complete",
+      undefined,
       [],
     );
     expect(sessionStore.addMessage).not.toHaveBeenCalled();
@@ -131,6 +135,7 @@ describe("ChatService durable turns", () => {
           role: "assistant",
           parts: assistantMessage.parts,
           references: assistantMessage.references,
+          citation_status: "complete",
         },
       },
     ]);

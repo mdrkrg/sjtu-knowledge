@@ -1,12 +1,36 @@
+export interface ArtifactRevision {
+  markdownSha256: string;
+  imageManifestSha256: string | null;
+  mappingSchemaVersion: number;
+}
+
 export interface DocumentSection {
   id: string;
   heading: string;
   level: number;
   markdown: string;
 }
+
+export interface TextRange {
+  start: number;
+  end: number;
+  text: string;
+}
+export type EvidenceSpan = TextRange;
+
+export interface CitationSpan {
+  documentId: string;
+  sectionId: string;
+  chunkId: string;
+  chunkContentHash?: string;
+  revision: ArtifactRevision;
+  source: TextRange;
+  rendered: TextRange;
+}
 export interface DocumentResponse {
   id: string;
   name: string;
+  revision: ArtifactRevision;
   sections: DocumentSection[];
 }
 export type ParseStatus =
@@ -95,17 +119,44 @@ export interface KnowledgeCatalog {
   knowledgeBases: KnowledgeBaseSummary[];
   files: KnowledgeFileSummary[];
 }
-export interface EvidenceSpan {
-  start: number;
-  end: number;
-  text: string;
+export type CitationUnitKind = "sentence" | "structure" | "image";
+export interface RetrievalResultMembership {
+  resultId: string;
+  rank: number;
+  score: number;
 }
-export interface SourceReference {
+export interface SourceReferenceV2 {
+  version: 2;
+  id: string;
+  fingerprint: string;
+  kind: CitationUnitKind;
+  snapshot: { text: string; raw: string };
+  memberships: RetrievalResultMembership[];
+  spans: CitationSpan[];
+  locatorFailure?:
+    | "chunk_load_failed"
+    | "artifact_load_failed"
+    | "invalid_source_range"
+    | "source_text_mismatch"
+    | "section_mapping_missing"
+    | "rendered_range_mapping_failed"
+    | "rendered_text_mismatch"
+    | "exact_alignment_failed";
+}
+export interface LegacySourceReference {
   id: string;
   ordinal?: number;
   document_id: string;
   section_id: string;
-  evidence: EvidenceSpan;
+  evidence: TextRange;
+}
+export type SourceReference = SourceReferenceV2 | LegacySourceReference;
+export type CitationIntegrityStatus = "complete" | "degraded";
+export interface CitationDiagnostics {
+  malformedTagCount: number;
+  unknownIdCount: number;
+  duplicateIdCount: number;
+  unboundTagCount: number;
 }
 export type AnswerPart =
   | { type: "text"; text: string }
@@ -117,6 +168,8 @@ export interface ChatResponse {
   role: "assistant";
   parts: AnswerPart[];
   references: SourceReference[];
+  citation_status: CitationIntegrityStatus;
+  citation_diagnostics?: CitationDiagnostics;
 }
 export interface ChatMessage {
   id: string;
@@ -124,6 +177,8 @@ export interface ChatMessage {
   role: "user" | "assistant";
   parts: AnswerPart[];
   references: SourceReference[];
+  citation_status?: CitationIntegrityStatus | null;
+  citation_diagnostics?: CitationDiagnostics;
   created_at: string;
   turn_id: string | null;
   turn_status: TurnStatus | null;
@@ -205,6 +260,14 @@ export interface StreamHandlers {
   start(data: { turn_id: string; message_id: string }): void;
   title(data: { turn_id: string; title: string }): void;
   delta(data: { turn_id: string; text: string }): void;
+  warning?(data: {
+    turn_id: string;
+    code: "citation_degraded";
+    malformed_tag_count: number;
+    unknown_id_count: number;
+    duplicate_id_count: number;
+    unbound_tag_count: number;
+  }): void;
   complete(data: ChatResponse & { turn_id: string }): void;
   error(data: { turn_id: string; code: string; message: string; retryable: boolean }): void;
 }

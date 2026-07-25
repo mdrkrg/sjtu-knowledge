@@ -225,7 +225,14 @@ export function createWorkspaceController(
     );
     if (!session) return;
     if (session.messages.every((message) => citationDocumentIds(message).length === 0)) return;
-    const fileIds = new Set(session.messages.flatMap(citationDocumentIds));
+    const fileIds = new Set(
+      session.messages.flatMap(citationDocumentIds).flatMap((documentId) => {
+        const file = filesFor(workspaceId).find(
+          (candidate) => candidate.backendDocumentId === documentId || candidate.id === documentId,
+        );
+        return file ? [file.id] : [];
+      }),
+    );
     await Promise.all([...fileIds].map((fileId) => controller.loadDocument(fileId)));
     if (isCurrentLoad(workspaceId, generation)) applyCitationPoints(workspaceId, sessionId);
   };
@@ -742,7 +749,10 @@ export function createWorkspaceController(
                 item.id === fileId
                   ? {
                       ...item,
-                      document: { sections: document.sections },
+                      document: {
+                        revision: document.revision,
+                        sections: document.sections,
+                      },
                       documentLoadStatus: "loaded" as const,
                     }
                   : item,
@@ -906,6 +916,9 @@ export function createWorkspaceController(
               pendingDelta += text;
               schedulePendingDelta();
             },
+            warning: () => {
+              // The complete event carries the durable warning state; no transient duplicate is shown.
+            },
             complete: (response) => {
               if (!isValidStream()) return;
               completed = true;
@@ -964,20 +977,38 @@ export function createWorkspaceController(
         .find((message) => message.id === messageId)
         ?.content.flatMap((part) => (part.type === "claim" ? part.citations : []))
         .find((point) => point.key === citation.key || point === citation);
-      if (
-        !workspace ||
-        !session ||
-        !current ||
-        !workspace.files.some((file) => file.id === current.fileId)
-      )
-        return false;
-      setState("previewFileId", current.fileId);
+      if (!workspace || !session || !current) return false;
+      if (current.fileId) setState("previewFileId", current.fileId);
+      else {
+        const firstDocumentId = current.spans[0]?.documentId ?? current.legacyLocation?.documentId;
+        const file = workspace.files.find(
+          (candidate) =>
+            candidate.backendDocumentId === firstDocumentId || candidate.id === firstDocumentId,
+        );
+        if (file) setState("previewFileId", file.id);
+      }
       setState("activeReference", {
         workspaceId: workspace.id,
         sessionId: session.id,
         messageId,
         citation: current,
+        spanIndex: 0,
       });
+      return true;
+    },
+    async selectReferenceSpan(index) {
+      const active = state.activeReference;
+      const workspace = activeWorkspace();
+      const span = active?.citation.spans[index];
+      if (!active || !workspace || !span) return false;
+      const file = workspace.files.find(
+        (candidate) =>
+          candidate.backendDocumentId === span.documentId || candidate.id === span.documentId,
+      );
+      if (!file) return false;
+      setState("activeReference", "spanIndex", index);
+      setState("previewFileId", file.id);
+      if (!file.document) return controller.loadDocument(file.id);
       return true;
     },
     clearActiveReference: () => setState("activeReference", null),

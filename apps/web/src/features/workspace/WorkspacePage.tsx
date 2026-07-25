@@ -60,12 +60,22 @@ export function WorkspacePage() {
     const active = controller.state.activeReference;
     if (!active) return;
     controller.setRightPaneView("evidence");
-    const file = controller
-      .activeWorkspace()
-      ?.files.find((item) => item.id === active.citation.fileId);
-    if (!file) return;
-    if (!file.document?.sections.length) {
-      void controller.loadDocument(file.id).then(() => setDocumentRevision((value) => value + 1));
+    const workspace = controller.activeWorkspace();
+    const documentIds = new Set(
+      active.citation.spans
+        .map((span) => span.documentId)
+        .concat(active.citation.legacyLocation ? [active.citation.legacyLocation.documentId] : []),
+    );
+    const files = workspace?.files.filter(
+      (file) =>
+        documentIds.has(file.id) ||
+        (file.backendDocumentId !== undefined && documentIds.has(file.backendDocumentId)),
+    );
+    const unloaded = files?.filter((file) => !file.document) ?? [];
+    if (unloaded.length > 0) {
+      void Promise.all(unloaded.map((file) => controller.loadDocument(file.id))).then(() =>
+        setDocumentRevision((value) => value + 1),
+      );
       return;
     }
     queueMicrotask(() =>

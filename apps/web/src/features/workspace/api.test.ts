@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { StreamHandlers } from "@/shared/contracts";
 import {
   fetchDocument,
   getKnowledgeFileStatus,
@@ -45,7 +46,7 @@ describe("workspace API", () => {
         controller.enqueue(encoder.encode('event: start\ndata: {"message_id":"m"}\n\nevent: ti'));
         controller.enqueue(
           encoder.encode(
-            'tle\ndata: {"title":"ZooKeeper 协调机制"}\n\nevent: delta\ndata: {"text":"Hi"}\n\nevent: complete\ndata: {"id":"a","role":"assistant","parts":[],"references":[]}\n\n',
+            'tle\ndata: {"title":"ZooKeeper 协调机制"}\n\nevent: delta\ndata: {"text":"Hi"}\n\nevent: warning\ndata: {"malformed_tag_count":2,"unknown_id_count":3,"duplicate_id_count":4,"unbound_tag_count":5}\n\nevent: complete\ndata: {"id":"a","role":"assistant","parts":[],"references":[]}\n\n',
           ),
         );
         controller.close();
@@ -56,19 +57,24 @@ describe("workspace API", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
     const events: string[] = [];
+    const handlers: StreamHandlers = {
+      start: () => events.push("start"),
+      title: ({ title }) => events.push(title),
+      delta: ({ text }) => events.push(text),
+      warning: ({ malformed_tag_count, unknown_id_count, duplicate_id_count, unbound_tag_count }) =>
+        events.push(
+          `warning:${malformed_tag_count}/${unknown_id_count}/${duplicate_id_count}/${unbound_tag_count}`,
+        ),
+      complete: () => events.push("complete"),
+      error: () => events.push("error"),
+    };
     await streamChat(
       "session",
       { message: "Hi" },
-      {
-        start: () => events.push("start"),
-        title: ({ title }) => events.push(title),
-        delta: ({ text }) => events.push(text),
-        complete: () => events.push("complete"),
-        error: () => events.push("error"),
-      },
+      handlers,
       "9f7a8ca2-6ca4-4c40-8b58-18f18e0bc9ed",
     );
-    expect(events).toEqual(["start", "ZooKeeper 协调机制", "Hi", "complete"]);
+    expect(events).toEqual(["start", "ZooKeeper 协调机制", "Hi", "warning:2/3/4/5", "complete"]);
   });
 
   it("serializes multiple and empty knowledge scopes exactly", async () => {
@@ -86,7 +92,7 @@ describe("workspace API", () => {
         );
       }),
     );
-    const handlers = {
+    const handlers: StreamHandlers = {
       start: () => undefined,
       title: () => undefined,
       delta: () => undefined,
@@ -134,7 +140,7 @@ describe("workspace API", () => {
           delta: () => undefined,
           complete: () => undefined,
           error: () => undefined,
-        },
+        } satisfies StreamHandlers,
         "9f7a8ca2-6ca4-4c40-8b58-18f18e0bc9ed",
       ),
     ).rejects.toThrow("聊天流在完成前中断。");
@@ -165,7 +171,7 @@ describe("workspace API", () => {
         delta: () => events.push("delta"),
         complete: () => events.push("complete"),
         error: () => events.push("error"),
-      },
+      } satisfies StreamHandlers,
       "9f7a8ca2-6ca4-4c40-8b58-18f18e0bc9ed",
     );
     expect(events).toEqual(["complete"]);

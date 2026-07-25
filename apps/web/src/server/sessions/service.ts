@@ -2,14 +2,23 @@ import { and, asc, count, desc, eq, lt, or, sql } from "drizzle-orm";
 import type {
   AnswerPart,
   ChatMessage,
+  CitationDiagnostics,
+  CitationIntegrityStatus,
   CursorPage,
   SessionDetail,
   SessionSummary,
   SourceReference,
   TurnStatus,
 } from "@/shared/contracts";
+import type { RawRetrievalSnapshot } from "../chat/retrieval";
 import { getDatabase } from "../db/client";
-import { chatMessages, chatSessionBootstraps, chatSessions, chatTurns } from "../db/schema";
+import {
+  chatMessages,
+  chatRetrievalSnapshots,
+  chatSessionBootstraps,
+  chatSessions,
+  chatTurns,
+} from "../db/schema";
 
 const now = (): string => new Date().toISOString();
 const truncate = (value: string, length: number) => Array.from(value).slice(0, length).join("");
@@ -66,6 +75,8 @@ const message = (
   role: row.role as ChatMessage["role"],
   parts: row.partsJson,
   references: row.referencesJson,
+  citation_status: row.citationStatus,
+  ...(row.citationDiagnosticsJson ? { citation_diagnostics: row.citationDiagnosticsJson } : {}),
   created_at: row.createdAt,
   turn_id: row.turnId,
   turn_status: turnStatus,
@@ -322,18 +333,30 @@ export class SessionService {
         })
         .run();
       for (const item of sourceMessages) {
+        const messageId = crypto.randomUUID();
         db.insert(chatMessages)
           .values({
-            id: crypto.randomUUID(),
+            id: messageId,
             sessionId: id,
             sequence: item.sequence,
             turnId: null,
             role: item.role,
             partsJson: item.partsJson,
             referencesJson: item.referencesJson,
+            citationStatus: item.citationStatus,
+            citationDiagnosticsJson: item.citationDiagnosticsJson,
             createdAt: timestamp,
           })
           .run();
+        const snapshots = db
+          .select()
+          .from(chatRetrievalSnapshots)
+          .where(eq(chatRetrievalSnapshots.assistantMessageId, item.id))
+          .all();
+        if (snapshots.length)
+          db.insert(chatRetrievalSnapshots)
+            .values(snapshots.map((snapshot) => ({ ...snapshot, assistantMessageId: messageId })))
+            .run();
       }
       return this.get(id, userId, 200);
     });
@@ -445,6 +468,8 @@ export class SessionService {
         role,
         partsJson: parts,
         referencesJson: references,
+        citationStatus: null,
+        citationDiagnosticsJson: null,
         createdAt: timestamp,
       };
       db.insert(chatMessages).values(row).run();
@@ -575,6 +600,8 @@ export class SessionService {
             role: "user",
             partsJson: [{ type: "text", text }],
             referencesJson: [],
+            citationStatus: null,
+            citationDiagnosticsJson: null,
             createdAt: timestamp,
           },
           "pending",
@@ -593,7 +620,14 @@ export class SessionService {
       .run();
   }
 
-  completeTurn(turnId: string, parts: AnswerPart[], references: SourceReference[]): ChatMessage {
+  completeTurn(
+    turnId: string,
+    parts: AnswerPart[],
+    references: SourceReference[],
+    citationStatus: CitationIntegrityStatus,
+    citationDiagnostics: CitationDiagnostics | undefined,
+    snapshots: readonly RawRetrievalSnapshot[],
+  ): ChatMessage {
     const { db } = getDatabase();
     return db.transaction(() => {
       const turn = db.select().from(chatTurns).where(eq(chatTurns.id, turnId)).get();
@@ -620,9 +654,27 @@ export class SessionService {
         role: "assistant" as const,
         partsJson: parts,
         referencesJson: references,
+        citationStatus,
+        citationDiagnosticsJson: citationDiagnostics ?? null,
         createdAt: timestamp,
       };
       db.insert(chatMessages).values(row).run();
+      if (snapshots.length)
+        db.insert(chatRetrievalSnapshots)
+          .values(
+            snapshots.map((snapshot) => ({
+              assistantMessageId: row.id,
+              rank: snapshot.rank,
+              resultId: snapshot.resultId,
+              knowledgeId: snapshot.knowledgeId,
+              score: snapshot.score,
+              matchType: snapshot.matchType,
+              subChunkIdsJson: snapshot.subChunkIds,
+              content: snapshot.content,
+              unitFingerprintsJson: snapshot.unitFingerprints,
+            })),
+          )
+          .run();
       db.update(chatTurns)
         .set({
           status: "completed",

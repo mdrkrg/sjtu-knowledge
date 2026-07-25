@@ -111,6 +111,7 @@ export interface WorkspaceController {
   documentStatus(fileId: FileId): "idle" | "loading" | "loaded" | "failed";
   sendMessage(): Promise<boolean>;
   activateReference(messageId: string, citation: CitationPoint): boolean;
+  selectReferenceSpan(index: number): Promise<boolean>;
   clearActiveReference(): void;
   uploadFiles(knowledgeBaseId: string, files: readonly File[]): Promise<void>;
   retryUploadStatus(localId: string): Promise<boolean>;

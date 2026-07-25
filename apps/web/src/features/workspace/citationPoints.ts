@@ -1,131 +1,115 @@
+import type { ArtifactRevision, CitationSpan } from "@/shared/contracts";
 import type { ChatMessage, ChatReference, CitationPoint, FileAsset, MessagePart } from "./model";
 
-const sectionKey = (fileId: string, sectionId: string): string => `${fileId}\u0000${sectionId}`;
 const citationKey = (referenceIds: readonly string[]): string => JSON.stringify(referenceIds);
+
+const sameRevision = (left: ArtifactRevision, right: ArtifactRevision): boolean =>
+  left.markdownSha256 === right.markdownSha256 &&
+  left.imageManifestSha256 === right.imageManifestSha256 &&
+  left.mappingSchemaVersion === right.mappingSchemaVersion;
+
+const spanOrder = (left: CitationSpan, right: CitationSpan): number =>
+  left.documentId.localeCompare(right.documentId) ||
+  left.sectionId.localeCompare(right.sectionId) ||
+  left.rendered.start - right.rendered.start ||
+  left.rendered.end - right.rendered.end;
 
 const pointFromReferences = (
   references: readonly ChatReference[],
-  evidence = references[0]?.evidence,
 ): Omit<CitationPoint, "ordinal"> | undefined => {
   const first = references[0];
-  if (!first || !evidence) return undefined;
+  if (!first) return undefined;
   const referenceIds = references.map((reference) => reference.id);
+  const spans = references.flatMap((reference) => reference.spans).sort(spanOrder);
+  const legacyLocation = references.length === 1 ? first.legacyLocation : undefined;
+  const firstLocation = spans[0];
   return {
     key: citationKey(referenceIds),
     referenceIds,
-    fileId: first.fileId,
-    sectionId: first.sectionId,
-    evidence,
+    snapshot: {
+      text: references.map((reference) => reference.snapshot.text).join("\n"),
+      raw: references.map((reference) => reference.snapshot.raw).join("\n"),
+    },
+    spans,
+    ...(legacyLocation ? { legacyLocation } : {}),
+    ...(firstLocation
+      ? {
+          sectionId: firstLocation.sectionId,
+          evidence: firstLocation.rendered,
+        }
+      : legacyLocation
+        ? {
+            sectionId: legacyLocation.sectionId,
+            evidence: legacyLocation.rendered,
+          }
+        : {}),
   };
 };
-
-const validEvidence = (reference: ChatReference, markdown: string): boolean =>
-  reference.evidence.start >= 0 &&
-  reference.evidence.end > reference.evidence.start &&
-  reference.evidence.end <= markdown.length &&
-  markdown.slice(reference.evidence.start, reference.evidence.end) === reference.evidence.text;
 
 const deriveClaimPoints = (
   referenceIds: readonly string[],
   referencesById: ReadonlyMap<string, ChatReference>,
-  markdownBySection: ReadonlyMap<string, string>,
 ): Array<Omit<CitationPoint, "ordinal">> => {
   const seen = new Set<string>();
-  const references = referenceIds.flatMap((id) => {
+  return referenceIds.flatMap((id) => {
     if (seen.has(id)) return [];
     seen.add(id);
     const reference = referencesById.get(id);
-    return reference ? [reference] : [];
-  });
-  if (references.length === 1) {
-    const point = pointFromReferences(references);
+    if (!reference) return [];
+    const point = pointFromReferences([reference]);
     return point ? [point] : [];
-  }
-
-  const partitions = new Map<string, ChatReference[]>();
-  for (const reference of references) {
-    const key = sectionKey(reference.fileId, reference.sectionId);
-    const partition = partitions.get(key);
-    if (partition) partition.push(reference);
-    else partitions.set(key, [reference]);
-  }
-
-  const points: Array<Omit<CitationPoint, "ordinal">> = [];
-  for (const [key, partition] of partitions) {
-    const markdown = markdownBySection.get(key);
-    const sorted = [...partition].sort(
-      (left, right) =>
-        left.evidence.start - right.evidence.start || left.evidence.end - right.evidence.end,
-    );
-    if (!markdown) {
-      for (const reference of sorted) {
-        const point = pointFromReferences([reference]);
-        if (point) points.push(point);
-      }
-      continue;
-    }
-
-    const mergeable = sorted.map((reference) => validEvidence(reference, markdown));
-    for (let index = 1; index < sorted.length; index += 1) {
-      const previous = sorted[index - 1];
-      const current = sorted[index];
-      if (previous && current && current.evidence.start < previous.evidence.end) {
-        mergeable[index - 1] = false;
-        mergeable[index] = false;
-      }
-    }
-
-    let group: ChatReference[] = [];
-    const flush = () => {
-      if (!group.length) return;
-      const first = group[0];
-      const last = group.at(-1);
-      if (!first || !last) return;
-      const evidence =
-        group.length === 1
-          ? first.evidence
-          : {
-              start: first.evidence.start,
-              end: last.evidence.end,
-              text: markdown.slice(first.evidence.start, last.evidence.end),
-            };
-      const point = pointFromReferences(group, evidence);
-      if (point) points.push(point);
-      group = [];
-    };
-
-    sorted.forEach((reference, index) => {
-      if (!mergeable[index]) {
-        flush();
-        const point = pointFromReferences([reference]);
-        if (point) points.push(point);
-        return;
-      }
-      const previous = group.at(-1);
-      if (previous && markdown.slice(previous.evidence.end, reference.evidence.start).trim() !== "")
-        flush();
-      group.push(reference);
-    });
-    flush();
-  }
-  return points;
+  });
 };
+
+const fileForDocument = (files: readonly FileAsset[], documentId: string): FileAsset | undefined =>
+  files.find((file) => file.backendDocumentId === documentId || file.id === documentId);
 
 export const citationDocumentIds = (message: ChatMessage): string[] => {
   const referencesById = new Map(
     (message.references ?? []).map((reference) => [reference.id, reference]),
   );
-  const fileIds = new Set<string>();
+  const documentIds = new Set<string>();
   for (const part of message.content) {
     if (part.type !== "claim") continue;
-    const validIds = [...new Set(part.referenceIds)].filter((id) => referencesById.has(id));
-    if (validIds.length <= 1) continue;
-    for (const id of validIds) {
+    for (const id of new Set(part.referenceIds)) {
       const reference = referencesById.get(id);
-      if (reference) fileIds.add(reference.fileId);
+      if (!reference) continue;
+      for (const span of reference.spans) documentIds.add(span.documentId);
+      if (reference.legacyLocation) documentIds.add(reference.legacyLocation.documentId);
     }
   }
-  return [...fileIds];
+  return [...documentIds];
+};
+
+export const locateCitationSpans = (
+  citation: CitationPoint,
+  files: readonly FileAsset[],
+): { valid: CitationSpan[]; invalid: CitationSpan[]; unavailable: CitationSpan[] } => {
+  const valid: CitationSpan[] = [];
+  const invalid: CitationSpan[] = [];
+  const unavailable: CitationSpan[] = [];
+  for (const span of citation.spans) {
+    const file = fileForDocument(files, span.documentId);
+    if (!file?.document) {
+      unavailable.push(span);
+      continue;
+    }
+    const section = file.document.sections.find((candidate) => candidate.id === span.sectionId);
+    const range = span.rendered;
+    if (
+      !sameRevision(span.revision, file.document.revision) ||
+      !section ||
+      range.start < 0 ||
+      range.end < range.start ||
+      range.end > section.markdown.length ||
+      section.markdown.slice(range.start, range.end) !== range.text
+    ) {
+      invalid.push(span);
+      continue;
+    }
+    valid.push(span);
+  }
+  return { valid, invalid, unavailable };
 };
 
 export const deriveCitationPoints = (
@@ -136,25 +120,20 @@ export const deriveCitationPoints = (
   const referencesById = new Map(
     (message.references ?? []).map((reference) => [reference.id, reference]),
   );
-  const markdownBySection = new Map<string, string>();
-  for (const file of files)
-    for (const section of file.document?.sections ?? [])
-      markdownBySection.set(sectionKey(file.id, section.id), section.markdown);
-
   const ordinals = new Map<string, number>();
   let nextOrdinal = 1;
   const content: MessagePart[] = message.content.map((part) => {
     if (part.type !== "claim") return part;
-    const citations = deriveClaimPoints(part.referenceIds, referencesById, markdownBySection).map(
-      (point) => {
-        let ordinal = ordinals.get(point.key);
-        if (!ordinal) {
-          ordinal = nextOrdinal++;
-          ordinals.set(point.key, ordinal);
-        }
-        return { ...point, ordinal };
-      },
-    );
+    const citations = deriveClaimPoints(part.referenceIds, referencesById).map((point) => {
+      let ordinal = ordinals.get(point.key);
+      if (!ordinal) {
+        ordinal = nextOrdinal++;
+        ordinals.set(point.key, ordinal);
+      }
+      const documentId = point.spans[0]?.documentId ?? point.legacyLocation?.documentId;
+      const file = documentId ? fileForDocument(files, documentId) : undefined;
+      return { ...point, ordinal, ...(file ? { fileId: file.id } : {}) };
+    });
     return { ...part, citations };
   });
   return { ...message, content };

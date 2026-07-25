@@ -1,6 +1,19 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import type { AnswerPart, SourceReference } from "@/shared/contracts";
+import {
+  check,
+  index,
+  integer,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
+import type {
+  AnswerPart,
+  CitationDiagnostics,
+  CitationIntegrityStatus,
+  SourceReference,
+} from "@/shared/contracts";
 
 export const appAuthSessions = sqliteTable(
   "app_auth_sessions",
@@ -79,11 +92,44 @@ export const chatMessages = sqliteTable(
     role: text("role").notNull(),
     partsJson: text("parts_json", { mode: "json" }).$type<AnswerPart[]>().notNull(),
     referencesJson: text("references_json", { mode: "json" }).$type<SourceReference[]>().notNull(),
+    citationStatus: text("citation_status").$type<CitationIntegrityStatus>(),
+    citationDiagnosticsJson: text("citation_diagnostics_json", {
+      mode: "json",
+    }).$type<CitationDiagnostics>(),
     createdAt: text("created_at").notNull(),
   },
   (table) => [
     uniqueIndex("ux_chat_messages_session_sequence").on(table.sessionId, table.sequence),
     index("ix_chat_messages_session_sequence").on(table.sessionId, table.sequence),
+    check(
+      "chat_messages_citation_status_check",
+      sql`${table.citationStatus} IS NULL OR ${table.citationStatus} IN ('complete', 'degraded')`,
+    ),
+  ],
+);
+
+export const chatRetrievalSnapshots = sqliteTable(
+  "chat_retrieval_snapshots",
+  {
+    assistantMessageId: text("assistant_message_id")
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: "cascade" }),
+    rank: integer("rank").notNull(),
+    resultId: text("result_id").notNull(),
+    knowledgeId: text("knowledge_id").notNull(),
+    score: real("score").notNull(),
+    matchType: text("match_type").notNull(),
+    subChunkIdsJson: text("sub_chunk_ids_json", { mode: "json" }).$type<string[]>().notNull(),
+    content: text("content").notNull(),
+    unitFingerprintsJson: text("unit_fingerprints_json", { mode: "json" })
+      .$type<string[]>()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("ux_chat_retrieval_snapshots_message_rank").on(
+      table.assistantMessageId,
+      table.rank,
+    ),
   ],
 );
 

@@ -291,6 +291,7 @@ export async function streamChat(
     if (event === "start") handlers.start(payload);
     else if (event === "title") handlers.title(payload);
     else if (event === "delta") handlers.delta(payload);
+    else if (event === "warning") handlers.warning?.(payload);
     else if (event === "complete") {
       terminal = true;
       handlers.complete(payload);

@@ -135,7 +135,7 @@ const markerOffsets = (
 
 export function MarkdownView(props: {
   markdown: string;
-  evidence?: EvidenceSpan;
+  evidence?: EvidenceSpan | readonly EvidenceSpan[];
   evidenceKey?: string;
   evidenceRef?(key: string, element: HTMLElement | undefined): void;
   onEvidenceStatus?(key: string, status: EvidenceLocationStatus): void;
@@ -160,74 +160,93 @@ export function MarkdownView(props: {
     clear();
     renderSafeMarkdown(element, props.markdown);
 
-    const evidence = props.evidence;
-    if (!evidence || !props.evidenceKey) return;
+    const evidence = props.evidence
+      ? Array.isArray(props.evidence)
+        ? props.evidence
+        : [props.evidence]
+      : [];
+    if (!evidence.length || !props.evidenceKey) return;
     if (
-      evidence.start < 0 ||
-      evidence.end <= evidence.start ||
-      evidence.end > props.markdown.length ||
-      props.markdown.slice(evidence.start, evidence.end) !== evidence.text
+      evidence.some(
+        (range) =>
+          range.start < 0 ||
+          range.end <= range.start ||
+          range.end > props.markdown.length ||
+          props.markdown.slice(range.start, range.end) !== range.text,
+      )
     ) {
       reportFailure("source-mismatch");
       return;
     }
 
-    const sentinels = chooseSentinels(props.markdown);
-    if (!sentinels) {
-      reportFailure("rendering-failed");
-      return;
-    }
-    const [startSentinel, endSentinel] = sentinels;
-    const safeRange = tableSafeRange(props.markdown, evidence);
-    if (safeRange.start >= safeRange.end) {
-      reportFailure("rendering-failed");
-      return;
-    }
-    const markedSource = `${props.markdown.slice(0, safeRange.start)}${startSentinel}${props.markdown.slice(safeRange.start, safeRange.end)}${endSentinel}${props.markdown.slice(safeRange.end)}`;
-    const shadow = document.createElement("div");
-    shadow.innerHTML = safeMarkdownHtml(markedSource);
-    for (const image of shadow.querySelectorAll("img")) image.onerror = () => image.remove();
+    const highlighted: HTMLElement[] = [];
+    for (const [index, rangeValue] of [...evidence]
+      .sort((left, right) => right.start - left.start || right.end - left.end)
+      .entries()) {
+      const sentinels = chooseSentinels(props.markdown);
+      if (!sentinels) {
+        reportFailure("rendering-failed");
+        return;
+      }
+      const [startSentinel, endSentinel] = sentinels;
+      const safeRange = tableSafeRange(props.markdown, rangeValue);
+      if (safeRange.start >= safeRange.end) {
+        reportFailure("rendering-failed");
+        return;
+      }
+      const markedSource = `${props.markdown.slice(0, safeRange.start)}${startSentinel}${props.markdown.slice(safeRange.start, safeRange.end)}${endSentinel}${props.markdown.slice(safeRange.end)}`;
+      const shadow = document.createElement("div");
+      shadow.innerHTML = safeMarkdownHtml(markedSource);
+      for (const image of shadow.querySelectorAll("img")) image.onerror = () => image.remove();
 
-    const scopes = tableLocationScopes(props.markdown, evidence, element, shadow) ?? {
-      actual: element,
-      shadow,
-    };
-    const offsets = markerOffsets(scopes.shadow, scopes.actual, startSentinel, endSentinel);
-    if (!offsets) {
-      reportFailure("rendering-failed");
-      return;
-    }
-    const start = locateBoundary(scopes.actual, offsets.start, "start");
-    const end = locateBoundary(scopes.actual, offsets.end, "end");
-    if (!start || !end) {
-      reportFailure("rendering-failed");
-      return;
-    }
+      const scopes = tableLocationScopes(props.markdown, rangeValue, element, shadow) ?? {
+        actual: element,
+        shadow,
+      };
+      const offsets = markerOffsets(scopes.shadow, scopes.actual, startSentinel, endSentinel);
+      if (!offsets) {
+        reportFailure("rendering-failed");
+        return;
+      }
+      const start = locateBoundary(scopes.actual, offsets.start, "start");
+      const end = locateBoundary(scopes.actual, offsets.end, "end");
+      if (!start || !end) {
+        reportFailure("rendering-failed");
+        return;
+      }
 
-    const startCell = start.node.parentElement?.closest("th, td");
-    const endCell = end.node.parentElement?.closest("th, td");
-    if (startCell && endCell && startCell !== endCell) {
-      scopes.actual.classList.add("workspace-evidence-highlight");
-      registerEvidence(props.evidenceKey, scopes.actual);
-      props.onEvidenceStatus?.(props.evidenceKey, "highlighted");
+      const startCell = start.node.parentElement?.closest("th, td");
+      const endCell = end.node.parentElement?.closest("th, td");
+      if (startCell && endCell && startCell !== endCell) {
+        scopes.actual.classList.add("workspace-evidence-highlight");
+        highlighted.push(scopes.actual);
+        continue;
+      }
+
+      try {
+        const range = document.createRange();
+        range.setStart(start.node, start.offset);
+        range.setEnd(end.node, end.offset);
+        if (range.collapsed) throw new Error("Empty evidence range");
+        const fragment = range.extractContents();
+        const mark = document.createElement("mark");
+        mark.className = "workspace-evidence-highlight";
+        mark.dataset.evidenceSpan = String(evidence.length - index);
+        mark.append(fragment);
+        range.insertNode(mark);
+        highlighted.push(mark);
+      } catch {
+        reportFailure("rendering-failed");
+        return;
+      }
+    }
+    const first = highlighted.at(-1);
+    if (!first) {
+      reportFailure("rendering-failed");
       return;
     }
-
-    try {
-      const range = document.createRange();
-      range.setStart(start.node, start.offset);
-      range.setEnd(end.node, end.offset);
-      if (range.collapsed) throw new Error("Empty evidence range");
-      const fragment = range.extractContents();
-      const mark = document.createElement("mark");
-      mark.className = "workspace-evidence-highlight";
-      mark.append(fragment);
-      range.insertNode(mark);
-      registerEvidence(props.evidenceKey, mark);
-      props.onEvidenceStatus?.(props.evidenceKey, "highlighted");
-    } catch {
-      reportFailure("rendering-failed");
-    }
+    registerEvidence(props.evidenceKey, first);
+    props.onEvidenceStatus?.(props.evidenceKey, "highlighted");
   };
   onMount(render);
   createEffect(render);

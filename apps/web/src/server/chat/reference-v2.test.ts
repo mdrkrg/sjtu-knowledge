@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { CitationStreamFilter } from "./generator";
+import type { CitationUnit } from "./retrieval";
+import { ChatService, type CitationParseDiagnostics } from "./service";
+
+const unit = (modelId: number): CitationUnit => ({
+  modelId,
+  fingerprint: `fingerprint-${modelId}`,
+  kind: "sentence",
+  text: `Evidence ${modelId}.`,
+  rawSnapshot: `Evidence ${modelId}.`,
+  memberships: [{ resultId: "result", rank: 1, score: 1 }],
+  spans: [],
+  locatorFailure: "exact_alignment_failed",
+});
+
+describe("reference v2 protocol", () => {
+  it("parses one canonical multi-id tag and persists only known unique ids", () => {
+    const diagnostics = {} as CitationParseDiagnostics;
+    const parsed = new ChatService().parseAnswer(
+      'Fact.<cite ids="2,2,5,999"/>',
+      [unit(2), unit(5)],
+      diagnostics,
+    );
+
+    expect(parsed.parts).toEqual([
+      {
+        type: "claim",
+        text: "Fact.",
+        reference_ids: parsed.references.map((reference) => reference.id),
+      },
+    ]);
+    expect(parsed.references).toHaveLength(2);
+    expect(
+      parsed.references.every((reference) => "version" in reference && reference.version === 2),
+    ).toBe(true);
+    expect(diagnostics).toMatchObject({
+      malformedTagCount: 0,
+      unknownIdCount: 1,
+      duplicateIdCount: 1,
+      unboundTagCount: 0,
+    });
+  });
+
+  it("removes malformed protocol tags and marks them degraded", () => {
+    const diagnostics = {} as CitationParseDiagnostics;
+    const parsed = new ChatService().parseAnswer(
+      'Visible.<cite ids="1, 2"/> Tail.<cite id="1"/>',
+      [unit(1), unit(2)],
+      diagnostics,
+    );
+
+    expect(parsed.parts.map((part) => part.text).join("")).toBe("Visible. Tail.");
+    expect(parsed.references).toEqual([]);
+    expect(diagnostics.malformedTagCount).toBe(2);
+  });
+
+  it("does not persist a known reference when its tag has no adjacent claim", () => {
+    const diagnostics = {} as CitationParseDiagnostics;
+    const parsed = new ChatService().parseAnswer('<cite ids="1"/>', [unit(1)], diagnostics);
+
+    expect(parsed.references).toEqual([]);
+    expect(parsed.parts).toEqual([]);
+    expect(diagnostics.unboundTagCount).toBe(1);
+  });
+
+  it("never leaks a cite candidate across arbitrary stream boundaries", () => {
+    const filter = new CitationStreamFilter();
+    const visible = ["Before <", "ci", 'te ids="1,2"', "/> after"].map((chunk) =>
+      filter.push(chunk),
+    );
+
+    expect(visible.join("") + filter.finish()).toBe("Before  after");
+    expect(filter.output()).toBe('Before <cite ids="1,2"/> after');
+  });
+
+  it("drops incomplete citation candidates at stream end", () => {
+    for (const chunks of [
+      ["Before <"],
+      ["Before <ci"],
+      ["Before <cite"],
+      ['Before <cite ids="1"'],
+      ["Before </cite"],
+    ]) {
+      const filter = new CitationStreamFilter();
+      expect(chunks.map((chunk) => filter.push(chunk)).join("") + filter.finish()).toBe("Before ");
+    }
+  });
+});

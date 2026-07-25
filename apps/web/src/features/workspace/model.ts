@@ -1,4 +1,9 @@
 import type {
+  ArtifactRevision,
+  CitationDiagnostics,
+  CitationIntegrityStatus,
+  CitationSpan,
+  CitationUnitKind,
   KnowledgeBaseSummary,
   KnowledgeProcessingTrace,
   ParseStatus,
@@ -22,17 +27,22 @@ export interface EvidenceSpan {
 }
 export interface ChatReference {
   id: ReferenceId;
-  fileId: FileId;
-  sectionId: string;
-  evidence: EvidenceSpan;
+  version: 2 | "legacy";
+  snapshot: { text: string; raw: string };
+  kind: CitationUnitKind | "legacy";
+  spans: CitationSpan[];
+  legacyLocation?: { documentId: string; sectionId: string; rendered: EvidenceSpan };
 }
 export interface CitationPoint {
   key: string;
   ordinal: number;
   referenceIds: ReferenceId[];
-  fileId: FileId;
-  sectionId: string;
-  evidence: EvidenceSpan;
+  snapshot: { text: string; raw: string };
+  spans: CitationSpan[];
+  legacyLocation?: ChatReference["legacyLocation"];
+  fileId?: FileId;
+  sectionId?: string;
+  evidence?: EvidenceSpan;
 }
 export type MessagePart =
   | { type: "text"; text: string }
@@ -43,6 +53,8 @@ export interface ChatMessage {
   deliveryState: "streaming" | "complete";
   content: MessagePart[];
   references?: ChatReference[];
+  citationStatus?: CitationIntegrityStatus | "legacy";
+  citationDiagnostics?: CitationDiagnostics;
 }
 export interface Session {
   id: SessionId;
@@ -80,7 +92,10 @@ export interface FileAsset {
   backendDocumentId?: string;
   retrievalSelected: boolean;
   documentLoadStatus?: "loading" | "loaded" | "failed";
-  document?: { sections: { id: string; heading: string; level: number; markdown: string }[] };
+  document?: {
+    revision: ArtifactRevision;
+    sections: { id: string; heading: string; level: number; markdown: string }[];
+  };
 }
 export interface UploadItem {
   localId: string;
@@ -154,5 +169,6 @@ export interface WorkspaceState {
     sessionId: SessionId;
     messageId: MessageId;
     citation: CitationPoint;
+    spanIndex: number;
   } | null;
 }
