@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Chunk, KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
+import type { Chunk, ContentSegment, KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
 import type {
   CitationSpan,
   CitationUnitKind,
@@ -30,6 +30,13 @@ export interface RetrievalResultGroup {
   unitIds: number[];
 }
 
+export interface UncitableContext {
+  resultId: string;
+  rank: number;
+  score: number;
+  text: string;
+}
+
 export interface RawRetrievalSnapshot {
   resultId: string;
   knowledgeId: string;
@@ -44,7 +51,12 @@ export interface RawRetrievalSnapshot {
 export interface RetrievalContext {
   units: CitationUnit[];
   results: RetrievalResultGroup[];
+  uncitableContexts: UncitableContext[];
   snapshots: RawRetrievalSnapshot[];
+}
+
+interface BuiltRetrievalContext extends RetrievalContext {
+  invalidChunkCount: number;
 }
 
 interface ProjectedChar {
@@ -61,25 +73,16 @@ interface ProjectedUnit {
   rawEnd: number;
 }
 
-interface CanonicalProjection {
-  chunk: Chunk;
-  artifact: DocumentArtifact;
-  chars: ProjectedChar[];
-}
-interface AlignmentChar extends ProjectedChar {
-  canonicalIndex: number;
-}
-
-interface CanonicalAlignment {
-  chars: AlignmentChar[];
-  text: string;
-  textCursor: number;
-  imageCursors: number[];
+interface SegmentProjection {
+  result: KnowledgeRetrieveResult & { content_segments?: ContentSegment[] };
+  rank: number;
+  segment: ContentSegment;
+  segmentIndex: number;
+  units: ProjectedUnit[];
 }
 
-const semanticProjectionVersion = 2;
-const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?\)/g;
-const unsafeUrlPattern = /(?:https?:\/\/|\/api\/|\b(?:local|minio|s3|tos|oss|ks3|obs|cos):\/\/)/iu;
+const semanticProjectionVersion = 3;
+const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
 const sentenceTerminalPattern = /[.!?。！？]["'”’）)\]】》」』]*\s*$/u;
 const structureLinePattern = /^(?:#{1,6}\s+|[-+*]\s+|\d+[.)]\s+|```|~~~|>\s*|\|)/u;
 
@@ -131,66 +134,6 @@ const visibleMarkdownChars = (raw: string, offset = 0): ProjectedChar[] => {
     return char.value === "|" && Boolean(previous && next && !/\s/u.test(previous + next));
   });
 };
-const normalizeProjectedChars = <T extends ProjectedChar>(chars: readonly T[]): T[] => {
-  const normalized: T[] = [];
-  for (const char of chars) {
-    const previous = normalized.at(-1);
-    if (/\s/u.test(char.value)) {
-      if (!previous || /\s/u.test(previous.value)) continue;
-      normalized.push({ ...char, value: " " });
-      continue;
-    }
-    normalized.push(char);
-  }
-  while (normalized[0] && /\s/u.test(normalized[0].value)) normalized.shift();
-  while (normalized.at(-1) && /\s/u.test(normalized.at(-1)?.value ?? "")) normalized.pop();
-  return normalized;
-};
-
-const createCanonicalAlignment = (
-  canonical: readonly CanonicalProjection[],
-): CanonicalAlignment => {
-  const raw: AlignmentChar[] = [];
-  canonical.forEach((candidate, canonicalIndex) => {
-    for (const char of candidate.chars) raw.push({ ...char, canonicalIndex });
-  });
-  const chars = normalizeProjectedChars(raw);
-  return {
-    chars,
-    text: chars.map((char) => char.value).join(""),
-    textCursor: 0,
-    imageCursors: canonical.map(() => 0),
-  };
-};
-
-const safeImageText = (raw: string, imageInfo: string): string => {
-  const match = imagePattern.exec(raw);
-  imagePattern.lastIndex = 0;
-  const values: string[] = [];
-  const add = (label: string, value: unknown) => {
-    if (typeof value !== "string") return;
-    const clean = value.replace(/\s+/g, " ").trim();
-    if (!clean || unsafeUrlPattern.test(clean) || values.includes(`${label}: ${clean}`)) return;
-    values.push(`${label}: ${clean}`);
-  };
-  add("alt", match?.[1]);
-  add("title", match?.[3] ?? match?.[4] ?? match?.[5]);
-  const path = match?.[2]?.split(/[/?#]/u).filter(Boolean).at(-1);
-  add("filename", path && !unsafeUrlPattern.test(path) ? path : undefined);
-  try {
-    const parsed = JSON.parse(imageInfo) as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const record = parsed as Record<string, unknown>;
-      for (const key of ["description", "caption", "alt", "title", "filename", "name"])
-        add(key, record[key]);
-    }
-  } catch {
-    // Invalid provider metadata is intentionally ignored.
-  }
-  return `Image: ${values.join("; ") || "image without description"}${
-    values.length ? "; image without description" : ""
-  }.`;
-};
 
 const unitFromChars = (
   kind: CitationUnitKind,
@@ -216,10 +159,9 @@ const unitFromChars = (
   };
 };
 
-export function projectCitationUnits(content: string, imageInfo = ""): ProjectedUnit[] {
+export function projectCitationUnits(content: string): ProjectedUnit[] {
   const units: ProjectedUnit[] = [];
   const segmenter = new Intl.Segmenter(["zh-CN", "en"], { granularity: "sentence" });
-  let cursor = 0;
   const projectText = (raw: string, offset: number) => {
     for (const lineMatch of raw.matchAll(/[^\r\n]+/g)) {
       const line = lineMatch[0];
@@ -227,152 +169,113 @@ export function projectCitationUnits(content: string, imageInfo = ""): Projected
       const chars = visibleMarkdownChars(line, lineOffset);
       const visible = chars.map((char) => char.value).join("");
       if (!visible.trim()) continue;
-      const segments = [...segmenter.segment(visible)];
-      let segmentIndex = 0;
-      while (segmentIndex < segments.length) {
-        const first = segments[segmentIndex];
+      const sentences = [...segmenter.segment(visible)];
+      let sentenceIndex = 0;
+      while (sentenceIndex < sentences.length) {
+        const first = sentences[sentenceIndex];
         if (!first) {
-          segmentIndex += 1;
+          sentenceIndex += 1;
           continue;
         }
         let endIndex = first.index + first.segment.length;
         while (
           /\b(?:Mr|Mrs|Ms|Dr|Prof)\.\s*$/u.test(visible.slice(first.index, endIndex)) &&
-          segments[segmentIndex + 1]
+          sentences[sentenceIndex + 1]
         ) {
-          segmentIndex += 1;
-          const next = segments[segmentIndex];
+          sentenceIndex += 1;
+          const next = sentences[sentenceIndex];
           endIndex = (next?.index ?? endIndex) + (next?.segment.length ?? 0);
         }
-        const sentenceChars = chars.slice(first.index, endIndex);
-        const sentence = unitFromChars(
+        const unit = unitFromChars(
           sentenceTerminalPattern.test(visible.slice(first.index, endIndex)) &&
             !structureLinePattern.test(line.trimStart())
             ? "sentence"
             : "structure",
-          sentenceChars,
+          chars.slice(first.index, endIndex),
           content,
         );
-        if (sentence) units.push(sentence);
-        segmentIndex += 1;
+        if (unit) units.push(unit);
+        sentenceIndex += 1;
       }
     }
   };
+
+  let cursor = 0;
   for (const match of content.matchAll(imagePattern)) {
     const start = match.index ?? 0;
     projectText(content.slice(cursor, start), cursor);
-    units.push({
-      kind: "image",
-      text: safeImageText(match[0], imageInfo),
-      raw: match[0],
-      rawStart: start,
-      rawEnd: start + match[0].length,
-    });
     cursor = start + match[0].length;
   }
   projectText(content.slice(cursor), cursor);
   return units;
 }
 
-const mapCanonicalRange = (
-  canonical: CanonicalProjection,
-  rawStart: number,
-  rawEnd: number,
-): CitationSpan | LocatorFailure => {
-  const { chunk, artifact } = canonical;
-  const sourceStart = chunk.start_at + rawStart;
-  const sourceEnd = chunk.start_at + rawEnd;
+const locateSegment = async (
+  projection: SegmentProjection,
+  loadArtifact: (knowledgeId: string) => Promise<DocumentArtifact>,
+  signal?: AbortSignal,
+): Promise<{ spans: CitationSpan[]; failure?: LocatorFailure }> => {
+  const { segment, units } = projection;
+  if (!units.length) return { spans: [] };
+  let artifact: DocumentArtifact;
+  try {
+    artifact = await loadArtifact(segment.knowledge_id);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return { spans: [], failure: "artifact_load_failed" };
+  }
   if (
-    chunk.start_at < 0 ||
-    chunk.end_at <= chunk.start_at ||
-    chunk.end_at > artifact.markdown.length
+    !Number.isSafeInteger(segment.source_start) ||
+    !Number.isSafeInteger(segment.source_end) ||
+    segment.source_start < 0 ||
+    segment.source_end <= segment.source_start ||
+    segment.source_end > artifact.markdown.length
   )
-    return "invalid_source_range";
-  if (artifact.markdown.slice(chunk.start_at, chunk.end_at) !== chunk.content)
-    return "source_text_mismatch";
-  const mapping = artifact.sectionMappings.find(
-    (candidate) => sourceStart >= candidate.sourceStart && sourceEnd <= candidate.sourceEnd,
-  );
-  if (!mapping) return "section_mapping_missing";
-  const rendered = mapping.mapSourceRange(sourceStart, sourceEnd);
-  if (!rendered) return "rendered_range_mapping_failed";
-  const section = artifact.document.sections.find(
-    (candidate) => candidate.id === mapping.sectionId,
-  );
-  if (!section || section.markdown.slice(rendered.start, rendered.end) !== rendered.text)
-    return "rendered_text_mismatch";
-  return {
-    documentId: artifact.document.id,
-    sectionId: mapping.sectionId,
-    chunkId: chunk.id,
-    ...(chunk.content_hash ? { chunkContentHash: chunk.content_hash } : {}),
-    revision: artifact.revision,
-    source: {
-      start: sourceStart,
-      end: sourceEnd,
-      text: artifact.markdown.slice(sourceStart, sourceEnd),
-    },
-    rendered,
-  };
-};
+    return { spans: [], failure: "invalid_source_range" };
+  if (artifact.markdown.slice(segment.source_start, segment.source_end) !== segment.text)
+    return { spans: [], failure: "source_text_mismatch" };
 
-const alignUnit = (
-  unit: ProjectedUnit,
-  canonical: readonly CanonicalProjection[],
-  alignment: CanonicalAlignment,
-): { spans: CitationSpan[]; failure?: LocatorFailure } => {
-  if (unit.kind === "image") {
-    for (const [canonicalIndex, candidate] of canonical.entries()) {
-      const index = candidate.chunk.content.indexOf(
-        unit.raw,
-        alignment.imageCursors[canonicalIndex] ?? 0,
-      );
-      if (index < 0) continue;
-      alignment.imageCursors[canonicalIndex] = index + unit.raw.length;
-      const span = mapCanonicalRange(candidate, index, index + unit.raw.length);
-      return typeof span === "string" ? { spans: [], failure: span } : { spans: [span] };
-    }
-    return { spans: [], failure: "exact_alignment_failed" };
-  }
-  const start = alignment.text.indexOf(unit.text, alignment.textCursor);
-  if (start < 0) return { spans: [], failure: "exact_alignment_failed" };
-  const matched = alignment.chars.slice(start, start + unit.text.length);
-  if (matched.length !== unit.text.length) return { spans: [], failure: "exact_alignment_failed" };
-  alignment.textCursor = start + unit.text.length;
-  const ranges: Array<{ canonicalIndex: number; start: number; end: number }> = [];
-  for (const char of matched) {
-    const previous = ranges.at(-1);
-    if (
-      previous &&
-      previous.canonicalIndex === char.canonicalIndex &&
-      previous.end === char.rawStart
-    )
-      previous.end = char.rawEnd;
-    else
-      ranges.push({ canonicalIndex: char.canonicalIndex, start: char.rawStart, end: char.rawEnd });
-  }
   const spans: CitationSpan[] = [];
-  for (const range of ranges) {
-    const candidate = canonical[range.canonicalIndex];
-    if (!candidate) return { spans: [], failure: "exact_alignment_failed" };
-    const span = mapCanonicalRange(candidate, range.start, range.end);
-    if (typeof span === "string") return { spans: [], failure: span };
-    spans.push(span);
+  for (const unit of units) {
+    const sourceStart = segment.source_start + unit.rawStart;
+    const sourceEnd = segment.source_start + unit.rawEnd;
+    if (artifact.markdown.slice(sourceStart, sourceEnd) !== unit.raw)
+      return { spans: [], failure: "source_text_mismatch" };
+    const mapping = artifact.sectionMappings.find(
+      (candidate) => sourceStart >= candidate.sourceStart && sourceEnd <= candidate.sourceEnd,
+    );
+    if (!mapping) return { spans: [], failure: "section_mapping_missing" };
+    const rendered = mapping.mapSourceRange(sourceStart, sourceEnd);
+    if (!rendered) return { spans: [], failure: "rendered_range_mapping_failed" };
+    const section = artifact.document.sections.find(
+      (candidate) => candidate.id === mapping.sectionId,
+    );
+    if (!section || section.markdown.slice(rendered.start, rendered.end) !== rendered.text)
+      return { spans: [], failure: "rendered_text_mismatch" };
+    spans.push({
+      documentId: artifact.document.id,
+      sectionId: mapping.sectionId,
+      chunkId: segment.chunk_id,
+      revision: artifact.revision,
+      source: { start: sourceStart, end: sourceEnd, text: unit.raw },
+      rendered,
+    });
   }
   return { spans };
 };
 
 const fingerprint = (
   unit: ProjectedUnit,
-  spans: readonly CitationSpan[],
-  result: KnowledgeRetrieveResult,
+  projection: SegmentProjection,
+  span: CitationSpan | undefined,
+  failure: LocatorFailure | undefined,
 ): string =>
   hash([
     `citation-unit-v${semanticProjectionVersion}`,
     unit.kind,
     unit.text,
-    ...(spans.length
-      ? spans.flatMap((span) => [
+    ...(span
+      ? [
           span.documentId,
           span.sectionId,
           String(span.source.start),
@@ -380,13 +283,73 @@ const fingerprint = (
           span.revision.markdownSha256,
           span.revision.imageManifestSha256 ?? "missing",
           String(span.revision.mappingSchemaVersion),
-        ])
-      : [result.knowledge_id, result.id]),
+        ]
+      : [
+          projection.segment.knowledge_id,
+          projection.result.id,
+          String(projection.segmentIndex),
+          projection.segment.chunk_id,
+          String(projection.segment.source_start),
+          String(projection.segment.source_end),
+          failure ?? "unlocated",
+        ]),
   ]);
 
-const canonicalIds = (result: KnowledgeRetrieveResult): string[] => [
-  ...new Set([result.id, ...(result.match_type === "direct_load" ? result.sub_chunk_id : [])]),
-];
+const validateResultIdentities = (
+  results: readonly (KnowledgeRetrieveResult & { content_segments?: ContentSegment[] })[],
+  selected: ReadonlySet<string>,
+): void => {
+  for (const result of results) {
+    if (!selected.has(result.knowledge_id)) throw new InvalidKnowledgeScopeError();
+    const segments = Array.isArray(result.content_segments) ? result.content_segments : [];
+    if (
+      segments.some(
+        (segment) =>
+          segment.knowledge_id !== result.knowledge_id || !selected.has(segment.knowledge_id),
+      )
+    )
+      throw new InvalidKnowledgeScopeError();
+  }
+};
+
+const checkChunks = async (
+  projections: readonly SegmentProjection[],
+  service: WeKnoraService,
+  signal?: AbortSignal,
+): Promise<number> => {
+  const unique = new Map<string, SegmentProjection>();
+  for (const projection of projections)
+    if (!unique.has(projection.segment.chunk_id))
+      unique.set(projection.segment.chunk_id, projection);
+  let invalidChunkCount = 0;
+  await Promise.all(
+    [...unique.values()].map(async (projection) => {
+      const { segment, result, rank, segmentIndex } = projection;
+      let failureKind: "load_failed" | "chunk_id_mismatch" | "knowledge_id_mismatch" | undefined;
+      try {
+        const chunk: Chunk = await (signal
+          ? service.client.knowledge.getChunk(segment.chunk_id, { signal })
+          : service.client.knowledge.getChunk(segment.chunk_id));
+        if (chunk.id !== segment.chunk_id) failureKind = "chunk_id_mismatch";
+        else if (chunk.knowledge_id !== segment.knowledge_id) failureKind = "knowledge_id_mismatch";
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        failureKind = "load_failed";
+      }
+      if (!failureKind) return;
+      invalidChunkCount += 1;
+      logger.warn("retrieval.content_segment_chunk_invalid", {
+        result_id: result.id,
+        rank,
+        segment_index: segmentIndex,
+        chunk_id: segment.chunk_id,
+        knowledge_id: segment.knowledge_id,
+        failure_kind: failureKind,
+      });
+    }),
+  );
+  return invalidChunkCount;
+};
 
 export function withoutRetrieval(query: string): RetrievalContext {
   logger.info("retrieval.completed", {
@@ -395,7 +358,145 @@ export function withoutRetrieval(query: string): RetrievalContext {
     result_count: 0,
     citation_unit_count: 0,
   });
-  return { units: [], results: [], snapshots: [] };
+  return { units: [], results: [], uncitableContexts: [], snapshots: [] };
+}
+
+export async function buildRetrievalContext(
+  resultsInput: readonly KnowledgeRetrieveResult[],
+  selected: ReadonlySet<string>,
+  service: WeKnoraService,
+  signal?: AbortSignal,
+): Promise<BuiltRetrievalContext> {
+  const resultsInputWithOptionalSegments = resultsInput as readonly (
+    | KnowledgeRetrieveResult
+    | (Omit<KnowledgeRetrieveResult, "content_segments"> & { content_segments?: ContentSegment[] })
+  )[];
+  validateResultIdentities(resultsInputWithOptionalSegments, selected);
+  const artifactCache = new Map<string, Promise<DocumentArtifact>>();
+  const loadArtifact = (knowledgeId: string) => {
+    let pending = artifactCache.get(knowledgeId);
+    if (!pending) {
+      pending = getDocumentArtifact(knowledgeId, service, signal);
+      artifactCache.set(knowledgeId, pending);
+    }
+    return pending;
+  };
+
+  const projections: SegmentProjection[] = [];
+  const uncitableContexts: UncitableContext[] = [];
+  for (const [resultIndex, result] of resultsInputWithOptionalSegments.entries()) {
+    const rank = resultIndex + 1;
+    const segments = Array.isArray(result.content_segments) ? result.content_segments : [];
+    if (!segments.length) {
+      if (result.content) {
+        uncitableContexts.push({
+          resultId: result.id,
+          rank,
+          score: result.score,
+          text: result.content,
+        });
+        logger.warn("retrieval.result_segments_missing", {
+          result_id: result.id,
+          rank,
+          knowledge_id: result.knowledge_id,
+          content_chars: result.content.length,
+        });
+      } else {
+        logger.warn("retrieval.result_has_no_supported_units", {
+          result_id: result.id,
+          rank,
+          knowledge_id: result.knowledge_id,
+        });
+      }
+      continue;
+    }
+    let supportedUnitCount = 0;
+    for (const [segmentIndex, segment] of segments.entries()) {
+      const units = projectCitationUnits(segment.text);
+      supportedUnitCount += units.length;
+      projections.push({ result, rank, segment, segmentIndex, units });
+    }
+    if (!supportedUnitCount)
+      logger.warn("retrieval.result_has_no_supported_units", {
+        result_id: result.id,
+        rank,
+        knowledge_id: result.knowledge_id,
+      });
+  }
+
+  const located = await Promise.all(
+    projections.map((projection) => locateSegment(projection, loadArtifact, signal)),
+  );
+  for (const [projectionIndex, projection] of projections.entries()) {
+    if (!located[projectionIndex]?.failure) continue;
+    uncitableContexts.push({
+      resultId: projection.result.id,
+      rank: projection.rank,
+      score: projection.result.score,
+      text: projection.segment.text,
+    });
+  }
+  const invalidChunkCount = await checkChunks(projections, service, signal);
+  const unitsByFingerprint = new Map<string, CitationUnit>();
+  const groupFingerprints = resultsInputWithOptionalSegments.map(() => [] as string[]);
+  for (const [projectionIndex, projection] of projections.entries()) {
+    const location = located[projectionIndex] ?? {
+      spans: [],
+      failure: "artifact_load_failed" as const,
+    };
+    const membership = {
+      resultId: projection.result.id,
+      rank: projection.rank,
+      score: projection.result.score,
+    };
+    for (const [unitIndex, unit] of projection.units.entries()) {
+      const span = location.spans[unitIndex];
+      if (!span) continue;
+      const value = fingerprint(unit, projection, span, undefined);
+      let citation = unitsByFingerprint.get(value);
+      if (!citation) {
+        citation = {
+          modelId: 0,
+          fingerprint: value,
+          kind: unit.kind,
+          text: unit.text,
+          rawSnapshot: unit.raw,
+          memberships: [],
+          spans: [span],
+        };
+        unitsByFingerprint.set(value, citation);
+      }
+      if (!citation.memberships.some((item) => item.resultId === projection.result.id))
+        citation.memberships.push(membership);
+      const fingerprints = groupFingerprints[projection.rank - 1];
+      if (fingerprints && !fingerprints.includes(value)) fingerprints.push(value);
+    }
+  }
+
+  const units = [...unitsByFingerprint.values()];
+  units.forEach((unit, index) => {
+    unit.modelId = index + 1;
+  });
+  const ids = new Map(units.map((unit) => [unit.fingerprint, unit.modelId]));
+  const results = resultsInputWithOptionalSegments.map((result, index) => ({
+    resultId: result.id,
+    rank: index + 1,
+    score: result.score,
+    unitIds: (groupFingerprints[index] ?? []).map((value) => ids.get(value) as number),
+  }));
+  const snapshots = resultsInputWithOptionalSegments.map(
+    (result, index): RawRetrievalSnapshot => ({
+      resultId: result.id,
+      knowledgeId: result.knowledge_id,
+      rank: index + 1,
+      score: result.score,
+      matchType: result.match_type,
+      subChunkIds: [...new Set(result.sub_chunk_id ?? [])],
+      content: result.content,
+      unitFingerprints: groupFingerprints[index] ?? [],
+    }),
+  );
+  return { units, results, uncitableContexts, snapshots, invalidChunkCount };
 }
 
 export async function retrieve(
@@ -435,132 +536,26 @@ export async function retrieve(
           knowledge_ids: knowledgeIds,
           chat_model_id: [...modelIds][0],
         }));
-    if (response.results.some((result) => !selected.has(result.knowledge_id)))
-      throw new InvalidKnowledgeScopeError();
 
-    const chunkCache = new Map<string, Promise<Chunk>>();
-    const artifactCache = new Map<string, Promise<DocumentArtifact>>();
-    const loadChunk = (id: string) => {
-      let pending = chunkCache.get(id);
-      if (!pending) {
-        pending = signal
-          ? service.client.knowledge.getChunk(id, { signal })
-          : service.client.knowledge.getChunk(id);
-        chunkCache.set(id, pending);
-      }
-      return pending;
-    };
-    const loadArtifact = (id: string) => {
-      let pending = artifactCache.get(id);
-      if (!pending) {
-        pending = getDocumentArtifact(id, service, signal);
-        artifactCache.set(id, pending);
-      }
-      return pending;
-    };
-
-    const unitsByFingerprint = new Map<string, CitationUnit>();
-    const groupFingerprints: string[][] = [];
-    const snapshots: RawRetrievalSnapshot[] = [];
-    for (const [index, result] of response.results.entries()) {
-      const rank = index + 1;
-      const projected = projectCitationUnits(result.content, result.image_info);
-      if (!projected.length)
-        throw new RetrievalConfigurationError(`Retrieval result ${rank} has no semantic content`);
-      let canonical: CanonicalProjection[] = [];
-      let loadFailure: LocatorFailure | undefined;
-      for (const chunkId of canonicalIds(result)) {
-        let chunk: Chunk;
-        try {
-          chunk = await loadChunk(chunkId);
-        } catch (error) {
-          if (signal?.aborted) throw error;
-          loadFailure = "chunk_load_failed";
-          canonical = [];
-          break;
-        }
-        if (
-          chunk.id !== chunkId ||
-          chunk.knowledge_id !== result.knowledge_id ||
-          !selected.has(chunk.knowledge_id)
-        )
-          throw new InvalidKnowledgeScopeError();
-        try {
-          const artifact = await loadArtifact(chunk.knowledge_id);
-          canonical.push({
-            chunk,
-            artifact,
-            chars: visibleMarkdownChars(chunk.content),
-          });
-        } catch (error) {
-          if (signal?.aborted) throw error;
-          loadFailure = "artifact_load_failed";
-          canonical = [];
-          break;
-        }
-      }
-      const alignment = createCanonicalAlignment(canonical);
-      const membership = { resultId: result.id, rank, score: result.score };
-      const fingerprints: string[] = [];
-      for (const unit of projected) {
-        const aligned = loadFailure
-          ? { spans: [] as CitationSpan[], failure: loadFailure }
-          : alignUnit(unit, canonical, alignment);
-        const value = fingerprint(unit, aligned.spans, result);
-        let citation = unitsByFingerprint.get(value);
-        if (!citation) {
-          citation = {
-            modelId: 0,
-            fingerprint: value,
-            kind: unit.kind,
-            text: unit.text,
-            rawSnapshot: unit.raw,
-            memberships: [],
-            spans: aligned.spans,
-            ...(aligned.failure ? { locatorFailure: aligned.failure } : {}),
-          };
-          unitsByFingerprint.set(value, citation);
-        }
-        if (!citation.memberships.some((item) => item.resultId === result.id))
-          citation.memberships.push(membership);
-        fingerprints.push(value);
-      }
-      groupFingerprints.push([...new Set(fingerprints)]);
-      snapshots.push({
-        resultId: result.id,
-        knowledgeId: result.knowledge_id,
-        rank,
-        score: result.score,
-        matchType: result.match_type,
-        subChunkIds: [...new Set(result.sub_chunk_id)],
-        content: result.content,
-        unitFingerprints: [...new Set(fingerprints)],
-      });
-    }
-    const units = [...unitsByFingerprint.values()];
-    units.forEach((unit, index) => {
-      unit.modelId = index + 1;
-    });
-    const ids = new Map(units.map((unit) => [unit.fingerprint, unit.modelId]));
-    const results = response.results.map((result, index) => ({
-      resultId: result.id,
-      rank: index + 1,
-      score: result.score,
-      unitIds: (groupFingerprints[index] ?? []).map((value) => ids.get(value) as number),
-    }));
-    if (results.some((result) => result.unitIds.length === 0))
-      throw new RetrievalConfigurationError("Retrieval result has no citation units");
+    const context = await buildRetrievalContext(response.results, selected, service, signal);
     logger.info("retrieval.completed", {
       outcome: "citation_units_ready",
       query_chars: Array.from(query).length,
       attempt_count: attemptCount,
-      result_count: results.length,
-      citation_unit_count: units.length,
-      located_unit_count: units.filter((unit) => unit.spans.length > 0).length,
-      snapshot_only_unit_count: units.filter((unit) => unit.spans.length === 0).length,
+      result_count: context.results.length,
+      citation_unit_count: context.units.length,
+      located_unit_count: context.units.filter((unit) => unit.spans.length > 0).length,
+      snapshot_only_unit_count: context.units.filter((unit) => unit.spans.length === 0).length,
+      uncitable_context_count: context.uncitableContexts.length,
+      invalid_chunk_count: context.invalidChunkCount,
       duration_ms: performance.now() - startedAt,
     });
-    return { units, results, snapshots };
+    return {
+      units: context.units,
+      results: context.results,
+      uncitableContexts: context.uncitableContexts,
+      snapshots: context.snapshots,
+    };
   } catch (error) {
     if (!signal?.aborted)
       logger.error("retrieval.failed", {

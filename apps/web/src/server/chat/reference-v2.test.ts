@@ -10,8 +10,20 @@ const unit = (modelId: number): CitationUnit => ({
   text: `Evidence ${modelId}.`,
   rawSnapshot: `Evidence ${modelId}.`,
   memberships: [{ resultId: "result", rank: 1, score: 1 }],
-  spans: [],
-  locatorFailure: "exact_alignment_failed",
+  spans: [
+    {
+      documentId: "document",
+      sectionId: "section",
+      chunkId: `chunk-${modelId}`,
+      revision: {
+        markdownSha256: "markdown",
+        imageManifestSha256: null,
+        mappingSchemaVersion: 2,
+      },
+      source: { start: 0, end: 8, text: "Evidence" },
+      rendered: { start: 0, end: 8, text: "Evidence" },
+    },
+  ],
 });
 
 describe("reference v2 protocol", () => {
@@ -40,6 +52,20 @@ describe("reference v2 protocol", () => {
       duplicateIdCount: 1,
       unboundTagCount: 0,
     });
+  });
+  it("does not persist a citation without a verifiable source span", () => {
+    const diagnostics = {} as CitationParseDiagnostics;
+    const unlocatable = { ...unit(1), spans: [], locatorFailure: "source_text_mismatch" as const };
+
+    const parsed = new ChatService().parseAnswer(
+      'Unsupported claim.<cite ids="1"/>',
+      [unlocatable],
+      diagnostics,
+    );
+
+    expect(parsed.parts).toEqual([{ type: "text", text: "Unsupported claim." }]);
+    expect(parsed.references).toEqual([]);
+    expect(diagnostics).toMatchObject({ unknownIdCount: 1, claim_part_count: 0 });
   });
   it("treats bracketed numbers as ordinary prose rather than citations", () => {
     const diagnostics = {} as CitationParseDiagnostics;

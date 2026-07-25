@@ -442,6 +442,74 @@ describe("workspace controller", () => {
     expect(controller.activeSession()?.id).toBe("B");
   });
 
+  it("hydrates citations copied into a forked history", async () => {
+    const fetchDocument = vi.fn(async (_workspace: string, id: string) => ({
+      id,
+      name: id,
+      revision: {
+        markdownSha256: "markdown",
+        imageManifestSha256: null,
+        mappingSchemaVersion: 2,
+      },
+      sections: [{ id: "section", heading: "Section", level: 1, markdown: "Evidence" }],
+    }));
+    const reference = {
+      version: 2 as const,
+      id: "reference",
+      fingerprint: "fingerprint",
+      kind: "sentence" as const,
+      snapshot: { text: "Evidence", raw: "Evidence" },
+      memberships: [],
+      spans: [
+        {
+          documentId: "doc-A",
+          sectionId: "section",
+          chunkId: "chunk",
+          revision: {
+            markdownSha256: "markdown",
+            imageManifestSha256: null,
+            mappingSchemaVersion: 2,
+          },
+          source: { start: 0, end: 8, text: "Evidence" },
+          rendered: { start: 0, end: 8, text: "Evidence" },
+        },
+      ],
+    };
+    const controller = await loadedController({
+      fetchDocument,
+      forkSession: async () => ({
+        ...sessionDetail([
+          {
+            id: "assistant",
+            sequence: 1,
+            role: "assistant",
+            parts: [{ type: "claim", text: "Claim", reference_ids: [reference.id] }],
+            references: [reference],
+            citation_status: "complete",
+            created_at: "2026-01-01T00:00:00Z",
+            turn_id: null,
+            turn_status: null,
+          },
+        ]),
+        id: "fork",
+      }),
+    });
+
+    await expect(controller.forkSession("session")).resolves.toBe("fork");
+
+    expect(fetchDocument).toHaveBeenCalledWith("A", "doc-A");
+    expect(controller.activeSession()?.messages[0]?.content[0]).toMatchObject({
+      type: "claim",
+      citations: [
+        {
+          fileId: "doc-A",
+          sectionId: "section",
+          evidence: { start: 0, end: 8, text: "Evidence" },
+        },
+      ],
+    });
+  });
+
   it("discards a created session returned for another workspace", async () => {
     const controller = await loadedController({
       createSession: async () => ({

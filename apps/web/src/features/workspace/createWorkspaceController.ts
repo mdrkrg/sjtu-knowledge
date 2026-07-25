@@ -575,7 +575,11 @@ export function createWorkspaceController(
       const generation = workspaceLoadGeneration;
       const selectionGeneration = ++sessionSelectionGeneration;
       setState("workspaces", index(workspaceId), "activeSessionId", id);
-      if (session.messagesLoaded) return true;
+      if (session.messagesLoaded) {
+        setState("activeReference", null);
+        await hydrateCitationPoints(workspaceId, id, generation);
+        return true;
+      }
       try {
         const detail = await client.fetchSession(id);
         if (
@@ -622,6 +626,8 @@ export function createWorkspaceController(
       const wi = index(workspaceId);
       setState("workspaces", wi, "sessions", (items) => [...items, mapSession(detail)]);
       setState("workspaces", wi, "activeSessionId", detail.id);
+      setState("activeReference", null);
+      await hydrateCitationPoints(workspaceId, detail.id, workspaceLoadGeneration);
       return detail.id;
     },
     async forkSession(id) {
@@ -631,6 +637,9 @@ export function createWorkspaceController(
         ...items,
         mapSession(detail),
       ]);
+      setState("workspaces", index(detail.workspace_id), "activeSessionId", detail.id);
+      setState("activeReference", null);
+      await hydrateCitationPoints(detail.workspace_id, detail.id, workspaceLoadGeneration);
       return detail.id;
     },
     async renameSession(id, title) {

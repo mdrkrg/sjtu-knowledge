@@ -468,7 +468,9 @@ export class ChatService {
     const startedAt = performance.now();
     const parts: AnswerPart[] = [];
     const references: SourceReferenceV2[] = [];
-    const unitById = new Map(units.map((unit) => [unit.modelId, unit]));
+    const unitById = new Map(
+      units.filter((unit) => unit.spans.length > 0).map((unit) => [unit.modelId, unit]),
+    );
     const referenceByUnitId = new Map<number, string>();
     const observedCandidates = [...output.matchAll(citationCandidatePattern)];
     const sanitizedOutput = output.replace(malformedPairedCitationPattern, "");
