@@ -51,6 +51,7 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
       canCreateWorkspace: false,
     }),
     switchWorkspace: async (id) => record(id),
+    createWorkspace: async () => ({ workspaceId: "created" }),
     listDocuments: async (id) => catalog(id),
     fetchDocument: async (_workspace, id) => ({
       id,
@@ -418,6 +419,49 @@ describe("workspace controller", () => {
     );
     await controller.initializeSessions();
     expect(controller.canWriteWorkspace()).toBe(false);
+  });
+
+  it("refreshes the directory into a preferred workspace and falls back safely", async () => {
+    let directory = {
+      user: {
+        id: "u",
+        username: "alice",
+        email: "a@example.com",
+        avatar: "",
+        canAccessAllWorkspaces: false,
+        isSystemAdmin: false,
+      },
+      activeWorkspaceId: "A" as string | null,
+      workspaces: [record("A"), record("B")],
+      tenantRequired: false,
+      canCreateWorkspace: true,
+    };
+    const switched: string[] = [];
+    const controller = createWorkspaceController(
+      undefined,
+      client({
+        fetchWorkspaceBootstrap: async () => directory,
+        switchWorkspace: async (id) => {
+          switched.push(id);
+          return record(id);
+        },
+      }),
+    );
+    await controller.initializeSessions();
+
+    await expect(controller.refreshWorkspaceDirectory("B")).resolves.toBe(true);
+    expect(controller.state.activeWorkspaceId).toBe("B");
+    expect(switched.at(-1)).toBe("B");
+
+    directory = { ...directory, activeWorkspaceId: "A", workspaces: [record("A")] };
+    await expect(controller.refreshWorkspaceDirectory()).resolves.toBe(true);
+    expect(controller.state.activeWorkspaceId).toBe("A");
+    expect(switched.at(-1)).toBe("A");
+
+    directory = { ...directory, activeWorkspaceId: null, workspaces: [] };
+    await expect(controller.refreshWorkspaceDirectory()).resolves.toBe(true);
+    expect(controller.state.activeWorkspaceId).toBeNull();
+    expect(controller.state.workspaces).toEqual([]);
   });
 
   it("activates a newly created session in its active workspace", async () => {

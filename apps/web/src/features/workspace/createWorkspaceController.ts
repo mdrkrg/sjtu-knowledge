@@ -109,7 +109,7 @@ export function createWorkspaceController(
       (session) => session.id === activeWorkspace()?.activeSessionId,
     ),
   );
-  const canWrite = () => ["owner", "editor"].includes(activeWorkspace()?.role ?? "");
+  const canWrite = () => ["owner", "admin", "contributor"].includes(activeWorkspace()?.role ?? "");
   const canUseSessions = () => Boolean(activeWorkspace());
   const patchUpload = (workspaceId: string, localId: string, patch: Partial<UploadItem>) => {
     const wi = index(workspaceId);
@@ -503,6 +503,51 @@ export function createWorkspaceController(
       error ? (error instanceof Error ? error.message : "知识库操作失败。") : null,
     );
   };
+  const refreshWorkspaceDirectory = async (preferredWorkspaceId?: string): Promise<boolean> => {
+    setState("workspaceStatus", "loading");
+    setState("workspaceError", null);
+    try {
+      const bootstrap = await client.fetchWorkspaceBootstrap();
+      if (disposed) return false;
+      const ids = new Set(bootstrap.workspaces.map((item) => item.id));
+      const target =
+        (preferredWorkspaceId && ids.has(preferredWorkspaceId) ? preferredWorkspaceId : null) ??
+        (state.activeWorkspaceId && ids.has(state.activeWorkspaceId)
+          ? state.activeWorkspaceId
+          : null) ??
+        (bootstrap.activeWorkspaceId && ids.has(bootstrap.activeWorkspaceId)
+          ? bootstrap.activeWorkspaceId
+          : null) ??
+        bootstrap.workspaces[0]?.id ??
+        null;
+      if (state.activeWorkspaceId) {
+        cancelWorkspaceStreams(state.activeWorkspaceId);
+        cancelWorkspaceUploads(state.activeWorkspaceId);
+      }
+      workspaceLoadGeneration += 1;
+      sessionSelectionGeneration += 1;
+      setState("user", bootstrap.user);
+      setState("tenantRequired", bootstrap.tenantRequired);
+      setState("canCreateWorkspace", bootstrap.canCreateWorkspace);
+      setState("workspaces", bootstrap.workspaces.map(emptyWorkspace));
+      setState("activeWorkspaceId", target);
+      setState("previewFileId", null);
+      setState("activeReference", null);
+      if (target) {
+        await client.switchWorkspace(target);
+        if (disposed) return false;
+        await loadWorkspaceData(target, workspaceLoadGeneration);
+      }
+      setState("workspaceStatus", "idle");
+      return true;
+    } catch (error) {
+      if (disposed) return false;
+      setState("workspaceStatus", "error");
+      setState("workspaceError", error instanceof Error ? error.message : "刷新工作区失败。");
+      return false;
+    }
+  };
+
   const controller: WorkspaceController = {
     get state() {
       return state;
@@ -562,6 +607,7 @@ export function createWorkspaceController(
         return false;
       }
     },
+    refreshWorkspaceDirectory,
     refreshFiles: () =>
       state.activeWorkspaceId
         ? refreshFilesFor(state.activeWorkspaceId, workspaceLoadGeneration)
@@ -1362,7 +1408,7 @@ export function createWorkspaceController(
         finishKnowledgeBaseMutation(context.workspaceId, context.generation);
       }
     },
-    canManageWorkspace: () => activeWorkspace()?.role === "owner",
+    canManageWorkspace: () => ["owner", "admin"].includes(activeWorkspace()?.role ?? ""),
     canUseSessions,
     canWriteWorkspace: canWrite,
     dispose: () => {

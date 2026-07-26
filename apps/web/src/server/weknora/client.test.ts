@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createService, getWorkspaceServiceForPrincipal } from "./client";
+import {
+  createService,
+  getWorkspaceDirectoryForPrincipal,
+  getWorkspaceServiceForPrincipal,
+} from "./client";
 
 const configure = (): void => {
   process.env.WEKNORA_BASE_URL = "https://weknora.test";
@@ -126,6 +130,78 @@ describe("request-scoped workspace service", () => {
     );
   });
 });
+describe("workspace directory", () => {
+  it("hydrates every membership when the unscoped tenant endpoint returns only the active tenant", async () => {
+    configure();
+    const requests: Request[] = [];
+    const memberships = [1, 2, 3].map((tenantId) => ({
+      tenant_id: tenantId,
+      tenant_name: `Workspace ${tenantId}`,
+      role: tenantId === 1 ? "owner" : "viewer",
+    }));
+    const workspace = (id: number) => ({
+      id,
+      name: `Workspace ${id}`,
+      description: "",
+      status: "active",
+      business: "",
+      storage_quota: 0,
+      storage_used: 0,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        requests.push(request.clone());
+        const path = new URL(request.url).pathname;
+        if (path.endsWith("/auth/me"))
+          return json({
+            success: true,
+            data: {
+              user: {
+                id: "user-1",
+                username: "alice",
+                email: "alice@example.com",
+                tenant_id: 1,
+                is_active: true,
+                can_access_all_tenants: false,
+                is_system_admin: false,
+                avatar: "",
+                preferences: {},
+                created_at: "2026-01-01T00:00:00Z",
+                updated_at: "2026-01-01T00:00:00Z",
+              },
+              tenant: workspace(1),
+              memberships,
+              tenant_required: false,
+              capabilities: { can_create_tenant: false },
+            },
+          });
+        if (path.endsWith("/tenants"))
+          return json({ success: true, data: { items: [workspace(1)] } });
+        const workspaceId = Number(path.split("/").at(-1));
+        if (path.includes("/tenants/") && Number.isSafeInteger(workspaceId))
+          return json({ success: true, data: workspace(workspaceId) });
+        throw new Error(`Unexpected request: ${request.url}`);
+      }),
+    );
+
+    const directory = await getWorkspaceDirectoryForPrincipal(principal());
+
+    expect(directory.workspaces.map(({ id }) => id)).toEqual(["1", "2", "3"]);
+    expect(
+      requests
+        .filter((request) => new URL(request.url).pathname.includes("/tenants/"))
+        .map((request) => [new URL(request.url).pathname, request.headers.get("X-Tenant-ID")]),
+    ).toEqual([
+      ["/api/v1/tenants/1", "1"],
+      ["/api/v1/tenants/2", "2"],
+      ["/api/v1/tenants/3", "3"],
+    ]);
+  });
+});
 
 describe("knowledge-file status service", () => {
   const knowledge = {
@@ -246,7 +322,7 @@ describe("knowledge-file upload authorization", () => {
     processed_at: null,
   };
 
-  it.each(["owner", "editor"] as const)("allows %s to upload", async (role) => {
+  it.each(["owner", "admin", "contributor"] as const)("allows %s to upload", async (role) => {
     const getKnowledgeBase = vi.fn(async () => ({ id: "kb-a", tenant_id: 1 }));
     const upload = vi.fn(async () => knowledge);
     const service = createService(

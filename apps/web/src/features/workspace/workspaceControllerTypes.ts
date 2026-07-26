@@ -30,6 +30,7 @@ import type {
 export interface WorkspaceApiClient {
   fetchWorkspaceBootstrap(): Promise<WorkspaceBootstrap>;
   switchWorkspace(workspaceId: string): Promise<WorkspaceRecord>;
+  createWorkspace(input: { name: string; description?: string }): Promise<{ workspaceId: string }>;
   fetchDocument(workspaceId: string, documentId: string): Promise<DocumentResponse>;
   listDocuments(workspaceId: string): Promise<KnowledgeCatalog>;
   listSessions(workspaceId: string, cursor?: string): Promise<CursorPage<SessionSummary>>;
@@ -89,6 +90,7 @@ export interface WorkspaceController {
   readonly activeSession: () => Workspace["sessions"][number] | undefined;
   initializeSessions(): Promise<void>;
   selectWorkspace(id: WorkspaceId): Promise<boolean>;
+  refreshWorkspaceDirectory(preferredWorkspaceId?: WorkspaceId): Promise<boolean>;
   refreshFiles(): Promise<boolean>;
   setFileRetrievalSelection(fileIds: readonly FileId[], selected: boolean): boolean;
   loadCards(workspaceId?: WorkspaceId): Promise<boolean>;

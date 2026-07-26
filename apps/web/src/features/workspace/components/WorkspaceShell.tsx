@@ -7,6 +7,7 @@ import type { WorkspaceUser } from "@/shared/contracts";
 
 interface WorkspaceShellProps {
   header: JSX.Element;
+  workspaceSwitcher: JSX.Element;
   library: JSX.Element;
   conversation: JSX.Element;
   rightPanel: JSX.Element;
@@ -26,6 +27,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
             <h1>智能课程资料 AI 助手</h1>
           </div>
         </div>
+        {props.workspaceSwitcher}
         <div class="workspace-topbar-actions">
           <Show when={props.user}>
             {(user) => (

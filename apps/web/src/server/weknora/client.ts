@@ -1,12 +1,24 @@
 import {
+  type AcceptedWorkspaceMembership,
+  type CreateWorkspaceInput,
   type CurrentUserData,
+  type InviteWorkspaceMemberInput,
   type Knowledge,
   type KnowledgeBase,
+  type ListWorkspaceInvitationsParams,
+  type ListWorkspaceMembersParams,
   type TokenProvider,
+  type UpdateWorkspaceInput,
   type KnowledgeProcessingSpan as UpstreamKnowledgeProcessingSpan,
   type WeKnoraApiError,
   type WeKnoraClient,
   WeKnoraSession,
+  type WorkspaceInfo,
+  type WorkspaceInvitation,
+  type WorkspaceInvitationPage,
+  type WorkspaceMemberPage,
+  type WorkspaceRole,
+  type WorkspacesApi,
 } from "@sjtu-knowledge/weknora-sdk";
 import type {
   CreateKnowledgeBaseRequest,
@@ -19,6 +31,7 @@ import type {
   WorkspaceBootstrap,
   WorkspaceRecord,
 } from "@/shared/contracts";
+import { canGrantWorkspaceRole } from "@/shared/workspacePermissions";
 import { WorkspaceAuthorizationError } from "./errors";
 
 export type { WeKnoraApiError };
@@ -229,14 +242,14 @@ export function createService(
       );
     },
     async createKnowledgeBase(input) {
-      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "editor"]);
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "admin", "contributor"]);
       const base = await client.knowledgeBases.create({ ...input });
       if (base.tenant_id !== workspaceId)
         throw new Error("Invalid WeKnora knowledge base ownership response");
       return toKnowledgeBaseDetail(base);
     },
     async updateKnowledgeBase(id, input) {
-      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "editor"]);
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "admin", "contributor"]);
       await requireWorkspaceKnowledgeBase(id, { client, workspaceId });
       const base = await client.knowledgeBases.update(id, { ...input });
       if (base.id !== id || base.tenant_id !== workspaceId)
@@ -249,7 +262,7 @@ export function createService(
       await client.knowledgeBases.delete(id);
     },
     async toggleKnowledgeBasePin(id) {
-      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "editor"]);
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "admin", "contributor"]);
       await requireWorkspaceKnowledgeBase(id, { client, workspaceId });
       const base = await client.knowledgeBases.togglePin(id);
       if (base.id !== id || base.tenant_id !== workspaceId || base.is_pinned === undefined)
@@ -261,7 +274,7 @@ export function createService(
       return (await loadKnowledgeCatalog(client, workspaceId)).files;
     },
     async uploadKnowledgeFile(knowledgeBaseId, file): Promise<KnowledgeFileStatus> {
-      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "editor"]);
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "admin", "contributor"]);
       await requireWorkspaceKnowledgeBase(knowledgeBaseId, { client, workspaceId });
       const knowledge = await client.knowledge.upload(knowledgeBaseId, {
         file,
@@ -276,7 +289,7 @@ export function createService(
       return toKnowledgeFileStatus(knowledge);
     },
     async deleteKnowledgeFile(knowledgeBaseId, knowledgeId): Promise<void> {
-      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "editor"]);
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "admin", "contributor"]);
       await requireWorkspaceKnowledgeBase(knowledgeBaseId, { client, workspaceId });
       const knowledge = await client.knowledge.get(knowledgeId);
       if (
@@ -312,10 +325,7 @@ export function createService(
   };
 }
 
-const workspaceRecord = (
-  tenant: NonNullable<CurrentUserData["tenant"]>,
-  role: string,
-): WorkspaceRecord => ({
+const workspaceRecord = (tenant: WorkspaceInfo, role: string): WorkspaceRecord => ({
   id: String(tenant.id),
   name: tenant.name,
   description: tenant.description,
@@ -328,13 +338,70 @@ const workspaceRecord = (
   updatedAt: tenant.updated_at,
 });
 
+function requireWorkspaceActor(
+  current: CurrentUserData,
+  workspaceId: number,
+  allowedRoles: readonly WorkspaceRole[],
+): WorkspaceRole {
+  const role = current.memberships.find(({ tenant_id }) => tenant_id === workspaceId)?.role;
+  if (!role || !allowedRoles.includes(role as WorkspaceRole))
+    throw new WorkspaceAuthorizationError();
+  return role as WorkspaceRole;
+}
+
+function requireGrantableRole(actor: WorkspaceRole, target: WorkspaceRole): void {
+  if (canGrantWorkspaceRole(actor, target)) return;
+  throw new WorkspaceAuthorizationError();
+}
+
+async function findWorkspaceMember(
+  workspaces: WorkspacesApi,
+  userId: string,
+): Promise<WorkspaceMemberPage["members"][number]> {
+  let page = 1;
+  while (true) {
+    const result = await workspaces.listMembers({ page, page_size: 100 });
+    const member = result.members.find((item) => item.user_id === userId);
+    if (member) return member;
+    if (page * result.page_size >= result.total) break;
+    page += 1;
+  }
+  throw new Error(`Workspace member not found: ${userId}`);
+}
+
+async function findWorkspaceInvitation(
+  workspaces: WorkspacesApi,
+  invitationId: number,
+): Promise<WorkspaceInvitation> {
+  let page = 1;
+  while (true) {
+    const result = await workspaces.listInvitations({
+      include_terminal: true,
+      page,
+      page_size: 100,
+    });
+    const invitation = result.invitations.find((item) => item.id === invitationId);
+    if (invitation) return invitation;
+    const pageSize = result.page_size ?? 100;
+    if (page * pageSize >= result.total) break;
+    page += 1;
+  }
+  throw new Error(`Workspace invitation not found: ${invitationId}`);
+}
+
+function firstFallbackWorkspaceId(
+  current: CurrentUserData,
+  excludedWorkspaceId: number,
+): number | undefined {
+  return current.memberships.find(({ tenant_id }) => tenant_id !== excludedWorkspaceId)?.tenant_id;
+}
+
 export class RequestWeKnoraManager {
   private readonly session: WeKnoraSession;
 
   constructor(private readonly principal: WeKnoraPrincipal) {
     this.session = createRequestWeKnoraSession(principal);
   }
-
   async getCurrentUser(): Promise<CurrentUserData> {
     const current = await this.session.client.auth.me();
     if (current.user.id !== this.principal.userId) throw new Error("Authenticated user mismatch");
@@ -356,22 +423,145 @@ export class RequestWeKnoraManager {
     return createService(client, workspaceId, () => client.auth.me());
   }
 
+  async createWorkspace(input: CreateWorkspaceInput): Promise<number> {
+    const current = await this.getCurrentUser();
+    if (!current.capabilities.can_create_tenant) throw new WorkspaceAuthorizationError();
+    const workspace = await this.session.client.workspaces.create(input);
+    await this.session.switchWorkspace(workspace.id);
+    return workspace.id;
+  }
+
+  async updateWorkspace(workspaceId: number, input: UpdateWorkspaceInput): Promise<void> {
+    const current = await this.getCurrentUser();
+    requireWorkspaceActor(current, workspaceId, ["owner"]);
+    await this.session.client.withWorkspace(workspaceId).workspaces.update(input);
+  }
+
+  async deleteWorkspace(workspaceId: number): Promise<void> {
+    const current = await this.getCurrentUser();
+    requireWorkspaceActor(current, workspaceId, ["owner"]);
+    const fallbackId = firstFallbackWorkspaceId(current, workspaceId);
+    await this.session.client.withWorkspace(workspaceId).workspaces.delete();
+    if (fallbackId) await this.session.switchWorkspace(fallbackId);
+  }
+
+  async listWorkspaceMembers(
+    workspaceId: number,
+    params: ListWorkspaceMembersParams,
+  ): Promise<WorkspaceMemberPage> {
+    requireWorkspaceActor(await this.getCurrentUser(), workspaceId, ["owner", "admin"]);
+    return this.session.client.withWorkspace(workspaceId).workspaces.listMembers(params);
+  }
+
+  async updateWorkspaceMemberRole(
+    workspaceId: number,
+    userId: string,
+    role: WorkspaceRole,
+  ): Promise<void> {
+    const actor = requireWorkspaceActor(await this.getCurrentUser(), workspaceId, [
+      "owner",
+      "admin",
+    ]);
+    const workspaces = this.session.client.withWorkspace(workspaceId).workspaces;
+    const member = await findWorkspaceMember(workspaces, userId);
+    requireGrantableRole(actor, member.role);
+    requireGrantableRole(actor, role);
+    await workspaces.updateMemberRole(userId, role);
+  }
+
+  async removeWorkspaceMember(workspaceId: number, userId: string): Promise<void> {
+    const actor = requireWorkspaceActor(await this.getCurrentUser(), workspaceId, [
+      "owner",
+      "admin",
+    ]);
+    const workspaces = this.session.client.withWorkspace(workspaceId).workspaces;
+    const member = await findWorkspaceMember(workspaces, userId);
+    requireGrantableRole(actor, member.role);
+    await workspaces.removeMember(userId);
+  }
+
+  async leaveWorkspace(workspaceId: number): Promise<void> {
+    const current = await this.getCurrentUser();
+    requireWorkspaceActor(current, workspaceId, ["owner", "admin", "contributor", "viewer"]);
+    const fallbackId = firstFallbackWorkspaceId(current, workspaceId);
+    await this.session.client.withWorkspace(workspaceId).workspaces.leave();
+    if (fallbackId) await this.session.switchWorkspace(fallbackId);
+  }
+  async listWorkspaceInvitations(
+    workspaceId: number,
+    params: ListWorkspaceInvitationsParams,
+  ): Promise<WorkspaceInvitationPage> {
+    requireWorkspaceActor(await this.getCurrentUser(), workspaceId, ["owner", "admin"]);
+    return this.session.client.withWorkspace(workspaceId).workspaces.listInvitations(params);
+  }
+
+  async inviteWorkspaceMember(
+    workspaceId: number,
+    input: InviteWorkspaceMemberInput,
+  ): Promise<WorkspaceInvitation> {
+    const actor = requireWorkspaceActor(await this.getCurrentUser(), workspaceId, [
+      "owner",
+      "admin",
+    ]);
+    requireGrantableRole(actor, input.role);
+    return this.session.client.withWorkspace(workspaceId).workspaces.inviteMember(input);
+  }
+
+  async revokeWorkspaceInvitation(workspaceId: number, invitationId: number): Promise<void> {
+    const actor = requireWorkspaceActor(await this.getCurrentUser(), workspaceId, [
+      "owner",
+      "admin",
+    ]);
+    const workspaces = this.session.client.withWorkspace(workspaceId).workspaces;
+    const invitation = await findWorkspaceInvitation(workspaces, invitationId);
+    requireGrantableRole(actor, invitation.role);
+    await workspaces.revokeInvitation(invitationId);
+  }
+
+  async createWorkspaceInviteLink(
+    workspaceId: number,
+    input: { role: WorkspaceRole; message?: string },
+  ): Promise<WorkspaceInvitation> {
+    const actor = requireWorkspaceActor(await this.getCurrentUser(), workspaceId, [
+      "owner",
+      "admin",
+    ]);
+    requireGrantableRole(actor, input.role);
+    return this.session.client.withWorkspace(workspaceId).workspaces.createInviteLink(input);
+  }
+
+  async listMyWorkspaceInvitations(includeTerminal = false): Promise<WorkspaceInvitationPage> {
+    await this.getCurrentUser();
+    return this.session.client.workspaces.listMyInvitations({ include_terminal: includeTerminal });
+  }
+
+  async countMyPendingWorkspaceInvitations(): Promise<number> {
+    await this.getCurrentUser();
+    return this.session.client.workspaces.countMyPendingInvitations();
+  }
+
+  async acceptWorkspaceInvitation(invitationId: number): Promise<AcceptedWorkspaceMembership> {
+    await this.getCurrentUser();
+    const membership = await this.session.client.workspaces.acceptInvitation(invitationId);
+    await this.session.switchWorkspace(membership.tenant_id);
+    return membership;
+  }
+
+  async declineWorkspaceInvitation(invitationId: number): Promise<void> {
+    await this.getCurrentUser();
+    await this.session.client.workspaces.declineInvitation(invitationId);
+  }
+
   async getWorkspaceDirectory(): Promise<WorkspaceBootstrap> {
     const current = await this.getCurrentUser();
-    const records: WorkspaceRecord[] = [];
-    for (const membership of current.memberships) {
-      try {
-        const service = await this.getWorkspaceService(membership.tenant_id);
-        const scoped = await service.authMe();
-        if (scoped.user.id !== this.principal.userId)
-          throw new Error("Authenticated user mismatch");
-        if (scoped.tenant?.id === membership.tenant_id)
-          records.push(workspaceRecord(scoped.tenant, membership.role));
-      } catch (error) {
-        if (!(error instanceof Error) || !error.message.startsWith("Workspace not found:"))
-          throw error;
-      }
-    }
+    const records = await Promise.all(
+      current.memberships.map(async (membership) => {
+        const workspace = await this.session.client
+          .withWorkspace(membership.tenant_id)
+          .workspaces.get();
+        return workspaceRecord(workspace, membership.role);
+      }),
+    );
     const activeWorkspaceId = records.some((record) => record.id === String(current.tenant?.id))
       ? String(current.tenant?.id)
       : (records[0]?.id ?? null);
@@ -390,6 +580,12 @@ export class RequestWeKnoraManager {
       canCreateWorkspace: current.capabilities.can_create_tenant,
     };
   }
+}
+
+export function getWorkspaceManagerForPrincipal(
+  principal: WeKnoraPrincipal,
+): RequestWeKnoraManager {
+  return new RequestWeKnoraManager(principal);
 }
 
 export function createRequestWeKnoraSession(
