@@ -1,4 +1,4 @@
-import { BookOpen, KeyRound, LogOut, RefreshCw } from "lucide-solid";
+import { BookOpen, KeyRound, RefreshCw } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "@/components/ui";
@@ -14,8 +14,14 @@ import "./auth.css";
 
 type AuthState = "checking" | "signed-out" | "signed-in" | "session-error";
 
+export interface AccountActions {
+  logout(): Promise<void>;
+  signingOut(): boolean;
+  error(): string | null;
+}
+
 interface AuthGateProps {
-  children: JSX.Element;
+  children(actions: AccountActions): JSX.Element;
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -220,20 +226,11 @@ export function AuthGate(props: AuthGateProps) {
       }
     >
       <div class="auth-workspace">
-        {props.children}
-        <div class="auth-session-actions">
-          <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
-          <Button
-            variant="outline"
-            size="sm"
-            loading={signingOut()}
-            loadingText="退出中"
-            onClick={() => void submitLogout()}
-          >
-            <LogOut size={16} />
-            退出登录
-          </Button>
-        </div>
+        {props.children({
+          logout: submitLogout,
+          signingOut,
+          error: () => error() || null,
+        })}
       </div>
     </Show>
   );

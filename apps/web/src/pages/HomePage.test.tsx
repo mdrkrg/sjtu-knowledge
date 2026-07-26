@@ -3,7 +3,21 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/features/workspace/WorkspacePage", () => ({
-  WorkspacePage: () => <h2>智能课程资料 AI 助手</h2>,
+  WorkspacePage: (props: {
+    accountActions: { logout(): Promise<void>; signingOut(): boolean; error(): string | null };
+  }) => (
+    <div>
+      <h2>智能课程资料 AI 助手</h2>
+      {props.accountActions.error() ? <p role="alert">{props.accountActions.error()}</p> : null}
+      <button
+        type="button"
+        disabled={props.accountActions.signingOut()}
+        onClick={() => void props.accountActions.logout()}
+      >
+        {props.accountActions.signingOut() ? "退出中" : "退出登录"}
+      </button>
+    </div>
+  ),
 }));
 
 import { HomePage } from "./HomePage";

@@ -224,7 +224,10 @@ describe("WorkspacePage", () => {
     fireEvent.click(screen.getByRole("tab", { name: "会话" }));
     await screen.findAllByText("Session one");
     expect(screen.queryByText("Alpha notes")).toBeNull();
-    expect(screen.getByRole("button", { name: "新建 Session" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "新建会话" })).toBeTruthy();
+    expect(screen.queryByText("生成测验")).toBeNull();
+    expect(screen.queryByText("重点速览")).toBeNull();
+    expect(screen.queryByText("速通计划")).toBeNull();
   });
   it("selects every persisted file for retrieval by default and toggles files independently", async () => {
     const fetchMock = mockFetch();
@@ -649,7 +652,7 @@ describe("WorkspacePage", () => {
     await screen.findByText("Document 2");
     expect(screen.queryByText("Document 1")).toBeNull();
     expect(screen.getByText("只读")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "新建会话" })).toBeNull();
+    expect(screen.getByRole("button", { name: "新建会话" })).toBeTruthy();
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input instanceof Request ? input.url : input).includes("workspace_id=2"),
@@ -931,6 +934,153 @@ describe("WorkspacePage", () => {
         "First evidence.",
       );
     });
+  });
+
+  it("shows and resets a compact fallback card for snapshot-only citations", async () => {
+    const scrollHeight = vi
+      .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+      .mockReturnValue(100);
+    const clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(80);
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      if (url.pathname === "/api/workspaces") return json(bootstrap);
+      if (url.pathname === "/api/documents") return json(catalog("1"));
+      if (url.pathname === "/api/sessions")
+        return json({
+          items: [
+            {
+              id: "session",
+              workspace_id: "1",
+              title: "Fallback citation",
+              workflow_id: "blank",
+              message_count: 1,
+              active_turn: null,
+              created_at: "",
+              updated_at: "",
+            },
+          ],
+          next_cursor: null,
+        });
+      if (url.pathname === "/api/sessions/session")
+        return json({
+          id: "session",
+          workspace_id: "1",
+          title: "Fallback citation",
+          workflow_id: "blank",
+          message_count: 1,
+          active_turn: null,
+          messages: {
+            items: [
+              {
+                id: "assistant-message",
+                sequence: 1,
+                role: "assistant",
+                parts: [
+                  { type: "claim", text: "First claim.", reference_ids: ["snapshot-one"] },
+                  { type: "claim", text: "Second claim.", reference_ids: ["snapshot-two"] },
+                ],
+                references: [
+                  {
+                    version: 2,
+                    id: "snapshot-one",
+                    fingerprint: "one",
+                    kind: "sentence",
+                    snapshot: {
+                      text: "First snapshot line one.\nline two.\nline three.\nline four.\nline five.",
+                      raw: "internal raw one",
+                    },
+                    memberships: [],
+                    spans: [],
+                  },
+                  {
+                    version: 2,
+                    id: "snapshot-two",
+                    fingerprint: "two",
+                    kind: "sentence",
+                    snapshot: { text: "Second snapshot", raw: "internal raw two" },
+                    memberships: [],
+                    spans: [],
+                  },
+                ],
+                citation_status: "complete",
+                created_at: "",
+                turn_id: null,
+                turn_status: null,
+              },
+            ],
+            next_cursor: null,
+          },
+          created_at: "",
+          updated_at: "",
+        });
+      if (url.pathname.includes("/cards")) return json([]);
+      throw new Error(`Unexpected ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    fireEvent.click(await screen.findByRole("tab", { name: "会话" }));
+    fireEvent.click(await screen.findByRole("button", { name: "查看引用 1：First claim." }));
+    expect(await screen.findByText("引用内容")).toBeTruthy();
+    expect(screen.getByText("仅有检索时的引用内容，无法定位到原文")).toBeTruthy();
+    expect(screen.queryByText("internal raw one")).toBeNull();
+    expect(document.querySelector("mark.workspace-evidence-highlight")).toBeNull();
+    const expand = await screen.findByRole("button", { name: "展开引用内容" });
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(expand);
+    expect(screen.getByRole("button", { name: "收起引用内容" }).getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "查看引用 2：Second claim." }));
+    await waitFor(() => expect(screen.getByText("Second snapshot")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "收起引用内容" })).toBeNull();
+    scrollHeight.mockRestore();
+    clientHeight.mockRestore();
+  });
+
+  it("creates one blank session directly from the conversation header", async () => {
+    const requests: unknown[] = [];
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/sessions" && request.method === "POST") {
+        requests.push(JSON.parse(await request.clone().text()));
+        return json({
+          id: "new-session",
+          workspace_id: "1",
+          title: "新对话",
+          workflow_id: "blank",
+          message_count: 0,
+          active_turn: null,
+          messages: { items: [], next_cursor: null },
+          created_at: "",
+          updated_at: "",
+        });
+      }
+      return mockFetch()(request);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    const create = await screen.findByRole("button", { name: "新建会话" });
+    await waitFor(() => expect(create.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(create);
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(requests).toEqual([{ workspace_id: "1", title: "新对话", workflow_id: "blank" }]),
+    );
+    expect(await screen.findByRole("heading", { name: "新对话" })).toBeTruthy();
   });
 
   it("renders streamed messages and title without switching sessions", async () => {

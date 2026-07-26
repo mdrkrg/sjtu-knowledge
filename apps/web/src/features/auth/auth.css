@@ -133,8 +133,7 @@
 }
 
 .auth-error,
-.auth-state-message [role="alert"],
-.auth-session-actions [role="alert"] {
+.auth-state-message [role="alert"] {
   color: var(--auth-error);
   font-size: 13px;
 }
@@ -184,21 +183,6 @@
   position: relative;
 }
 
-.auth-session-actions {
-  position: fixed;
-  z-index: 60;
-  right: 14px;
-  top: 8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.auth-session-actions [role="alert"] {
-  max-width: 280px;
-  margin: 0;
-}
-
 @keyframes auth-spin {
   to {
     transform: rotate(360deg);
@@ -209,23 +193,11 @@
   .auth-panel {
     padding: 24px;
   }
-
-  .auth-session-actions {
-    right: 12px;
-  }
-
-  .auth-session-actions .button {
-    width: 32px;
-    min-width: 32px;
-    padding-inline: 0;
-    font-size: 0;
-    gap: 0;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .auth-loading-indicator {
-    animation-duration: 1600ms;
+    animation: none;
   }
 
   .auth-form input {

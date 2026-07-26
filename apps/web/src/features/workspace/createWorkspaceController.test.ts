@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { KnowledgeCatalog } from "@/shared/contracts";
+import type { KnowledgeCatalog, SessionDetail } from "@/shared/contracts";
 import { createWorkspaceController } from "./createWorkspaceController";
 import type { WorkspaceApiClient } from "./workspaceControllerTypes";
 
@@ -440,6 +440,30 @@ describe("workspace controller", () => {
       "B",
     ]);
     expect(controller.activeSession()?.id).toBe("B");
+  });
+
+  it("prevents duplicate session creation and preserves the active session on failure", async () => {
+    let rejectCreate: ((reason: Error) => void) | undefined;
+    const createSession = vi.fn(
+      () =>
+        new Promise<SessionDetail>((_, reject) => {
+          rejectCreate = reject;
+        }),
+    );
+    const controller = await loadedController({ createSession });
+
+    const first = controller.createSession("blank");
+    await expect(controller.createSession("blank")).resolves.toBeNull();
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(controller.activeWorkspace()?.sessionStatus).toBe("loading");
+
+    rejectCreate?.(new Error("Create failed"));
+    await expect(first).resolves.toBeNull();
+    expect(controller.activeSession()?.id).toBe("session");
+    expect(controller.activeWorkspace()).toMatchObject({
+      sessionStatus: "error",
+      sessionError: "Create failed",
+    });
   });
 
   it("hydrates citations copied into a forked history", async () => {

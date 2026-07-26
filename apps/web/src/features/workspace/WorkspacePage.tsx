@@ -1,8 +1,10 @@
 import { Dialog } from "@ark-ui/solid";
+import type { RouteSectionProps } from "@solidjs/router";
 import { Library, PanelRight } from "lucide-solid";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
+import type { AccountActions } from "@/features/auth/AuthGate";
 import { ConversationPanel } from "./components/ConversationPanel";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { ManagementDialogs } from "./components/ManagementDialogs";
@@ -12,7 +14,15 @@ import { createWorkspaceController } from "./createWorkspaceController";
 import type { FileAsset } from "./model";
 import "./workspace.css";
 
-export function WorkspacePage() {
+const emptyAccountActions: AccountActions = {
+  logout: async () => undefined,
+  signingOut: () => false,
+  error: () => null,
+};
+
+export function WorkspacePage(
+  props: { accountActions?: AccountActions } & Partial<RouteSectionProps>,
+) {
   const controller = createWorkspaceController();
   const [isDesktop, setIsDesktop] = createSignal(false);
   const [hydrated, setHydrated] = createSignal(false);
@@ -191,6 +201,7 @@ export function WorkspacePage() {
         library={library()}
         conversation={conversation}
         user={controller.state.user}
+        accountActions={props.accountActions ?? emptyAccountActions}
         rightPanel={rightPanel()}
       />
       <Show when={hydrated() && !isDesktop()}>

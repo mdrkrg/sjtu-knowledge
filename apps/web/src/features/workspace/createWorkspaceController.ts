@@ -614,21 +614,42 @@ export function createWorkspaceController(
     },
     async createSession(workflowId) {
       const workspace = activeWorkspace();
-      if (!workspace || !canUseSessions()) return null;
+      if (!workspace || !canUseSessions() || workspace.sessionStatus === "loading") return null;
       const workspaceId = workspace.id;
-      const detail = await client.createSession({
-        workspace_id: workspaceId,
-        title: labels[workflowId],
-        workflow_id: workflowId,
-      });
-      if (state.activeWorkspaceId !== workspaceId || detail.workspace_id !== workspaceId)
-        return null;
       const wi = index(workspaceId);
-      setState("workspaces", wi, "sessions", (items) => [...items, mapSession(detail)]);
-      setState("workspaces", wi, "activeSessionId", detail.id);
-      setState("activeReference", null);
-      await hydrateCitationPoints(workspaceId, detail.id, workspaceLoadGeneration);
-      return detail.id;
+      setState("workspaces", wi, "sessionStatus", "loading");
+      setState("workspaces", wi, "sessionError", null);
+      try {
+        const detail = await client.createSession({
+          workspace_id: workspaceId,
+          title: labels[workflowId],
+          workflow_id: workflowId,
+        });
+        if (state.activeWorkspaceId !== workspaceId || detail.workspace_id !== workspaceId)
+          return null;
+        setState("workspaces", wi, "sessions", (items) => [...items, mapSession(detail)]);
+        setState("workspaces", wi, "activeSessionId", detail.id);
+        setState("activeReference", null);
+        await hydrateCitationPoints(workspaceId, detail.id, workspaceLoadGeneration);
+        return detail.id;
+      } catch (error) {
+        if (state.activeWorkspaceId === workspaceId) {
+          setState("workspaces", wi, "sessionStatus", "error");
+          setState(
+            "workspaces",
+            wi,
+            "sessionError",
+            error instanceof Error ? error.message : "创建会话失败。",
+          );
+        }
+        return null;
+      } finally {
+        if (
+          state.activeWorkspaceId === workspaceId &&
+          state.workspaces[wi]?.sessionStatus === "loading"
+        )
+          setState("workspaces", wi, "sessionStatus", "idle");
+      }
     },
     async forkSession(id) {
       const detail = await client.forkSession(id);

@@ -1,4 +1,4 @@
-import { Send } from "lucide-solid";
+import { Plus, Send } from "lucide-solid";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
@@ -96,17 +96,36 @@ export function ConversationPanel(props: ConversationPanelProps) {
   return (
     <div class="min-h-0 flex flex-1 flex-col" onScroll={dismissSelection}>
       <header class="workspace-conversation-header">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <p class="workspace-eyebrow">当前会话</p>
-            <span class="workspace-session-workflow">{session()?.workflowId ?? "blank"}</span>
+        <div class="workspace-conversation-title">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <p class="workspace-eyebrow">当前会话</p>
+              <span class="workspace-session-workflow">{session()?.workflowId ?? "blank"}</span>
+            </div>
+            <h2 class="mt-1 truncate text-lg font-semibold">
+              {session()?.title ?? "开始一个新会话"}
+            </h2>
           </div>
-          <h2 class="mt-1 truncate text-lg font-semibold">
-            {session()?.title ?? "开始一个新会话"}
-          </h2>
+          <Show when={props.controller.canUseSessions()}>
+            <Button
+              class="workspace-new-session-button"
+              loading={workspace()?.sessionStatus === "loading"}
+              loadingText="创建中"
+              disabled={!workspace() || workspace()?.sessionStatus === "loading"}
+              aria-label="新建会话"
+              onClick={() => void props.controller.createSession("blank")}
+            >
+              <Plus size={16} aria-hidden="true" />
+              新建会话
+            </Button>
+          </Show>
         </div>
         <Show when={workspace()?.sessionError}>
-          {(error) => <p class="mt-3 text-sm text-red-600">{error()}</p>}
+          {(error) => (
+            <p class="workspace-session-error" role="alert">
+              {error()}
+            </p>
+          )}
         </Show>
       </header>
       <div

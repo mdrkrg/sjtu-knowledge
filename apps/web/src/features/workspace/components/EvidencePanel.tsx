@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-solid";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { locateCitationSpans } from "../citationPoints";
 import type { CitationPoint } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
@@ -13,12 +13,19 @@ export interface EvidencePanelProps {
 
 export function EvidencePanel(props: EvidencePanelProps) {
   const [evidenceStatus, setEvidenceStatus] = createSignal<EvidenceLocationStatus>("idle");
+  const [fallbackExpanded, setFallbackExpanded] = createSignal(false);
+  const [fallbackOverflowing, setFallbackOverflowing] = createSignal(false);
+  let fallbackContent: HTMLParagraphElement | undefined;
   const selectedFile = createMemo(() =>
     props.controller
       .activeWorkspace()
       ?.files.find((file) => file.id === props.controller.state.previewFileId),
   );
   const activeCitation = () => props.controller.state.activeReference?.citation;
+  const activeReferenceKey = () => {
+    const active = props.controller.state.activeReference;
+    return active ? `${active.messageId}:${active.citation.key}` : "";
+  };
   const workspaceFiles = () => props.controller.activeWorkspace()?.files ?? [];
   const locations = createMemo(() => {
     const citation = activeCitation();
@@ -45,8 +52,7 @@ export function EvidencePanel(props: EvidencePanelProps) {
     if (index !== undefined) void props.controller.selectReferenceSpan(index);
   };
   const legacyLocationStatus = createMemo(() => {
-    const citation = activeCitation();
-    const location = citation?.legacyLocation;
+    const location = activeCitation()?.legacyLocation;
     if (!location) return undefined;
     const file = workspaceFiles().find(
       (candidate) =>
@@ -59,91 +65,156 @@ export function EvidencePanel(props: EvidencePanelProps) {
       ? ("valid" as const)
       : ("invalid" as const);
   });
+  const citationFiles = createMemo(() => {
+    const citation = activeCitation();
+    if (!citation) return [];
+    const documentIds = new Set([
+      ...citation.spans.map((span) => span.documentId),
+      ...(citation.legacyLocation ? [citation.legacyLocation.documentId] : []),
+    ]);
+    return workspaceFiles().filter(
+      (file) =>
+        documentIds.has(file.id) ||
+        (file.backendDocumentId !== undefined && documentIds.has(file.backendDocumentId)),
+    );
+  });
+  const citationLoading = createMemo(() =>
+    citationFiles().some((file) => {
+      const status = props.controller.documentStatus(file.id);
+      return !file.document && (status === "idle" || status === "loading");
+    }),
+  );
+  const failedCitationFiles = createMemo(() =>
+    citationFiles().filter((file) => props.controller.documentStatus(file.id) === "failed"),
+  );
+  const fallbackReason = createMemo(() => {
+    const citation = activeCitation();
+    if (!citation || citationLoading()) return undefined;
+    if (evidenceStatus() === "rendering-failed") return "当前内容格式暂无法安全高亮";
+    if (evidenceStatus() === "source-mismatch") return "原文或渲染版本已变化，无法精确定位";
+    if (citation.spans.length === 0 && !citation.legacyLocation)
+      return "仅有检索时的引用内容，无法定位到原文";
+    if (locations().invalid.length > 0) return "原文或渲染版本已变化，无法精确定位";
+    if (legacyLocationStatus() === "invalid") return "历史引用版本无法验证";
+    if (
+      locations().unavailable.length > 0 ||
+      legacyLocationStatus() === "unavailable" ||
+      citationFiles().length === 0
+    )
+      return "引用原文暂不可用";
+    return undefined;
+  });
+  const measureFallback = () => {
+    const element = fallbackContent;
+    if (!element || fallbackExpanded()) return;
+    setFallbackOverflowing(element.scrollHeight > element.clientHeight + 1);
+  };
+  createEffect(() => {
+    activeReferenceKey();
+    setEvidenceStatus("idle");
+    setFallbackExpanded(false);
+    setFallbackOverflowing(false);
+  });
+  createEffect(() => {
+    if (!fallbackReason()) return;
+    queueMicrotask(measureFallback);
+  });
   return (
     <section class="min-h-0 flex h-full flex-col">
-      <header class="border-b border-slate-200 p-4">
+      <header class="workspace-evidence-header">
         <p class="workspace-eyebrow">会话证据</p>
-        <h2 class="mt-1 text-base font-semibold">原文</h2>
+        <h2>原文</h2>
       </header>
-      <Show when={activeCitation()}>
-        {(citation) => (
-          <aside class="border-b border-slate-200 bg-amber-50 p-3">
-            <p class="workspace-eyebrow">Evidence Snapshot</p>
-            <p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">
-              {citation().snapshot.text}
+      <Show when={citationLoading()}>
+        <p class="workspace-evidence-loading" role="status">
+          正在加载引用原文…
+        </p>
+      </Show>
+      <Show when={fallbackReason()}>
+        {(reason) => (
+          <aside class="workspace-citation-fallback">
+            <p class="workspace-eyebrow">引用内容</p>
+            <p class="workspace-citation-fallback-reason">{reason()}</p>
+            <p
+              id="workspace-citation-fallback-content"
+              ref={fallbackContent}
+              class="workspace-citation-fallback-content"
+              classList={{ "workspace-citation-fallback-expanded": fallbackExpanded() }}
+            >
+              {activeCitation()?.snapshot.text}
             </p>
-            <Show when={navigableSpanIndexes().length > 1}>
-              <nav class="mt-3 flex items-center gap-2" aria-label="引用原文范围">
+            <div class="workspace-citation-fallback-actions">
+              <Show when={fallbackOverflowing()}>
                 <button
                   type="button"
-                  class="workspace-icon-button"
-                  aria-label="上一个引用范围"
-                  title="上一个引用范围"
-                  onClick={() => navigate(-1)}
+                  class="workspace-citation-expand"
+                  aria-expanded={fallbackExpanded()}
+                  aria-controls="workspace-citation-fallback-content"
+                  onClick={() => setFallbackExpanded((expanded) => !expanded)}
                 >
-                  <ChevronLeft size={16} aria-hidden="true" />
+                  {fallbackExpanded() ? "收起引用内容" : "展开引用内容"}
                 </button>
-                <span class="text-xs text-slate-600" aria-live="polite">
-                  范围 {navigationPosition() + 1} / {navigableSpanIndexes().length}
-                </span>
+              </Show>
+              <Show when={failedCitationFiles().length > 0}>
                 <button
                   type="button"
-                  class="workspace-icon-button"
-                  aria-label="下一个引用范围"
-                  title="下一个引用范围"
-                  onClick={() => navigate(1)}
+                  class="workspace-citation-retry"
+                  onClick={() =>
+                    void Promise.all(
+                      failedCitationFiles().map((file) => props.controller.loadDocument(file.id)),
+                    )
+                  }
                 >
-                  <ChevronRight size={16} aria-hidden="true" />
+                  重试
                 </button>
-              </nav>
-            </Show>
-            <Show when={citation().spans.length === 0 && !citation().legacyLocation}>
-              <p class="workspace-evidence-unlocatable">仅有检索快照，无法定位到当前原文。</p>
-            </Show>
-            <Show when={locations().invalid.length > 0 && locations().valid.length === 0}>
-              <p class="workspace-evidence-unlocatable">原文版本已变化，已停止定位。</p>
-            </Show>
-            <Show when={locations().invalid.length > 0 && locations().valid.length > 0}>
-              <p class="workspace-evidence-unlocatable">部分原文定位已失效，其余范围仍可高亮。</p>
-            </Show>
-            <Show when={locations().unavailable.length > 0}>
-              <p class="workspace-evidence-unlocatable">部分引用文档不可用或尚未加载。</p>
-            </Show>
-            <Show when={legacyLocationStatus() === "invalid"}>
-              <p class="workspace-evidence-unlocatable">历史引用版本无法验证。</p>
-            </Show>
-            <Show when={legacyLocationStatus() === "unavailable"}>
-              <p class="workspace-evidence-unlocatable">历史引用原文不可用。</p>
-            </Show>
+              </Show>
+            </div>
           </aside>
         )}
+      </Show>
+      <Show when={navigableSpanIndexes().length > 1}>
+        <nav class="workspace-evidence-navigation" aria-label="引用原文范围">
+          <button
+            type="button"
+            class="workspace-icon-button"
+            aria-label="上一个引用范围"
+            title="上一个引用范围"
+            onClick={() => navigate(-1)}
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+          </button>
+          <span aria-live="polite">
+            范围 {navigationPosition() + 1} / {navigableSpanIndexes().length}
+          </span>
+          <button
+            type="button"
+            class="workspace-icon-button"
+            aria-label="下一个引用范围"
+            title="下一个引用范围"
+            onClick={() => navigate(1)}
+          >
+            <ChevronRight size={16} aria-hidden="true" />
+          </button>
+        </nav>
       </Show>
       <div class="min-h-0 flex-1 overflow-y-auto p-3">
         <Show
           when={selectedFile()}
-          fallback={
-            activeCitation() ? (
-              <p class="workspace-empty">引用原文不可用；已保留上方 Evidence Snapshot。</p>
-            ) : (
-              <p class="workspace-empty">请选择文件或引用以预览原文。</p>
-            )
-          }
+          fallback={<p class="workspace-empty">请选择文件或引用以预览原文。</p>}
         >
           {(file) => {
             const status = () => props.controller.documentStatus(file().id);
             return (
               <section class="overflow-hidden rounded-lg border border-slate-200">
-                <header class="p-3">
-                  <span class="block font-semibold">{file().name}</span>
-                  <span class="mt-1 block text-xs text-slate-500">
-                    {file().document?.sections.length ?? 0} 个章节
-                  </span>
+                <header class="workspace-document-header">
+                  <span>{file().name}</span>
+                  <small>{file().document?.sections.length ?? 0} 个章节</small>
                 </header>
                 <div class="border-t border-slate-200 p-3">
                   <Show when={status() === "loading"}>
                     <p class="workspace-empty">正在加载原文…</p>
                   </Show>
-                  <Show when={status() === "failed"}>
+                  <Show when={status() === "failed" && !activeCitation()}>
                     <div class="workspace-empty">
                       <p>原文加载失败，请重试。</p>
                       <button
@@ -201,16 +272,14 @@ export function EvidencePanel(props: EvidencePanelProps) {
                         return valid;
                       };
                       const highlighted = () => sectionRanges().length > 0;
-                      const activeEvidence = () => sectionRanges();
-                      const evidenceKey = () => {
-                        const active = props.controller.state.activeReference;
-                        return highlighted() && active
-                          ? `${active.messageId}:${active.citation.key}`
+                      const evidenceKey = () =>
+                        highlighted() && props.controller.state.activeReference
+                          ? activeReferenceKey()
                           : undefined;
-                      };
                       return (
                         <article
-                          class={`workspace-source-section ${highlighted() ? "workspace-highlight" : ""}`}
+                          class="workspace-source-section"
+                          classList={{ "workspace-highlight": highlighted() }}
                         >
                           <button
                             type="button"
@@ -223,23 +292,13 @@ export function EvidencePanel(props: EvidencePanelProps) {
                             <h3>{section.heading}</h3>
                             <MarkdownView
                               markdown={section.markdown}
-                              evidence={activeEvidence()}
+                              evidence={sectionRanges()}
                               evidenceKey={evidenceKey()}
                               evidenceRef={props.evidenceRef}
                               onEvidenceStatus={(key, status) => {
                                 if (key === evidenceKey()) setEvidenceStatus(status);
                               }}
                             />
-                            <Show when={highlighted() && evidenceStatus() === "source-mismatch"}>
-                              <p class="workspace-evidence-unlocatable">
-                                原文已变更，无法定位精确引用
-                              </p>
-                            </Show>
-                            <Show when={highlighted() && evidenceStatus() === "rendering-failed"}>
-                              <p class="workspace-evidence-unlocatable">
-                                当前格式暂无法精确定位引用
-                              </p>
-                            </Show>
                           </button>
                         </article>
                       );

@@ -5,17 +5,15 @@ import {
   CircleCheck,
   CircleX,
   Clock,
-  FileText,
+  type FileText,
   FileUp,
   Folder,
   GitFork,
-  ListChecks,
   LoaderCircle,
   MoreHorizontal,
   Plus,
   Trash2,
   TriangleAlert,
-  Zap,
 } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
 import type { FileAsset, UploadItem, Workspace } from "../model";
@@ -539,55 +537,9 @@ export function LibraryPanel(props: Props) {
             </Show>
           </Tabs.Content>
           <Tabs.Content value="sessions" class="space-y-3">
-            <div class="flex items-center justify-between gap-3">
-              <div>
-                <h3 class="font-medium">当前工作区会话</h3>
-                <p class="text-xs text-slate-500">选择或管理已有会话</p>
-              </div>
-              <Show when={props.controller.canUseSessions()}>
-                <Menu.Root>
-                  <Menu.Trigger
-                    class="workspace-new-session-button"
-                    aria-label="新建 Session"
-                    disabled={workspace()?.sessionStatus === "loading"}
-                  >
-                    <Plus size={18} />
-                    <span>新建 Session</span>
-                  </Menu.Trigger>
-                  <Menu.Positioner>
-                    <Menu.Content class="workspace-session-menu">
-                      <Menu.Item
-                        value="blank"
-                        onSelect={() => void props.controller.createSession("blank")}
-                      >
-                        <Plus size={16} />
-                        空白对话
-                      </Menu.Item>
-                      <Menu.Item
-                        value="quiz"
-                        onSelect={() => void props.controller.createSession("quiz")}
-                      >
-                        <ListChecks size={16} />
-                        生成测验
-                      </Menu.Item>
-                      <Menu.Item
-                        value="cheatsheet"
-                        onSelect={() => void props.controller.createSession("cheatsheet")}
-                      >
-                        <FileText size={16} />
-                        重点速览
-                      </Menu.Item>
-                      <Menu.Item
-                        value="crash-course"
-                        onSelect={() => void props.controller.createSession("crash-course")}
-                      >
-                        <Zap size={16} />
-                        速通计划
-                      </Menu.Item>
-                    </Menu.Content>
-                  </Menu.Positioner>
-                </Menu.Root>
-              </Show>
+            <div>
+              <h3 class="font-medium">当前工作区会话</h3>
+              <p class="text-xs text-slate-500">选择或管理已有会话</p>
             </div>
             <Show when={workspace()?.sessionStatus === "loading"}>
               <p class="workspace-empty">正在加载会话</p>
