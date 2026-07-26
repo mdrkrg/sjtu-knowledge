@@ -11,8 +11,8 @@
 
 本规格重构 enhanced retrieval、模型引用和前端高亮之间的协议，解决以下已确认问题：
 
-1. enhanced retrieval 会把跨 Chunk 内容合并到 `result.content`；该合成文本不存在统一、可信的 artifact 绝对偏移基准。
-2. SDK 已提供 `content_segments`，每个 segment 携带连续源文本、来源身份和 artifact 绝对范围，现有实现尚未使用它建立引用。
+1. enhanced retrieval 的 `result.content` 是面向聊天的裁剪文本，不提供统一、可信的 artifact 绝对偏移基准，也不要求等于 segments 原文拼接。
+2. SDK 提供 `content_segments`；每个 segment 携带未裁剪的连续源文本、来源身份和 artifact 绝对范围，是建立引用的权威输入。
 3. 当前实现从合并后的 `result.content` 切分语义单元，再加载 `result.id/sub_chunk_id` 并通过文本搜索反向对齐；重复文本、跨块句子和顺序变化都可能使定位不确定。
 4. 文档展示会按 `image_manifest` 重写或删除图片 Markdown，Source Markdown 与 Rendered Section Markdown 的偏移不同。
 5. 当前图片 unit 的模型表述可能混入 result 级 `image_info`，但 artifact 只能定位图片 Markdown，无法证明该描述的逐图片来源。
@@ -44,8 +44,8 @@
 
 ## 2. 术语
 
-- **Retrieval Result**：WeKnora enhanced retrieval 返回的一个有序结果，包含 `content`、`content_segments`、来源和排名元数据。
-- **Content Segment**：SDK 返回的一个连续、source-backed 结果片段，包含 `text`、`chunk_id`、`knowledge_id`、`source_start`、`source_end` 和 `chunk_type`。它是后端引用解析不可跨越的来源分割。
+- **Retrieval Result**：WeKnora enhanced retrieval 返回的一个有序结果，包含独立的聊天投影 `content`、可选的 `content_segments`、来源和排名元数据。
+- **Content Segment**：SDK 返回的一个连续、source-backed、未裁剪结果片段，包含 `text`、`chunk_id`、`knowledge_id`、`source_start`、`source_end` 和 `chunk_type`。它是后端引用解析不可跨越的来源分割；多个 segment 文本不要求与 `result.content` 相等。
 - **Uncitable Context**：仅在 `content_segments` 缺失或为空时，由完整 `result.content` 构造的生成背景；它没有 Model Citation ID，不能产生 SourceReference 或高亮。
 - **Raw Retrieval Snapshot**：本次生成采用的 result 原始文本及最小来源元数据。它用于审计，不直接作为模型协议结构。
 - **Semantic Projection**：从单个 `segment.text` 确定性派生的模型可读文本；不得跨 segment 构造。
@@ -86,8 +86,8 @@
 
 - **FR-1：** 服务端 **MUST** 只检索当前 Workspace 内、`parseStatus = "completed"` 且 `enableStatus = "enabled"`，并经请求范围校验的 Knowledge。
 - **FR-2：** result 的 `knowledge_id` 和每个 segment 的 `knowledge_id` **MUST** 相同且位于请求白名单内。任一 identity 不一致或越界均是 provider contract violation：系统必须记录无正文诊断并拒绝整个 retrieval response；不得降级后继续生成。
-- **FR-3：** 存在非空 `content_segments` 时，服务端 **MUST** 以 SDK 返回顺序逐 segment 处理。不得按 source offset 重排、跨 segment 拼接、合并、补分隔符或构造统一 offset base。
-- **FR-4：** result 存在 segments 时，只有 `segment.text` 可以构造 Citation Units；`result.content` 和 `matched_content` **MUST NOT** 额外进入生成输入，避免重复正文和可引用性混淆。
+- **FR-3：** 存在非空 `content_segments` 时，服务端 **MUST** 以 SDK 返回顺序逐 segment 处理。不得按 source offset 重排、跨 segment 拼接、合并、补分隔符、构造统一 offset base，或要求 segment 文本拼接等于 `result.content`。
+- **FR-4：** result 存在 segments 时，只有未裁剪的 `segment.text` 可以构造 Citation Units；面向聊天且可能经过裁剪的 `result.content` 和 `matched_content` **MUST NOT** 额外进入生成输入，避免重复正文和可引用性混淆。
 - **FR-5：** `content_segments` 缺失或为空但 `result.content` 非空时，服务端 **MUST** 将完整 `result.content` 原样作为一个 Uncitable Context 采用。它不得分配 citation ID、生成 SourceReference、加入任何 `unitIds` 或参与高亮；不得截断或回退为伪 Citation Unit。
 - **FR-6：** 缺少 segments 的 result **MUST** 记录 `retrieval.result_segments_missing` warning，字段至少包含 result ID、rank、Knowledge ID 和 `content_chars`，不得包含正文。只存在 Uncitable Context 且模型输出没有引用协议错误时，消息 `citation_status` 仍为 `complete`。
 - **FR-7：** segments 存在但经语义投影后没有受支持文本单元（例如只有图片）时，系统 **MUST** 忽略该 result 的生成正文，不得回退到 `result.content`，并记录 `retrieval.result_has_no_supported_units` 无正文 warning。
@@ -116,7 +116,7 @@
 - **FR-24：** artifact 加载、范围、source exact slice、section mapping 或 rendered exact slice 失败时，只降级当前 segment。该 segment 内单元仍可获得 Model Citation ID，但 `spans = []`、只保留各自 unit snapshot 和安全 `locatorFailure`；同 result 其他 segments 不受影响。不得展示整个 segment 代替被引用单元快照。
 - **FR-25：** 服务端 **MUST** 按 `chunk_id` 去重并执行非阻断 `getChunk()` 完整性检查。调用失败、返回 ID 不一致或返回 Knowledge ID 不一致时记录 `warn` 事件 `retrieval.content_segment_chunk_invalid`，不得改变已由 artifact 验证的 locator。日志仅含 result ID/rank、segment index、chunk ID、Knowledge ID 和 failure kind；完成日志增加 `invalid_chunk_count`，所有日志不得包含正文。
 
-偏移契约已通过真实 enhanced retrieval 响应抽样校验：样本满足 JavaScript `artifact.content.slice(source_start, source_end) === segment.text`，且 UTF-8 byte slicing 不相等。样本在目标范围前没有 supplementary-plane 字符，因此尚不能实证区分 UTF-16 code-unit 与 Unicode code-point；FR-19 的 exact slice 硬门槛负责在上游语义变化时安全降级，而不是猜测转换。
+偏移契约已通过真实 parent-expanded enhanced retrieval 响应抽样校验：`result.content` 为 4,714 个 Unicode code points，而两个未裁剪 segment 合计 5,813 个；两个 segment 均分别满足 artifact exact slice，证明应用不得依赖 `result.content` 与 segment 文本拼接相等。当前版本暂不迁移 rune 与 UTF-16 坐标制式；FR-19 的 exact slice 硬门槛负责在两者出现差异时安全降级，而不是猜测转换。
 
 ### 4.4 去重、fingerprint 和模型 ID
 
@@ -453,11 +453,20 @@ interface LegacySourceReference {
 
 ### AC-1：按 Content Segment 独立切分与定位
 
-**Given** 一个 result 含两个来自不同 Chunk 的 `content_segments`，拼接后看似形成一个完整句子
+**Given** 一个 result 含两个来自不同 Chunk 的 `content_segments`，其未裁剪文本与经过裁剪的 `result.content` 不同，且 segment 边界处看似形成一个完整句子
 **When** 服务端构造生成输入和 locator
 **Then** 两个 segments 分别执行语义切分，不生成跨 segment unit
 **And** 每个 located unit 的 source range 直接来自自身 segment 的绝对范围
 **And** 不调用文本搜索建立统一 offset base。
+
+### AC-1A：Parent projection 与聊天正文独立
+
+**Given** parent-expanded result 的 segments 包含未裁剪原文、Markdown 图片和额外空白，而 `result.content` 是更短的聊天投影
+**When** 服务端构造 Citation Units、Raw Retrieval Snapshot 和 locator
+**Then** 只从各 `segment.text` 独立构造可引用单元并跳过图片表达式
+**And** 不验证、不要求、不构造 `concat(content_segments[].text) === result.content`
+**And** Raw Retrieval Snapshot 仍保存原始 `result.content`
+**And** locator 仍以每个 segment 自身范围和 exact artifact slice 为准。
 
 ### AC-2：单份正文与重叠去重
 

@@ -33,7 +33,7 @@ describe("SearchApi.retrieve", () => {
       results: [
         {
           id: "chunk-1",
-          content: "Check the configured identity provider.",
+          content: "Check the identity provider configuration.",
           knowledge_id: "knowledge-1",
           chunk_index: 2,
           knowledge_title: "Login guide",
@@ -55,12 +55,20 @@ describe("SearchApi.retrieve", () => {
           knowledge_base_id: "kb-1",
           content_segments: [
             {
-              text: "Check the configured identity provider.",
+              text: "Check the configured identity provider.\n![Settings](local://login.png)",
               chunk_id: "chunk-1",
               knowledge_id: "knowledge-1",
               source_start: 20,
-              source_end: 59,
-              chunk_type: "text",
+              source_end: 94,
+              chunk_type: "parent_text",
+            },
+            {
+              text: "Confirm the callback URL before continuing.",
+              chunk_id: "chunk-2",
+              knowledge_id: "knowledge-1",
+              source_start: 95,
+              source_end: 138,
+              chunk_type: "parent_text",
             },
           ],
         },
@@ -96,6 +104,9 @@ describe("SearchApi.retrieve", () => {
 
     expect(result).toEqual(data);
     expect(result.results[0]?.content_segments).toEqual(data.results[0]?.content_segments);
+    expect(result.results[0]?.content).not.toBe(
+      result.results[0]?.content_segments?.map((segment) => segment.text).join(""),
+    );
     expect(requests[0]?.method).toBe("POST");
     expect(requests[0]?.url).toBe("https://weknora.test/api/v1/knowledge-retrieve");
     expect(requests[0]?.headers.get("X-Request-ID")).toBe("req-1");

@@ -108,7 +108,12 @@ export interface KnowledgeRetrieveInput {
   history?: KnowledgeRetrieveHistoryMessage[];
 }
 
-/** One contiguous source-backed portion of an enhanced retrieval result. */
+/**
+ * One contiguous source-backed portion of an enhanced retrieval result.
+ *
+ * Segment text is the unpruned evidence projection. Result content is an independent,
+ * chat-oriented projection and is not required to equal the concatenated segment texts.
+ */
 export interface ContentSegment {
   text: string;
   chunk_id: string;
