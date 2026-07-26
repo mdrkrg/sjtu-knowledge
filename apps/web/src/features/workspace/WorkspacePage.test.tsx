@@ -1187,6 +1187,22 @@ describe("WorkspacePage", () => {
     expect(screen.getByRole("status").textContent).toBe("AI 正在回复，内容尚未完成");
     expect(document.querySelectorAll(".workspace-response-spinner")).toHaveLength(1);
     expect(screen.queryByText("Terminal answer")).toBeNull();
+    const streamingArticle = document
+      .querySelector(".workspace-assistant-bubble")
+      ?.closest("article");
+    streamController?.enqueue(
+      new TextEncoder().encode(
+        'event: delta\ndata: {"turn_id":"00000000-0000-4000-8000-000000000001","text":" update"}\n\n',
+      ),
+    );
+    await waitFor(() =>
+      expect(document.querySelector(".workspace-assistant-bubble")?.textContent).toContain(
+        "partial update",
+      ),
+    );
+    expect(document.querySelector(".workspace-assistant-bubble")?.closest("article")).toBe(
+      streamingArticle,
+    );
     const messageList = document.querySelector(".workspace-message-list");
     const messageScroller = messageList?.parentElement;
     Object.defineProperties(messageScroller, {

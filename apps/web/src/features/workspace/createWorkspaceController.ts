@@ -904,28 +904,35 @@ export function createWorkspaceController(
         const text = pendingDelta;
         pendingDelta = "";
         if (!text || completed) return;
-        updateSession((item) => {
-          const streamingMessage = item.messages.find(
-            (message) => message.id === streamingMessageId,
-          );
-          if (!streamingMessage) return item;
-          return {
-            ...item,
-            messages: item.messages.map((message) =>
-              message.id === streamingMessageId
-                ? {
-                    ...message,
-                    content: [
-                      {
-                        type: "text" as const,
-                        text: message.content.map((part) => part.text).join("") + text,
-                      },
-                    ],
-                  }
-                : message,
-            ),
-          };
-        });
+        const workspaceIndex = index(workspaceId);
+        const sessionIndex = state.workspaces[workspaceIndex]?.sessions.findIndex(
+          (session) => session.id === sessionId,
+        );
+        const messageIndex =
+          sessionIndex === undefined || sessionIndex < 0
+            ? -1
+            : (state.workspaces[workspaceIndex]?.sessions[sessionIndex]?.messages.findIndex(
+                (message) => message.id === streamingMessageId,
+              ) ?? -1);
+        if (
+          workspaceIndex < 0 ||
+          sessionIndex === undefined ||
+          sessionIndex < 0 ||
+          messageIndex < 0
+        )
+          return;
+        setState(
+          "workspaces",
+          workspaceIndex,
+          "sessions",
+          sessionIndex,
+          "messages",
+          messageIndex,
+          "content",
+          0,
+          "text",
+          (value: string) => value + text,
+        );
       };
       const schedulePendingDelta = () => {
         if (deltaFrame !== undefined) return;
