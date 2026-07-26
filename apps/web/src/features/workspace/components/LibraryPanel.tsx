@@ -114,16 +114,12 @@ function Metadata(props: { workspace: Workspace }) {
   return (
     <div class="workspace-metadata">
       <span class="workspace-status">{roleLabel(workspace().role)}</span>
-      <Show when={workspace().description}>
-        <p>{workspace().description}</p>
-      </Show>
-      <Show when={workspace().business}>
-        <p>{workspace().business}</p>
-      </Show>
-      <p>
-        {formatBytes(workspace().storageUsed)} / {formatBytes(workspace().storageQuota)}
+      <p class="workspace-storage-usage">
+        <span>存储</span>
+        <strong>
+          {formatBytes(workspace().storageUsed)} / {formatBytes(workspace().storageQuota)}
+        </strong>
       </p>
-      <p>更新于 {new Date(workspace().updatedAt).toLocaleString()}</p>
     </div>
   );
 }
@@ -227,20 +223,26 @@ export function LibraryPanel(props: Props) {
             <span class="workspace-file-name font-medium">{file.name}</span>
             <span class="workspace-file-meta">
               <span class="workspace-file-kind">{file.kind}</span>
-              <span class="workspace-upload-status">{stage.title}</span>
-              <Show when={file.currentAttempt !== null}>
-                <span class="workspace-upload-detail">第 {file.currentAttempt} 次</span>
-              </Show>
-              <Show when={stage.detail}>
-                <span class="workspace-upload-detail">{stage.detail}</span>
-              </Show>
+              <span
+                class="workspace-file-status-badge"
+                title={[
+                  stage.title,
+                  file.currentAttempt !== null ? `第 ${file.currentAttempt} 次` : "",
+                  stage.detail ?? "",
+                  file.retrievalSelected && file.status !== "ready" ? "当前不可检索" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              >
+                {stage.title}
+              </span>
               <Show when={file.retrievalSelected && file.status !== "ready"}>
-                <span class="workspace-file-unavailable">当前不可检索</span>
-              </Show>
-              <Show when={file.errorMessage}>
-                <span class="workspace-upload-error">{file.errorMessage}</span>
+                <span class="sr-only">当前不可检索</span>
               </Show>
             </span>
+            <Show when={file.errorMessage}>
+              <span class="workspace-upload-error">{file.errorMessage}</span>
+            </Show>
           </span>
         </button>
         <Show when={props.controller.canWriteWorkspace()}>
@@ -251,7 +253,7 @@ export function LibraryPanel(props: Props) {
             title="删除文件"
             onClick={() => props.onFileDelete(file)}
           >
-            <Trash2 size={12} stroke-width={2} />
+            <Trash2 size={16} stroke-width={2} aria-hidden="true" />
           </button>
         </Show>
       </article>
@@ -285,20 +287,25 @@ export function LibraryPanel(props: Props) {
           <span class="workspace-file-name font-medium">{upload.name}</span>
           <span class="workspace-file-meta">
             <span class="workspace-file-kind">{upload.mimeType || "文件"}</span>
-            <span class="workspace-upload-status">{stage.title}</span>
-            <Show when={upload.currentAttempt !== null}>
-              <span class="workspace-upload-detail">第 {upload.currentAttempt} 次</span>
-            </Show>
-            <Show when={stage.detail}>
-              <span class="workspace-upload-detail">{stage.detail}</span>
-            </Show>
-            <Show when={upload.errorMessage}>
-              <span class="workspace-upload-error">{upload.errorMessage}</span>
-            </Show>
-            <Show when={upload.statusCheckError}>
-              <span class="workspace-upload-error">状态检查失败：{upload.statusCheckError}</span>
-            </Show>
+            <span
+              class="workspace-file-status-badge"
+              title={[
+                stage.title,
+                upload.currentAttempt !== null ? `第 ${upload.currentAttempt} 次` : "",
+                stage.detail ?? "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              {stage.title}
+            </span>
           </span>
+          <Show when={upload.errorMessage}>
+            <span class="workspace-upload-error">{upload.errorMessage}</span>
+          </Show>
+          <Show when={upload.statusCheckError}>
+            <span class="workspace-upload-error">状态检查失败：{upload.statusCheckError}</span>
+          </Show>
         </div>
         <Show when={upload.pollState === "paused" && upload.knowledgeId}>
           <button

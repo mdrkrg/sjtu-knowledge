@@ -129,7 +129,9 @@ describe("WorkspacePage", () => {
     await screen.findByText("alice@example.com");
     expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull();
     expect(screen.getByText("所有者")).toBeTruthy();
-    expect(screen.getByText("资料")).toBeTruthy();
+    expect(screen.queryByText("资料")).toBeNull();
+    expect(screen.getByText("存储")).toBeTruthy();
+    expect(screen.getByText("1 B / 1 KB")).toBeTruthy();
   });
 
   it("keeps files and sessions in separate tabs with knowledge-base folders", async () => {
@@ -450,8 +452,9 @@ describe("WorkspacePage", () => {
     expect(processingIcon.querySelector("svg")?.classList).toContain(
       "workspace-upload-status-icon-active",
     );
-    expect(screen.getByText("向量化")).toBeTruthy();
-    expect(screen.getByText("第 1 次")).toBeTruthy();
+    const statusBadge = screen.getByText("向量化");
+    expect(statusBadge).toHaveProperty("title", "向量化 · 第 1 次 · 当前不可检索");
+    expect(screen.queryByText("第 1 次")).toBeNull();
     const processingRow = processingIcon.closest(".workspace-row");
     expect(processingRow?.querySelectorAll(".workspace-file-lines")).toHaveLength(1);
     expect(processingRow?.querySelector(".workspace-file-name")?.classList).not.toContain(

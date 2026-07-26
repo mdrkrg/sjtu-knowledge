@@ -245,11 +245,28 @@
   outline-offset: 2px;
 }
 .workspace-metadata {
-  margin-top: 10px;
-  align-items: baseline;
+  display: flex;
+  margin-top: 12px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
+
 .workspace-metadata p {
   margin: 0;
+}
+
+.workspace-storage-usage {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--workspace-muted);
+  font-size: 11px;
+}
+
+.workspace-storage-usage strong {
+  color: var(--workspace-text);
+  font-weight: 600;
 }
 
 .workspace-library-header {
@@ -455,19 +472,13 @@
 
 .workspace-file-meta {
   display: flex;
-  gap: 4px;
-  align-items: baseline;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
   font-size: 11px;
 }
 
-.workspace-file-meta > * + *::before {
-  margin-right: 4px;
-  color: var(--workspace-muted);
-  content: "·";
-}
-
-.workspace-file-kind,
-.workspace-upload-detail {
+.workspace-file-kind {
   min-width: 0;
   color: var(--workspace-muted);
   overflow: hidden;
@@ -475,10 +486,17 @@
   white-space: nowrap;
 }
 
-.workspace-upload-status {
+.workspace-file-status-badge {
+  display: inline-flex;
   min-width: 0;
-  font-weight: 600;
+  align-items: center;
   overflow: hidden;
+  border-radius: 999px;
+  background: #f1f5f9;
+  padding: 2px 8px;
+  color: #475569;
+  font-weight: 600;
+  line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -554,6 +572,10 @@
   color: #94a3b8;
   cursor: pointer;
   opacity: 0.72;
+}
+
+.workspace-file-delete-action svg {
+  display: block;
 }
 
 .workspace-file-row:hover .workspace-file-delete-action,
@@ -729,12 +751,26 @@
 }
 
 .workspace-send-button {
+  width: var(--workspace-control-height);
+  height: var(--workspace-control-height);
+  min-width: var(--workspace-control-height);
+  flex: none;
+  padding: 0;
   background-color: #2563eb;
   color: #fff;
+  line-height: 0;
   transition:
     background-color var(--workspace-motion) ease,
     box-shadow var(--workspace-motion) ease,
     transform var(--workspace-motion) ease;
+}
+
+.workspace-send-button svg {
+  display: block;
+}
+
+.workspace-send-spinner {
+  animation: workspace-response-spin 800ms linear infinite;
 }
 
 .workspace-page .workspace-send-button:not(:disabled):hover {

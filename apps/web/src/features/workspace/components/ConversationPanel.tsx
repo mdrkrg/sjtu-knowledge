@@ -1,4 +1,4 @@
-import { Plus, Send } from "lucide-solid";
+import { LoaderCircle, Plus, Send } from "lucide-solid";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
@@ -214,14 +214,20 @@ export function ConversationPanel(props: ConversationPanelProps) {
                 variant="solid"
                 type="submit"
                 class="workspace-send-button"
+                aria-label={current().responseStatus === "responding" ? "回复中" : "发送"}
+                title={current().responseStatus === "responding" ? "回复中" : "发送"}
                 disabled={
                   !current().draft.trim() ||
                   current().responseStatus === "responding" ||
                   workspace()?.sessionStatus === "loading"
                 }
               >
-                <Send size={16} />
-                {current().responseStatus === "responding" ? "回复中" : "发送"}
+                <Show
+                  when={current().responseStatus === "responding"}
+                  fallback={<Send size={16} aria-hidden="true" />}
+                >
+                  <LoaderCircle class="workspace-send-spinner" size={16} aria-hidden="true" />
+                </Show>
               </Button>
             </div>
           </form>
