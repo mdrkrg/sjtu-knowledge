@@ -4,19 +4,25 @@ import type {
   ApiEnvelope,
   ApiError,
   ChatRequest,
+  CreatedWorkspaceResult,
   CreateKnowledgeBaseRequest,
   CursorPage,
   DocumentResponse,
   KnowledgeBaseDetail,
   KnowledgeCatalog,
   KnowledgeFileStatus,
+  MyWorkspaceInvitations,
   SessionDetail,
   SessionSummary,
   StreamHandlers,
   UpdateKnowledgeBaseRequest,
   WorkspaceBootstrap,
   WorkspaceCard,
+  WorkspaceInvitation,
+  WorkspaceInvitationPage,
+  WorkspaceMemberPage,
   WorkspaceRecord,
+  WorkspaceRole,
 } from "@/shared/contracts";
 
 export type {
@@ -46,6 +52,134 @@ export function switchWorkspace(workspaceId: string): Promise<WorkspaceRecord> {
   );
 }
 
+export function createWorkspace(input: {
+  name: string;
+  description?: string;
+}): Promise<CreatedWorkspaceResult> {
+  return apiData(
+    api.post("api/workspaces", { json: input }).json<ApiEnvelope<CreatedWorkspaceResult>>(),
+  );
+}
+
+export function updateWorkspace(
+  workspaceId: string,
+  input: { name?: string; description?: string },
+): Promise<void> {
+  return apiData(
+    api.put(`api/workspaces/${workspaceId}`, { json: input }).json<ApiEnvelope<null>>(),
+  ).then(() => undefined);
+}
+
+export function deleteWorkspace(workspaceId: string): Promise<void> {
+  return apiData(api.delete(`api/workspaces/${workspaceId}`).json<ApiEnvelope<null>>()).then(
+    () => undefined,
+  );
+}
+
+export function leaveWorkspace(workspaceId: string): Promise<void> {
+  return apiData(api.post(`api/workspaces/${workspaceId}/leave`).json<ApiEnvelope<null>>()).then(
+    () => undefined,
+  );
+}
+
+export function listWorkspaceMembers(
+  workspaceId: string,
+  params: { page: number; pageSize: number; q?: string },
+): Promise<WorkspaceMemberPage> {
+  const searchParams = new URLSearchParams({
+    page: String(params.page),
+    page_size: String(params.pageSize),
+  });
+  if (params.q) searchParams.set("q", params.q);
+  return apiData(
+    api
+      .get(`api/workspaces/${workspaceId}/members?${searchParams}`)
+      .json<ApiEnvelope<WorkspaceMemberPage>>(),
+  );
+}
+
+export function updateWorkspaceMemberRole(
+  workspaceId: string,
+  userId: string,
+  role: WorkspaceRole,
+): Promise<void> {
+  return apiData(
+    api
+      .put(`api/workspaces/${workspaceId}/members/${encodeURIComponent(userId)}`, {
+        json: { role },
+      })
+      .json<ApiEnvelope<null>>(),
+  ).then(() => undefined);
+}
+
+export function removeWorkspaceMember(workspaceId: string, userId: string): Promise<void> {
+  return workspaceRequest(
+    api.delete(`api/workspaces/${workspaceId}/members/${encodeURIComponent(userId)}`),
+  ).then(() => undefined);
+}
+
+export function listWorkspaceInvitations(
+  workspaceId: string,
+  page: number,
+  pageSize: number,
+): Promise<WorkspaceInvitationPage> {
+  const search = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  return apiData(
+    api
+      .get(`api/workspaces/${workspaceId}/invitations?${search}`)
+      .json<ApiEnvelope<WorkspaceInvitationPage>>(),
+  );
+}
+
+export function inviteWorkspaceMember(
+  workspaceId: string,
+  input: { email: string; role: WorkspaceRole; message?: string },
+): Promise<WorkspaceInvitation> {
+  return apiData(
+    api
+      .post(`api/workspaces/${workspaceId}/invitations`, { json: input })
+      .json<ApiEnvelope<WorkspaceInvitation>>(),
+  );
+}
+
+export function revokeWorkspaceInvitation(
+  workspaceId: string,
+  invitationId: number,
+): Promise<void> {
+  return workspaceRequest(
+    api.delete(`api/workspaces/${workspaceId}/invitations/${invitationId}`),
+  ).then(() => undefined);
+}
+
+export function createWorkspaceInviteLink(
+  workspaceId: string,
+  input: { role: WorkspaceRole; message?: string },
+): Promise<WorkspaceInvitation> {
+  return apiData(
+    api
+      .post(`api/workspaces/${workspaceId}/invite-links`, { json: input })
+      .json<ApiEnvelope<WorkspaceInvitation>>(),
+  );
+}
+
+export function listMyWorkspaceInvitations(): Promise<MyWorkspaceInvitations> {
+  return apiData(api.get("api/workspaces/invitations").json<ApiEnvelope<MyWorkspaceInvitations>>());
+}
+
+export function acceptWorkspaceInvitation(invitationId: number): Promise<CreatedWorkspaceResult> {
+  return apiData(
+    api
+      .post(`api/workspaces/invitations/${invitationId}/accept`)
+      .json<ApiEnvelope<CreatedWorkspaceResult>>(),
+  );
+}
+
+export function declineWorkspaceInvitation(invitationId: number): Promise<void> {
+  return workspaceRequest(api.post(`api/workspaces/invitations/${invitationId}/decline`)).then(
+    () => undefined,
+  );
+}
+
 const workspaceQuery = (workspaceId: string): string =>
   new URLSearchParams({ workspace_id: workspaceId }).toString();
 
@@ -64,10 +198,7 @@ async function workspaceRequest<T>(request: Promise<T>): Promise<T> {
     return await request;
   } catch (error) {
     if (!isHTTPError(error)) throw error;
-    const body = (await error.response
-      .clone()
-      .json()
-      .catch(() => undefined)) as ApiError | undefined;
+    const body = error.data as ApiError | undefined;
     throw new WorkspaceRequestError(error.response.status, body?.error.message || error.message);
   }
 }

@@ -70,7 +70,7 @@ describe("WeKnora error mapping", () => {
     [400, 400, "PROVIDER_ERROR", false],
     [403, 403, "PROVIDER_ERROR", false],
     [404, 404, "PROVIDER_ERROR", false],
-    [409, 409, "SESSION_BUSY", false],
+    [409, 409, "PROVIDER_CONFLICT", false],
     [413, 413, "PROVIDER_ERROR", false],
     [408, 504, "PROVIDER_ERROR", true],
     [422, 502, "PROVIDER_ERROR", true],
@@ -82,6 +82,11 @@ describe("WeKnora error mapping", () => {
       success: false,
       error: { code: expectedCode, message: "upstream", retryable },
     });
+  });
+
+  it("preserves workspace conflict codes", async () => {
+    const response = errorResponse(new WeKnoraApiError("Keep one owner", 409, "last_owner"));
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "last_owner" } });
   });
 
   it("maps Ky timeouts to a gateway timeout", () => {

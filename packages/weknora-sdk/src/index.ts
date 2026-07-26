@@ -4,6 +4,7 @@ import { KnowledgeApi } from "./knowledge.js";
 import { KnowledgeBasesApi } from "./knowledge-bases.js";
 import { SearchApi } from "./search.js";
 import { SharedSpacesApi } from "./shared-spaces.js";
+import { WorkspacesApi } from "./workspaces.js";
 
 export * from "./auth.js";
 export * from "./http.js";
@@ -12,6 +13,7 @@ export * from "./knowledge-bases.js";
 export * from "./search.js";
 export * from "./shared-spaces.js";
 export * from "./types.js";
+export * from "./workspaces.js";
 
 /**
  * WeKnora SDK entry point, grouped by product capability.
@@ -24,6 +26,7 @@ export class WeKnoraClient {
   readonly search: SearchApi;
   readonly knowledgeBases: KnowledgeBasesApi;
   readonly knowledge: KnowledgeApi;
+  readonly workspaces: WorkspacesApi;
 
   private readonly config: WeKnoraClientConfig;
 
@@ -35,6 +38,7 @@ export class WeKnoraClient {
     this.search = new SearchApi(http);
     this.knowledgeBases = new KnowledgeBasesApi(http);
     this.knowledge = new KnowledgeApi(http);
+    this.workspaces = new WorkspacesApi(http, config.workspaceId);
   }
 
   /**

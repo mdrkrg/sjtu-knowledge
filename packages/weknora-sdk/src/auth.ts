@@ -1,6 +1,7 @@
 import type { AfterResponseState } from "ky";
 import type { HttpClient } from "./http.js";
 import { WeKnoraClient } from "./index.js";
+import type { WorkspaceInfo, WorkspaceRole } from "./workspaces.js";
 
 export interface LoginInput {
   email: string;
@@ -35,28 +36,10 @@ export interface AuthUser {
   [key: string]: unknown;
 }
 
-/**
- * WorkspaceInfo is the subset of the backend Tenant response exposed by auth APIs.
- * The backend adds fields such as `retriever_engines` and `deleted_at`; the index
- * signature preserves those raw wire fields without mapping them.
- */
-export interface WorkspaceInfo {
-  id: number;
-  name: string;
-  description: string;
-  status: string;
-  business: string;
-  storage_quota: number;
-  storage_used: number;
-  created_at: string;
-  updated_at: string;
-  [key: string]: unknown;
-}
-
 export interface WorkspaceMembership {
   tenant_id: number;
   tenant_name: string;
-  role: string;
+  role: WorkspaceRole;
 }
 
 export interface AuthCapabilities {

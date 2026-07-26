@@ -200,6 +200,68 @@ export interface CursorPage<T> {
   items: T[];
   next_cursor: string | null;
 }
+export type WorkspaceRole = "owner" | "admin" | "contributor" | "viewer";
+
+export interface WorkspaceMember {
+  user_id: string;
+  email: string;
+  username: string;
+  avatar?: string;
+  role: WorkspaceRole;
+  status: "active" | "invited" | "suspended";
+  invited_by?: string | null;
+  joined_at: string;
+}
+
+export interface WorkspaceMemberPage {
+  members: WorkspaceMember[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export type WorkspaceInvitationStatus = "pending" | "accepted" | "declined" | "revoked" | "expired";
+
+export interface WorkspaceInvitation {
+  id: number;
+  tenant_id: number;
+  tenant_name?: string;
+  invitee_user_id: string;
+  invitee_email?: string;
+  invitee_name?: string;
+  invited_by?: string | null;
+  inviter_email?: string;
+  inviter_name?: string;
+  role: WorkspaceRole;
+  status: WorkspaceInvitationStatus;
+  message?: string;
+  expires_at: string;
+  responded_at?: string | null;
+  created_at: string;
+  invite_url?: string;
+  is_share_link?: boolean;
+  accepted_count?: number;
+}
+
+export interface WorkspaceInvitationPage {
+  invitations: WorkspaceInvitation[];
+  total: number;
+  page?: number;
+  page_size?: number;
+}
+
+export interface WorkspaceMutationResult {
+  activeWorkspaceId: string | null;
+}
+
+export interface CreatedWorkspaceResult extends WorkspaceMutationResult {
+  workspaceId: string;
+}
+
+export interface MyWorkspaceInvitations extends WorkspaceInvitationPage {
+  pendingCount: number;
+}
+
 export interface WorkspaceUser {
   id: string;
   username: string;

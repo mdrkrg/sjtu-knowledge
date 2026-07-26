@@ -9,7 +9,12 @@ import { ConversationPanel } from "./components/ConversationPanel";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { ManagementDialogs } from "./components/ManagementDialogs";
 import { RightPanel } from "./components/RightPanel";
+import {
+  CreateWorkspacePanel,
+  WorkspaceManagementPanel,
+} from "./components/WorkspaceManagementPanel";
 import { WorkspaceShell } from "./components/WorkspaceShell";
+import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
 import { createWorkspaceController } from "./createWorkspaceController";
 import type { FileAsset } from "./model";
 import "./workspace.css";
@@ -28,6 +33,7 @@ export function WorkspacePage(
   const [hydrated, setHydrated] = createSignal(false);
   const [libraryOpen, setLibraryOpen] = createSignal(false);
   const [evidenceOpen, setEvidenceOpen] = createSignal(false);
+  const [workspaceManagementOpen, setWorkspaceManagementOpen] = createSignal(false);
   const [documentRevision, setDocumentRevision] = createSignal(0);
   const [evidenceNavigationRevision, setEvidenceNavigationRevision] = createSignal(0);
   const [fileSearch, setFileSearch] = createSignal("");
@@ -203,11 +209,48 @@ export function WorkspacePage(
         user={controller.state.user}
         accountActions={props.accountActions ?? emptyAccountActions}
         rightPanel={rightPanel()}
+        workspaceSwitcher={
+          <WorkspaceSwitcher
+            controller={controller}
+            onWorkspaceSelected={() => setFileSearch("")}
+            onManage={() => setWorkspaceManagementOpen(true)}
+          />
+        }
       />
       <Show when={hydrated() && !isDesktop()}>
         {drawer("left", libraryOpen(), setLibraryOpen, "资料与会话", library())}
         {drawer("right", evidenceOpen(), setEvidenceOpen, "原文与看板", rightPanel())}
       </Show>
+      <Dialog.Root
+        open={workspaceManagementOpen()}
+        lazyMount
+        unmountOnExit
+        onOpenChange={(details) => setWorkspaceManagementOpen(details.open)}
+      >
+        <Portal>
+          <Dialog.Backdrop class="workspace-drawer-backdrop" />
+          <Dialog.Positioner class="workspace-management-dialog-positioner">
+            <Dialog.Content class="workspace-management-dialog">
+              <header class="workspace-management-dialog-header">
+                <div>
+                  <Dialog.Title>工作区管理</Dialog.Title>
+                  <Dialog.Description>管理当前工作区的设置、成员与邀请</Dialog.Description>
+                </div>
+                <Dialog.CloseTrigger class="workspace-close" aria-label="关闭工作区管理">
+                  ×
+                </Dialog.CloseTrigger>
+              </header>
+              <div class="workspace-management-dialog-body">
+                <Show when={controller.state.canCreateWorkspace}>
+                  <CreateWorkspacePanel controller={controller} />
+                </Show>
+                <WorkspaceManagementPanel controller={controller} view="manage" />
+                <WorkspaceManagementPanel controller={controller} view="invitations" />
+              </div>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
       <ManagementDialogs
         controller={controller}
         sessionAction={sessionAction()}

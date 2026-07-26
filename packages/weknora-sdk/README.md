@@ -3,6 +3,7 @@
 `@sjtu-knowledge/weknora-sdk` 是面向本项目业务需求的 WeKnora TypeScript SDK，覆盖：
 
 - Workspace（后端 Tenant）认证上下文
+- Workspace 生命周期、成员 RBAC 与邀请
 - Shared Space（后端 Organization）管理与资源共享
 - 知识搜索
 - 查询理解与查询扩展增强检索
@@ -16,6 +17,7 @@ SDK 默认调用 `/api/v1`，支持 `X-API-Key` 和 Bearer Token 认证。
 - [快速开始](#快速开始)
 - [认证与错误处理](#认证与错误处理)
 - [Workspace 认证上下文](#workspace-认证上下文)
+- [Workspace 管理](#workspace-管理)
 - [Shared Space 管理](#shared-space-管理)
 - [知识搜索](#知识搜索)
 - [知识库管理](#知识库管理)
@@ -104,6 +106,45 @@ const session = new WeKnoraSession({ baseUrl, tokenStore, workspaceStore });
 await session.switchWorkspace(7, refreshToken); // POST /auth/switch-tenant with { tenant_id: 7 }
 await session.setWorkspace(null); // clears X-Tenant-ID
 ```
+
+## Workspace 管理
+
+`workspaces` 封装后端 Tenant 生命周期、成员和邀请 API。集合操作从基础客户端调用；
+针对单个 Workspace 的操作必须先用 `withWorkspace(id)` 建立不可变作用域，使路径中的
+Tenant ID 与 `X-Tenant-ID` 始终一致。
+
+```ts
+const created = await session.client.workspaces.create({
+  name: "SE2303",
+  description: "2026 summer project",
+});
+
+const workspace = session.client.withWorkspace(created.id);
+await workspace.workspaces.update({ description: "Course material assistant" });
+const members = await workspace.workspaces.listMembers({ page: 1, page_size: 20 });
+```
+
+产品邀请默认使用待接受流程；`addMemberDirectly` 会跳过确认并立即创建成员，只适合运维、
+迁移或外部身份源同步。
+
+```ts
+const invitation = await workspace.workspaces.inviteMember({
+  email: "student@example.com",
+  role: "contributor",
+  message: "Welcome",
+});
+
+const inbox = await session.client.workspaces.listMyInvitations();
+await session.client.workspaces.acceptInvitation(invitation.id);
+```
+
+Workspace 角色是 `owner/admin/contributor/viewer`。当前 WeKnora 路由只允许 owner 更新或
+删除 Workspace、直接添加/移除成员、调整角色和管理邀请；最后一位 active owner 不能被
+降级、移除或主动退出。创建、删除、退出或接受邀请后，SDK 不会隐式切换 Workspace，
+调用方应刷新 `auth.me()` 并显式选择后续作用域。
+
+未选择 Workspace 时调用作用域方法会抛出 `WorkspaceNotSelectedError`。Shared Space
+仍由 `sharedSpaces` 管理，使用不同的 Organization 角色，不能与 Workspace 成员 API 混用。
 
 ## Shared Space 管理
 

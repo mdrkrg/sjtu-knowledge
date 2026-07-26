@@ -15,6 +15,10 @@ Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
   configurable: true,
   value: () => undefined,
 });
+Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+  configurable: true,
+  value: () => undefined,
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -118,6 +122,17 @@ function mockFetch() {
     throw new Error(`Unexpected ${url}`);
   });
 }
+function workspaceSwitcher(): HTMLElement {
+  return screen.getByRole("combobox", { name: "工作区" });
+}
+
+async function chooseWorkspace(name: string): Promise<void> {
+  fireEvent.click(workspaceSwitcher());
+  const option = await screen.findByRole("option", { name: new RegExp(name) });
+  fireEvent.pointerDown(option);
+  fireEvent.click(option);
+}
+
 describe("WorkspacePage", () => {
   it("renders account capabilities and SDK workspace metadata", async () => {
     vi.stubGlobal("fetch", mockFetch());
@@ -128,10 +143,8 @@ describe("WorkspacePage", () => {
     ));
     await screen.findByText("alice@example.com");
     expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull();
-    expect(screen.getByText("所有者")).toBeTruthy();
-    expect(screen.queryByText("资料")).toBeNull();
-    expect(screen.getByText("存储")).toBeTruthy();
-    expect(screen.getByText("1 B / 1 KB")).toBeTruthy();
+    expect(workspaceSwitcher().textContent).toContain("Alpha");
+    expect(workspaceSwitcher().textContent).toContain("所有者");
   });
 
   it("keeps files and sessions in separate tabs with knowledge-base folders", async () => {
@@ -392,7 +405,7 @@ describe("WorkspacePage", () => {
     await screen.findByText("KB 1");
     expect(screen.getByLabelText("上传到 KB 1")).toHaveProperty("multiple", true);
     expect(screen.queryByLabelText("上传资料")).toBeNull();
-    fireEvent.change(screen.getByLabelText("工作区"), { target: { value: "2" } });
+    await chooseWorkspace("Beta");
     await screen.findByText("KB 2");
     expect(screen.queryByLabelText("上传到 KB 2")).toBeNull();
   });
@@ -648,19 +661,79 @@ describe("WorkspacePage", () => {
     await screen.findByText("KB 1");
     fireEvent.click(screen.getByRole("button", { name: /KB 1/ }));
     await screen.findByText("Document 1");
-    const select = screen.getByLabelText("工作区");
-    fireEvent.change(select, { target: { value: "2" } });
+    await chooseWorkspace("Beta");
     await screen.findByText("KB 2");
     fireEvent.click(screen.getByRole("button", { name: /KB 2/ }));
     await screen.findByText("Document 2");
     expect(screen.queryByText("Document 1")).toBeNull();
-    expect(screen.getByText("只读")).toBeTruthy();
+    expect(workspaceSwitcher().textContent).toContain("只读");
     expect(screen.getByRole("button", { name: "新建会话" })).toBeTruthy();
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input instanceof Request ? input.url : input).includes("workspace_id=2"),
       ),
     ).toBe(true);
+  });
+  it("keeps the active workspace available when switching fails and retries", async () => {
+    const fetchMock = mockFetch();
+    let switchAttempts = 0;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/workspaces") return json(bootstrap);
+      if (url.pathname === "/api/workspaces/switch") {
+        switchAttempts += 1;
+        if (switchAttempts === 1)
+          return new Response(
+            JSON.stringify({ success: false, error: { message: "切换被拒绝" } }),
+            {
+              status: 403,
+              headers: { "Content-Type": "application/json" },
+            },
+          );
+        return json(bootstrap.workspaces[1]);
+      }
+      if (url.pathname === "/api/documents")
+        return json(catalog(url.searchParams.get("workspace_id") ?? ""));
+      if (url.pathname === "/api/sessions" && request.method === "GET")
+        return json({ items: [], next_cursor: null });
+      if (url.pathname === "/api/sessions/bootstrap" && request.method === "PUT") {
+        const body = JSON.parse(await request.clone().text()) as { workspace_id: string };
+        return json({
+          session: {
+            id: `blank-${body.workspace_id}`,
+            workspace_id: body.workspace_id,
+            title: "新对话",
+            workflow_id: "blank",
+            message_count: 0,
+            active_turn: null,
+            messages: { items: [], next_cursor: null },
+            created_at: "",
+            updated_at: "",
+          },
+          created: true,
+        });
+      }
+      if (url.pathname.includes("/cards")) return json([]);
+      throw new Error(`Unexpected ${request.method} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    await screen.findByText("KB 1");
+    await chooseWorkspace("Beta");
+
+    expect((await screen.findByRole("alert")).textContent).toContain("切换被拒绝");
+    expect(workspaceSwitcher().textContent).toContain("Alpha");
+    expect(screen.getByText("KB 1")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await screen.findByText("KB 2");
+    expect(workspaceSwitcher().textContent).toContain("Beta");
   });
   it("shows the tenant-required empty state", async () => {
     const fetchMock = mockFetch();
@@ -673,7 +746,7 @@ describe("WorkspacePage", () => {
         <Route path="/" component={WorkspacePage} />
       </Router>
     ));
-    await waitFor(() => expect(screen.getByText(/当前账号没有可用工作区/)).toBeTruthy());
+    await waitFor(() => expect(workspaceSwitcher().textContent).toContain("没有可用工作区"));
     expect(screen.getByText(/请先在 WeKnora 中创建或加入工作区/)).toBeTruthy();
   });
   it("keeps section selection distinct from precise evidence highlighting", async () => {
@@ -1224,5 +1297,142 @@ describe("WorkspacePage", () => {
     expect(messageList?.querySelectorAll("article")).toHaveLength(2);
     expect(screen.getByLabelText("消息内容")).toHaveProperty("value", "");
     await waitFor(() => expect(messageScroller?.scrollTop).toBe(960));
+  });
+  it("creates a workspace from the sidebar and activates it", async () => {
+    let directory = bootstrap;
+    const created = { ...bootstrap.workspaces[0], id: "3", name: "Gamma", description: "新课程" };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/workspaces" && request.method === "POST") {
+        directory = {
+          ...bootstrap,
+          activeWorkspaceId: "3",
+          workspaces: [...bootstrap.workspaces, created],
+        };
+        return new Response(
+          JSON.stringify({ success: true, data: { workspaceId: "3", activeWorkspaceId: "3" } }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.pathname === "/api/workspaces") return json(directory);
+      if (url.pathname.endsWith("/members"))
+        return json({ members: [], total: 0, page: 1, page_size: 10 });
+      if (url.pathname.endsWith("/invitations"))
+        return json({ invitations: [], total: 0, page: 1, page_size: 10 });
+      if (url.pathname === "/api/workspaces/switch") return json(created);
+      if (url.pathname === "/api/documents") return json(catalog("3"));
+      if (url.pathname === "/api/sessions" && request.method === "GET")
+        return json({ items: [], next_cursor: null });
+      if (url.pathname === "/api/sessions/bootstrap" && request.method === "PUT")
+        return json({
+          session: {
+            id: "blank-3",
+            workspace_id: "3",
+            title: "新对话",
+            workflow_id: "blank",
+            message_count: 0,
+            active_turn: null,
+            messages: { items: [], next_cursor: null },
+            created_at: "",
+            updated_at: "",
+          },
+          created: true,
+        });
+      if (url.pathname.includes("/cards")) return json([]);
+      throw new Error(`Unexpected ${request.method} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    fireEvent.click(await screen.findByRole("button", { name: "打开工作区管理" }));
+    fireEvent.input(await screen.findByLabelText("新 Workspace 名称"), {
+      target: { value: "Gamma" },
+    });
+    fireEvent.input(screen.getByLabelText("新 Workspace 描述"), {
+      target: { value: "新课程" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建并进入" }));
+
+    await waitFor(() => expect(workspaceSwitcher().textContent).toContain("Gamma"));
+    expect(
+      fetchMock.mock.calls.some(([input]) => {
+        const request = input instanceof Request ? input : new Request(String(input));
+        return new URL(request.url).pathname === "/api/workspaces" && request.method === "POST";
+      }),
+    ).toBe(true);
+  });
+
+  it("accepts a personal invitation and activates its workspace", async () => {
+    let directory = bootstrap;
+    const invited = { ...bootstrap.workspaces[0], id: "4", name: "Invited", role: "viewer" };
+    let pending = true;
+    const invitation = {
+      id: 9,
+      tenant_id: 4,
+      tenant_name: "Invited",
+      invitee_user_id: "u",
+      role: "viewer",
+      status: "pending",
+      expires_at: "2026-12-31T00:00:00Z",
+      created_at: "2026-07-26T00:00:00Z",
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/workspaces/invitations/9/accept") {
+        pending = false;
+        directory = {
+          ...bootstrap,
+          activeWorkspaceId: "4",
+          workspaces: [...bootstrap.workspaces, invited],
+        };
+        return json({ workspaceId: "4", activeWorkspaceId: "4" });
+      }
+      if (url.pathname === "/api/workspaces/invitations")
+        return json({
+          invitations: pending ? [invitation] : [],
+          total: pending ? 1 : 0,
+          pendingCount: pending ? 1 : 0,
+        });
+      if (url.pathname === "/api/workspaces") return json(directory);
+      if (url.pathname === "/api/workspaces/switch") return json(invited);
+      if (url.pathname === "/api/documents") return json(catalog("4"));
+      if (url.pathname === "/api/sessions" && request.method === "GET")
+        return json({ items: [], next_cursor: null });
+      if (url.pathname === "/api/sessions/bootstrap" && request.method === "PUT")
+        return json({
+          session: {
+            id: "blank-4",
+            workspace_id: "4",
+            title: "新对话",
+            workflow_id: "blank",
+            message_count: 0,
+            active_turn: null,
+            messages: { items: [], next_cursor: null },
+            created_at: "",
+            updated_at: "",
+          },
+          created: true,
+        });
+      if (url.pathname.includes("/cards")) return json([]);
+      throw new Error(`Unexpected ${request.method} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    fireEvent.click(await screen.findByRole("button", { name: "打开工作区管理" }));
+    expect(await screen.findByText("1 个待处理邀请")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "接受" }));
+
+    await waitFor(() => expect(workspaceSwitcher().textContent).toContain("Invited"));
   });
 });

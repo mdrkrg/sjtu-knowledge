@@ -16,7 +16,7 @@ import {
   TriangleAlert,
 } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
-import type { FileAsset, UploadItem, Workspace } from "../model";
+import type { FileAsset, UploadItem } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 
 interface Props {
@@ -27,19 +27,6 @@ interface Props {
   onKnowledgeBaseManage(action: "create" | "edit" | "delete", id?: string): void;
   onFileDelete(file: FileAsset): void;
 }
-
-const roleLabel = (role: string) =>
-  role === "owner" ? "所有者" : role === "editor" ? "读写" : role === "viewer" ? "只读" : role;
-const formatBytes = (value: number) => {
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let index = 0;
-  let size = value;
-  while (size >= 1024 && index < units.length - 1) {
-    size /= 1024;
-    index += 1;
-  }
-  return `${size.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[index]}`;
-};
 
 type UploadStage = {
   key: "uploading" | "waiting" | "processing" | "complete" | "failed" | "cancelled" | "paused";
@@ -108,21 +95,6 @@ const uploadStage = (upload: UploadItem): UploadStage => {
     };
   return parseStage(upload.parseStatus, upload.enableStatus, upload.currentStage);
 };
-
-function Metadata(props: { workspace: Workspace }) {
-  const workspace = () => props.workspace;
-  return (
-    <div class="workspace-metadata">
-      <span class="workspace-status">{roleLabel(workspace().role)}</span>
-      <p class="workspace-storage-usage">
-        <span>存储</span>
-        <strong>
-          {formatBytes(workspace().storageUsed)} / {formatBytes(workspace().storageQuota)}
-        </strong>
-      </p>
-    </div>
-  );
-}
 
 export function LibraryPanel(props: Props) {
   const [expandedKnowledgeBases, setExpandedKnowledgeBases] = createSignal<ReadonlySet<string>>(
@@ -329,50 +301,6 @@ export function LibraryPanel(props: Props) {
   };
   return (
     <aside class="workspace-card min-h-0 flex flex-col">
-      <header class="workspace-library-header">
-        <div class="workspace-panel-title">
-          <h2>左侧工作区</h2>
-        </div>
-        <label class="mt-3 block text-xs font-medium" for="workspace-select">
-          工作区
-        </label>
-        <select
-          id="workspace-select"
-          class="workspace-input mt-1"
-          value={props.controller.state.activeWorkspaceId ?? ""}
-          disabled={
-            props.controller.state.workspaceStatus === "loading" ||
-            props.controller.state.workspaceStatus === "switching"
-          }
-          onChange={async (event) => {
-            await props.controller.selectWorkspace(event.currentTarget.value);
-            props.setFileSearch("");
-          }}
-        >
-          <For each={props.controller.state.workspaces}>
-            {(item) => <option value={item.id}>{item.name}</option>}
-          </For>
-        </select>
-        <Show when={workspace()}>{(item) => <Metadata workspace={item()} />}</Show>
-        <Show when={props.controller.state.workspaceError}>
-          {(error) => (
-            <p role="alert" class="mt-2 text-xs text-red-600">
-              {error()}
-            </p>
-          )}
-        </Show>
-        <Show
-          when={
-            !props.controller.state.workspaces.length &&
-            props.controller.state.workspaceStatus === "idle"
-          }
-        >
-          <p class="mt-2 text-xs text-slate-500">
-            当前账号没有可用工作区
-            {props.controller.state.tenantRequired ? "，请先在 WeKnora 中创建或加入工作区" : ""}
-          </p>
-        </Show>
-      </header>
       <Tabs.Root
         value={props.controller.state.sidebarView}
         onValueChange={(details) =>
@@ -380,7 +308,7 @@ export function LibraryPanel(props: Props) {
         }
         class="min-h-0 flex flex-1 flex-col"
       >
-        <Tabs.List class="m-3 grid grid-cols-2 rounded-lg bg-slate-100 p-1">
+        <Tabs.List class="workspace-sidebar-tabs m-3 rounded-lg bg-slate-100 p-1">
           <Tabs.Trigger class="workspace-tab" value="files">
             文件
           </Tabs.Trigger>

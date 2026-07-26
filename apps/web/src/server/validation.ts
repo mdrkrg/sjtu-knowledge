@@ -11,6 +11,34 @@ export const workspaceIdTextSchema = z
   .refine((value) => Number.isSafeInteger(Number(value)));
 export const switchWorkspaceIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const switchWorkspaceSchema = z.object({ workspace_id: switchWorkspaceIdSchema }).strict();
+export const workspaceRoleSchema = z.enum(["owner", "admin", "contributor", "viewer"]);
+export const createWorkspaceSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    description: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export const updateWorkspaceSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    description: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, "Provide at least one field");
+export const workspaceInvitationSchema = z
+  .object({
+    email: z.string().email(),
+    role: workspaceRoleSchema,
+    message: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export const workspaceInviteLinkSchema = z
+  .object({ role: workspaceRoleSchema, message: z.string().trim().max(500).optional() })
+  .strict();
+export const workspaceMemberRoleSchema = z.object({ role: workspaceRoleSchema }).strict();
+export const positiveIdSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+export const workspacePageSchema = z.coerce.number().int().positive().max(10_000).default(1);
+export const workspacePageSizeSchema = z.coerce.number().int().min(1).max(100).default(20);
 export const createSessionSchema = z
   .object({
     workspace_id: workspaceIdTextSchema,
@@ -72,6 +100,23 @@ export function parseWorkspaceId(value: string): number {
     throw new ValidationError("Invalid workspace ID");
   return Number(value);
 }
+export function parsePositiveId(value: string, label: string): number {
+  const result = positiveIdSchema.safeParse(value);
+  if (!result.success) throw new ValidationError(`Invalid ${label}`);
+  return result.data;
+}
+
+export function parseWorkspacePage(value: string | null): number {
+  const result = workspacePageSchema.safeParse(value ?? undefined);
+  if (!result.success) throw new ValidationError("Invalid page");
+  return result.data;
+}
+
+export function parseWorkspacePageSize(value: string | null): number {
+  const result = workspacePageSizeSchema.safeParse(value ?? undefined);
+  if (!result.success) throw new ValidationError("Invalid page size");
+  return result.data;
+}
 export function errorResponse(error: unknown): Response {
   const apiError = (status: number, code: string, message: string, retryable = false): Response =>
     Response.json({ success: false, error: { code, message, retryable } }, { status });
@@ -82,12 +127,13 @@ export function errorResponse(error: unknown): Response {
         : [400, 403, 404, 409, 413].includes(error.status)
           ? error.status
           : 502;
-    return apiError(
-      status,
-      status === 409 ? "SESSION_BUSY" : "PROVIDER_ERROR",
-      error.message,
-      status >= 500,
-    );
+    const code =
+      typeof error.code === "string" && error.code.trim()
+        ? error.code
+        : status === 409
+          ? "PROVIDER_CONFLICT"
+          : "PROVIDER_ERROR";
+    return apiError(status, code, error.message, status >= 500);
   }
   if (
     error instanceof Error &&
