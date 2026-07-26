@@ -860,6 +860,79 @@ describe("workspace controller", () => {
     ]);
   });
 
+  it("loads citation documents and merges adjacent references when generation completes", async () => {
+    const fetchDocument = vi.fn(async (_workspace: string, id: string) => ({
+      id,
+      name: id,
+      revision: {
+        markdownSha256: "markdown",
+        imageManifestSha256: null,
+        mappingSchemaVersion: 2,
+      },
+      sections: [{ id: "section", heading: "Section", level: 1, markdown: "First Second" }],
+    }));
+    const reference = (id: string, start: number, end: number, text: string) => ({
+      version: 2 as const,
+      id,
+      fingerprint: `fingerprint-${id}`,
+      kind: "sentence" as const,
+      snapshot: { text, raw: text },
+      memberships: [],
+      spans: [
+        {
+          documentId: "doc-A",
+          sectionId: "section",
+          chunkId: `chunk-${id}`,
+          revision: {
+            markdownSha256: "markdown",
+            imageManifestSha256: null,
+            mappingSchemaVersion: 2,
+          },
+          source: { start, end, text },
+          rendered: { start, end, text },
+        },
+      ],
+    });
+    const controller = await loadedController({
+      fetchDocument,
+      streamChat: async (_sessionId, _request, handlers) => {
+        handlers.start({ turn_id: "turn", message_id: "user-message" });
+        handlers.complete({
+          turn_id: "turn",
+          id: "assistant-message",
+          role: "assistant",
+          parts: [
+            {
+              type: "claim",
+              text: "Combined claim",
+              reference_ids: ["reference-one", "reference-two"],
+            },
+          ],
+          references: [
+            reference("reference-one", 0, 5, "First"),
+            reference("reference-two", 6, 12, "Second"),
+          ],
+          citation_status: "complete",
+        });
+      },
+    });
+    controller.setDraft("Merge citations");
+
+    await expect(controller.sendMessage()).resolves.toBe(true);
+
+    expect(fetchDocument).toHaveBeenCalledWith("A", "doc-A");
+    const part = controller.activeSession()?.messages.at(-1)?.content[0];
+    expect(part).toMatchObject({
+      type: "claim",
+      citations: [
+        {
+          referenceIds: ["reference-one", "reference-two"],
+          evidence: { start: 0, end: 12, text: "First Second" },
+        },
+      ],
+    });
+  });
+
   it("sends an explicit empty scope after every ready file is unchecked", async () => {
     const requests: Array<{ message: string; knowledge_ids: string[] }> = [];
     const controller = await loadedController({

@@ -934,6 +934,7 @@ export function createWorkspaceController(
       const streamingMessageId = `streaming-${sessionId}-${requestSequence}`;
       let streamError: Error | undefined;
       let completed = false;
+      let citationHydration: Promise<void> = Promise.resolve();
       let pendingDelta = "";
       let deltaFrame: number | undefined;
       const cancelPendingDelta = () => {
@@ -1055,7 +1056,7 @@ export function createWorkspaceController(
                     : [...messages, mapMessage(workspaceId, response)],
                 };
               });
-              applyCitationPoints(workspaceId, sessionId);
+              citationHydration = hydrateCitationPoints(workspaceId, sessionId, generation);
             },
             error: ({ message }) => {
               if (isValidStream()) streamError = new Error(message || "发送消息失败。");
@@ -1066,6 +1067,7 @@ export function createWorkspaceController(
         );
         if (streamError) throw streamError;
         if (!completed) throw new Error("聊天流在完成前中断。");
+        await citationHydration;
         return true;
       } catch (error) {
         cancelPendingDelta();
