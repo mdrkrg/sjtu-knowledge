@@ -227,6 +227,8 @@ const retrieval = await client.search.retrieve({
   ],
   enable_query_understand: true,
   enable_query_expansion: true,
+  chat_model_id: "knowledge-qa-model-id",
+  rerank_model_id: "rerank-model-id",
   history: [
     { role: "user", content: "登录功能在哪里？" },
     { role: "assistant", content: "在统一身份认证页面。" },
@@ -239,6 +241,8 @@ console.log(retrieval.rewrite_query, retrieval.intent, retrieval.results);
 必须至少提供一个 `knowledge_base_id`、`knowledge_base_ids`、`knowledge_ids`，或包含有效 `id` 和 `kb_id` 的 Tag mention。裸 `tag_ids` 不能单独构成检索范围；`history` 最多 100 条且 role 只能是 `user` 或 `assistant`。
 
 `enable_query_understand` 和 `enable_query_expansion` 未传时均由服务端按 `true` 处理。无需检索的意图（例如 `greeting`）会正常返回改写信息和空 `results`。
+
+`chat_model_id` 和 `rerank_model_id` 均为可选。省略 `rerank_model_id` 时，服务端先使用 Tenant RetrievalConfig 中配置的 `rerank_model_id`，再自动探测首个可用的 Rerank 模型。
 
 服务端完整管线的超时上限为 120 秒，而 SDK 默认请求超时为 30 秒。需要容纳慢模型或大范围检索时，应在构造客户端时显式提高超时，例如：
 

@@ -85,6 +85,7 @@ describe("SearchApi.retrieve", () => {
       enable_query_understand: true,
       enable_query_expansion: false,
       chat_model_id: "model-1",
+      rerank_model_id: "rerank-model-1",
       history: [
         { role: "user" as const, content: "Where is the login page?" },
         { role: "assistant" as const, content: "It is under Account." },

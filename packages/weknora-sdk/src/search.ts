@@ -103,6 +103,7 @@ export interface KnowledgeRetrieveInput {
   enable_query_understand?: boolean;
   enable_query_expansion?: boolean;
   chat_model_id?: string;
+  rerank_model_id?: string;
   /** Up to 100 messages. The system role is not accepted. */
   history?: KnowledgeRetrieveHistoryMessage[];
 }
