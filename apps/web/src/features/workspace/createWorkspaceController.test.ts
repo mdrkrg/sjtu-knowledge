@@ -1593,9 +1593,21 @@ describe("workspace card controller", () => {
     const createCard = vi.fn(async () => {
       throw new Error("Create failed");
     });
+    const streamChat = vi.fn(async (_sessionId, _request, handlers) => {
+      handlers.start({ turn_id: "turn", message_id: "user-message" });
+      handlers.complete({
+        turn_id: "turn",
+        id: "assistant-message",
+        role: "assistant",
+        parts: [{ type: "text", text: "Reply" }],
+        references: [],
+        citation_status: "complete",
+      });
+    });
     const controller = await loadedController({
       listCards: async () => [existing],
       createCard,
+      streamChat,
     });
     const activeSession = controller.activeSession();
 
@@ -1607,6 +1619,13 @@ describe("workspace card controller", () => {
     expect(controller.activeWorkspace()?.cards).toEqual([
       expect.objectContaining({ id: "existing-card", content: "Existing" }),
     ]);
+
+    controller.setDraft("Continue chatting");
+    await expect(controller.sendMessage()).resolves.toBe(true);
+    expect(streamChat).toHaveBeenCalledOnce();
+    expect(controller.activeSession()?.messages).toContainEqual(
+      expect.objectContaining({ id: "assistant-message" }),
+    );
   });
 
   // Spec FR-2 and AC-2: edits update content only and deletes remove the scoped card.
