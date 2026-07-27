@@ -521,3 +521,30 @@ describe("knowledge-file upload authorization", () => {
     expect(reparse).toHaveBeenCalledWith("doc-a");
   });
 });
+
+describe("workspace card write authorization", () => {
+  // Spec 2.2 and AC-1: current write roles may mutate shared workspace cards.
+  it.each(["owner", "admin", "contributor"] as const)("allows %s card writes", async (role) => {
+    const service = createService(
+      {} as never,
+      1,
+      async () => ({ memberships: [{ tenant_id: 1, role }] }) as never,
+    );
+
+    await expect(service.requireWriteAccess()).resolves.toBeUndefined();
+  });
+
+  // Spec 2.2 and AC-1: read-only and unknown roles cannot mutate shared workspace cards.
+  it.each(["viewer", "unknown", undefined] as const)("rejects %s card writes", async (role) => {
+    const service = createService(
+      {} as never,
+      1,
+      async () => ({ memberships: role ? [{ tenant_id: 1, role }] : [] }) as never,
+    );
+
+    await expect(service.requireWriteAccess()).rejects.toMatchObject({
+      code: "WORKSPACE_FORBIDDEN",
+      status: 403,
+    });
+  });
+});

@@ -259,10 +259,12 @@ function selectRange(start: Node, end: Node, text: string): void {
 }
 
 function selectMultipleRanges(node: Node): void {
+  const fragment = document.createDocumentFragment();
+  fragment.append(document.createTextNode("User source"));
   const range = {
     startContainer: node,
     endContainer: node,
-    cloneContents: () => document.createDocumentFragment(),
+    cloneContents: () => fragment.cloneNode(true),
     getBoundingClientRect: () => ({ right: 80, bottom: 80 }),
   } as unknown as Range;
   vi.spyOn(window, "getSelection").mockReturnValue({

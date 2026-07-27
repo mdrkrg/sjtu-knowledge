@@ -1378,6 +1378,18 @@ describe("server domain", () => {
     expect(result.target_message_id).toBe(target.id);
     expect(result.session.messages.items).toHaveLength(50);
     expect(result.session.messages.items.map((item) => item.id)).toContain(target.id);
+
+    expect(() => cards.source(10001, anchored.id, "user-1")).toThrow("Card not found");
+    const legacyId = crypto.randomUUID();
+    getDatabase()
+      .sqlite.prepare(
+        "INSERT INTO workspace_cards (id, workspace_id, content, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(legacyId, 10000, "Legacy", 1, "now", "now");
+    expect(() => cards.source(10000, legacyId, "user-1")).toThrow("Card source unavailable");
+
+    sessions.delete(source.id, "user-1");
+    expect(() => cards.source(10000, anchored.id, "user-1")).toThrow("Card source unavailable");
   });
 
   // Spec FR-2 and AC-2: updates validate code points and cannot cross workspace scope.
