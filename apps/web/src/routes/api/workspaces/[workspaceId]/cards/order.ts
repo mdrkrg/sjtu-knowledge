@@ -24,7 +24,8 @@ export async function PUT({
     const input = await parseJson(request, reorderCardsSchema);
     return await runWithLogContext({ workspace_id: String(workspaceId) }, async () => {
       const startedAt = performance.now();
-      await getPrincipalWorkspaceService(principal, workspaceId);
+      const workspace = await getPrincipalWorkspaceService(principal, workspaceId);
+      await workspace.requireWriteAccess();
       const cards = new CardService().reorder(workspaceId, input.card_ids);
       logger.info("card.reordered", {
         card_count: input.card_ids.length,

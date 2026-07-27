@@ -40,6 +40,7 @@ export interface WeKnoraService {
   client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search">;
   workspaceId: number;
   authMe(): Promise<CurrentUserData>;
+  requireWriteAccess(): Promise<void>;
   listKnowledgeBases(): Promise<KnowledgeBaseDetail[]>;
   getKnowledgeBase(id: string): Promise<KnowledgeBaseDetail>;
   createKnowledgeBase(input: CreateKnowledgeBaseRequest): Promise<KnowledgeBaseDetail>;
@@ -233,6 +234,8 @@ export function createService(
     client,
     workspaceId,
     authMe,
+    requireWriteAccess: () =>
+      requireWorkspaceRole({ authMe, workspaceId }, ["owner", "admin", "contributor"]),
     listKnowledgeBases: async () =>
       (await client.knowledgeBases.list())
         .filter((base) => base.tenant_id === workspaceId)

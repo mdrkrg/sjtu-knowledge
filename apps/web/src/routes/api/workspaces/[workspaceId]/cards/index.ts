@@ -1,8 +1,9 @@
 import { requireCsrf } from "@/server/auth/csrf";
 import { getPrincipalWorkspaceService, requirePrincipal } from "@/server/auth/principal";
 import { authErrorResponse } from "@/server/auth/session";
-import { CardService } from "@/server/cards/service";
+import { CardService, CardSourceUnavailableError } from "@/server/cards/service";
 import { logger, runWithLogContext } from "@/server/logging";
+import { SessionService } from "@/server/sessions/service";
 import { createCardSchema, errorResponse, parseJson, parseWorkspaceId } from "@/server/validation";
 
 export async function GET({
@@ -29,6 +30,23 @@ export async function GET({
     return authErrorResponse(error) ?? errorResponse(error);
   }
 }
+
+function createErrorResponse(error: unknown): Response | undefined {
+  if (error instanceof CardSourceUnavailableError)
+    return Response.json(
+      {
+        success: false,
+        error: {
+          code: "CARD_SOURCE_UNAVAILABLE",
+          message: error.message,
+          retryable: false,
+        },
+      },
+      { status: 404 },
+    );
+  return undefined;
+}
+
 export async function POST({
   params,
   request,
@@ -43,8 +61,20 @@ export async function POST({
     const workspaceId = parseWorkspaceId(params.workspaceId);
     return await runWithLogContext({ workspace_id: String(workspaceId) }, async () => {
       const startedAt = performance.now();
-      await getPrincipalWorkspaceService(principal, workspaceId);
-      const card = new CardService().create(workspaceId, input.content);
+      const workspace = await getPrincipalWorkspaceService(principal, workspaceId);
+      await workspace.requireWriteAccess();
+      new SessionService().requireMessageSource({
+        sessionId: input.source_session_id,
+        messageId: input.source_message_id,
+        userId: principal.userId,
+        workspaceId,
+      });
+      const card = new CardService().create(
+        workspaceId,
+        input.content,
+        input.source_session_id,
+        input.source_message_id,
+      );
       logger.info("card.created", {
         card_id: card.id,
         position: card.position,
@@ -62,6 +92,6 @@ export async function POST({
         },
         { status: 404 },
       );
-    return authErrorResponse(error) ?? errorResponse(error);
+    return authErrorResponse(error) ?? createErrorResponse(error) ?? errorResponse(error);
   }
 }

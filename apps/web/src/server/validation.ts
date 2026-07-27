@@ -47,8 +47,21 @@ export const createSessionSchema = z
   })
   .strict();
 export const updateSessionSchema = z.object({ title }).strict();
-export const createCardSchema = z.object({ content: z.string().trim().min(1).max(5000) });
-export const reorderCardsSchema = z.object({ card_ids: z.array(z.string().uuid()) });
+const cardContentSchema = z
+  .string()
+  .transform((value) => value.trim())
+  .refine((value) => Array.from(value).length >= 1 && Array.from(value).length <= 5000, {
+    message: "Card content must contain 1-5,000 Unicode code points",
+  });
+export const createCardSchema = z
+  .object({
+    content: cardContentSchema,
+    source_session_id: z.string().uuid(),
+    source_message_id: z.string().uuid(),
+  })
+  .strict();
+export const updateCardSchema = z.object({ content: cardContentSchema }).strict();
+export const reorderCardsSchema = z.object({ card_ids: z.array(z.string().uuid()) }).strict();
 export const chatRequestSchema = z
   .object({
     message: z
