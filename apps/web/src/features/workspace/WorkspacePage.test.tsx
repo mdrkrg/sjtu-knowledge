@@ -1,7 +1,9 @@
 import { Route, Router } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BoardPanel } from "./components/BoardPanel";
 import { WorkspacePage } from "./WorkspacePage";
+import type { WorkspaceController } from "./workspaceControllerTypes";
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,
@@ -131,6 +133,160 @@ async function chooseWorkspace(name: string): Promise<void> {
   const option = await screen.findByRole("option", { name: new RegExp(name) });
   fireEvent.pointerDown(option);
   fireEvent.click(option);
+}
+
+const sourceSessionId = "00000000-0000-4000-8000-000000000001";
+const userMessageId = "00000000-0000-4000-8000-000000000002";
+const assistantMessageId = "00000000-0000-4000-8000-000000000003";
+const cardId = "00000000-0000-4000-8000-000000000004";
+
+const sourceMessage = (id: string, sequence: number, role: "user" | "assistant", text: string) => ({
+  id,
+  sequence,
+  role,
+  parts: [{ type: "text" as const, text }],
+  references: [],
+  citation_status: "complete" as const,
+  created_at: "2026-01-01T00:00:00Z",
+  turn_id: null,
+  turn_status: null,
+});
+
+function knowledgeCardFetch(options: {
+  cards?: object[];
+  onCreate?: (body: Record<string, unknown>) => void;
+  sourceSession?: object;
+  targetMessageId?: string;
+}) {
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    const url = new URL(request.url, "http://localhost");
+    if (url.pathname === "/api/workspaces")
+      return json({ ...bootstrap, workspaces: [bootstrap.workspaces[0]] });
+    if (url.pathname === "/api/documents") return json(catalog("1"));
+    if (url.pathname === "/api/sessions" && request.method === "GET")
+      return json({
+        items: [
+          {
+            id: sourceSessionId,
+            workspace_id: "1",
+            title: "Source session",
+            workflow_id: "blank",
+            message_count: 2,
+            active_turn: null,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+        next_cursor: null,
+      });
+    if (url.pathname === `/api/sessions/${sourceSessionId}`)
+      return json({
+        id: sourceSessionId,
+        workspace_id: "1",
+        title: "Source session",
+        workflow_id: "blank",
+        message_count: 2,
+        active_turn: null,
+        messages: {
+          items: [
+            sourceMessage(userMessageId, 1, "user", "User source"),
+            sourceMessage(assistantMessageId, 2, "assistant", "Assistant source"),
+          ],
+          next_cursor: null,
+        },
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      });
+    if (url.pathname === `/api/workspaces/1/cards/${cardId}/source`)
+      return json({
+        session: options.sourceSession ?? {
+          id: sourceSessionId,
+          workspace_id: "1",
+          title: "Source session",
+          workflow_id: "blank",
+          message_count: 2,
+          active_turn: null,
+          messages: {
+            items: [sourceMessage(assistantMessageId, 2, "assistant", "Assistant source")],
+            next_cursor: "2",
+          },
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+        target_message_id: options.targetMessageId ?? assistantMessageId,
+      });
+    if (url.pathname === "/api/workspaces/1/cards" && request.method === "GET")
+      return json(options.cards ?? []);
+    if (url.pathname === "/api/workspaces/1/cards" && request.method === "POST") {
+      const body = (await request.json()) as Record<string, unknown>;
+      options.onCreate?.(body);
+      return json({
+        id: cardId,
+        workspace_id: "1",
+        content: body.content,
+        position: 0,
+        source_session_id: body.source_session_id,
+        source_message_id: body.source_message_id,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      });
+    }
+    throw new Error(`Unexpected ${request.method} ${url.pathname}`);
+  });
+}
+
+function selectRange(start: Node, end: Node, text: string): void {
+  const fragment = document.createDocumentFragment();
+  fragment.append(document.createTextNode(text));
+  const range = {
+    startContainer: start,
+    endContainer: end,
+    cloneContents: () => fragment.cloneNode(true),
+    getBoundingClientRect: () => ({ right: 80, bottom: 80 }),
+  } as unknown as Range;
+  vi.spyOn(window, "getSelection").mockReturnValue({
+    isCollapsed: false,
+    rangeCount: 1,
+    anchorNode: start,
+    getRangeAt: () => range,
+  } as unknown as Selection);
+  window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+}
+
+function boardController(
+  role: "owner" | "viewer" = "owner",
+  sourceStatus: "idle" | "unavailable" = "idle",
+) {
+  const workspace = {
+    id: "1",
+    role,
+    cards: [
+      {
+        id: cardId,
+        workspaceId: "1",
+        content: "Card source",
+        position: 0,
+        sourceSessionId: sourceStatus === "idle" ? sourceSessionId : null,
+        sourceMessageId: sourceStatus === "idle" ? assistantMessageId : null,
+        sourceStatus,
+      },
+    ],
+    cardStatus: "idle" as const,
+    cardError: null,
+  };
+  return {
+    workspace,
+    controller: {
+      activeWorkspace: () => workspace,
+      canWriteWorkspace: () => role === "owner",
+      reorderCards: vi.fn(async () => true),
+      updateCard: vi.fn(async () => true),
+      deleteCard: vi.fn(async () => true),
+      openCardSource: vi.fn(async () => assistantMessageId),
+      loadCards: vi.fn(async () => true),
+    } as unknown as WorkspaceController,
+  };
 }
 
 describe("WorkspacePage", () => {
@@ -1594,5 +1750,168 @@ describe("WorkspacePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "接受" }));
 
     await waitFor(() => expect(workspaceSwitcher().textContent).toContain("Invited"));
+  });
+
+  // Spec FR-1 and AC-1: user and assistant selections open an editable anchored card form.
+  it.each([
+    ["User source", userMessageId],
+    ["Assistant source", assistantMessageId],
+  ])("creates a card from one persisted message containing %s", async (text, messageId) => {
+    let created: Record<string, unknown> | undefined;
+    vi.stubGlobal(
+      "fetch",
+      knowledgeCardFetch({
+        onCreate: (body) => {
+          created = body;
+        },
+      }),
+    );
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    const content = await screen.findByText(text);
+    const textNode = content.firstChild;
+    if (!textNode) throw new Error("Expected selectable message text");
+    selectRange(textNode, textNode, text);
+    fireEvent.click(await screen.findByRole("button", { name: "创建卡片" }));
+
+    const editor = await screen.findByLabelText("卡片内容");
+    expect(editor).toHaveValue(text);
+    fireEvent.input(editor, { target: { value: `${text} edited` } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() =>
+      expect(created).toEqual({
+        content: `${text} edited`,
+        source_session_id: sourceSessionId,
+        source_message_id: messageId,
+      }),
+    );
+  });
+
+  // Spec 2.1 and FR-1: a selection crossing message boundaries cannot create a card.
+  it("rejects a selection that spans two messages", async () => {
+    vi.stubGlobal("fetch", knowledgeCardFetch({}));
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    const user = await screen.findByText("User source");
+    const assistant = await screen.findByText("Assistant source");
+    if (!user.firstChild || !assistant.firstChild) throw new Error("Expected message text nodes");
+    selectRange(user.firstChild, assistant.firstChild, "User source Assistant source");
+
+    expect(screen.queryByRole("button", { name: "创建卡片" })).toBeNull();
+  });
+
+  // Spec FR-2 and FR-3: card controls are independent from source navigation.
+  it("edits and deletes a card without triggering its source action", async () => {
+    const { controller } = boardController();
+    const onSourceOpened = vi.fn();
+    render(() => <BoardPanel controller={controller} onSourceOpened={onSourceOpened} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /编辑卡片/ }));
+    expect(controller.openCardSource).not.toHaveBeenCalled();
+    const editor = screen.getByLabelText("卡片内容");
+    fireEvent.input(editor, { target: { value: "Rewritten card" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(controller.updateCard).toHaveBeenCalledWith(cardId, "Rewritten card"),
+    );
+    expect(controller.openCardSource).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /删除卡片/ }));
+    expect(await screen.findByRole("dialog", { name: "删除卡片" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "确认" }));
+    await waitFor(() => expect(controller.deleteCard).toHaveBeenCalledWith(cardId));
+    expect(controller.openCardSource).not.toHaveBeenCalled();
+  });
+
+  // Spec FR-3 and AC-3: the card body opens the source and reports the target to the page.
+  it("uses the card body as the source navigation control", async () => {
+    const { controller } = boardController();
+    const onSourceOpened = vi.fn();
+    render(() => <BoardPanel controller={controller} onSourceOpened={onSourceOpened} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Card source" }));
+
+    await waitFor(() => expect(controller.openCardSource).toHaveBeenCalledWith(cardId));
+    expect(onSourceOpened).toHaveBeenCalledWith(assistantMessageId);
+  });
+
+  // Spec 4.1 and AC-3: legacy cards remain readable with a uniform unavailable state.
+  it("shows unavailable source state for a readable legacy card", () => {
+    const { controller } = boardController("owner", "unavailable");
+    render(() => <BoardPanel controller={controller} onSourceOpened={vi.fn()} />);
+
+    expect(screen.getByText("Card source")).toBeTruthy();
+    expect(screen.getByText("来源不可用")).toBeTruthy();
+  });
+
+  // Spec 2.2 and AC-1: viewers can navigate cards but cannot mutate them.
+  it("keeps card mutation controls hidden for viewers", () => {
+    const { controller } = boardController("viewer");
+    render(() => <BoardPanel controller={controller} onSourceOpened={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Card source" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /编辑卡片/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /删除卡片/ })).toBeNull();
+  });
+
+  // Spec FR-3 and AC-3: opening an old source loads and scrolls to its target message.
+  it("loads an unlisted source session and scrolls to its target message", async () => {
+    const archivedSessionId = "00000000-0000-4000-8000-000000000005";
+    const archivedMessageId = "00000000-0000-4000-8000-000000000006";
+    const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    vi.stubGlobal(
+      "fetch",
+      knowledgeCardFetch({
+        cards: [
+          {
+            id: cardId,
+            workspace_id: "1",
+            content: "Card source",
+            position: 0,
+            source_session_id: archivedSessionId,
+            source_message_id: archivedMessageId,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+        sourceSession: {
+          id: archivedSessionId,
+          workspace_id: "1",
+          title: "Archived source",
+          workflow_id: "blank",
+          message_count: 1,
+          active_turn: null,
+          messages: {
+            items: [sourceMessage(archivedMessageId, 20, "assistant", "Archived target")],
+            next_cursor: "20",
+          },
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+        targetMessageId: archivedMessageId,
+      }),
+    );
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    fireEvent.click(await screen.findByRole("tab", { name: "看板" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Card source" }));
+
+    await screen.findByText("Archived target");
+    await waitFor(() =>
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "smooth" }),
+    );
   });
 });
