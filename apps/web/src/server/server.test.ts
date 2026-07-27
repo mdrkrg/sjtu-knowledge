@@ -90,7 +90,8 @@ const useDatabase = (): void => {
       ON chat_session_bootstraps(session_id);
     CREATE TABLE workspace_cards (
       id text primary key, workspace_id integer not null, content text not null,
-      position integer not null, created_at text not null, updated_at text not null
+      position integer not null, source_session_id text, source_message_id text,
+      created_at text not null, updated_at text not null
     );
     CREATE UNIQUE INDEX ux_workspace_cards_workspace_position
       ON workspace_cards(workspace_id, position);
@@ -1099,7 +1100,8 @@ describe("server domain", () => {
     const sqlite = new Database(path);
     sqlite.pragma("foreign_keys = ON");
     const migrations = readdirSync("drizzle").filter((file) => /^\d{4}_.+\.sql$/.test(file));
-    expect(migrations).toHaveLength(5);
+    // Spec 4.1 and AC-3: legacy cards gain nullable anchors without source foreign keys.
+    expect(migrations).toHaveLength(6);
     for (const migration of migrations)
       sqlite.exec(
         readFileSync(`drizzle/${migration}`, "utf8").replaceAll("--> statement-breakpoint", ""),
@@ -1122,21 +1124,45 @@ describe("server domain", () => {
     ]);
     expect(sqlite.prepare("PRAGMA foreign_key_list(chat_sessions)").all()).toEqual([]);
     expect(sqlite.prepare("PRAGMA foreign_key_list(workspace_cards)").all()).toEqual([]);
+    expect(
+      sqlite
+        .prepare("PRAGMA table_info(workspace_cards)")
+        .all()
+        .map((column: unknown) =>
+          column && typeof column === "object" && "name" in column ? column.name : undefined,
+        ),
+    ).toEqual([
+      "id",
+      "workspace_id",
+      "content",
+      "position",
+      "created_at",
+      "updated_at",
+      "source_session_id",
+      "source_message_id",
+    ]);
     expect(sqlite.prepare("PRAGMA foreign_key_list(chat_messages)").all()).toMatchObject([
       { table: "chat_sessions", from: "session_id", to: "id", on_delete: "CASCADE" },
     ]);
     sqlite.exec(
-      "INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('one', 10000, 'user-1', 'One', 'blank', 0, 'now', 'now'); INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('two', 10001, 'user-2', 'Two', 'blank', 0, 'now', 'now'); INSERT INTO chat_messages (id, session_id, sequence, role, parts_json, references_json, created_at) VALUES ('message', 'one', 1, 'user', '[]', '[]', 'now'); INSERT INTO workspace_cards VALUES ('card-one', 10000, 'One', 0, 'now', 'now'); INSERT INTO workspace_cards VALUES ('card-two', 10001, 'Two', 0, 'now', 'now');",
+      "INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('one', 10000, 'user-1', 'One', 'blank', 0, 'now', 'now'); INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('two', 10001, 'user-2', 'Two', 'blank', 0, 'now', 'now'); INSERT INTO chat_messages (id, session_id, sequence, role, parts_json, references_json, created_at) VALUES ('message', 'one', 1, 'user', '[]', '[]', 'now'); INSERT INTO workspace_cards (id, workspace_id, content, position, created_at, updated_at, source_session_id, source_message_id) VALUES ('card-one', 10000, 'One', 0, 'now', 'now', 'one', 'message'); INSERT INTO workspace_cards (id, workspace_id, content, position, created_at, updated_at, source_session_id, source_message_id) VALUES ('card-two', 10001, 'Two', 0, 'now', 'now', NULL, NULL);",
     );
     expect(() =>
       sqlite.exec(
-        "INSERT INTO workspace_cards VALUES ('duplicate', 10000, 'Duplicate', 0, 'now', 'now')",
+        "INSERT INTO workspace_cards (id, workspace_id, content, position, created_at, updated_at) VALUES ('duplicate', 10000, 'Duplicate', 0, 'now', 'now')",
       ),
     ).toThrow();
     sqlite.exec("DELETE FROM chat_sessions WHERE id = 'one'");
     expect(sqlite.prepare("SELECT count(*) AS count FROM chat_messages").get()).toEqual({
       count: 0,
     });
+    expect(
+      sqlite
+        .prepare(
+          "SELECT source_session_id, source_message_id FROM workspace_cards WHERE id = 'card-one'",
+        )
+        .get(),
+    ).toEqual({ source_session_id: "one", source_message_id: "message" });
     expect(
       sqlite
         .prepare("SELECT count(*) AS count FROM workspace_cards WHERE workspace_id = 10001")
@@ -1249,5 +1275,81 @@ describe("server domain", () => {
     const session = sessions.create(first, "user-1", "Isolated", "blank");
     expect(sessions.list(second, "user-1", 100).items).toEqual([]);
     expect(sessions.get(session.id, "user-1").workspace_id).toBe(String(first));
+  });
+
+  // Spec 4.1 and AC-1: anchored cards persist source IDs while legacy cards remain readable.
+  it("persists immutable card anchors and maps legacy nullable anchors", () => {
+    useDatabase();
+    const cards = new CardService();
+    const sessions = new SessionService();
+    const source = sessions.create(10000, "user-1", "Source", "blank");
+    const message = sessions.addMessage(
+      source.id,
+      "user-1",
+      "assistant",
+      [{ type: "text", text: "selected" }],
+      [],
+    );
+    const anchored = cards.create(10000, "Selected text", source.id, message.id);
+    getDatabase()
+      .sqlite.prepare(
+        "INSERT INTO workspace_cards (id, workspace_id, content, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .run(crypto.randomUUID(), 10000, "Legacy", 1, "now", "now");
+
+    expect(cards.list(10000)).toEqual([
+      expect.objectContaining({
+        id: anchored.id,
+        source_session_id: source.id,
+        source_message_id: message.id,
+      }),
+      expect.objectContaining({
+        content: "Legacy",
+        source_session_id: null,
+        source_message_id: null,
+      }),
+    ]);
+
+    const updated = cards.update(10000, anchored.id, "Rewritten text");
+    expect(updated).toMatchObject({
+      content: "Rewritten text",
+      source_session_id: source.id,
+      source_message_id: message.id,
+    });
+  });
+
+  // Spec FR-2 and AC-2: updates validate code points and cannot cross workspace scope.
+  it("validates card updates without changing foreign workspace cards", () => {
+    useDatabase();
+    const cards = new CardService();
+    const sourceSessionId = crypto.randomUUID();
+    const sourceMessageId = crypto.randomUUID();
+    const card = cards.create(10000, "Original", sourceSessionId, sourceMessageId);
+    expect(cards.update(10000, card.id, `${"a".repeat(4999)}\u{1F600}`).content).toHaveLength(5001);
+    expect(() => cards.update(10000, card.id, `${"a".repeat(5000)}\u{1F600}`)).toThrow(
+      "Invalid card content",
+    );
+    expect(() => cards.update(10001, card.id, "Foreign rewrite")).toThrow("Card not found");
+    expect(cards.list(10000)[0]).toMatchObject({
+      content: `${"a".repeat(4999)}\u{1F600}`,
+      source_session_id: sourceSessionId,
+      source_message_id: sourceMessageId,
+    });
+  });
+
+  // Spec 2.2 and 4.2: deletes are scoped and compact positions for later reordering.
+  it("deletes cards by workspace and compacts remaining positions", () => {
+    useDatabase();
+    const cards = new CardService();
+    const first = cards.create(10000, "First", crypto.randomUUID(), crypto.randomUUID());
+    const second = cards.create(10000, "Second", crypto.randomUUID(), crypto.randomUUID());
+    const third = cards.create(10000, "Third", crypto.randomUUID(), crypto.randomUUID());
+
+    expect(() => cards.delete(10001, second.id)).toThrow("Card not found");
+    cards.delete(10000, second.id);
+    expect(cards.list(10000).map(({ id, position }) => ({ id, position }))).toEqual([
+      { id: first.id, position: 0 },
+      { id: third.id, position: 1 },
+    ]);
   });
 });
