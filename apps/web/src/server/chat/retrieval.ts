@@ -61,16 +61,16 @@ interface BuiltRetrievalContext extends RetrievalContext {
 
 interface ProjectedChar {
   value: string;
-  rawStart: number;
-  rawEnd: number;
+  relativeCodeUnitStart: number;
+  relativeCodeUnitEnd: number;
 }
 
 interface ProjectedUnit {
   kind: CitationUnitKind;
   text: string;
   raw: string;
-  rawStart: number;
-  rawEnd: number;
+  relativeCodeUnitStart: number;
+  relativeCodeUnitEnd: number;
 }
 
 interface SegmentProjection {
@@ -116,7 +116,11 @@ const visibleMarkdownChars = (raw: string, offset = 0): ProjectedChar[] => {
   const chars: ProjectedChar[] = [];
   const pushRange = (start: number, end: number) => {
     for (let index = start; index < end; index += 1)
-      chars.push({ value: raw[index] ?? "", rawStart: offset + index, rawEnd: offset + index + 1 });
+      chars.push({
+        value: raw[index] ?? "",
+        relativeCodeUnitStart: offset + index,
+        relativeCodeUnitEnd: offset + index + 1,
+      });
   };
   let cursor = 0;
   for (const match of raw.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)) {
@@ -153,9 +157,9 @@ const unitFromChars = (
   return {
     kind,
     text,
-    raw: raw.slice(first.rawStart, last.rawEnd),
-    rawStart: first.rawStart,
-    rawEnd: last.rawEnd,
+    raw: raw.slice(first.relativeCodeUnitStart, last.relativeCodeUnitEnd),
+    relativeCodeUnitStart: first.relativeCodeUnitStart,
+    relativeCodeUnitEnd: last.relativeCodeUnitEnd,
   };
 };
 
@@ -224,21 +228,20 @@ const locateSegment = async (
     if (signal?.aborted) throw error;
     return { spans: [], failure: "artifact_load_failed" };
   }
+  const segmentCodeUnitRange = artifact.sourceOffsetIndex.codeUnitRange(
+    segment.source_start,
+    segment.source_end,
+  );
+  if (!segmentCodeUnitRange) return { spans: [], failure: "invalid_source_range" };
   if (
-    !Number.isSafeInteger(segment.source_start) ||
-    !Number.isSafeInteger(segment.source_end) ||
-    segment.source_start < 0 ||
-    segment.source_end <= segment.source_start ||
-    segment.source_end > artifact.markdown.length
+    artifact.markdown.slice(segmentCodeUnitRange.start, segmentCodeUnitRange.end) !== segment.text
   )
-    return { spans: [], failure: "invalid_source_range" };
-  if (artifact.markdown.slice(segment.source_start, segment.source_end) !== segment.text)
     return { spans: [], failure: "source_text_mismatch" };
 
   const spans: CitationSpan[] = [];
   for (const unit of units) {
-    const sourceStart = segment.source_start + unit.rawStart;
-    const sourceEnd = segment.source_start + unit.rawEnd;
+    const sourceStart = segmentCodeUnitRange.start + unit.relativeCodeUnitStart;
+    const sourceEnd = segmentCodeUnitRange.start + unit.relativeCodeUnitEnd;
     if (artifact.markdown.slice(sourceStart, sourceEnd) !== unit.raw)
       return { spans: [], failure: "source_text_mismatch" };
     const mapping = artifact.sectionMappings.find(

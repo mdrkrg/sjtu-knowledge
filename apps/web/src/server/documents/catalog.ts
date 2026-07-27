@@ -7,6 +7,139 @@ const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))
 const exactImagePattern = new RegExp(`^(?:${imagePattern.source})$`);
 const storageSchemePattern = /^(?:local|minio|s3|tos|oss|ks3|obs|cos):\/\//;
 export const MAPPING_SCHEMA_VERSION = 2;
+const artifactCacheTtlMs = 60_000;
+const artifactCacheMaxEntries = 32;
+const artifactCacheMaxBytes = 64 * 1024 * 1024;
+const sectionResidentOverhead = 128;
+const mappingResidentOverhead = 128;
+const rewriteEditResidentOverhead = 64;
+const maxUint32 = 0xffff_ffff;
+
+interface SourceOffsetIndex {
+  readonly runeLength: number;
+  readonly byteLength: number;
+  codeUnitAt(runeOffset: number): number | undefined;
+  codeUnitRange(startRune: number, endRune: number): { start: number; end: number } | undefined;
+}
+
+const buildSourceOffsetIndex = (source: string): SourceOffsetIndex => {
+  if (source.length > maxUint32) throw new Error("Markdown artifact exceeds Uint32 offsets");
+  let runeLength = 0;
+  for (const _codePoint of source) runeLength += 1;
+  const boundaries = new Uint32Array(runeLength + 1);
+  let runeOffset = 0;
+  let codeUnitOffset = 0;
+  for (const codePoint of source) {
+    boundaries[runeOffset] = codeUnitOffset;
+    runeOffset += 1;
+    codeUnitOffset += codePoint.length;
+  }
+  boundaries[runeLength] = source.length;
+  const codeUnitAt = (offset: number) =>
+    Number.isSafeInteger(offset) && offset >= 0 && offset <= runeLength
+      ? boundaries[offset]
+      : undefined;
+  return {
+    runeLength,
+    byteLength: boundaries.byteLength,
+    codeUnitAt,
+    codeUnitRange(startRune, endRune) {
+      if (endRune <= startRune) return undefined;
+      const start = codeUnitAt(startRune);
+      const end = codeUnitAt(endRune);
+      return start === undefined || end === undefined ? undefined : { start, end };
+    },
+  };
+};
+
+interface ArtifactProjection {
+  markdown: string;
+  sections: DocumentSection[];
+  sectionMappings: SectionMapping[];
+  revision: ArtifactRevision;
+  sourceOffsetIndex: SourceOffsetIndex;
+  parseAttempt: number;
+  residentBytes: number;
+}
+
+interface CompletedArtifactEntry {
+  projection: ArtifactProjection;
+  insertedAt: number;
+}
+
+const completedArtifacts = new Map<string, CompletedArtifactEntry>();
+const inFlightArtifacts = new Map<string, Promise<ArtifactProjection>>();
+let completedArtifactBytes = 0;
+let residentBytesOverrideForTests: number | undefined;
+
+const removeCompletedArtifact = (key: string) => {
+  const entry = completedArtifacts.get(key);
+  if (!entry) return;
+  completedArtifactBytes -= entry.projection.residentBytes;
+  completedArtifacts.delete(key);
+};
+
+const removeExpiredArtifacts = (now: number) => {
+  for (const [key, entry] of completedArtifacts)
+    if (now >= entry.insertedAt + artifactCacheTtlMs) removeCompletedArtifact(key);
+};
+
+const admitArtifact = (key: string, projection: ArtifactProjection, now: number) => {
+  removeExpiredArtifacts(now);
+  removeCompletedArtifact(key);
+  if (projection.residentBytes > artifactCacheMaxBytes) return;
+  completedArtifacts.set(key, { projection, insertedAt: now });
+  completedArtifactBytes += projection.residentBytes;
+  while (
+    completedArtifacts.size > artifactCacheMaxEntries ||
+    completedArtifactBytes > artifactCacheMaxBytes
+  ) {
+    const oldestKey = completedArtifacts.keys().next().value;
+    if (oldestKey === undefined) break;
+    removeCompletedArtifact(oldestKey);
+  }
+};
+
+const cachedArtifact = (key: string, now: number): ArtifactProjection | undefined => {
+  removeExpiredArtifacts(now);
+  const entry = completedArtifacts.get(key);
+  if (!entry) return undefined;
+  completedArtifacts.delete(key);
+  completedArtifacts.set(key, entry);
+  return entry.projection;
+};
+
+const awaitWithSignal = <T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> => {
+  if (!signal) return pending;
+  if (signal.aborted)
+    return Promise.reject(
+      signal.reason ?? new DOMException("The operation was aborted", "AbortError"),
+    );
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => {
+      signal.removeEventListener("abort", abort);
+      reject(signal.reason ?? new DOMException("The operation was aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    pending.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
+};
+
+export function resetDocumentArtifactCacheForTests(residentBytesOverride?: number): void {
+  completedArtifacts.clear();
+  inFlightArtifacts.clear();
+  completedArtifactBytes = 0;
+  residentBytesOverrideForTests = residentBytesOverride;
+}
 const relativeExportsPathPattern = /^[^/:?#\\]+\/exports\/[^/:?#\\]+$/;
 interface ImageManifestEntry {
   serving_url: unknown;
@@ -93,6 +226,11 @@ interface RewriteEdit {
   sourceEnd: number;
   replacement: string;
 }
+interface RewrittenSection {
+  markdown: string;
+  mapping: SectionMapping;
+  residentBytes: number;
+}
 export interface MappedSourceRange {
   start: number;
   end: number;
@@ -114,7 +252,7 @@ const rewriteSection = (
   sourceStart: number,
   images: Map<string, string>,
   attempt?: number,
-): { markdown: string; mapping: SectionMapping } => {
+): RewrittenSection => {
   const edits: RewriteEdit[] = [];
   for (const match of source.matchAll(imagePattern)) {
     const path = images.get(match[2]);
@@ -165,6 +303,15 @@ const rewriteSection = (
         return { start: renderedStart, end: renderedStart + text.length, text };
       },
     },
+    residentBytes:
+      source.length * 2 +
+      markdown.length * 2 +
+      edits.reduce(
+        (bytes, edit) => bytes + edit.replacement.length * 2 + rewriteEditResidentOverhead,
+        0,
+      ) +
+      sectionResidentOverhead +
+      mappingResidentOverhead,
   };
 };
 
@@ -174,9 +321,10 @@ function sectionsFromArtifact(
   markdown: string,
   images: Map<string, string>,
   attempt?: number,
-): { sections: DocumentSection[]; mappings: SectionMapping[] } {
+): { sections: DocumentSection[]; mappings: SectionMapping[]; residentBytes: number } {
   const sections: DocumentSection[] = [];
   const mappings: SectionMapping[] = [];
+  let residentBytes = 0;
   const append = (heading: string, level: number, start: number, end: number) => {
     const id = `${documentId}-${sections.length}`;
     const rewritten = rewriteSection(
@@ -190,11 +338,12 @@ function sectionsFromArtifact(
     rewritten.mapping.sectionId = id;
     sections.push({ id, heading, level, markdown: rewritten.markdown });
     mappings.push(rewritten.mapping);
+    residentBytes += rewritten.residentBytes;
   };
   const headings = [...markdown.matchAll(headingPattern)];
   if (!headings.length) {
     if (markdown) append("", 0, 0, markdown.length);
-    return { sections, mappings };
+    return { sections, mappings, residentBytes };
   }
   if (headings[0].index) append("", 0, 0, headings[0].index);
   for (const [index, match] of headings.entries())
@@ -204,13 +353,14 @@ function sectionsFromArtifact(
       match.index ?? 0,
       headings[index + 1]?.index ?? markdown.length,
     );
-  return { sections, mappings };
+  return { sections, mappings, residentBytes };
 }
 export interface DocumentArtifact {
   document: DocumentResponse;
   markdown: string;
   sectionMappings: readonly SectionMapping[];
   revision: ArtifactRevision;
+  sourceOffsetIndex: SourceOffsetIndex;
 }
 export async function requireWorkspaceDocument(documentId: string, service: WeKnoraService) {
   const knowledge = await service.client.knowledge.get(documentId);
@@ -225,28 +375,20 @@ export async function requireWorkspaceDocument(documentId: string, service: WeKn
   return knowledge;
 }
 
-export async function getDocumentArtifact(
+const buildArtifactProjection = async (
   documentId: string,
+  workspaceId: number,
   service: WeKnoraService,
-  signal?: AbortSignal,
   attempt?: number,
-): Promise<DocumentArtifact> {
-  const knowledge = await requireWorkspaceDocument(documentId, service);
+): Promise<ArtifactProjection> => {
   const getArtifact = (type: "markdown" | "image_manifest") =>
     attempt !== undefined
-      ? service.client.knowledge.getArtifact(documentId, type, {
-          ...(signal ? { signal } : {}),
-          attempt,
-        })
-      : signal
-        ? service.client.knowledge.getArtifact(documentId, type, { signal })
-        : service.client.knowledge.getArtifact(documentId, type);
-  const manifest = attempt
-    ? getArtifact("image_manifest")
-    : getArtifact("image_manifest").catch((error: unknown) => {
-        if (signal?.aborted) throw error;
-        return undefined;
-      });
+      ? service.client.knowledge.getArtifact(documentId, type, { attempt })
+      : service.client.knowledge.getArtifact(documentId, type);
+  const manifest =
+    attempt !== undefined
+      ? getArtifact("image_manifest")
+      : getArtifact("image_manifest").catch(() => undefined);
   const [artifact, imageManifest] = await Promise.all([getArtifact("markdown"), manifest]);
   if (!artifact?.content || artifact.knowledge_id !== documentId)
     throw new Error(`Document not found: ${documentId}`);
@@ -263,13 +405,7 @@ export async function getDocumentArtifact(
     imageManifest?.knowledge_id === documentId && typeof imageManifest.content === "string"
       ? resolveArtifactImages(artifact.content, imageManifest.content)
       : new Map<string, string>();
-  const sections = sectionsFromArtifact(
-    documentId,
-    service.workspaceId,
-    artifact.content,
-    images,
-    attempt,
-  );
+  const built = sectionsFromArtifact(documentId, workspaceId, artifact.content, images, attempt);
   const revision: ArtifactRevision = {
     markdownSha256: artifact.sha256 || createHash("sha256").update(artifact.content).digest("hex"),
     imageManifestSha256:
@@ -278,16 +414,64 @@ export async function getDocumentArtifact(
         : null,
     mappingSchemaVersion: MAPPING_SCHEMA_VERSION,
   };
+  const sourceOffsetIndex = buildSourceOffsetIndex(artifact.content);
+  const revisionBytes =
+    (revision.markdownSha256.length + (revision.imageManifestSha256?.length ?? 0)) * 2;
   return {
     markdown: artifact.content,
-    sectionMappings: sections.mappings,
+    sections: built.sections,
+    sectionMappings: built.mappings,
     revision,
+    sourceOffsetIndex,
+    parseAttempt: artifact.parse_attempt,
+    residentBytes:
+      residentBytesOverrideForTests ??
+      artifact.content.length * 2 +
+        built.residentBytes +
+        sourceOffsetIndex.byteLength +
+        revisionBytes,
+  };
+};
+
+export async function getDocumentArtifact(
+  documentId: string,
+  service: WeKnoraService,
+  signal?: AbortSignal,
+  attempt?: number,
+): Promise<DocumentArtifact> {
+  const knowledge = await requireWorkspaceDocument(documentId, service);
+  if (signal?.aborted)
+    throw signal.reason ?? new DOMException("The operation was aborted", "AbortError");
+  const key = `${service.workspaceId}:${documentId}:${attempt ?? "current"}`;
+  let projection = cachedArtifact(key, Date.now());
+  if (!projection) {
+    let pending = inFlightArtifacts.get(key);
+    if (!pending) {
+      pending = buildArtifactProjection(documentId, service.workspaceId, service, attempt);
+      inFlightArtifacts.set(key, pending);
+      pending.then(
+        (value) => {
+          if (inFlightArtifacts.get(key) === pending) inFlightArtifacts.delete(key);
+          admitArtifact(key, value, Date.now());
+        },
+        () => {
+          if (inFlightArtifacts.get(key) === pending) inFlightArtifacts.delete(key);
+        },
+      );
+    }
+    projection = await awaitWithSignal(pending, signal);
+  }
+  return {
+    markdown: projection.markdown,
+    sectionMappings: projection.sectionMappings,
+    revision: projection.revision,
+    sourceOffsetIndex: projection.sourceOffsetIndex,
     document: {
       id: knowledge.id,
       name: knowledge.title || knowledge.file_name || knowledge.id,
-      parseAttempt: artifact.parse_attempt,
-      revision,
-      sections: sections.sections,
+      parseAttempt: projection.parseAttempt,
+      revision: projection.revision,
+      sections: projection.sections,
     },
   };
 }

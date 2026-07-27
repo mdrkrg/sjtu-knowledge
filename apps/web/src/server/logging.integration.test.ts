@@ -1,6 +1,7 @@
 import type { KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { retrieve } from "./chat/retrieval";
+import { resetDocumentArtifactCacheForTests } from "./documents/catalog";
 import { setLogSinkForTests } from "./logging";
 
 const records: Array<Record<string, unknown>> = [];
@@ -8,6 +9,7 @@ const records: Array<Record<string, unknown>> = [];
 afterEach(() => {
   setLogSinkForTests();
   records.length = 0;
+  resetDocumentArtifactCacheForTests();
   vi.clearAllMocks();
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { KnowledgeCatalog, SessionDetail } from "@/shared/contracts";
+import type { DocumentResponse, KnowledgeCatalog, SessionDetail } from "@/shared/contracts";
 import { createWorkspaceController } from "./createWorkspaceController";
 import type { WorkspaceApiClient } from "./workspaceControllerTypes";
 
@@ -202,6 +202,33 @@ describe("workspace controller", () => {
       controller.state.workspaces.find((workspace) => workspace.id === "A")?.files[0]
         ?.backendDocumentId,
     ).toBe("doc-A");
+  });
+
+  it("reuses completed previews and coalesces the first load", async () => {
+    let resolveDocument!: (value: DocumentResponse) => void;
+    const fetchDocument = vi.fn(
+      () =>
+        new Promise<DocumentResponse>((resolve) => {
+          resolveDocument = resolve;
+        }),
+    );
+    const controller = createWorkspaceController(undefined, client({ fetchDocument }));
+    await controller.initializeSessions();
+
+    const first = controller.loadDocument("doc-A");
+    const concurrent = controller.loadDocument("doc-A");
+    expect(fetchDocument).toHaveBeenCalledTimes(1);
+    resolveDocument({
+      id: "doc-A",
+      name: "A",
+      parseAttempt: 1,
+      revision: { markdownSha256: "markdown", imageManifestSha256: null, mappingSchemaVersion: 2 },
+      sections: [{ id: "section", heading: "", level: 0, markdown: "Loaded" }],
+    });
+    await expect(Promise.all([first, concurrent])).resolves.toEqual([true, true]);
+
+    await expect(controller.loadDocument("doc-A")).resolves.toBe(true);
+    expect(fetchDocument).toHaveBeenCalledTimes(1);
   });
 
   it("preserves per-file retrieval selection across refresh and selects new files", async () => {

@@ -904,6 +904,7 @@ export function createWorkspaceController(
       const workspace = activeWorkspace();
       const file = workspace?.files.find((item) => item.id === fileId);
       if (!workspace || !file?.backendDocumentId) return Promise.resolve(false);
+      if (file.document) return Promise.resolve(true);
       const requestKey = `${workspace.id}:${fileId}`;
       const existing = requests.get(requestKey);
       if (existing) return existing;

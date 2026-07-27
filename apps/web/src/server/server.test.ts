@@ -6,7 +6,11 @@ import { CardService } from "./cards/service";
 import { retrieve } from "./chat/retrieval";
 import { ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
-import { getDocument } from "./documents/catalog";
+import {
+  getDocument,
+  getDocumentArtifact,
+  resetDocumentArtifactCacheForTests,
+} from "./documents/catalog";
 import { SessionService } from "./sessions/service";
 import { createRequestWeKnoraSession, createService } from "./weknora/client";
 
@@ -24,6 +28,7 @@ afterEach(() => {
   delete process.env.WEKNORA_BASE_URL;
   delete process.env.WEKNORA_EMAIL;
   delete process.env.WEKNORA_PASSWORD;
+  resetDocumentArtifactCacheForTests();
 });
 const useDatabase = (): void => {
   path = `/tmp/sjtu-${crypto.randomUUID()}.db`;
@@ -515,6 +520,215 @@ describe("server domain", () => {
         } as never),
       ).rejects.toThrow();
     }
+  });
+  it("reuses authorized artifact projections while reauthorizing every caller", async () => {
+    const get = vi.fn().mockResolvedValue({
+      id: "knowledge-1",
+      title: "First title",
+      tenant_id: 1,
+      knowledge_base_id: "kb-1",
+    });
+    const getArtifact = vi.fn((_: string, type: string) =>
+      Promise.resolve({
+        knowledge_id: "knowledge-1",
+        content: type === "markdown" ? "😀 Source evidence." : "{}",
+      }),
+    );
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
+        knowledge: { get, getArtifact },
+      },
+    };
+
+    const [first, concurrent] = await Promise.all([
+      getDocumentArtifact("knowledge-1", service as never),
+      getDocumentArtifact("knowledge-1", service as never),
+    ]);
+    get.mockResolvedValueOnce({
+      id: "knowledge-1",
+      title: "Fresh title",
+      tenant_id: 1,
+      knowledge_base_id: "kb-1",
+    });
+    const cached = await getDocumentArtifact("knowledge-1", service as never);
+
+    expect(getArtifact).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(first.sourceOffsetIndex.codeUnitRange(0, 1)).toEqual({ start: 0, end: 2 });
+    expect(concurrent.markdown).toBe(cached.markdown);
+    expect(cached.document.name).toBe("Fresh title");
+  });
+  it("expires artifact projections after a non-sliding sixty-second TTL", async () => {
+    vi.useFakeTimers();
+    const getArtifact = vi.fn((_: string, type: string) =>
+      Promise.resolve({
+        knowledge_id: "knowledge-1",
+        content: type === "markdown" ? "Text" : "{}",
+      }),
+    );
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: {
+          get: async () => ({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact,
+        },
+      },
+    };
+
+    await getDocumentArtifact("knowledge-1", service as never);
+    await vi.advanceTimersByTimeAsync(59_999);
+    await getDocumentArtifact("knowledge-1", service as never);
+    await vi.advanceTimersByTimeAsync(1);
+    await getDocumentArtifact("knowledge-1", service as never);
+
+    expect(getArtifact).toHaveBeenCalledTimes(4);
+    vi.useRealTimers();
+  });
+  it("isolates caller cancellation and retries rejected shared builds", async () => {
+    let resolveMarkdown!: (value: { knowledge_id: string; content: string }) => void;
+    const getArtifact = vi.fn((_: string, type: string) =>
+      type === "markdown"
+        ? new Promise<{ knowledge_id: string; content: string }>((resolve) => {
+            resolveMarkdown = resolve;
+          })
+        : Promise.resolve({ knowledge_id: "knowledge-1", content: "{}" }),
+    );
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: {
+          get: async () => ({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact,
+        },
+      },
+    };
+    const controller = new AbortController();
+    const aborted = getDocumentArtifact("knowledge-1", service as never, controller.signal);
+    const abortedAssertion = expect(aborted).rejects.toMatchObject({ name: "AbortError" });
+    const survivor = getDocumentArtifact("knowledge-1", service as never);
+    await vi.waitFor(() => expect(resolveMarkdown).toBeTypeOf("function"));
+    controller.abort();
+    resolveMarkdown({ knowledge_id: "knowledge-1", content: "Shared result" });
+
+    await abortedAssertion;
+    await expect(survivor).resolves.toMatchObject({ markdown: "Shared result" });
+    expect(getArtifact).toHaveBeenCalledTimes(2);
+
+    resetDocumentArtifactCacheForTests();
+    getArtifact.mockImplementation((_: string, type: string) =>
+      type === "markdown"
+        ? Promise.reject(new Error("failed"))
+        : Promise.resolve({ knowledge_id: "knowledge-1", content: "{}" }),
+    );
+    await expect(getDocumentArtifact("knowledge-1", service as never)).rejects.toThrow("failed");
+    getArtifact.mockImplementation((_: string, type: string) =>
+      Promise.resolve({
+        knowledge_id: "knowledge-1",
+        content: type === "markdown" ? "Retried" : "{}",
+      }),
+    );
+    await expect(getDocumentArtifact("knowledge-1", service as never)).resolves.toMatchObject({
+      markdown: "Retried",
+    });
+    expect(getArtifact).toHaveBeenCalledTimes(6);
+  });
+  it("uses workspace-scoped keys and evicts the least recently used completed entry", async () => {
+    const getArtifact = vi.fn((id: string, type: string) =>
+      Promise.resolve({ knowledge_id: id, content: type === "markdown" ? `# ${id}` : "{}" }),
+    );
+    const service = (workspaceId: number) => ({
+      workspaceId,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: workspaceId }] },
+        knowledge: {
+          get: async (id: string) => ({
+            id,
+            title: id,
+            tenant_id: workspaceId,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact,
+        },
+      },
+    });
+    await getDocumentArtifact("same", service(1) as never);
+    await getDocumentArtifact("same", service(2) as never);
+    expect(getArtifact).toHaveBeenCalledTimes(4);
+
+    resetDocumentArtifactCacheForTests();
+    getArtifact.mockClear();
+    for (let index = 0; index < 32; index += 1)
+      await getDocumentArtifact(`doc-${index}`, service(1) as never);
+    await getDocumentArtifact("doc-0", service(1) as never);
+    await getDocumentArtifact("doc-32", service(1) as never);
+    await getDocumentArtifact("doc-1", service(1) as never);
+    await getDocumentArtifact("doc-0", service(1) as never);
+    expect(getArtifact).toHaveBeenCalledTimes(68);
+  });
+  it("enforces the deterministic byte budget and skips oversized admission", async () => {
+    const getArtifact = vi.fn((_: string, type: string) =>
+      Promise.resolve({
+        knowledge_id: "knowledge-1",
+        content: type === "markdown" ? "Text" : "{}",
+      }),
+    );
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: {
+          get: async () => ({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact,
+        },
+      },
+    };
+    resetDocumentArtifactCacheForTests(64 * 1024 * 1024 + 1);
+    await getDocumentArtifact("knowledge-1", service as never);
+    await getDocumentArtifact("knowledge-1", service as never);
+    expect(getArtifact).toHaveBeenCalledTimes(4);
+
+    resetDocumentArtifactCacheForTests(32 * 1024 * 1024 + 1);
+    getArtifact.mockClear();
+    await getDocumentArtifact("knowledge-1", service as never);
+    await getDocumentArtifact("knowledge-2", {
+      ...service,
+      client: {
+        ...service.client,
+        knowledge: {
+          ...service.client.knowledge,
+          get: async () => ({
+            id: "knowledge-2",
+            title: "Document 2",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact: (id: string, type: string) =>
+            Promise.resolve({ knowledge_id: id, content: type === "markdown" ? "Text 2" : "{}" }),
+        },
+      },
+    } as never);
+    await getDocumentArtifact("knowledge-1", service as never);
+    expect(getArtifact).toHaveBeenCalledTimes(4);
   });
   it("uses every ready knowledge across bases sharing one model", async () => {
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());

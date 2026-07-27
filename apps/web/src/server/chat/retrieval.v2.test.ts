@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { resetDocumentArtifactCacheForTests } from "../documents/catalog";
 import { buildRetrievalContext, projectCitationUnits } from "./retrieval";
+
+afterEach(resetDocumentArtifactCacheForTests);
 
 describe("citation unit projection", () => {
   it("covers mixed semantic structures without a sentence limit", () => {
@@ -181,6 +184,131 @@ describe("citation unit projection", () => {
     expect(context.snapshots[0]?.content).toBe(result.content);
   });
 
+  it("converts rune ranges before locating supplementary-plane evidence", async () => {
+    const prefix = "😀𠮷 prefix\n";
+    const segmentText = "Before 😀. After evidence.";
+    const markdown = `${prefix}${segmentText}`;
+    const sourceStart = [...prefix].length;
+    const result = {
+      id: "result-unicode",
+      knowledge_id: "knowledge-unicode",
+      content: "Short projection.",
+      score: 1,
+      match_type: "vector",
+      sub_chunk_id: ["chunk-unicode"],
+      content_segments: [
+        {
+          text: segmentText,
+          chunk_id: "chunk-unicode",
+          knowledge_id: "knowledge-unicode",
+          source_start: sourceStart,
+          source_end: sourceStart + [...segmentText].length,
+          chunk_type: "parent_text",
+        },
+      ],
+    };
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: {
+          get: async () => ({
+            id: "knowledge-unicode",
+            title: "Unicode",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact: async (_: string, type: string) => ({
+            knowledge_id: "knowledge-unicode",
+            content: type === "markdown" ? markdown : "{}",
+          }),
+          getChunk: async () => ({ id: "chunk-unicode", knowledge_id: "knowledge-unicode" }),
+        },
+      },
+    };
+
+    const context = await buildRetrievalContext(
+      [result as never],
+      new Set(["knowledge-unicode"]),
+      service as never,
+    );
+
+    expect(context.units.map((unit) => unit.text)).toEqual(["Before 😀.", "After evidence."]);
+    expect(context.units.map((unit) => unit.spans[0]?.source)).toEqual([
+      {
+        start: prefix.length,
+        end: prefix.length + "Before 😀.".length,
+        text: "Before 😀.",
+      },
+      {
+        start: prefix.length + "Before 😀. ".length,
+        end: markdown.length,
+        text: "After evidence.",
+      },
+    ]);
+    expect(context.uncitableContexts).toEqual([]);
+  });
+
+  it("rejects invalid rune ranges without guessing", async () => {
+    const markdown = "😀 Exact evidence.";
+    const ranges = [
+      [-1, 1],
+      [2, 1],
+      [0.5, 2],
+      [0, [...markdown].length + 1],
+    ];
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: {
+          get: async () => ({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact: async (_: string, type: string) => ({
+            knowledge_id: "knowledge-1",
+            content: type === "markdown" ? markdown : "{}",
+          }),
+          getChunk: async (id: string) => ({ id, knowledge_id: "knowledge-1" }),
+        },
+      },
+    };
+    const results = ranges.map(([source_start, source_end], index) => ({
+      id: `result-${index}`,
+      knowledge_id: "knowledge-1",
+      content: "",
+      score: 1,
+      match_type: "vector",
+      sub_chunk_id: [`chunk-${index}`],
+      content_segments: [
+        {
+          text: "Exact evidence.",
+          chunk_id: `chunk-${index}`,
+          knowledge_id: "knowledge-1",
+          source_start,
+          source_end,
+          chunk_type: "text",
+        },
+      ],
+    }));
+
+    const context = await buildRetrievalContext(
+      results as never,
+      new Set(["knowledge-1"]),
+      service as never,
+    );
+
+    expect(context.units).toEqual([]);
+    expect(context.uncitableContexts.map((item) => item.resultId)).toEqual([
+      "result-0",
+      "result-1",
+      "result-2",
+      "result-3",
+    ]);
+  });
   it("keeps missing segments as complete uncitable context", async () => {
     const result = {
       id: "result-1",

@@ -109,10 +109,11 @@ export interface KnowledgeRetrieveInput {
 }
 
 /**
- * One contiguous source-backed portion of an enhanced retrieval result.
+ * One exact, contiguous source-backed portion of an enhanced retrieval result.
  *
- * Segment text is the unpruned evidence projection. Result content is an independent,
- * chat-oriented projection and is not required to equal the concatenated segment texts.
+ * `source_start` and `source_end` are left-closed, right-open Unicode code-point (Go rune)
+ * offsets into the source Markdown artifact. Segment text is unpruned evidence. Result content is
+ * an independent chat projection and need not equal the concatenated segment texts.
  */
 export interface ContentSegment {
   text: string;

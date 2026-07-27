@@ -107,16 +107,16 @@
 ### 4.3 Segment locator、artifact mapping 与 Chunk 完整性检查
 
 - **FR-17：** locator 的权威输入 **MUST** 是 `segment.knowledge_id`、`segment.source_start/source_end`、`segment.text` 和对应 Source Markdown artifact；`result.id`、`result.start_at/end_at`、`sub_chunk_id` 及 `getChunk()` 返回范围不得参与定位计算。
-- **FR-18：** `source_start/source_end` 按 JavaScript `String.prototype.slice()` 的 UTF-16 code-unit、左闭右开 `[start, end)` 语义解释。范围必须满足 `start >= 0`、`end > start`、`end <= artifact.markdown.length`；否则仅该 segment 定位失败为 `invalid_source_range`。
-- **FR-19：** 范围合法后必须满足 `artifact.markdown.slice(source_start, source_end) === segment.text`；否则仅该 segment 定位失败为 `source_text_mismatch`。禁止 byte/code-point 自动猜测、HTML 解码、Unicode 归一化、编辑距离或全文搜索 fallback。
-- **FR-20：** 单元的 Source range **MUST** 由 `segment.source_start + unit.relativeStart/relativeEnd` 直接计算，并逐字 exact 校验。一个成功定位的新 unit 恰好产生一个 Citation Span；不得跨 segment 搜索相同文本。
+- **FR-18：** provider 的 `source_start/source_end` 是 Source Markdown artifact 内 Unicode code-point（Go rune）的左闭右开 `[start, end)` 偏移。入口必须通过 artifact 的确定性 rune→UTF-16 boundary index 转换；负数、反向、非安全整数或超出 rune 长度的范围仅令该 segment 以 `invalid_source_range` 降级。
+- **FR-19：** 转换后必须满足 `artifact.markdown.slice(segmentCodeUnitStart, segmentCodeUnitEnd) === segment.text`；否则仅该 segment 以 `source_text_mismatch` 降级。禁止 byte offset 猜测、HTML 解码、Unicode 归一化、编辑距离或全文搜索 fallback。
+- **FR-20：** Citation Unit 的 segment-relative 边界来自 JavaScript regex 与 `Intl.Segmenter`，因此保持 UTF-16 code-unit 制式。绝对 Source range 必须由已转换的 `segmentCodeUnitStart + unit.relativeCodeUnitStart/relativeCodeUnitEnd` 计算并逐字 exact 校验。持久化的 Source 与 Rendered ranges 均保持 JavaScript consumer 使用的 UTF-16 code-unit 制式；不得跨 segment 搜索相同文本。
 - **FR-21：** 每个 span **MUST** 同时保存 Source Markdown 的绝对 `[start, end)` 和 exact text、Rendered Section Markdown 的 section-relative `[start, end)` 和 exact text、document/section identity、segment `chunk_id` 及 Composite Artifact Revision。
 - **FR-22：** Source-to-Rendered 映射 **MUST** 复用文档展示的同一有序 Rewrite Edit 集合。图片 URL 重写或删除引起的长度变化只能由 `SectionMapping.mapSourceRange()` 计算；unit 完全避开 rewrite edit 时必须计入其前方 edits 的累计长度差。若异常输入令 unit range 切入 rewrite edit 内部，则该 segment 必须以 `rendered_range_mapping_failed` 降级，不得扩大证据范围。
 - **FR-23：** Composite Artifact Revision **MUST** 包含 markdown artifact `sha256`、image manifest `sha256`（缺失使用明确 sentinel）和 `mapping_schema_version`；参与 rendered output 的映射规则变化必须提升 schema version。
 - **FR-24：** artifact 加载、范围、source exact slice、section mapping 或 rendered exact slice 失败时，只降级当前 segment。该 segment 内单元仍可获得 Model Citation ID，但 `spans = []`、只保留各自 unit snapshot 和安全 `locatorFailure`；同 result 其他 segments 不受影响。不得展示整个 segment 代替被引用单元快照。
 - **FR-25：** 服务端 **MUST** 按 `chunk_id` 去重并执行非阻断 `getChunk()` 完整性检查。调用失败、返回 ID 不一致或返回 Knowledge ID 不一致时记录 `warn` 事件 `retrieval.content_segment_chunk_invalid`，不得改变已由 artifact 验证的 locator。日志仅含 result ID/rank、segment index、chunk ID、Knowledge ID 和 failure kind；完成日志增加 `invalid_chunk_count`，所有日志不得包含正文。
 
-偏移契约已通过真实 parent-expanded enhanced retrieval 响应抽样校验：`result.content` 为 4,714 个 Unicode code points，而两个未裁剪 segment 合计 5,813 个；两个 segment 均分别满足 artifact exact slice，证明应用不得依赖 `result.content` 与 segment 文本拼接相等。当前版本暂不迁移 rune 与 UTF-16 坐标制式；FR-19 的 exact slice 硬门槛负责在两者出现差异时安全降级，而不是猜测转换。
+偏移契约已通过真实 parent-expanded enhanced retrieval 响应抽样校验：`result.content` 为 4,714 个 Unicode code points，而两个未裁剪 segment 合计 5,813 个；每个 segment 的 rune range 均分别 exact-slice Source Markdown。应用必须在 artifact 入口确定性转换 rune→UTF-16，再执行 source/rendered exact-slice 硬门槛；不得依赖 `result.content` 与 segment 文本拼接相等。
 
 ### 4.4 去重、fingerprint 和模型 ID
 
@@ -459,7 +459,7 @@ interface LegacySourceReference {
 **Given** 一个 result 含两个来自不同 Chunk 的 `content_segments`，其未裁剪文本与经过裁剪的 `result.content` 不同，且 segment 边界处看似形成一个完整句子
 **When** 服务端构造生成输入和 locator
 **Then** 两个 segments 分别执行语义切分，不生成跨 segment unit
-**And** 每个 located unit 的 source range 直接来自自身 segment 的绝对范围
+**And** 每个 located unit 的 Source range 来自自身 segment 的 rune range 转换结果与 segment-relative UTF-16 range
 **And** 不调用文本搜索建立统一 offset base。
 
 ### AC-1A：Parent projection 与聊天正文独立
@@ -486,7 +486,7 @@ interface LegacySourceReference {
 **Then** 前两个 segments 的 units 保留各自快照并使用 `spans = []`
 **And** failure 分别为 `invalid_source_range` 和 `source_text_mismatch`
 **And** 有效 segment 继续生成 exact Citation Span
-**And** 不执行全文搜索、offset 制式猜测或整个 result 降级。
+**And** 不执行全文搜索、byte offset 猜测或整个 result 降级。
 
 ### AC-4：来源身份越界拒绝整个响应
 
@@ -620,7 +620,7 @@ interface LegacySourceReference {
 - **EC-5：** segment range 位于图片 rewrite 之前或之后时正常平移；完整包含 rewrite 时使用 replacement；边界切入 rewrite 时仅该 segment Snapshot Only。
 - **EC-6：** image manifest 缺失与空 manifest 使用明确 revision sentinel；两者不得与任意实际 hash 混淆。
 - **EC-7：** mapping schema version 改变即使 Markdown 未变，也必须令旧 rendered locator stale。
-- **EC-8：** `source_start/source_end` 若未来由上游改为 byte 或 code-point offset，`String.slice()` exact check 必须使对应 segment 安全降级；不得自动猜测转换。
+- **EC-8：** emoji 或 supplementary-plane CJK 位于 segment 前或 segment 内时，provider rune range 必须先确定性转换为 UTF-16；非法 rune range 安全降级，不得尝试 byte offset 或全文搜索。
 - **EC-9：** Chunk 完整性检查超时、404 或 identity mismatch 均只影响 `invalid_chunk_count`，不得清空或修改 Citation Span。
 - **EC-10：** `<cite ids="1,1"/>` 保留 ID `1` 一次并令消息 degraded。
 - **EC-11：** `<cite ids="1, 2"/>`、单引号属性、额外属性、非自闭合标签和旧 `<cite id="1"/>` 均不是规范标签，必须降级且不得泄漏协议文本。
@@ -642,7 +642,7 @@ interface LegacySourceReference {
 - **OS-5：** 不为 context overflow 自动减少 retrieval result 数量、截断 Uncitable Context 或实现多批次生成/汇总。
 - **OS-6：** 不改变用户选择 Knowledge 的产品语义；该范围继续由文件面板检索选择规格定义。
 - **OS-7：** 不重写历史引用 JSON；只做读取时兼容。
-- **OS-8：** 本功能不改变已批准的 offset migration：上游 Go rune offset 在 artifact seam 一次转换为 UTF-16，内部、持久化及浏览器 Source/Rendered ranges 继续使用 UTF-16；不得猜测 byte/offset 制式。
+- **OS-8：** 上游 Go rune offset 只通过 artifact seam 的已定义 boundary index 一次转换为 consumer UTF-16 offset；内部、持久化及浏览器 Source/Rendered ranges 继续使用 UTF-16，exact source slice 仍是 locator 硬门槛，不得猜测 byte/offset 制式。
 
 ## 11. 验证矩阵
 
