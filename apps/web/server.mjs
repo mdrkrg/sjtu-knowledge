@@ -1,3 +1,4 @@
+import "./scripts/load-env.mjs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
