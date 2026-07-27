@@ -1801,7 +1801,7 @@ describe("WorkspacePage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "创建卡片" }));
 
     const editor = await screen.findByLabelText("卡片内容");
-    expect(editor).toHaveValue(text);
+    expect((editor as HTMLTextAreaElement).value).toBe(text);
     fireEvent.input(editor, { target: { value: `${text} edited` } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
@@ -1812,7 +1812,7 @@ describe("WorkspacePage", () => {
         source_message_id: messageId,
       }),
     );
-    expect(screen.getByRole("tab", { name: "看板" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "看板" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByText(`${text} edited`)).toBeTruthy();
   });
 

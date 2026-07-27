@@ -1377,7 +1377,9 @@ describe("server domain", () => {
     const result = cards.source(10000, anchored.id, "user-1");
     expect(result.target_message_id).toBe(target.id);
     expect(result.session.messages.items).toHaveLength(50);
-    expect(result.session.messages.items.map((item) => item.id)).toContain(target.id);
+    expect(result.session.messages.items.map((item: { id: string }) => item.id)).toContain(
+      target.id,
+    );
 
     expect(() => cards.source(10001, anchored.id, "user-1")).toThrow("Card not found");
     const legacyId = crypto.randomUUID();
