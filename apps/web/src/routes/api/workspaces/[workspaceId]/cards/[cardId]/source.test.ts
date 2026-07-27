@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
+  CardNotFoundError: class CardNotFoundError extends Error {
+    constructor() {
+      super("Card not found");
+      this.name = "CardNotFoundError";
+    }
+  },
   CardSourceUnavailableError: class CardSourceUnavailableError extends Error {
     constructor() {
       super("Card source unavailable");
@@ -19,6 +25,7 @@ vi.mock("@/server/auth/principal", () => ({
 }));
 vi.mock("@/server/auth/session", () => ({ authErrorResponse: () => undefined }));
 vi.mock("@/server/cards/service", () => ({
+  CardNotFoundError: fixture.CardNotFoundError,
   CardSourceUnavailableError: fixture.CardSourceUnavailableError,
   CardService: class {
     source = fixture.source;
@@ -59,6 +66,9 @@ describe("workspace card source route", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ success: true, data: source });
+    expect(source.session.messages.items.map((message) => message.id)).toContain(
+      source.target_message_id,
+    );
     expect(fixture.getWorkspaceService).toHaveBeenCalledWith(fixture.principal, 10001);
     expect(fixture.source).toHaveBeenCalledWith(10001, cardId, fixture.principal.userId);
   });
@@ -86,6 +96,23 @@ describe("workspace card source route", () => {
         message: "Card source unavailable",
         retryable: false,
       },
+    });
+  });
+
+  // Spec 4.2: a card outside the path workspace is not resolved as a source.
+  it("returns CARD_NOT_FOUND for a foreign workspace card", async () => {
+    fixture.source.mockImplementation(() => {
+      throw new fixture.CardNotFoundError();
+    });
+
+    const response = await GET({
+      params: { workspaceId: "10001", cardId },
+      request,
+    });
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "CARD_NOT_FOUND" },
     });
   });
 });

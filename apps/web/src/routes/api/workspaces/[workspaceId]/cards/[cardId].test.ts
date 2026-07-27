@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { WorkspaceAuthorizationError } from "@/server/weknora/errors";
 
 const fixture = vi.hoisted(() => ({
+  CardNotFoundError: class CardNotFoundError extends Error {
+    constructor() {
+      super("Card not found");
+      this.name = "CardNotFoundError";
+    }
+  },
   principal: { userId: "user-1", sessionId: "session-1", tokenProvider: {} },
   requirePrincipal: vi.fn(),
   requireCsrf: vi.fn(),
@@ -17,6 +24,7 @@ vi.mock("@/server/auth/principal", () => ({
 vi.mock("@/server/auth/csrf", () => ({ requireCsrf: fixture.requireCsrf }));
 vi.mock("@/server/auth/session", () => ({ authErrorResponse: () => undefined }));
 vi.mock("@/server/cards/service", () => ({
+  CardNotFoundError: fixture.CardNotFoundError,
   CardService: class {
     update = fixture.update;
     delete = fixture.delete;
@@ -56,18 +64,82 @@ describe("workspace card item route", () => {
     expect(fixture.update).toHaveBeenCalledWith(10001, cardId, "Updated");
   });
 
-  // Spec FR-2 and 2.3: PATCH rejects every source anchor field.
-  it("rejects attempts to mutate immutable source anchors", async () => {
+  // Spec FR-2 and 2.3: PATCH accepts content and no anchor or metadata fields.
+  it.each([
+    "source_session_id",
+    "source_message_id",
+    "position",
+  ])("rejects the extra PATCH field %s", async (field) => {
     const response = await PATCH({
       params: { workspaceId: "10001", cardId },
       request: request("PATCH", {
         content: "Updated",
-        source_session_id: "00000000-0000-4000-8000-000000000004",
+        [field]: "00000000-0000-4000-8000-000000000004",
       }),
     });
 
     expect(response.status).toBe(400);
     expect(fixture.update).not.toHaveBeenCalled();
+  });
+
+  // Spec FR-2 and AC-2: PATCH rejects blank and overlong Unicode content.
+  it.each([
+    "   ",
+    `${"a".repeat(5000)}\u{1F600}`,
+  ])("rejects invalid update content", async (content) => {
+    const response = await PATCH({
+      params: { workspaceId: "10001", cardId },
+      request: request("PATCH", { content }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(fixture.update).not.toHaveBeenCalled();
+  });
+
+  // Spec 2.2 and AC-1: update and delete stop when current write access is denied.
+  it("rejects item mutations without workspace write access", async () => {
+    fixture.requireWriteAccess.mockRejectedValue(new WorkspaceAuthorizationError());
+
+    const updateResponse = await PATCH({
+      params: { workspaceId: "10001", cardId },
+      request: request("PATCH", { content: "Updated" }),
+    });
+    const deleteResponse = await DELETE({
+      params: { workspaceId: "10001", cardId },
+      request: request("DELETE"),
+    });
+
+    expect(updateResponse.status).toBe(403);
+    expect(deleteResponse.status).toBe(403);
+    expect(fixture.update).not.toHaveBeenCalled();
+    expect(fixture.delete).not.toHaveBeenCalled();
+  });
+
+  // Spec 4.2: item mutations scope the card ID to the path workspace ID.
+  it.each([
+    ["PATCH", fixture.update],
+    ["DELETE", fixture.delete],
+  ] as const)("returns CARD_NOT_FOUND for a foreign workspace card on %s", async (method, call) => {
+    call.mockImplementation(() => {
+      throw new fixture.CardNotFoundError();
+    });
+
+    const response =
+      method === "PATCH"
+        ? await PATCH({
+            params: { workspaceId: "10001", cardId },
+            request: request("PATCH", { content: "Updated" }),
+          })
+        : await DELETE({
+            params: { workspaceId: "10001", cardId },
+            request: request("DELETE"),
+          });
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "CARD_NOT_FOUND" },
+    });
+    expect(call).toHaveBeenCalledWith(10001, cardId, ...(method === "PATCH" ? ["Updated"] : []));
   });
 
   // Spec 2.2 and 4.2: DELETE is CSRF protected, write authorized, and jointly scoped.

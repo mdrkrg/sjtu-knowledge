@@ -1318,6 +1318,68 @@ describe("server domain", () => {
     });
   });
 
+  // Spec FR-1 and FR-3: source validation and lookup enforce owner, workspace, and message scope.
+  it("validates anchored sources and returns a bounded window containing the target", () => {
+    useDatabase();
+    const cards = new CardService();
+    const sessions = new SessionService();
+    const source = sessions.create(10000, "user-1", "Source", "blank");
+    const target = sessions.addMessage(
+      source.id,
+      "user-1",
+      "user",
+      [{ type: "text", text: "target" }],
+      [],
+    );
+    for (let index = 0; index < 55; index += 1)
+      sessions.addMessage(
+        source.id,
+        "user-1",
+        "assistant",
+        [{ type: "text", text: `later ${index}` }],
+        [],
+      );
+    const other = sessions.create(10000, "user-1", "Other", "blank");
+    const otherMessage = sessions.addMessage(
+      other.id,
+      "user-1",
+      "user",
+      [{ type: "text", text: "other" }],
+      [],
+    );
+    const anchored = cards.create(10000, "Target", source.id, target.id);
+
+    expect(() =>
+      sessions.requireMessageSource({
+        sessionId: source.id,
+        messageId: otherMessage.id,
+        userId: "user-1",
+        workspaceId: 10000,
+      }),
+    ).toThrow("Card source unavailable");
+    expect(() =>
+      sessions.requireMessageSource({
+        sessionId: source.id,
+        messageId: target.id,
+        userId: "user-2",
+        workspaceId: 10000,
+      }),
+    ).toThrow("Card source unavailable");
+    expect(() =>
+      sessions.requireMessageSource({
+        sessionId: source.id,
+        messageId: target.id,
+        userId: "user-1",
+        workspaceId: 10001,
+      }),
+    ).toThrow("Card source unavailable");
+
+    const result = cards.source(10000, anchored.id, "user-1");
+    expect(result.target_message_id).toBe(target.id);
+    expect(result.session.messages.items).toHaveLength(50);
+    expect(result.session.messages.items.map((item) => item.id)).toContain(target.id);
+  });
+
   // Spec FR-2 and AC-2: updates validate code points and cannot cross workspace scope.
   it("validates card updates without changing foreign workspace cards", () => {
     useDatabase();
@@ -1325,13 +1387,15 @@ describe("server domain", () => {
     const sourceSessionId = crypto.randomUUID();
     const sourceMessageId = crypto.randomUUID();
     const card = cards.create(10000, "Original", sourceSessionId, sourceMessageId);
-    expect(cards.update(10000, card.id, `${"a".repeat(4999)}\u{1F600}`).content).toHaveLength(5001);
+    const boundaryContent = `${"a".repeat(4999)}\u{1F600}`;
+    expect(Array.from(cards.update(10000, card.id, boundaryContent).content)).toHaveLength(5000);
+    expect(() => cards.update(10000, card.id, "   ")).toThrow("Invalid card content");
     expect(() => cards.update(10000, card.id, `${"a".repeat(5000)}\u{1F600}`)).toThrow(
       "Invalid card content",
     );
     expect(() => cards.update(10001, card.id, "Foreign rewrite")).toThrow("Card not found");
     expect(cards.list(10000)[0]).toMatchObject({
-      content: `${"a".repeat(4999)}\u{1F600}`,
+      content: boundaryContent,
       source_session_id: sourceSessionId,
       source_message_id: sourceMessageId,
     });

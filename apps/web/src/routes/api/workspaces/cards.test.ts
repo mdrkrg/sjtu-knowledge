@@ -184,6 +184,27 @@ describe("workspace card routes", () => {
     expect(fixture.create).toHaveBeenCalledTimes(1);
   });
 
+  // Spec FR-1 and AC-1: create rejects blank content and incomplete source anchors.
+  it.each([
+    {
+      content: "   ",
+      source_session_id: sourceSessionId,
+      source_message_id: sourceMessageId,
+    },
+    { content: "Card", source_session_id: sourceSessionId },
+    { content: "Card", source_message_id: sourceMessageId },
+    { content: "Card" },
+  ])("rejects an invalid anchored create payload", async (body) => {
+    const response = await POST({
+      params: { workspaceId: "10001" },
+      request: request("POST", body),
+    });
+
+    expect(response.status).toBe(400);
+    expect(fixture.requireMessageSource).not.toHaveBeenCalled();
+    expect(fixture.create).not.toHaveBeenCalled();
+  });
+
   // Spec 2.2 and 4.2: every card write requires current WeKnora write access.
   it("rejects create and reorder when upstream write access is absent", async () => {
     fixture.requireWriteAccess.mockRejectedValue(new WorkspaceAuthorizationError());
