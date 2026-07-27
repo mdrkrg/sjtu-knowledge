@@ -22,6 +22,7 @@ const file = (id: string, markdown: string, currentRevision = revision): FileAss
   parseStatus: "completed",
   enableStatus: "enabled",
   errorMessage: "",
+  syncError: "",
   createdAt: "",
   updatedAt: "",
   processedAt: null,
@@ -30,6 +31,8 @@ const file = (id: string, markdown: string, currentRevision = revision): FileAss
   knowledgeBaseId: "kb",
   backendDocumentId: id,
   retrievalSelected: true,
+  uploadState: "uploaded",
+  deleting: false,
   documentLoadStatus: "loaded",
   document: {
     parseAttempt: 2,

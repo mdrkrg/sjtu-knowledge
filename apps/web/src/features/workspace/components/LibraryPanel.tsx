@@ -13,10 +13,9 @@ import {
   MoreHorizontal,
   Plus,
   Trash2,
-  TriangleAlert,
 } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
-import type { FileAsset, UploadItem } from "../model";
+import type { FileAsset } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 
 interface Props {
@@ -40,10 +39,10 @@ const stageTitle = (currentStage: string | null, fallback: string): string =>
     ? ({
         docreader: "文件读取",
         chunking: "文本切分",
-        embedding: "向量化",
+        embedding: "索引中",
         multimodal: "多模态处理",
-        postprocess: "后处理",
-      }[currentStage] ?? currentStage)
+        postprocess: "收尾中",
+      }[currentStage] ?? fallback)
     : fallback;
 
 const parseStage = (
@@ -72,28 +71,6 @@ const parseStage = (
     default:
       return { key: "waiting", title: stageTitle(currentStage, "已上传，等待解析"), Icon: Clock };
   }
-};
-
-const uploadStage = (upload: UploadItem): UploadStage => {
-  if (upload.uploadState === "failed") return { key: "failed", title: "上传失败", Icon: CircleX };
-  if (upload.uploadState === "uploading")
-    return {
-      key: "uploading",
-      title: "正在上传",
-      detail: "文件已提交，等待服务器响应",
-      Icon: FileUp,
-    };
-  if (
-    upload.pollState === "paused" &&
-    !["completed", "failed", "cancelled"].includes(upload.parseStatus ?? "")
-  )
-    return {
-      key: "paused",
-      title: "解析进行中，状态检查已暂停",
-      detail: "可重新检查最新状态",
-      Icon: TriangleAlert,
-    };
-  return parseStage(upload.parseStatus, upload.enableStatus, upload.currentStage);
 };
 
 export function LibraryPanel(props: Props) {
@@ -125,26 +102,15 @@ export function LibraryPanel(props: Props) {
               : createdAt;
           })
           .map(({ file }) => file),
-        uploads: (workspaceValue?.uploads ?? [])
-          .map((upload, index) => ({ upload, index }))
-          .filter(
-            ({ upload }) =>
-              upload.knowledgeBaseId === knowledgeBase.id &&
-              (!query || [upload.name, upload.mimeType].join(" ").toLowerCase().includes(query)),
-          )
-          .sort((left, right) => {
-            const createdAt =
-              Date.parse(right.upload.createdAt) - Date.parse(left.upload.createdAt);
-            return Number.isNaN(createdAt) || createdAt === 0
-              ? left.index - right.index
-              : createdAt;
-          })
-          .map(({ upload }) => upload),
+        uploads: [],
       }));
   };
   const visibleFiles = () => groups().flatMap((group) => group.files);
+  const retrievableFiles = () => visibleFiles().filter((file) => file.status === "ready");
   const allVisibleFilesSelected = () =>
-    visibleFiles().length > 0 && visibleFiles().every((file) => file.retrievalSelected);
+    retrievableFiles().length > 0 && retrievableFiles().every((file) => file.retrievalSelected);
+  const synchronizationFailureCount = () =>
+    visibleFiles().filter((file) => Boolean(file.syncError)).length;
   const toggleKnowledgeBase = (id: string) =>
     setExpandedKnowledgeBases((expanded) => {
       const next = new Set(expanded);
@@ -155,7 +121,14 @@ export function LibraryPanel(props: Props) {
   const expanded = (id: string) => Boolean(normalizedSearch()) || expandedKnowledgeBases().has(id);
 
   const fileRow = (file: FileAsset) => {
-    const stage = parseStage(file.parseStatus, file.enableStatus, file.currentStage);
+    const stage =
+      file.uploadState === "queued"
+        ? ({ key: "waiting", title: "等待上传", Icon: Clock } as UploadStage)
+        : file.uploadState === "uploading"
+          ? ({ key: "uploading", title: "正在上传", Icon: FileUp } as UploadStage)
+          : file.uploadState === "failed" && !file.backendDocumentId
+            ? ({ key: "failed", title: "上传失败", Icon: CircleX } as UploadStage)
+            : parseStage(file.parseStatus, file.enableStatus, file.currentStage);
     const StageIcon = stage.Icon;
     const previewed = () => props.controller.state.previewFileId === file.id;
     return (
@@ -168,6 +141,7 @@ export function LibraryPanel(props: Props) {
             type="checkbox"
             aria-label={`检索 ${file.name}`}
             checked={file.retrievalSelected}
+            disabled={file.status !== "ready" || file.deleting}
             onChange={() => props.controller.toggleFileRetrieval(file.id)}
           />
           <span class="sr-only">
@@ -178,6 +152,7 @@ export function LibraryPanel(props: Props) {
           class={`workspace-file-row-main${previewed() ? " workspace-file-row-main-previewed" : ""}`}
           type="button"
           aria-label={`预览 ${file.name}`}
+          disabled={!file.backendDocumentId || file.deleting}
           onClick={() => void props.controller.selectFile(file.id)}
         >
           <span
@@ -215,12 +190,26 @@ export function LibraryPanel(props: Props) {
             <Show when={file.errorMessage}>
               <span class="workspace-upload-error">{file.errorMessage}</span>
             </Show>
+            <Show when={file.syncError}>
+              <span class="workspace-upload-error">{file.syncError}</span>
+            </Show>
           </span>
         </button>
         <Show when={props.controller.canWriteWorkspace()}>
+          <Show when={file.status === "failed"}>
+            <button
+              class="workspace-upload-action"
+              type="button"
+              disabled={file.deleting}
+              onClick={() => void props.controller.retryFile(file.id)}
+            >
+              重试
+            </button>
+          </Show>
           <button
             class="workspace-file-delete-action"
             type="button"
+            disabled={file.deleting}
             aria-label={`删除 ${file.name}`}
             title="删除文件"
             onClick={() => props.onFileDelete(file)}
@@ -232,73 +221,6 @@ export function LibraryPanel(props: Props) {
     );
   };
 
-  const uploadRow = (upload: UploadItem) => {
-    const stage = uploadStage(upload);
-    const StageIcon = stage.Icon;
-    return (
-      <article
-        class={`workspace-row workspace-upload-row workspace-upload-${stage.key}`}
-        aria-live="polite"
-      >
-        <span
-          class="workspace-upload-status-icon"
-          role="img"
-          aria-label={stage.title}
-          title={stage.title}
-        >
-          <StageIcon
-            class={
-              stage.key === "uploading" || stage.key === "processing"
-                ? "workspace-upload-status-icon-active"
-                : ""
-            }
-            size={16}
-          />
-        </span>
-        <div class="workspace-file-lines min-w-0 flex-1">
-          <span class="workspace-file-name font-medium">{upload.name}</span>
-          <span class="workspace-file-meta">
-            <span class="workspace-file-kind">{upload.mimeType || "文件"}</span>
-            <span
-              class="workspace-file-status-badge"
-              title={[
-                stage.title,
-                upload.currentAttempt !== null ? `第 ${upload.currentAttempt} 次` : "",
-                stage.detail ?? "",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            >
-              {stage.title}
-            </span>
-          </span>
-          <Show when={upload.errorMessage}>
-            <span class="workspace-upload-error">{upload.errorMessage}</span>
-          </Show>
-          <Show when={upload.statusCheckError}>
-            <span class="workspace-upload-error">状态检查失败：{upload.statusCheckError}</span>
-          </Show>
-        </div>
-        <Show when={upload.pollState === "paused" && upload.knowledgeId}>
-          <button
-            class="workspace-upload-action"
-            type="button"
-            onClick={() => void props.controller.retryUploadStatus(upload.localId)}
-          >
-            重新检查
-          </button>
-        </Show>
-        <button
-          class="workspace-upload-action"
-          type="button"
-          aria-label={`移除 ${upload.name}`}
-          onClick={() => props.controller.removeUpload(upload.localId)}
-        >
-          <Trash2 size={14} />
-        </button>
-      </article>
-    );
-  };
   return (
     <aside class="workspace-card min-h-0 flex flex-col">
       <Tabs.Root
@@ -329,10 +251,10 @@ export function LibraryPanel(props: Props) {
               <button
                 class="workspace-new-session-button workspace-file-selection-button"
                 type="button"
-                disabled={visibleFiles().length === 0}
+                disabled={retrievableFiles().length === 0}
                 aria-label={allVisibleFilesSelected() ? "取消全选文件" : "全选文件"}
                 onClick={() => {
-                  const files = visibleFiles();
+                  const files = retrievableFiles();
                   props.controller.setFileRetrievalSelection(
                     files.map((file) => file.id),
                     !files.every((file) => file.retrievalSelected),
@@ -361,6 +283,11 @@ export function LibraryPanel(props: Props) {
                   {error()}
                 </p>
               )}
+            </Show>
+            <Show when={synchronizationFailureCount() > 0}>
+              <p role="status" class="workspace-empty text-amber-700">
+                {synchronizationFailureCount()} 个文件状态暂无法同步
+              </p>
             </Show>
             <Show when={workspace()?.fileStatus === "idle"}>
               <Show when={groups().length} fallback={<p class="workspace-empty">没有匹配的文件</p>}>
@@ -455,13 +382,12 @@ export function LibraryPanel(props: Props) {
                       <Show when={expanded(group.knowledgeBase.id)}>
                         <div class="workspace-knowledge-base-content">
                           <Show
-                            when={group.files.length || group.uploads.length}
+                            when={group.files.length}
                             fallback={
                               <p class="workspace-knowledge-base-empty">该知识库暂无文件</p>
                             }
                           >
                             <For each={group.files}>{fileRow}</For>
-                            <For each={group.uploads}>{uploadRow}</For>
                           </Show>
                         </div>
                       </Show>

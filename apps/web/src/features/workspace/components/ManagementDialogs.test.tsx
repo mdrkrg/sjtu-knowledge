@@ -19,6 +19,7 @@ const file: FileAsset = {
   parseStatus: "completed",
   enableStatus: "enabled",
   errorMessage: "",
+  syncError: "",
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
   processedAt: "2026-01-01T00:00:00.000Z",
@@ -26,6 +27,8 @@ const file: FileAsset = {
   currentAttempt: null,
   knowledgeBaseId: "kb-1",
   retrievalSelected: true,
+  uploadState: "uploaded",
+  deleting: false,
 };
 
 describe("ManagementDialogs", () => {

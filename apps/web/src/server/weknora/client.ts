@@ -54,6 +54,7 @@ export interface WeKnoraService {
     knowledgeBaseId: string,
     knowledgeId: string,
   ): Promise<KnowledgeFileStatus>;
+  reparseKnowledgeFile(knowledgeBaseId: string, knowledgeId: string): Promise<KnowledgeFileStatus>;
 }
 
 export type { WorkspaceBootstrap, WorkspaceRecord } from "@/shared/contracts";
@@ -299,6 +300,26 @@ export function createService(
       )
         throw new Error(`Document not found: ${knowledgeId}`);
       await client.knowledge.delete(knowledgeId);
+    },
+    async reparseKnowledgeFile(knowledgeBaseId, knowledgeId): Promise<KnowledgeFileStatus> {
+      await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "admin", "contributor"]);
+      await requireWorkspaceKnowledgeBase(knowledgeBaseId, { client, workspaceId });
+      const knowledge = await client.knowledge.get(knowledgeId);
+      if (
+        knowledge.tenant_id !== workspaceId ||
+        knowledge.knowledge_base_id !== knowledgeBaseId ||
+        knowledge.type !== "file"
+      )
+        throw new Error(`Document not found: ${knowledgeId}`);
+      const reparsed = await client.knowledge.reparse(knowledgeId);
+      if (
+        reparsed.id !== knowledgeId ||
+        reparsed.tenant_id !== workspaceId ||
+        reparsed.knowledge_base_id !== knowledgeBaseId ||
+        reparsed.type !== "file"
+      )
+        throw new Error(`Document not found: ${knowledgeId}`);
+      return toKnowledgeFileStatus(reparsed);
     },
     async getKnowledgeFileStatus(knowledgeBaseId, knowledgeId): Promise<KnowledgeFileStatus> {
       await requireWorkspaceKnowledgeBase(knowledgeBaseId, { client, workspaceId });

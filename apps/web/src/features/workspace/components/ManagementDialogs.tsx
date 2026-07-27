@@ -151,7 +151,13 @@ export function ManagementDialogs(props: Props) {
               <p class="mt-3">删除知识库后，其中的知识可能同时被删除。此操作无法撤销。</p>
             </Show>
             <Show when={props.fileAction}>
-              {(file) => <p class="mt-3">确定删除“{file().name}”吗？删除后无法恢复。</p>}
+              {(file) => (
+                <p class="mt-3">
+                  {file().status === "processing"
+                    ? `删除“${file().name}”将停止处理并删除文件。此操作无法撤销。`
+                    : `删除“${file().name}”及其索引后，该文件将不再参与检索。此操作无法撤销。`}
+                </p>
+              )}
             </Show>
             <Show when={error()}>{(value) => <p role="alert">{value()}</p>}</Show>
             <div class="mt-4 flex justify-end gap-2">

@@ -70,6 +70,11 @@ export interface WorkspaceApiClient {
     knowledgeId: string,
     signal?: AbortSignal,
   ): Promise<KnowledgeFileStatus>;
+  reparseKnowledgeFile(
+    workspaceId: string,
+    knowledgeBaseId: string,
+    knowledgeId: string,
+  ): Promise<KnowledgeFileStatus>;
   createKnowledgeBase(
     workspaceId: string,
     input: CreateKnowledgeBaseRequest,
@@ -121,8 +126,8 @@ export interface WorkspaceController {
   setReferenceDocumentView(view: "current" | "historical"): void;
   clearActiveReference(): void;
   uploadFiles(knowledgeBaseId: string, files: readonly File[]): Promise<void>;
-  retryUploadStatus(localId: string): Promise<boolean>;
-  removeUpload(localId: string): boolean;
+  retryFile(id: FileId): Promise<boolean>;
+  removeUpload(id: FileId): boolean;
   deleteKnowledgeFile(id: FileId): Promise<boolean>;
   canManageWorkspace(): boolean;
   canUseSessions(): boolean;

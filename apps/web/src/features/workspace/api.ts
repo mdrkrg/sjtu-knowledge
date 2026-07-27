@@ -239,6 +239,19 @@ export function getKnowledgeFileStatus(
       .json<ApiEnvelope<KnowledgeFileStatus>>(),
   );
 }
+export function reparseKnowledgeFile(
+  workspaceId: string,
+  knowledgeBaseId: string,
+  knowledgeId: string,
+): Promise<KnowledgeFileStatus> {
+  return apiData(
+    api
+      .post(
+        `api/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents/${encodeURIComponent(knowledgeId)}/reparse?${workspaceQuery(workspaceId)}`,
+      )
+      .json<ApiEnvelope<KnowledgeFileStatus>>(),
+  );
+}
 
 export function deleteKnowledgeFile(
   workspaceId: string,

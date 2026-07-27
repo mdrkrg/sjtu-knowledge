@@ -504,4 +504,20 @@ describe("knowledge-file upload authorization", () => {
     await service.deleteKnowledgeFile("kb-a", "doc-a");
     expect(remove).toHaveBeenCalledWith("doc-a");
   });
+  it("reparses only files owned by the selected knowledge base", async () => {
+    const reparse = vi.fn(async () => ({ ...knowledge, parse_status: "pending" }));
+    const service = createService(
+      {
+        knowledgeBases: { get: vi.fn(async () => ({ id: "kb-a", tenant_id: 1 })) },
+        knowledge: { get: vi.fn(async () => knowledge), reparse },
+      } as never,
+      1,
+      async () => ({ memberships: [{ tenant_id: 1, role: "contributor" }] }) as never,
+    );
+    await expect(service.reparseKnowledgeFile("kb-a", "doc-a")).resolves.toMatchObject({
+      id: "doc-a",
+      parseStatus: "pending",
+    });
+    expect(reparse).toHaveBeenCalledWith("doc-a");
+  });
 });

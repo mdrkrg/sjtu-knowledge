@@ -100,7 +100,7 @@ export function controller(
     setReferenceDocumentView: vi.fn(),
     clearActiveReference: vi.fn(),
     uploadFiles: vi.fn(async () => undefined),
-    retryUploadStatus: vi.fn(async () => true),
+    retryFile: vi.fn(async () => true),
     removeUpload: vi.fn(() => true),
     deleteKnowledgeFile: vi.fn(async () => true),
     canManageWorkspace: vi.fn(() => true),

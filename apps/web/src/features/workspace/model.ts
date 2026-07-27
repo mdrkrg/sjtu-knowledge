@@ -85,9 +85,10 @@ export interface FileAsset {
   tags: string[];
   status: FileStatus;
   statusDetail: string;
-  parseStatus: ParseStatus;
-  enableStatus: string;
+  parseStatus: ParseStatus | null;
+  enableStatus: string | null;
   errorMessage: string;
+  syncError: string;
   createdAt: string;
   updatedAt: string;
   processedAt: string | null;
@@ -97,31 +98,11 @@ export interface FileAsset {
   knowledgeBaseId: string;
   backendDocumentId?: string;
   retrievalSelected: boolean;
+  uploadState: "queued" | "uploading" | "uploaded" | "failed";
+  deleting: boolean;
   documentLoadStatus?: "loading" | "loaded" | "failed";
   document?: FileDocument;
   historicalDocuments?: Record<number, FileDocument>;
-}
-export interface UploadItem {
-  localId: string;
-  workspaceId: WorkspaceId;
-  knowledgeBaseId: string;
-  name: string;
-  sizeBytes: number;
-  mimeType: string;
-  uploadState: "uploading" | "uploaded" | "failed";
-  knowledgeId: string | null;
-  parseStatus: ParseStatus | null;
-  enableStatus: string | null;
-  errorMessage: string;
-  statusCheckError: string;
-  createdAt: string;
-  updatedAt: string;
-  processedAt: string | null;
-  currentStage: string | null;
-  currentAttempt: number | null;
-  trace?: KnowledgeProcessingTrace;
-  pollStartedAt: number | null;
-  pollState: "idle" | "polling" | "paused";
 }
 export interface WorkspaceCard {
   id: string;
@@ -155,7 +136,7 @@ export interface Workspace {
   cards: WorkspaceCard[];
   cardStatus: "idle" | "loading" | "saving" | "error";
   cardError: string | null;
-  uploads: UploadItem[];
+  uploads: never[];
 }
 export interface WorkspaceState {
   user: WorkspaceUser | null;

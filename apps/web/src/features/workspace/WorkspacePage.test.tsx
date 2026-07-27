@@ -324,7 +324,7 @@ describe("WorkspacePage", () => {
     const alpha = screen.getByRole("checkbox", { name: "检索 Alpha ready" });
     const beta = screen.getByRole("checkbox", { name: "检索 Beta processing" });
     expect(alpha).toHaveProperty("checked", false);
-    expect(beta).toHaveProperty("checked", false);
+    expect(beta).toHaveProperty("checked", true);
 
     fireEvent.input(screen.getByLabelText("搜索文件"), { target: { value: "Alpha" } });
     fireEvent.click(screen.getByRole("button", { name: "全选文件" }));
@@ -335,13 +335,13 @@ describe("WorkspacePage", () => {
     fireEvent.input(screen.getByLabelText("搜索文件"), { target: { value: "" } });
     expect(screen.getByRole("checkbox", { name: "检索 Beta processing" })).toHaveProperty(
       "checked",
-      false,
+      true,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "全选文件" }));
+    fireEvent.click(screen.getByRole("button", { name: "取消全选文件" }));
     expect(screen.getByRole("checkbox", { name: "检索 Alpha ready" })).toHaveProperty(
       "checked",
-      true,
+      false,
     );
     expect(screen.getByRole("checkbox", { name: "检索 Beta processing" })).toHaveProperty(
       "checked",
@@ -378,7 +378,9 @@ describe("WorkspacePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "删除 Document 1" }));
 
     expect(await screen.findByRole("button", { name: "取消" })).toBeTruthy();
-    expect(screen.getByText("确定删除“Document 1”吗？删除后无法恢复。")).toBeTruthy();
+    expect(
+      screen.getByText("删除“Document 1”及其索引后，该文件将不再参与检索。此操作无法撤销。"),
+    ).toBeTruthy();
     expect(screen.getByText("删除文件")).toBeTruthy();
     expect(
       fetchMock.mock.calls.some(([input]) => input instanceof Request && input.method === "DELETE"),
@@ -458,15 +460,15 @@ describe("WorkspacePage", () => {
     await screen.findByText("KB 1");
     fireEvent.click(screen.getByRole("button", { name: /KB 1/ }));
     expect(screen.getByRole("img", { name: "排队等待解析" })).toBeTruthy();
-    const processingIcon = screen.getByRole("img", { name: "向量化" });
+    const processingIcon = screen.getByRole("img", { name: "索引中" });
     expect(processingIcon.closest(".workspace-row")?.classList).toContain(
       "workspace-upload-processing",
     );
     expect(processingIcon.querySelector("svg")?.classList).toContain(
       "workspace-upload-status-icon-active",
     );
-    const statusBadge = screen.getByText("向量化");
-    expect(statusBadge).toHaveProperty("title", "向量化 · 第 1 次 · 当前不可检索");
+    const statusBadge = screen.getByText("索引中");
+    expect(statusBadge).toHaveProperty("title", "索引中 · 第 1 次 · 当前不可检索");
     expect(screen.queryByText("第 1 次")).toBeNull();
     const processingRow = processingIcon.closest(".workspace-row");
     expect(processingRow?.querySelectorAll(".workspace-file-lines")).toHaveLength(1);
@@ -477,7 +479,7 @@ describe("WorkspacePage", () => {
     if (!processingButton) throw new Error("Processing icon must be inside a file button");
     fireEvent.click(processingButton);
     expect(processingButton.classList).toContain("workspace-file-row-main-previewed");
-    expect(screen.getByRole("img", { name: "upstream-stage" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "解析收尾" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "解析完成" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "解析失败" })).toBeTruthy();
     expect(screen.getByText("解析器无法读取文件")).toBeTruthy();
@@ -514,6 +516,36 @@ describe("WorkspacePage", () => {
       document.querySelectorAll(".workspace-file-row .workspace-file-name"),
     ).map((element) => element.textContent);
     expect(names).toEqual(["Same A", "Same B", "Old", "Invalid A", "Invalid B"]);
+  });
+
+  it("shows per-file and aggregate synchronization warnings", async () => {
+    const fallbackFetch = mockFetch();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/documents")
+        return json({
+          knowledgeBases: [{ id: "kb-1", name: "KB 1" }],
+          files: [
+            {
+              ...catalog("1").files[0],
+              parseStatus: "processing",
+              enableStatus: "disabled",
+            },
+          ],
+        });
+      if (url.pathname.endsWith("/status")) return new Response("offline", { status: 503 });
+      return fallbackFetch(input, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("1 个文件状态暂无法同步");
+    fireEvent.click(screen.getByRole("button", { name: /KB 1/ }));
+    expect(screen.getByText("状态暂无法同步")).toBeTruthy();
   });
 
   it("replaces a completed upload stage with a selected persisted file", async () => {
@@ -560,12 +592,14 @@ describe("WorkspacePage", () => {
 
     const checkbox = await screen.findByRole("checkbox", { name: "检索 restored.txt" });
     expect(checkbox).toHaveProperty("checked", true);
-    expect(documentLoads).toBe(2);
-    expect(
-      Array.from(document.querySelectorAll(".workspace-upload-row .workspace-file-name")).map(
-        (element) => element.textContent,
-      ),
-    ).not.toContain("restored.txt");
+    await waitFor(() => expect(documentLoads).toBe(2));
+    await waitFor(() =>
+      expect(
+        Array.from(document.querySelectorAll(".workspace-file-row .workspace-file-name")).map(
+          (element) => element.textContent,
+        ),
+      ).toContain("restored.txt"),
+    );
     expect(screen.queryByText("application")).toBeNull();
   });
   it("shows newest uploads first with distinct accessible status stages", async () => {
@@ -646,7 +680,7 @@ describe("WorkspacePage", () => {
     });
     await screen.findByText("newest.txt");
     const uploadNames = Array.from(
-      document.querySelectorAll(".workspace-upload-row .workspace-file-name"),
+      document.querySelectorAll(".workspace-file-row .workspace-file-name"),
     ).map((element) => element.textContent);
     expect(uploadNames).toEqual(["newest.txt", "failed.txt", "completed.txt", "old.txt"]);
   });

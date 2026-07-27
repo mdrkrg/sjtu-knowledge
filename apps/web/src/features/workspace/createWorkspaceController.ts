@@ -4,7 +4,7 @@ import type { KnowledgeFileStatus } from "@/shared/contracts";
 import * as backend from "./api";
 import { WorkspaceRequestError } from "./api";
 import { citationDocumentIds, deriveCitationPoints, locateCitationSpans } from "./citationPoints";
-import type { Session, UploadItem, WorkflowId, WorkspaceId } from "./model";
+import type { FileAsset, Session, WorkflowId, WorkspaceId } from "./model";
 import {
   emptyWorkspace,
   initialWorkspaceState,
@@ -37,69 +37,187 @@ export function createWorkspaceController(
   const fileRefreshes = new Map<string, { generation: number; promise: Promise<boolean> }>();
   const index = (id: string) => state.workspaces.findIndex((workspace) => workspace.id === id);
   let disposed = false;
-  const uploadResources = new Map<
-    string,
-    {
-      workspaceId: string;
-      generation: number;
-      uploadController?: AbortController;
-      pollController?: AbortController;
-      timer?: ReturnType<typeof setTimeout>;
-    }
-  >();
-  const isTerminal = (status: UploadItem["parseStatus"]) =>
-    status === "completed" || status === "failed" || status === "cancelled";
-  const cancelUpload = (localId: string) => {
-    const resource = uploadResources.get(localId);
-    if (!resource) return;
-    resource.uploadController?.abort();
-    resource.pollController?.abort();
-    clearTimeout(resource.timer);
-    uploadResources.delete(localId);
+  type UploadResource = {
+    workspaceId: string;
+    generation: number;
+    file: File;
+    controller?: AbortController;
+    cancelled: boolean;
+    resolve: () => void;
   };
-  const stopUploadPolling = (localId: string) => {
-    const resource = uploadResources.get(localId);
+  const uploadResources = new Map<string, UploadResource>();
+  const uploadQueue: string[] = [];
+  let activeUploads = 0;
+  let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  let statusRoundRunning = false;
+  let statusFailureCount = 0;
+  let statusUnchangedSince = Date.now();
+  const isTerminal = (status: FileAsset["parseStatus"]) =>
+    status === "completed" || status === "failed" || status === "cancelled";
+  const isReady = (file: FileAsset) =>
+    file.parseStatus === "completed" && file.enableStatus === "enabled";
+  const patchFile = (workspaceId: string, id: string, patch: Partial<FileAsset>) => {
+    const wi = index(workspaceId);
+    if (wi >= 0)
+      setState("workspaces", wi, "files", (items) =>
+        items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+      );
+  };
+  const currentFile = (workspaceId: string, id: string) =>
+    state.workspaces[index(workspaceId)]?.files.find((item) => item.id === id);
+  const selectionStorageKey = (workspaceId: string) =>
+    state.user ? `sjtu-knowledge:retrieval:${state.user.id}:${workspaceId}` : null;
+  const readSelections = (workspaceId: string): Record<string, boolean> => {
+    const key = selectionStorageKey(workspaceId);
+    if (!key || typeof localStorage === "undefined") return {};
+    try {
+      const value: unknown = JSON.parse(localStorage.getItem(key) ?? "{}");
+      return value && typeof value === "object" ? (value as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  };
+  const persistSelections = (workspaceId: string) => {
+    const key = selectionStorageKey(workspaceId);
+    const workspace = state.workspaces[index(workspaceId)];
+    if (!key || !workspace || typeof localStorage === "undefined") return;
+    const selections = Object.fromEntries(
+      workspace.files
+        .filter((file) => file.backendDocumentId && isReady(file))
+        .map((file) => [file.backendDocumentId as string, file.retrievalSelected]),
+    );
+    localStorage.setItem(key, JSON.stringify(selections));
+  };
+  const applyFileStatus = (workspaceId: string, id: string, status: KnowledgeFileStatus) => {
+    const file = currentFile(workspaceId, id);
+    if (!file) return false;
+    const changed =
+      file.parseStatus !== status.parseStatus ||
+      file.enableStatus !== status.enableStatus ||
+      file.currentStage !== (status.currentStage ?? file.currentStage);
+    const ready = status.parseStatus === "completed" && status.enableStatus === "enabled";
+    patchFile(workspaceId, id, {
+      parseStatus: status.parseStatus,
+      enableStatus: status.enableStatus,
+      status: ready
+        ? "ready"
+        : status.parseStatus === "failed" || status.parseStatus === "cancelled"
+          ? "failed"
+          : "processing",
+      retrievalSelected: ready
+        ? file.retrievalSelected
+        : status.parseStatus !== "failed" && status.parseStatus !== "cancelled",
+      errorMessage: status.errorMessage,
+      syncError: "",
+      updatedAt: status.updatedAt,
+      processedAt: status.processedAt,
+      currentStage: status.currentStage ?? file.currentStage,
+      currentAttempt: status.currentAttempt ?? file.currentAttempt,
+      trace: status.trace ?? file.trace,
+    });
+    return changed;
+  };
+  const clearStatusScheduler = () => {
+    clearTimeout(statusTimer);
+    statusTimer = undefined;
+    statusRoundRunning = false;
+  };
+  const statusDelay = () => {
+    if (statusFailureCount > 0) {
+      const delays = [2_000, 5_000, 10_000, 30_000] as const;
+      return delays[Math.min(delays.length - 1, statusFailureCount - 1)] ?? 30_000;
+    }
+    const unchangedFor = Date.now() - statusUnchangedSince;
+    return unchangedFor >= 120_000 ? 10_000 : unchangedFor >= 30_000 ? 5_000 : 2_000;
+  };
+  const runStatusRound = async (workspaceId: string, generation: number): Promise<void> => {
+    if (
+      statusRoundRunning ||
+      !isCurrentLoad(workspaceId, generation) ||
+      (typeof document !== "undefined" && document.hidden)
+    )
+      return;
+    const files = (state.workspaces[index(workspaceId)]?.files ?? []).filter(
+      (file) => file.backendDocumentId && !file.deleting && !isTerminal(file.parseStatus),
+    );
+    if (files.length === 0) return;
+    statusRoundRunning = true;
+    let cursor = 0;
+    let changed = false;
+    let failed = false;
+    const worker = async () => {
+      while (cursor < files.length) {
+        const file = files[cursor++];
+        if (!file?.backendDocumentId) continue;
+        try {
+          const status = await client.getKnowledgeFileStatus(
+            workspaceId,
+            file.knowledgeBaseId,
+            file.backendDocumentId,
+          );
+          if (!isCurrentLoad(workspaceId, generation)) return;
+          changed = applyFileStatus(workspaceId, file.id, status) || changed;
+          if (isTerminal(status.parseStatus)) void refreshFilesFor(workspaceId, generation);
+        } catch (error) {
+          if (!isCurrentLoad(workspaceId, generation)) return;
+          if (error instanceof WorkspaceRequestError && error.status === 404) {
+            setState("workspaces", index(workspaceId), "files", (items) =>
+              items.filter((item) => item.id !== file.id),
+            );
+            setState("workspaces", index(workspaceId), "fileError", `${file.name} 已不存在`);
+            void refreshFilesFor(workspaceId, generation);
+          } else {
+            failed = true;
+            patchFile(workspaceId, file.id, { syncError: "状态暂无法同步" });
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(5, files.length) }, worker));
+    statusRoundRunning = false;
+    if (!isCurrentLoad(workspaceId, generation)) return;
+    statusFailureCount = failed ? statusFailureCount + 1 : 0;
+    if (changed || !failed) statusUnchangedSince = changed ? Date.now() : statusUnchangedSince;
+    const remaining = state.workspaces[index(workspaceId)]?.files.some(
+      (file) => file.backendDocumentId && !isTerminal(file.parseStatus),
+    );
+    if (remaining)
+      statusTimer = setTimeout(() => void runStatusRound(workspaceId, generation), statusDelay());
+  };
+  const startStatusScheduler = async (workspaceId: string, generation: number) => {
+    clearStatusScheduler();
+    statusFailureCount = 0;
+    statusUnchangedSince = Date.now();
+    await runStatusRound(workspaceId, generation);
+  };
+  const cancelUpload = (id: string) => {
+    const resource = uploadResources.get(id);
     if (!resource) return;
-    clearTimeout(resource.timer);
-    resource.pollController = undefined;
-    uploadResources.delete(localId);
+    resource.cancelled = true;
+    resource.controller?.abort();
+    const queued = uploadQueue.indexOf(id);
+    if (queued >= 0) {
+      uploadQueue.splice(queued, 1);
+      uploadResources.delete(id);
+      resource.resolve();
+    }
+  };
+  const cancelWorkspaceUploads = (workspaceId: string) => {
+    for (const [id, resource] of uploadResources)
+      if (resource.workspaceId === workspaceId) cancelUpload(id);
+  };
+  const cancelKnowledgeBaseUploads = (workspaceId: string, knowledgeBaseId: string) => {
+    for (const [id, resource] of uploadResources) {
+      const file = currentFile(workspaceId, id);
+      if (resource.workspaceId === workspaceId && file?.knowledgeBaseId === knowledgeBaseId)
+        cancelUpload(id);
+    }
   };
   const cancelWorkspaceStreams = (workspaceId: string) => {
     for (const [sessionId, resource] of streamResources)
       if (resource.workspaceId === workspaceId) {
         resource.controller.abort();
         streamResources.delete(sessionId);
-      }
-  };
-  const cancelWorkspaceUploads = (workspaceId: string) => {
-    for (const [localId, resource] of uploadResources)
-      if (resource.workspaceId === workspaceId) {
-        cancelUpload(localId);
-        const wi = index(workspaceId);
-        const upload = state.workspaces[wi]?.uploads.find((item) => item.localId === localId);
-        if (!upload) continue;
-        setState("workspaces", wi, "uploads", (items) =>
-          items.map((item) =>
-            item.localId !== localId
-              ? item
-              : item.knowledgeId
-                ? {
-                    ...item,
-                    pollState: isTerminal(item.parseStatus) ? "idle" : "paused",
-                    statusCheckError: isTerminal(item.parseStatus) ? "" : "状态检查已暂停",
-                  }
-                : { ...item, uploadState: "failed", errorMessage: "上传已取消" },
-          ),
-        );
-      }
-  };
-  const cancelKnowledgeBaseUploads = (workspaceId: string, knowledgeBaseId: string) => {
-    for (const [localId, resource] of uploadResources)
-      if (resource.workspaceId === workspaceId) {
-        const upload = state.workspaces[index(workspaceId)]?.uploads.find(
-          (item) => item.localId === localId,
-        );
-        if (upload?.knowledgeBaseId === knowledgeBaseId) cancelUpload(localId);
       }
   };
   const activeWorkspace = createMemo(() =>
@@ -112,88 +230,12 @@ export function createWorkspaceController(
   );
   const canWrite = () => ["owner", "admin", "contributor"].includes(activeWorkspace()?.role ?? "");
   const canUseSessions = () => Boolean(activeWorkspace());
-  const patchUpload = (workspaceId: string, localId: string, patch: Partial<UploadItem>) => {
-    const wi = index(workspaceId);
-    if (wi >= 0)
-      setState("workspaces", wi, "uploads", (items) =>
-        items.map((item) => (item.localId === localId ? { ...item, ...patch } : item)),
-      );
-  };
-  const currentUpload = (workspaceId: string, localId: string) =>
-    state.workspaces[index(workspaceId)]?.uploads.find((item) => item.localId === localId);
-  const applyKnowledgeStatus = (
-    workspaceId: string,
-    localId: string,
-    status: KnowledgeFileStatus,
-  ) => {
-    const current = currentUpload(workspaceId, localId);
-    patchUpload(workspaceId, localId, {
-      parseStatus: status.parseStatus,
-      enableStatus: status.enableStatus,
-      errorMessage: status.errorMessage,
-      statusCheckError: "",
-      updatedAt: status.updatedAt,
-      processedAt: status.processedAt,
-      currentStage: status.currentStage ?? current?.currentStage ?? null,
-      currentAttempt: status.currentAttempt ?? current?.currentAttempt ?? null,
-      trace: status.trace ?? current?.trace,
+  if (typeof document !== "undefined")
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) clearStatusScheduler();
+      else if (state.activeWorkspaceId)
+        void startStatusScheduler(state.activeWorkspaceId, workspaceLoadGeneration);
     });
-  };
-  const schedulePoll = (workspaceId: string, localId: string) => {
-    const resource = uploadResources.get(localId);
-    const upload = currentUpload(workspaceId, localId);
-    if (!resource || !upload?.knowledgeId || isTerminal(upload.parseStatus)) return;
-    if (upload.pollStartedAt === null || Date.now() - upload.pollStartedAt >= 600_000) {
-      patchUpload(workspaceId, localId, { pollState: "paused" });
-      clearTimeout(resource.timer);
-      return;
-    }
-    resource.timer = setTimeout(async () => {
-      const current = currentUpload(workspaceId, localId);
-      if (!current?.knowledgeId || disposed || !isCurrentLoad(workspaceId, resource.generation))
-        return;
-      resource.pollController = new AbortController();
-      try {
-        const status = await client.getKnowledgeFileStatus(
-          workspaceId,
-          current.knowledgeBaseId,
-          current.knowledgeId,
-          resource.pollController.signal,
-        );
-        if (
-          !isCurrentLoad(workspaceId, resource.generation) ||
-          !currentUpload(workspaceId, localId)
-        )
-          return;
-        applyKnowledgeStatus(workspaceId, localId, status);
-        if (status.parseStatus === "completed") {
-          patchUpload(workspaceId, localId, { pollState: "idle" });
-          stopUploadPolling(localId);
-          await refreshFilesFor(workspaceId, resource.generation);
-        } else if (isTerminal(status.parseStatus)) {
-          patchUpload(workspaceId, localId, { pollState: "idle" });
-          clearTimeout(resource.timer);
-        } else schedulePoll(workspaceId, localId);
-      } catch (error) {
-        if (
-          !isCurrentLoad(workspaceId, resource.generation) ||
-          !currentUpload(workspaceId, localId)
-        )
-          return;
-        patchUpload(workspaceId, localId, {
-          pollState: "paused",
-          statusCheckError:
-            error instanceof WorkspaceRequestError && error.status === 404
-              ? "资源不可用"
-              : error instanceof Error
-                ? error.message
-                : "状态检查失败",
-        });
-      } finally {
-        resource.pollController = undefined;
-      }
-    }, 2_000);
-  };
   const filesFor = (workspaceId: string) =>
     state.workspaces.find((workspace) => workspace.id === workspaceId)?.files ?? [];
   const mapMessage = (workspaceId: string, message: Parameters<typeof mapSessionMessage>[1]) =>
@@ -348,91 +390,53 @@ export function createWorkspaceController(
       const catalog = await client.listDocuments(workspaceId);
       if (!isCurrentLoad(workspaceId, generation)) return false;
       const kbIds = new Set(catalog.knowledgeBases.map((kb) => kb.id));
-      const previousSelections = new Map(
-        state.workspaces[wi]?.files.map((file) => [file.id, file.retrievalSelected]) ?? [],
+      const previous = new Map(
+        state.workspaces[wi]?.files.map((file) => [file.backendDocumentId, file]),
       );
-      const files = catalog.files
+      const storedSelections = readSelections(workspaceId);
+      const catalogIds = new Set(catalog.files.map((file) => file.id));
+      const persisted = catalog.files
         .filter((file) => kbIds.has(file.knowledgeBaseId))
-        .map((file) => ({
-          id: file.id,
-          backendDocumentId: file.id,
-          retrievalSelected: previousSelections.get(file.id) ?? true,
-          name: file.name,
-          kind: file.fileType || "File",
-          sizeBytes: file.sizeBytes,
-          category: "",
-          path: file.filePath,
-          tags: [],
-          status:
-            file.parseStatus === "completed" && file.enableStatus === "enabled"
-              ? ("ready" as const)
-              : file.parseStatus === "failed" || file.parseStatus === "cancelled"
-                ? ("failed" as const)
-                : ("processing" as const),
-          statusDetail: `${
-            {
-              pending: "待解析",
-              processing: "解析中",
-              finalizing: "解析收尾中",
-              completed: "解析完成",
-              failed: "解析失败",
-              cancelled: "解析已取消",
-            }[file.parseStatus]
-          } · ${file.enableStatus === "enabled" ? "已启用" : "未启用"}`,
-          knowledgeBaseId: file.knowledgeBaseId,
-          parseStatus: file.parseStatus,
-          enableStatus: file.enableStatus,
-          errorMessage: file.errorMessage,
-          createdAt: file.createdAt,
-          updatedAt: file.updatedAt,
-          processedAt: file.processedAt,
-          currentStage: file.currentStage ?? null,
-          currentAttempt: file.currentAttempt ?? null,
-          ...(file.trace === undefined ? {} : { trace: file.trace }),
-        }));
+        .map<FileAsset>((file) => {
+          const existing = previous.get(file.id);
+          const ready = file.parseStatus === "completed" && file.enableStatus === "enabled";
+          return {
+            id: existing?.id ?? file.id,
+            backendDocumentId: file.id,
+            retrievalSelected: ready
+              ? (existing?.retrievalSelected ?? storedSelections[file.id] ?? true)
+              : !isTerminal(file.parseStatus),
+            name: file.name,
+            kind: file.fileType || "File",
+            sizeBytes: file.sizeBytes,
+            category: "",
+            path: file.filePath,
+            tags: [],
+            status: ready ? "ready" : isTerminal(file.parseStatus) ? "failed" : "processing",
+            statusDetail: "",
+            knowledgeBaseId: file.knowledgeBaseId,
+            parseStatus: file.parseStatus,
+            enableStatus: file.enableStatus,
+            errorMessage: file.errorMessage,
+            syncError: existing?.syncError ?? "",
+            createdAt: file.createdAt,
+            updatedAt: file.updatedAt,
+            processedAt: file.processedAt,
+            currentStage: file.currentStage ?? existing?.currentStage ?? null,
+            currentAttempt: file.currentAttempt ?? existing?.currentAttempt ?? null,
+            uploadState: "uploaded",
+            deleting: existing?.deleting ?? false,
+            ...(file.trace === undefined ? {} : { trace: file.trace }),
+          };
+        });
+      const local = (state.workspaces[wi]?.files ?? []).filter(
+        (file) => !file.backendDocumentId || !catalogIds.has(file.backendDocumentId),
+      );
       setState("workspaces", wi, "knowledgeBases", catalog.knowledgeBases);
-      setState("workspaces", wi, "files", files);
-      const knowledgeIds = new Set(files.map((file) => file.id));
-      setState("workspaces", wi, "uploads", (items) =>
-        items.filter((item) => !item.knowledgeId || !knowledgeIds.has(item.knowledgeId)),
-      );
+      setState("workspaces", wi, "files", [...local, ...persisted]);
       setState("workspaces", wi, "fileStatus", "idle");
-      const details = await Promise.all(
-        files
-          .filter((file) => !isTerminal(file.parseStatus))
-          .map(async (file) => {
-            try {
-              return await client.getKnowledgeFileStatus(
-                workspaceId,
-                file.knowledgeBaseId,
-                file.id,
-              );
-            } catch {
-              return undefined;
-            }
-          }),
-      );
-      if (!isCurrentLoad(workspaceId, generation)) return false;
-      const detailedById = new Map<string, KnowledgeFileStatus>();
-      for (const detail of details) if (detail) detailedById.set(detail.id, detail);
-      setState("workspaces", wi, "files", (items) =>
-        items.map((file) => {
-          const detail = detailedById.get(file.id);
-          return detail
-            ? {
-                ...file,
-                parseStatus: detail.parseStatus,
-                enableStatus: detail.enableStatus,
-                errorMessage: detail.errorMessage,
-                updatedAt: detail.updatedAt,
-                processedAt: detail.processedAt,
-                currentStage: detail.currentStage ?? file.currentStage,
-                currentAttempt: detail.currentAttempt ?? file.currentAttempt,
-                trace: detail.trace ?? file.trace,
-              }
-            : file;
-        }),
-      );
+      persistSelections(workspaceId);
+      await startStatusScheduler(workspaceId, generation);
       return true;
     } catch (error) {
       if (!isCurrentLoad(workspaceId, generation)) return false;
@@ -871,27 +875,29 @@ export function createWorkspaceController(
     },
     toggleFileRetrieval(fileId) {
       const workspace = activeWorkspace();
-      const wi = workspace ? index(workspace.id) : -1;
-      if (!workspace || wi < 0 || !workspace.files.some((file) => file.id === fileId)) return false;
-      setState("workspaces", wi, "files", (files) =>
-        files.map((file) =>
-          file.id === fileId ? { ...file, retrievalSelected: !file.retrievalSelected } : file,
-        ),
-      );
+      const file = workspace?.files.find((item) => item.id === fileId);
+      if (!workspace || !file || !isReady(file) || file.deleting) return false;
+      patchFile(workspace.id, fileId, { retrievalSelected: !file.retrievalSelected });
+      persistSelections(workspace.id);
       return true;
     },
     setFileRetrievalSelection(fileIds, selected) {
       const workspace = activeWorkspace();
-      const wi = workspace ? index(workspace.id) : -1;
-      if (!workspace || wi < 0 || fileIds.length === 0) return false;
+      if (!workspace || fileIds.length === 0) return false;
       const ids = new Set(fileIds);
-      if (!workspace.files.some((file) => ids.has(file.id))) return false;
-      setState("workspaces", wi, "files", (files) =>
-        files.map((file) => (ids.has(file.id) ? { ...file, retrievalSelected: selected } : file)),
+      const eligible = workspace.files.filter((file) => ids.has(file.id) && isReady(file));
+      if (eligible.length === 0) return false;
+      setState("workspaces", index(workspace.id), "files", (files) =>
+        files.map((file) =>
+          ids.has(file.id) && isReady(file) ? { ...file, retrievalSelected: selected } : file,
+        ),
       );
+      persistSelections(workspace.id);
       return true;
     },
     async selectFile(fileId) {
+      const file = activeWorkspace()?.files.find((item) => item.id === fileId);
+      if (!file?.backendDocumentId || file.deleting) return false;
       setState("previewFileId", fileId);
       setState("activeReference", null);
       return controller.loadDocument(fileId);
@@ -903,7 +909,7 @@ export function createWorkspaceController(
     loadDocument(fileId) {
       const workspace = activeWorkspace();
       const file = workspace?.files.find((item) => item.id === fileId);
-      if (!workspace || !file?.backendDocumentId) return Promise.resolve(false);
+      if (!workspace || !file?.backendDocumentId || file.deleting) return Promise.resolve(false);
       if (file.document) return Promise.resolve(true);
       const requestKey = `${workspace.id}:${fileId}`;
       const existing = requests.get(requestKey);
@@ -1249,172 +1255,231 @@ export function createWorkspaceController(
         return;
       const workspaceId = workspace.id;
       const generation = workspaceLoadGeneration;
-      const batchCreatedAt = new Date().toISOString();
-      const uploads = files.map<UploadItem>((file) => ({
-        localId: crypto.randomUUID(),
-        workspaceId,
-        knowledgeBaseId,
-        name: file.name,
-        sizeBytes: file.size,
-        mimeType: file.type,
-        uploadState: "uploading",
-        knowledgeId: null,
-        parseStatus: null,
-        enableStatus: null,
-        errorMessage: "",
-        statusCheckError: "",
-        createdAt: batchCreatedAt,
-        updatedAt: "",
-        processedAt: null,
-        currentStage: null,
-        currentAttempt: null,
-        pollStartedAt: null,
-        pollState: "idle",
-      }));
-      const wi = index(workspaceId);
-      setState("workspaces", wi, "uploads", (items) => [...uploads, ...items]);
-      await Promise.all(
-        uploads.map(async (upload, position) => {
-          const file = files[position];
-          if (!file) return;
-          const controller = new AbortController();
-          uploadResources.set(upload.localId, {
-            workspaceId,
-            generation,
-            uploadController: controller,
-          });
-          try {
-            const status = await client.uploadKnowledgeFile(
-              workspaceId,
-              knowledgeBaseId,
-              file,
-              controller.signal,
-            );
-            const current = currentUpload(workspaceId, upload.localId);
-            if (
-              disposed ||
-              !isCurrentLoad(workspaceId, generation) ||
-              !current ||
-              current.knowledgeBaseId !== knowledgeBaseId
-            )
-              return;
-            patchUpload(workspaceId, upload.localId, {
-              uploadState: "uploaded",
-              knowledgeId: status.id,
-              statusCheckError: "",
-              pollState: isTerminal(status.parseStatus) ? "idle" : "polling",
-              pollStartedAt: isTerminal(status.parseStatus) ? null : Date.now(),
-            });
-            applyKnowledgeStatus(workspaceId, upload.localId, status);
-            if (status.parseStatus === "completed") {
-              stopUploadPolling(upload.localId);
-              await refreshFilesFor(workspaceId, generation);
-            } else if (!isTerminal(status.parseStatus)) schedulePoll(workspaceId, upload.localId);
-          } catch (error) {
-            if (
-              !isCurrentLoad(workspaceId, generation) ||
-              !currentUpload(workspaceId, upload.localId)
-            )
-              return;
-            patchUpload(workspaceId, upload.localId, {
-              uploadState: "failed",
-              errorMessage: error instanceof Error ? error.message : "上传失败",
-            });
-          } finally {
-            const resource = uploadResources.get(upload.localId);
-            if (resource) resource.uploadController = undefined;
-          }
-        }),
+      const existingIdentities = new Set(
+        [...uploadResources.values()].map(
+          ({ file }) => `${file.name}\u0000${file.size}\u0000${file.lastModified}`,
+        ),
       );
-    },
-    async retryUploadStatus(localId) {
-      const workspace = activeWorkspace();
-      const upload = workspace?.uploads.find((item) => item.localId === localId);
-      if (!workspace || !upload?.knowledgeId || uploadResources.get(localId)?.pollController)
-        return false;
-      const resource = uploadResources.get(localId) ?? {
-        workspaceId: workspace.id,
-        generation: workspaceLoadGeneration,
-      };
-      clearTimeout(resource.timer);
-      resource.pollController = new AbortController();
-      uploadResources.set(localId, resource);
-      try {
-        const status = await client.getKnowledgeFileStatus(
-          workspace.id,
-          upload.knowledgeBaseId,
-          upload.knowledgeId,
-          resource.pollController.signal,
-        );
-        if (
-          !isCurrentLoad(workspace.id, resource.generation) ||
-          !currentUpload(workspace.id, localId)
-        )
-          return false;
-        applyKnowledgeStatus(workspace.id, localId, status);
-        if (status.parseStatus === "completed") {
-          patchUpload(workspace.id, localId, { pollState: "idle" });
-          stopUploadPolling(localId);
-          await refreshFilesFor(workspace.id, resource.generation);
-        } else if (isTerminal(status.parseStatus))
-          patchUpload(workspace.id, localId, { pollState: "idle" });
-        else {
-          patchUpload(workspace.id, localId, {
-            pollState: "polling",
-            pollStartedAt: Date.now(),
-            statusCheckError: "",
-          });
-          schedulePoll(workspace.id, localId);
+      const accepted: Array<{ id: string; file: File; done: Promise<void> }> = [];
+      const rows: FileAsset[] = [];
+      for (const file of files) {
+        const identity = `${file.name}\u0000${file.size}\u0000${file.lastModified}`;
+        if (existingIdentities.has(identity)) continue;
+        existingIdentities.add(identity);
+        const id = crypto.randomUUID();
+        let resolve!: () => void;
+        const done = new Promise<void>((complete) => {
+          resolve = complete;
+        });
+        uploadResources.set(id, {
+          workspaceId,
+          generation,
+          file,
+          cancelled: false,
+          resolve,
+        });
+        uploadQueue.push(id);
+        rows.push({
+          id,
+          name: file.name,
+          kind: file.type || "文件",
+          sizeBytes: file.size,
+          category: "",
+          path: "",
+          tags: [],
+          status: "processing",
+          statusDetail: "等待上传",
+          parseStatus: null,
+          enableStatus: null,
+          errorMessage: "",
+          syncError: "",
+          createdAt: new Date().toISOString(),
+          updatedAt: "",
+          processedAt: null,
+          currentStage: null,
+          currentAttempt: null,
+          knowledgeBaseId,
+          retrievalSelected: true,
+          uploadState: "queued",
+          deleting: false,
+        });
+        accepted.push({ id, file, done });
+      }
+      if (rows.length === 0) return;
+      setState("workspaces", index(workspaceId), "files", (items) => [...rows, ...items]);
+      const pump = () => {
+        while (activeUploads < 3 && uploadQueue.length > 0) {
+          const id = uploadQueue.shift();
+          const resource = id ? uploadResources.get(id) : undefined;
+          if (!id || !resource || resource.cancelled) continue;
+          activeUploads += 1;
+          resource.controller = new AbortController();
+          patchFile(workspaceId, id, { uploadState: "uploading", statusDetail: "正在上传" });
+          void client
+            .uploadKnowledgeFile(
+              workspaceId,
+              currentFile(workspaceId, id)?.knowledgeBaseId ?? knowledgeBaseId,
+              resource.file,
+              resource.controller.signal,
+            )
+            .then(async (status) => {
+              if (resource.cancelled || !isCurrentLoad(workspaceId, generation)) {
+                await client.deleteKnowledgeFile(workspaceId, knowledgeBaseId, status.id);
+                return;
+              }
+              patchFile(workspaceId, id, {
+                backendDocumentId: status.id,
+                uploadState: "uploaded",
+                statusDetail: "处理中",
+              });
+              applyFileStatus(workspaceId, id, status);
+              if (isTerminal(status.parseStatus)) await refreshFilesFor(workspaceId, generation);
+              else void startStatusScheduler(workspaceId, generation);
+            })
+            .catch((error) => {
+              if (resource.cancelled || !isCurrentLoad(workspaceId, generation)) return;
+              patchFile(workspaceId, id, {
+                uploadState: "failed",
+                status: "failed",
+                retrievalSelected: false,
+                errorMessage: error instanceof Error ? error.message : "上传失败",
+              });
+            })
+            .finally(() => {
+              activeUploads -= 1;
+              resource.controller = undefined;
+              if (!resource.cancelled && currentFile(workspaceId, id)?.uploadState !== "failed")
+                uploadResources.delete(id);
+              resource.resolve();
+              pump();
+            });
         }
+      };
+      pump();
+      await Promise.all(accepted.map(({ done }) => done));
+    },
+    async retryFile(id) {
+      const workspace = activeWorkspace();
+      const file = workspace?.files.find((item) => item.id === id);
+      if (!workspace || !file || file.deleting || !canWrite()) return false;
+      if (file.backendDocumentId && file.parseStatus === "failed") {
+        try {
+          patchFile(workspace.id, id, {
+            parseStatus: "pending",
+            status: "processing",
+            retrievalSelected: true,
+            errorMessage: "",
+            syncError: "",
+          });
+          const status = await client.reparseKnowledgeFile(
+            workspace.id,
+            file.knowledgeBaseId,
+            file.backendDocumentId,
+          );
+          applyFileStatus(workspace.id, id, status);
+          void startStatusScheduler(workspace.id, workspaceLoadGeneration);
+          return true;
+        } catch (error) {
+          patchFile(workspace.id, id, {
+            parseStatus: "failed",
+            status: "failed",
+            retrievalSelected: false,
+            errorMessage: error instanceof Error ? error.message : "重试失败",
+          });
+          return false;
+        }
+      }
+      const resource = uploadResources.get(id);
+      if (!resource || file.uploadState !== "failed") return false;
+      const retryController = new AbortController();
+      resource.cancelled = false;
+      resource.controller = retryController;
+      patchFile(workspace.id, id, {
+        uploadState: "uploading",
+        status: "processing",
+        retrievalSelected: true,
+        errorMessage: "",
+      });
+      try {
+        const status = await client.uploadKnowledgeFile(
+          workspace.id,
+          file.knowledgeBaseId,
+          resource.file,
+          retryController.signal,
+        );
+        if (resource.cancelled || !isCurrentLoad(workspace.id, resource.generation)) {
+          await client.deleteKnowledgeFile(workspace.id, file.knowledgeBaseId, status.id);
+          return false;
+        }
+        patchFile(workspace.id, id, {
+          backendDocumentId: status.id,
+          uploadState: "uploaded",
+        });
+        applyFileStatus(workspace.id, id, status);
+        uploadResources.delete(id);
+        if (isTerminal(status.parseStatus))
+          await refreshFilesFor(workspace.id, resource.generation);
+        else void startStatusScheduler(workspace.id, resource.generation);
         return true;
       } catch (error) {
-        patchUpload(workspace.id, localId, {
-          pollState: "paused",
-          statusCheckError:
-            error instanceof WorkspaceRequestError && error.status === 404
-              ? "资源不可用"
-              : error instanceof Error
-                ? error.message
-                : "状态检查失败",
-        });
+        if (!resource.cancelled)
+          patchFile(workspace.id, id, {
+            uploadState: "failed",
+            status: "failed",
+            retrievalSelected: false,
+            errorMessage: error instanceof Error ? error.message : "上传失败",
+          });
         return false;
       } finally {
-        resource.pollController = undefined;
+        resource.controller = undefined;
       }
     },
-    removeUpload(localId) {
+    removeUpload(id) {
       const workspace = activeWorkspace();
-      if (!workspace?.uploads.some((item) => item.localId === localId)) return false;
-      cancelUpload(localId);
-      setState("workspaces", index(workspace.id), "uploads", (items) =>
-        items.filter((item) => item.localId !== localId),
+      const file = workspace?.files.find((item) => item.id === id);
+      if (!workspace || !file || file.backendDocumentId) return false;
+      cancelUpload(id);
+      setState("workspaces", index(workspace.id), "files", (items) =>
+        items.filter((item) => item.id !== id),
       );
       return true;
     },
     async deleteKnowledgeFile(id) {
       const workspace = activeWorkspace();
       const file = workspace?.files.find((item) => item.id === id);
-      if (!workspace || !file || !canWrite()) return false;
-      const workspaceId = workspace.id;
-      const generation = workspaceLoadGeneration;
-      try {
-        await client.deleteKnowledgeFile(workspaceId, file.knowledgeBaseId, id);
-        setState("workspaces", index(workspaceId), "files", (items) =>
+      if (!workspace || !file || file.deleting || !canWrite()) return false;
+      if (!file.backendDocumentId) {
+        cancelUpload(id);
+        setState("workspaces", index(workspace.id), "files", (items) =>
           items.filter((item) => item.id !== id),
         );
+        return true;
+      }
+      patchFile(workspace.id, id, { deleting: true });
+      try {
+        await client.deleteKnowledgeFile(
+          workspace.id,
+          file.knowledgeBaseId,
+          file.backendDocumentId,
+        );
+        setState("workspaces", index(workspace.id), "files", (items) =>
+          items.filter((item) => item.id !== id),
+        );
+        persistSelections(workspace.id);
         if (state.previewFileId === id) {
           setState("previewFileId", null);
           setState("activeReference", null);
         }
+        void refreshFilesFor(workspace.id, workspaceLoadGeneration);
         return true;
       } catch (error) {
-        if (isCurrentLoad(workspaceId, generation))
-          setState(
-            "workspaces",
-            index(workspaceId),
-            "fileError",
-            error instanceof Error ? error.message : "删除文件失败。",
-          );
+        patchFile(workspace.id, id, { deleting: false });
+        setState(
+          "workspaces",
+          index(workspace.id),
+          "fileError",
+          error instanceof Error ? error.message : "删除文件失败。",
+        );
         return false;
       }
     },
@@ -1475,9 +1540,6 @@ export function createWorkspaceController(
         setState("workspaces", context.wi, "files", (items) =>
           items.filter((item) => item.knowledgeBaseId !== id),
         );
-        setState("workspaces", context.wi, "uploads", (items) =>
-          items.filter((item) => item.knowledgeBaseId !== id),
-        );
         if (
           state.previewFileId &&
           !state.workspaces[context.wi]?.files.some((file) => file.id === state.previewFileId)
@@ -1527,6 +1589,7 @@ export function createWorkspaceController(
       for (const resource of streamResources.values()) resource.controller.abort();
       streamResources.clear();
       for (const localId of uploadResources.keys()) cancelUpload(localId);
+      clearStatusScheduler();
       requests.clear();
       historicalRequests.clear();
       fileRefreshes.clear();
