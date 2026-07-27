@@ -309,10 +309,16 @@ export function toggleKnowledgeBasePin(
   );
 }
 
-export function fetchDocument(workspaceId: string, documentId: string): Promise<DocumentResponse> {
+export function fetchDocument(
+  workspaceId: string,
+  documentId: string,
+  attempt?: number,
+): Promise<DocumentResponse> {
+  const query = new URLSearchParams({ workspace_id: workspaceId });
+  if (attempt !== undefined) query.set("attempt", String(attempt));
   return apiData(
     api
-      .get(`api/documents/${encodeURIComponent(documentId)}?${workspaceQuery(workspaceId)}`)
+      .get(`api/documents/${encodeURIComponent(documentId)}?${query}`)
       .json<ApiEnvelope<DocumentResponse>>(),
   );
 }

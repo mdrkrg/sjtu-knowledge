@@ -31,8 +31,25 @@ export function EvidencePanel(props: EvidencePanelProps) {
     const citation = activeCitation();
     return citation
       ? locateCitationSpans(citation, workspaceFiles())
-      : { valid: [], invalid: [], unavailable: [] };
+      : { valid: [], invalid: [], unavailable: [], resolved: [], schemaMismatch: [] };
   });
+  const activeResolved = createMemo(() => {
+    const spanIndex = props.controller.state.activeReference?.spanIndex ?? 0;
+    const span = activeCitation()?.spans[spanIndex];
+    return (
+      locations().resolved.find((location) => location.span === span) ?? locations().resolved[0]
+    );
+  });
+  const documentView = () => props.controller.state.activeReference?.documentView ?? "current";
+  const showingHistorical = createMemo(
+    () => documentView() === "historical" && activeResolved()?.target === "historical",
+  );
+  const displayDocument = createMemo(() =>
+    showingHistorical() ? activeResolved()?.document : selectedFile()?.document,
+  );
+  const currentRevisionVerified = createMemo(
+    () => activeResolved()?.target === "current" && activeResolved()?.revisionDrift === true,
+  );
   const navigableSpanIndexes = createMemo(() => {
     const citation = activeCitation();
     if (!citation) return [];
@@ -94,6 +111,8 @@ export function EvidencePanel(props: EvidencePanelProps) {
     if (evidenceStatus() === "source-mismatch") return "原文或渲染版本已变化，无法精确定位";
     if (citation.spans.length === 0 && !citation.legacyLocation)
       return "仅有检索时的引用内容，无法定位到原文";
+    if (activeResolved()?.target === "historical" && !showingHistorical())
+      return "当前版本无法精确定位此引用";
     if (locations().invalid.length > 0) return "原文或渲染版本已变化，无法精确定位";
     if (legacyLocationStatus() === "invalid") return "历史引用版本无法验证";
     if (
@@ -129,6 +148,27 @@ export function EvidencePanel(props: EvidencePanelProps) {
         <p class="workspace-evidence-loading" role="status">
           正在加载引用原文…
         </p>
+      </Show>
+      <Show when={currentRevisionVerified()}>
+        <p class="workspace-evidence-version-status" role="status">
+          当前版本已精确验证
+        </p>
+      </Show>
+      <Show when={activeResolved()?.target === "historical"}>
+        <div class="workspace-evidence-version-status" role="status">
+          <span>{showingHistorical() ? "可验证的上一版本" : "正在查看最新版本"}</span>
+          <button
+            type="button"
+            class="workspace-trigger"
+            onClick={() =>
+              props.controller.setReferenceDocumentView(
+                showingHistorical() ? "current" : "historical",
+              )
+            }
+          >
+            {showingHistorical() ? "查看最新版本" : "返回可验证的上一版本"}
+          </button>
+        </div>
       </Show>
       <Show when={fallbackReason()}>
         {(reason) => (
@@ -208,7 +248,7 @@ export function EvidencePanel(props: EvidencePanelProps) {
               <section class="overflow-hidden rounded-lg border border-slate-200">
                 <header class="workspace-document-header">
                   <span>{file().name}</span>
-                  <small>{file().document?.sections.length ?? 0} 个章节</small>
+                  <small>{displayDocument()?.sections.length ?? 0} 个章节</small>
                 </header>
                 <div class="border-t border-slate-200 p-3">
                   <Show when={status() === "loading"}>
@@ -230,12 +270,12 @@ export function EvidencePanel(props: EvidencePanelProps) {
                     when={
                       status() !== "loading" &&
                       status() !== "failed" &&
-                      file().document?.sections.length === 0
+                      displayDocument()?.sections.length === 0
                     }
                   >
                     <p class="workspace-empty">原文中没有可显示的章节。</p>
                   </Show>
-                  <For each={file().document?.sections ?? []}>
+                  <For each={displayDocument()?.sections ?? []}>
                     {(section) => {
                       const citation = () =>
                         props.controller
@@ -253,14 +293,16 @@ export function EvidencePanel(props: EvidencePanelProps) {
                       const sectionRanges = () => {
                         const citation = activeCitation();
                         if (!citation) return [];
+                        const target = showingHistorical() ? "historical" : "current";
                         const valid = locations()
-                          .valid.filter(
-                            (span) =>
-                              (file().backendDocumentId === span.documentId ||
-                                file().id === span.documentId) &&
-                              span.sectionId === section.id,
+                          .resolved.filter(
+                            (location) =>
+                              location.target === target &&
+                              (file().backendDocumentId === location.span.documentId ||
+                                file().id === location.span.documentId) &&
+                              location.span.sectionId === section.id,
                           )
-                          .map((span) => span.rendered);
+                          .map((location) => location.span.rendered);
                         if (
                           citation.legacyLocation &&
                           legacyLocationStatus() === "valid" &&

@@ -382,6 +382,7 @@ describe("server domain", () => {
     await expect(getDocument("knowledge-1", service as never)).resolves.toEqual({
       id: "knowledge-1",
       name: "Document",
+      parseAttempt: undefined,
       revision: expect.objectContaining({ mappingSchemaVersion: 2 }),
       sections: [
         {

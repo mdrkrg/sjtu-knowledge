@@ -32,6 +32,7 @@ const file = (id: string, markdown: string, currentRevision = revision): FileAss
   retrievalSelected: true,
   documentLoadStatus: "loaded",
   document: {
+    parseAttempt: 2,
     revision: currentRevision,
     sections: [{ id: "section", heading: "Section", level: 1, markdown }],
   },
@@ -206,10 +207,11 @@ describe("versioned citation points", () => {
     expect(derived.map((point) => point.referenceIds)).toEqual([["reference"], ["reference"]]);
   });
 
-  it("keeps valid and stale spans in independent points", () => {
+  it("keeps exact spans valid across SHA drift", () => {
+    const drifted = file("b", "Stale text", { ...revision, markdownSha256: "markdown-v2" });
     const value = deriveCitationPoints(message([span("a", 0, "Valid"), span("b", 0, "Stale")]), [
       file("a", "Valid text"),
-      file("b", "Stale text", { ...revision, markdownSha256: "markdown-v2" }),
+      drifted,
     ]);
     const derived = points(value);
 
@@ -218,12 +220,66 @@ describe("versioned citation points", () => {
       valid: [{ documentId: "a" }],
       invalid: [],
     });
+    expect(locateCitationSpans(derived[1]!, [drifted])).toMatchObject({
+      valid: [{ documentId: "b" }],
+      invalid: [],
+      resolved: [{ target: "current", revisionDrift: true }],
+    });
+  });
+
+  it("rejects mapping schema drift before historical fallback", () => {
+    const incompatible = file("b", "Stale text", { ...revision, mappingSchemaVersion: 3 });
     expect(
-      locateCitationSpans(derived[1]!, [
-        file("b", "Stale text", { ...revision, markdownSha256: "markdown-v2" }),
+      locateCitationSpans(
+        points(deriveCitationPoints(message([span("b", 0, "Stale")]), [incompatible]))[0]!,
+        [incompatible],
+      ),
+    ).toMatchObject({
+      valid: [],
+      invalid: [{ documentId: "b" }],
+      schemaMismatch: [{ documentId: "b" }],
+    });
+  });
+
+  it("locates a failed current slice in the cached previous attempt", () => {
+    const asset = file("document", "Changed text");
+    asset.historicalDocuments = {
+      1: {
+        parseAttempt: 1,
+        revision,
+        sections: [{ id: "section", heading: "Section", level: 1, markdown: "Original text" }],
+      },
+    };
+    const point = points(
+      deriveCitationPoints(message([span("document", 0, "Original")]), [asset]),
+    )[0];
+
+    expect(locateCitationSpans(point!, [asset])).toMatchObject({
+      valid: [{ documentId: "document" }],
+      invalid: [],
+      resolved: [{ target: "historical", attempt: 1, revisionDrift: false }],
+    });
+  });
+
+  it("does not merge spans resolved against current and previous attempts", () => {
+    const asset = file("document", "First changed");
+    asset.historicalDocuments = {
+      1: {
+        parseAttempt: 1,
+        revision,
+        sections: [{ id: "section", heading: "Section", level: 1, markdown: "First Second" }],
+      },
+    };
+    const value = deriveCitationPoints(
+      claimMessage([
+        reference("current", [span("document", 0, "First")]),
+        reference("previous", [span("document", 6, "Second")]),
       ]),
-    ).toMatchObject({ valid: [], invalid: [{ documentId: "b" }] });
-    expect(derived[1]?.snapshot.text).toBe("complete snapshot");
+      [asset],
+    );
+
+    expect(points(value)).toHaveLength(2);
+    expect(points(value).map((point) => point.snapshot.text)).toEqual(["First", "Second"]);
   });
 
   it("retains a snapshot-only citation without a FileAsset", () => {

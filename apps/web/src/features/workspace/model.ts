@@ -69,6 +69,12 @@ export interface Session {
   responseStatus: "idle" | "responding";
   responseError: string | null;
 }
+export interface FileDocument {
+  parseAttempt: number;
+  revision: ArtifactRevision;
+  sections: { id: string; heading: string; level: number; markdown: string }[];
+}
+
 export interface FileAsset {
   id: FileId;
   name: string;
@@ -92,10 +98,8 @@ export interface FileAsset {
   backendDocumentId?: string;
   retrievalSelected: boolean;
   documentLoadStatus?: "loading" | "loaded" | "failed";
-  document?: {
-    revision: ArtifactRevision;
-    sections: { id: string; heading: string; level: number; markdown: string }[];
-  };
+  document?: FileDocument;
+  historicalDocuments?: Record<number, FileDocument>;
 }
 export interface UploadItem {
   localId: string;
@@ -170,5 +174,6 @@ export interface WorkspaceState {
     messageId: MessageId;
     citation: CitationPoint;
     spanIndex: number;
+    documentView: "auto" | "current" | "historical";
   } | null;
 }

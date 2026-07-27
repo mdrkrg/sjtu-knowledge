@@ -113,12 +113,14 @@ const rewriteSection = (
   source: string,
   sourceStart: number,
   images: Map<string, string>,
+  attempt?: number,
 ): { markdown: string; mapping: SectionMapping } => {
   const edits: RewriteEdit[] = [];
   for (const match of source.matchAll(imagePattern)) {
     const path = images.get(match[2]);
     const query = path ? new URLSearchParams({ file_path: path }) : undefined;
     if (query && workspaceId > 0) query.set("workspace_id", String(workspaceId));
+    if (query && attempt !== undefined) query.set("attempt", String(attempt));
     edits.push({
       sourceStart: sourceStart + (match.index ?? 0),
       sourceEnd: sourceStart + (match.index ?? 0) + match[0].length,
@@ -171,6 +173,7 @@ function sectionsFromArtifact(
   workspaceId: number,
   markdown: string,
   images: Map<string, string>,
+  attempt?: number,
 ): { sections: DocumentSection[]; mappings: SectionMapping[] } {
   const sections: DocumentSection[] = [];
   const mappings: SectionMapping[] = [];
@@ -182,6 +185,7 @@ function sectionsFromArtifact(
       markdown.slice(start, end),
       start,
       images,
+      attempt,
     );
     rewritten.mapping.sectionId = id;
     sections.push({ id, heading, level, markdown: rewritten.markdown });
@@ -225,24 +229,47 @@ export async function getDocumentArtifact(
   documentId: string,
   service: WeKnoraService,
   signal?: AbortSignal,
+  attempt?: number,
 ): Promise<DocumentArtifact> {
   const knowledge = await requireWorkspaceDocument(documentId, service);
   const getArtifact = (type: "markdown" | "image_manifest") =>
-    signal
-      ? service.client.knowledge.getArtifact(documentId, type, { signal })
-      : service.client.knowledge.getArtifact(documentId, type);
-  const manifest = getArtifact("image_manifest").catch((error: unknown) => {
-    if (signal?.aborted) throw error;
-    return undefined;
-  });
+    attempt !== undefined
+      ? service.client.knowledge.getArtifact(documentId, type, {
+          ...(signal ? { signal } : {}),
+          attempt,
+        })
+      : signal
+        ? service.client.knowledge.getArtifact(documentId, type, { signal })
+        : service.client.knowledge.getArtifact(documentId, type);
+  const manifest = attempt
+    ? getArtifact("image_manifest")
+    : getArtifact("image_manifest").catch((error: unknown) => {
+        if (signal?.aborted) throw error;
+        return undefined;
+      });
   const [artifact, imageManifest] = await Promise.all([getArtifact("markdown"), manifest]);
   if (!artifact?.content || artifact.knowledge_id !== documentId)
     throw new Error(`Document not found: ${documentId}`);
+  if (attempt !== undefined && artifact.parse_attempt !== attempt)
+    throw new Error("Invalid markdown artifact attempt");
+  if (
+    attempt !== undefined &&
+    (imageManifest?.knowledge_id !== documentId ||
+      imageManifest.parse_attempt !== attempt ||
+      typeof imageManifest.content !== "string")
+  )
+    throw new Error("Invalid image manifest artifact attempt");
   const images =
     imageManifest?.knowledge_id === documentId && typeof imageManifest.content === "string"
       ? resolveArtifactImages(artifact.content, imageManifest.content)
       : new Map<string, string>();
-  const sections = sectionsFromArtifact(documentId, service.workspaceId, artifact.content, images);
+  const sections = sectionsFromArtifact(
+    documentId,
+    service.workspaceId,
+    artifact.content,
+    images,
+    attempt,
+  );
   const revision: ArtifactRevision = {
     markdownSha256: artifact.sha256 || createHash("sha256").update(artifact.content).digest("hex"),
     imageManifestSha256:
@@ -258,6 +285,7 @@ export async function getDocumentArtifact(
     document: {
       id: knowledge.id,
       name: knowledge.title || knowledge.file_name || knowledge.id,
+      parseAttempt: artifact.parse_attempt,
       revision,
       sections: sections.sections,
     },
@@ -267,6 +295,7 @@ export async function getDocumentArtifact(
 export async function getDocument(
   documentId: string,
   service: WeKnoraService,
+  attempt?: number,
 ): Promise<DocumentResponse> {
-  return (await getDocumentArtifact(documentId, service)).document;
+  return (await getDocumentArtifact(documentId, service, undefined, attempt)).document;
 }

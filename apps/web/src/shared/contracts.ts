@@ -30,6 +30,7 @@ export interface CitationSpan {
 export interface DocumentResponse {
   id: string;
   name: string;
+  parseAttempt: number;
   revision: ArtifactRevision;
   sections: DocumentSection[];
 }

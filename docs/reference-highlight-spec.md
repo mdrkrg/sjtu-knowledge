@@ -58,8 +58,8 @@
 - **Citation Span**：一个连续 canonical range，同时保存 Source Markdown 坐标、Rendered Section Markdown 坐标及生成时 revision。一个新 Citation Unit 至多产生一个 span。
 - **Composite Artifact Revision**：`markdown.sha256 + image_manifest.sha256-or-missing + mapping_schema_version` 的版本化组合。
 - **Evidence Snapshot**：Citation Unit 在生成时发送给模型的语义文本。引用无论是否可定位都必须保存该单元快照。
-- **Located**：引用存在 locator，且 span 与当前 composite revision 和 rendered exact slice 一致。
-- **Stale**：引用生成时存在 locator，但当前 revision 或 exact slice 已不一致。
+- **Located**：引用存在 locator，且 `mapping_schema_version` 相同，并在 current 或可验证的上一 attempt 的已知 section、已知 rendered offset 上通过 exact slice；SHA drift 不单独否定定位。
+- **Stale**：引用生成时存在 locator，但 mapping schema 不兼容，或 current 与可用 previous attempt 均无法在已知 section/offset 上通过 rendered exact slice。
 - **Snapshot Only**：引用生成时从未建立可信 locator，只能展示该引用单元的 Evidence Snapshot。
 - **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它只描述模型输出引用协议是否完整合法，不描述 retrieval/locator 降级。
 - **Citation Point**：浏览器从一个 Claim 的 references 派生的临时展示与导航对象。一个 point 表示一个连续的可验证 rendered 范围组，可能聚合多个 Citation Units；它不是持久化实体。
@@ -178,20 +178,23 @@
 
 - **FR-54：** 客户端不得因 `document_id` 无法映射到当前 `FileAsset` 而删除 SourceReference。没有本地文件映射时仍必须显示引用按钮和 Evidence Snapshot。
 - **FR-55：** 点击引用后，前端必须先显示 Evidence Snapshot，再异步解析 current document 和 revision；快照不得依赖当前文档加载成功。
-- **FR-56：** 客户端必须分别校验每个候选 span：当前 Composite Artifact Revision 完全相同、section 存在、range 合法且 rendered exact slice 相等时，该 span 才可参与 Located 连续范围分组。合并后的 point 必须只高亮其单一 merged span。
-- **FR-57：** 候选 span 的 revision 或 exact slice 不一致时，该 span 为 Stale。前端不得在新版原文中模糊搜索或将它与 Located span 合并；必须为其保留独立 point，并展示对应引用单元的 Evidence Snapshot 和“原文或渲染版本已变更，无法精确定位引用”。
-- **FR-58：** 一个 Claim 同时含 Located、Stale 或 unavailable ranges 时，每个 range group 必须按自身状态独立展示；Located groups 可合并并高亮，其他 groups 显示各自回退快照。UI 必须明确显示“部分原文定位已失效”，不得让一个失效 range 阻止其他有效 ranges 合并。
+- **FR-56：** 客户端必须分别校验每个候选 span：`mappingSchemaVersion` 相同、section 存在、range 合法且 known-offset rendered exact slice 相等时，该 span 才可参与 Located 连续范围分组。Markdown 或 image-manifest SHA 不一致不得在 exact slice 前短路；current slice 命中时必须返回 `revisionDrift` 并显示非警告状态“当前版本已精确验证”。
+- **FR-56a：** current document 已加载、mapping schema 相同但 exact slice 失败，且其 markdown artifact `parseAttempt > 1` 时，客户端必须 lazy 请求且只请求 `parseAttempt - 1`。mapping schema 不一致、current unavailable 或 `parseAttempt <= 1` 时不得触发历史请求。
+- **FR-56b：** previous attempt 仅在同一已知 section、已知 UTF-16 rendered offset 上 exact slice 成功时 Located，并标注“可验证的上一版本”；不得声称它是引用生成时版本，不得搜索更早 attempts、其他 section 或全文。
+- **FR-56c：** 历史 markdown 和 image manifest 必须来自同一 requested attempt；历史图片代理也必须携带该 attempt。历史 manifest 缺失、失败或 attempt 不一致时整个历史文档不可用并回退 Evidence Snapshot；current manifest 继续使用现有 best-effort 语义。
+- **FR-57：** mapping schema 不一致，或 current 与可用 previous attempt 的 exact slice 均失败时，该 span 为 Stale。前端不得模糊搜索、heading 匹配、跨 section 搜索或版本遍历；必须保留独立 point、Evidence Snapshot 和明确 stale 提示。
+- **FR-58：** 一个 Claim 同时含 current Located、historical Located、Stale 或 unavailable ranges 时，每组按自身状态独立展示。历史 Located 必须展示版本状态和“查看最新版本”入口；latest 视图不得伪造高亮，必须保留 stale 说明与 snapshot，并可返回可验证的上一版本。
 - **FR-59：** `spans.length === 0` 时，状态为 Snapshot Only；前端只显示被引用单元的快照及“仅有检索快照，无法定位原文”，不得展示整个 segment，也不得错误显示“原文已变更”。
-- **FR-60：** 文档暂时加载失败是独立的 availability 状态；应显示快照和重试入口，不得在尚未取得 current revision 时断言 Stale。客户端可先合并无需 section 内容即可证明的重叠或严格相邻 ranges；需要检查间隙内容的 ranges 必须等 current section 加载并验证后再合并。
-- **FR-61：** 客户端必须先在每个 Claim 内展开 `reference_ids` 对应的每个 `CitationSpan`，再依 `documentId`、`sectionId`、完整 Composite Artifact Revision 和 `rendered.start` 升序分组。Snapshot Only、legacy reference 和任何无法与另一个 range 证明兼容的 range 必须各自保留为独立 Citation Point。
-- **FR-62：** 两个已排序 spans 仅在 document、section 和 revision 全部相同，且 ranges 重叠、严格相邻，或其间 current section slice 仅含 Unicode whitespace/换行及允许的纯标点时，才属于同一连续范围组。允许标点包括 `，。；：、！？（）` 及等价 Unicode 标点；间隙只要含普通文字、数字、运算符或 Markdown 结构符号（至少 `+ - * / = > | #`）就必须分组。
-- **FR-63：** 同一连续范围组内的 compatible ranges 必须并为覆盖最小开始偏移和最大结束偏移的单一 `CitationSpan`；合并后的 `rendered.text` 必须是 current section 的 exact slice，并可以包含被允许的空白、换行或纯标点间隙，不得插入、删除或跨过语义内容。
-- **FR-64：** 每个连续范围组派生一个 Citation Point。point 必须包含参与该组的去重 Reference UUIDs，并使用能够区分同一 Reference UUID 落入不同范围组的确定性临时 key；一个 reference 的多个不连续 spans 可以出现在多个 points。
-- **FR-65：** Citation Point 的显示序号必须按一个 Claim 中最终 points 的首次出现顺序、再按 Claim 在消息中的顺序，从 `1` 连续派生。连续引用整合后，正文只显示一个按钮和一个显示序号。
-- **FR-66：** 点击连续范围 point 时，Evidence Panel 必须将 merged range 作为一个完整高亮显示，不提供对其 component spans 的逐段导航。多个独立范围 points 仍独立导航。
-- **FR-67：** Located point 的 Evidence Snapshot 必须使用 current section 中 merged rendered range 的 exact text，与高亮完全一致。文档尚未加载、不可用、revision 不一致或 exact slice 失败时，必须回退为参与该 point 的去重 SourceReference unit snapshots 按首次出现顺序拼接；不得模糊搜索或伪造合并原文。
-- **FR-68：** `citation_status = "degraded"` 的消息必须在正文附近持续显示“部分引用生成失败”的非阻塞警告；该警告不得只作为临时 toast。
-- **FR-69：** warning、快照及定位状态必须具备可访问文本；不得只以颜色、图标或 hover 表达。
+- **FR-60：** 文档暂时加载失败是独立 availability 状态；应显示快照和重试入口，不得在尚未取得 current revision 时断言 Stale 或请求 previous attempt。
+- **FR-61：** 客户端必须先在每个 Claim 内展开每个 `CitationSpan`，解析其实际 target 后，再依 `documentId`、`sectionId`、持久化 Composite Artifact Revision、实际 target/attempt 和 `rendered.start` 分组。Snapshot Only、legacy 和无法证明兼容的 range 必须独立。
+- **FR-62：** 两个 spans 仅在 document、section、持久化 revision、实际 target 和 attempt 全部相同，且 ranges 重叠、严格相邻，或同一 resolved section 的间隙只含允许空白/纯标点时合并。普通文字、数字、运算符或 Markdown 结构符号必须阻止合并。
+- **FR-63：** 合并后的 `rendered.text` 必须来自该组唯一 resolved target 的 section exact slice；current 与 previous spans 永不得形成同一 merged span。
+- **FR-64：** 每个连续范围组派生一个 Citation Point。point 继续只保存引用协议数据；target、attempt、revision drift 和 resolved document 属于 view-time 定位结果，不得持久化进 Citation Point 或 SourceReference。
+- **FR-65：** Citation Point 显示序号继续按最终 points 的首次出现顺序连续派生。
+- **FR-66：** 点击连续范围 point 时，Evidence Panel 必须将 merged range 作为一个完整高亮显示；多个独立范围仍独立导航。
+- **FR-67：** Located point 的 Evidence Snapshot 必须使用其 resolved target section 的 merged exact text。无法定位时回退参与 point 的 SourceReference unit snapshots，不得伪造合并原文。
+- **FR-68：** `citation_status = "degraded"` 的现有持久警告语义不变；view-time drift 不改变 Citation Integrity Status。
+- **FR-69：** warning、快照、版本状态和版本切换必须具备键盘操作及 screen reader 可理解文本。
 
 ## 5. 非功能需求
 
@@ -200,7 +203,7 @@
 - **NFR-SEC-3：** 模型输出和 retrieval 内容均为不可信文本；引用只由服务端结构化解析，前端引用按钮不得由模型 HTML 创建。
 - **NFR-REL-1：** 单个 segment 的 locator 失败不得令该 segment 的受支持语义单元从模型输入消失；它只能令这些 units 变为 Snapshot Only。身份越界按 FR-2 拒绝整个响应，缺失 segments 按 FR-5 使用不可引用上下文。
 - **NFR-REL-2：** 引用协议解析降级不得静默发生；终态消息必须持久化并展示 degraded 状态。Locator 或 Uncitable Context 降级不改变 Citation Integrity Status。
-- **NFR-REL-3：** 不得使用 current document 模糊搜索来恢复 stale 或 snapshot-only 引用。
+- **NFR-REL-3：** 在已知 section 与已知 offset 上执行严格 exact slice 不属于模糊搜索；不得通过全文搜索、heading 匹配、跨 section 搜索、编辑距离、embedding similarity、Unicode normalization 或 attempt 遍历恢复 stale/snapshot-only 引用。
 - **NFR-PERF-1：** 同一请求内每个唯一 segment `chunk_id` 最多执行一次非阻断完整性检查；同一 Knowledge 的 markdown artifact、image manifest 和 rewrite plan 各最多加载一次。
 - **NFR-PERF-2：** segment 投影、切分、直接 range 映射、fingerprint 和输出解析应相对于输入字符数、segment 数和引用数线性处理；禁止 unit × chunk 文本搜索或 unit × document 全文扫描。
 - **NFR-PERF-3：** 跨 result 去重必须避免正文复制；result membership 只存 ID 引用，Uncitable Context 只保存缺失 segments 的完整 `result.content` 一份。
@@ -566,13 +569,14 @@ interface LegacySourceReference {
 **And** 显示“仅有检索快照，无法定位原文”
 **And** 不显示整个 segment、邻近 units 或猜测的 artifact 高亮。
 
-### AC-14：原文变化时不猜测定位
+### AC-14：Revision drift 后只做已知位置精确验证
 
-**Given** 被引用 unit 生成时有 span，但当前 markdown 或 image manifest revision 已变化
-**When** 用户点击其 Citation Point
-**Then** 显示 Evidence Snapshot 和 stale 提示
-**And** 不在新版文档中按文本模糊搜索
-**And** 不高亮潜在错误位置。
+**Given** 被引用 unit 生成时有 span，current markdown 或 image manifest SHA 已变化但 mapping schema 相同
+**When** 用户点击 Citation Point
+**Then** current known section/offset exact slice 成功时继续高亮并显示“当前版本已精确验证”
+**And** current exact slice 失败时仅 lazy 尝试 previous attempt；成功则显示“可验证的上一版本”
+**And** 两者失败时显示 Evidence Snapshot 和 stale 提示
+**And** 全程不执行全文、跨 section、heading、相似度或更早版本搜索。
 
 ### AC-15：数组引用成功解析
 
@@ -622,6 +626,9 @@ interface LegacySourceReference {
 - **EC-11：** `<cite ids="1, 2"/>`、单引号属性、额外属性、非自闭合标签和旧 `<cite id="1"/>` 均不是规范标签，必须降级且不得泄漏协议文本。
 - **EC-12：** provider 流在保留标签中间异常结束时，临时助手消息按现有失败语义清除，不持久化半成品或 snapshots。
 - **EC-13：** current document 加载失败时先显示 unit snapshot 和加载失败提示；重试成功后再计算 Located/Stale。
+- **EC-13a：** current exact slice 失败但 schema 相同且 `parseAttempt > 1` 时只请求 previous 一次；历史请求失败不缓存，成功按文件与 attempt 缓存，并发同 key 请求去重。
+- **EC-13b：** 历史请求完成时若 active workspace/message/point/span 已改变，或用户已选 latest，只写成功缓存，不得改变当前视图。
+- **EC-13c：** historical markdown/manifest attempt 不一致或 manifest 不可用时不得构造混合版本；历史图片 URL 必须携带相同 attempt。
 - **EC-14：** 同一 Reference 的多个历史 spans 若跨 document、section 或 revision，或其间存在禁止间隙，必须形成独立 Citation Points。
 - **EC-15：** `，。；：、！？（）` 与 Unicode whitespace/换行可以作为合并间隙；字母、数字、运算符及 Markdown 结构符号阻止合并。
 - **EC-16：** 合并 compatible ranges 后，组件不得同时渲染原始 ranges 与 merged range；同一字符最多属于一个 active evidence `<mark>`。
@@ -635,7 +642,7 @@ interface LegacySourceReference {
 - **OS-5：** 不为 context overflow 自动减少 retrieval result 数量、截断 Uncitable Context 或实现多批次生成/汇总。
 - **OS-6：** 不改变用户选择 Knowledge 的产品语义；该范围继续由文件面板检索选择规格定义。
 - **OS-7：** 不重写历史引用 JSON；只做读取时兼容。
-- **OS-8：** 不在本版自动转换 byte/code-point offset；exact source slice 是唯一 offset 契约门槛。
+- **OS-8：** 本功能不改变已批准的 offset migration：上游 Go rune offset 在 artifact seam 一次转换为 UTF-16，内部、持久化及浏览器 Source/Rendered ranges 继续使用 UTF-16；不得猜测 byte/offset 制式。
 
 ## 11. 验证矩阵
 

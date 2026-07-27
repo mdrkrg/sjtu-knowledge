@@ -105,6 +105,12 @@ export function parsePositiveId(value: string, label: string): number {
   if (!result.success) throw new ValidationError(`Invalid ${label}`);
   return result.data;
 }
+export function parseOptionalAttempt(query: URLSearchParams): number | undefined {
+  const values = query.getAll("attempt");
+  if (values.length === 0) return undefined;
+  if (values.length !== 1) throw new ValidationError("Invalid attempt");
+  return parsePositiveId(values[0] ?? "", "attempt");
+}
 
 export function parseWorkspacePage(value: string | null): number {
   const result = workspacePageSchema.safeParse(value ?? undefined);

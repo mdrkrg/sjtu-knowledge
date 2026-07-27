@@ -29,6 +29,11 @@ export interface KnowledgeArtifact {
   content: string;
 }
 
+/** Options for retrieving one parsed artifact, including an optional parse attempt. */
+export interface GetArtifactOptions extends RequestOptions {
+  attempt?: number;
+}
+
 /** Detailed document-processing trace returned by WeKnora. */
 export interface KnowledgeProcessingSpan {
   knowledge_id: string;
@@ -496,10 +501,11 @@ export class KnowledgeApi {
     return this.http.data(`knowledge/${encodePath(id)}/artifacts`, options);
   }
 
-  getArtifact(id: string, type: string, options?: RequestOptions): Promise<KnowledgeArtifact> {
+  getArtifact(id: string, type: string, options?: GetArtifactOptions): Promise<KnowledgeArtifact> {
+    const { attempt, ...requestOptions } = options ?? {};
     return this.http.data(`knowledge/${encodePath(id)}/artifact`, {
-      searchParams: searchParams({ type }),
-      ...options,
+      searchParams: searchParams({ type, attempt }),
+      ...requestOptions,
     });
   }
 

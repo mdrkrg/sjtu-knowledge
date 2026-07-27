@@ -1,7 +1,7 @@
 import { getPrincipalWorkspaceService, requirePrincipal } from "@/server/auth/principal";
 import { authErrorResponse } from "@/server/auth/session";
 import { getDocumentImage } from "@/server/documents/image-proxy";
-import { errorResponse, parseWorkspaceId } from "@/server/validation";
+import { errorResponse, parseOptionalAttempt, parseWorkspaceId } from "@/server/validation";
 
 export async function GET({
   params,
@@ -16,10 +16,12 @@ export async function GET({
     const filePath = query.get("file_path");
     if (!filePath) return new Response(null, { status: 404 });
     const workspaceId = parseWorkspaceId(query.get("workspace_id") ?? "");
+    const attempt = parseOptionalAttempt(query);
     return await getDocumentImage(
       params.documentId,
       filePath,
       await getPrincipalWorkspaceService(principal, workspaceId),
+      attempt,
     );
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Workspace not found:"))

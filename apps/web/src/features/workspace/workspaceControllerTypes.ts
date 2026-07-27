@@ -31,7 +31,11 @@ export interface WorkspaceApiClient {
   fetchWorkspaceBootstrap(): Promise<WorkspaceBootstrap>;
   switchWorkspace(workspaceId: string): Promise<WorkspaceRecord>;
   createWorkspace(input: { name: string; description?: string }): Promise<{ workspaceId: string }>;
-  fetchDocument(workspaceId: string, documentId: string): Promise<DocumentResponse>;
+  fetchDocument(
+    workspaceId: string,
+    documentId: string,
+    attempt?: number,
+  ): Promise<DocumentResponse>;
   listDocuments(workspaceId: string): Promise<KnowledgeCatalog>;
   listSessions(workspaceId: string, cursor?: string): Promise<CursorPage<SessionSummary>>;
   bootstrapSession(workspaceId: string): Promise<SessionDetail>;
@@ -114,6 +118,7 @@ export interface WorkspaceController {
   sendMessage(): Promise<boolean>;
   activateReference(messageId: string, citation: CitationPoint): boolean;
   selectReferenceSpan(index: number): Promise<boolean>;
+  setReferenceDocumentView(view: "current" | "historical"): void;
   clearActiveReference(): void;
   uploadFiles(knowledgeBaseId: string, files: readonly File[]): Promise<void>;
   retryUploadStatus(localId: string): Promise<boolean>;

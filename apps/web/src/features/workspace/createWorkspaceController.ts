@@ -3,7 +3,7 @@ import { createStore } from "solid-js/store";
 import type { KnowledgeFileStatus } from "@/shared/contracts";
 import * as backend from "./api";
 import { WorkspaceRequestError } from "./api";
-import { citationDocumentIds, deriveCitationPoints } from "./citationPoints";
+import { citationDocumentIds, deriveCitationPoints, locateCitationSpans } from "./citationPoints";
 import type { Session, UploadItem, WorkflowId, WorkspaceId } from "./model";
 import {
   emptyWorkspace,
@@ -26,6 +26,7 @@ export function createWorkspaceController(
 ): WorkspaceController {
   const [state, setState] = createStore(seed);
   const requests = new Map<string, Promise<boolean>>();
+  const historicalRequests = new Map<string, Promise<boolean>>();
   let streamingMessageSequence = 0;
   let sessionSelectionGeneration = 0;
   const streamResources = new Map<
@@ -233,7 +234,13 @@ export function createWorkspaceController(
             span.rendered.end >= activeSpan.rendered.end,
         );
       });
-    if (refreshed) setState("activeReference", { ...active, citation: refreshed, spanIndex: 0 });
+    if (refreshed)
+      setState("activeReference", {
+        ...active,
+        citation: refreshed,
+        spanIndex: 0,
+        documentView: active.documentView,
+      });
   };
   const hydrateCitationPoints = async (
     workspaceId: string,
@@ -256,6 +263,75 @@ export function createWorkspaceController(
     );
     await Promise.all([...fileIds].map((fileId) => controller.loadDocument(fileId)));
     if (isCurrentLoad(workspaceId, generation)) applyCitationPoints(workspaceId, sessionId);
+  };
+  const loadPreviousCitationDocument = (
+    workspaceId: string,
+    sessionId: string,
+    messageId: string,
+    citationKey: string,
+    spanIndex: number,
+  ): Promise<boolean> => {
+    const wi = index(workspaceId);
+    const workspace = state.workspaces[wi];
+    const active = state.activeReference;
+    const citation = active?.citation;
+    const span = citation?.spans[spanIndex];
+    if (!workspace || !active || !citation || !span) return Promise.resolve(false);
+    const file = workspace.files.find(
+      (candidate) =>
+        candidate.backendDocumentId === span.documentId || candidate.id === span.documentId,
+    );
+    const current = file?.document;
+    if (!file?.backendDocumentId || !current || current.parseAttempt <= 1)
+      return Promise.resolve(false);
+    const locations = locateCitationSpans({ ...citation, spans: [span] }, workspace.files);
+    if (locations.invalid.length === 0 || locations.schemaMismatch.length > 0)
+      return Promise.resolve(false);
+    const attempt = current.parseAttempt - 1;
+    if (file.historicalDocuments?.[attempt]) return Promise.resolve(true);
+    const requestKey = `${workspaceId}:${file.id}:${attempt}`;
+    const existing = historicalRequests.get(requestKey);
+    if (existing) return existing;
+    const request = client
+      .fetchDocument(workspaceId, file.backendDocumentId, attempt)
+      .then(
+        (document) => {
+          if (disposed || state.activeWorkspaceId !== workspaceId) return false;
+          setState("workspaces", wi, "files", (items) =>
+            items.map((item) =>
+              item.id === file.id
+                ? {
+                    ...item,
+                    historicalDocuments: {
+                      ...item.historicalDocuments,
+                      [attempt]: {
+                        parseAttempt: document.parseAttempt,
+                        revision: document.revision,
+                        sections: document.sections,
+                      },
+                    },
+                  }
+                : item,
+            ),
+          );
+          applyCitationPoints(workspaceId, sessionId);
+          const latest = state.activeReference;
+          if (
+            latest?.workspaceId === workspaceId &&
+            latest.sessionId === sessionId &&
+            latest.messageId === messageId &&
+            latest.citation.key === citationKey &&
+            latest.spanIndex === spanIndex &&
+            latest.documentView === "auto"
+          )
+            setState("activeReference", "documentView", "historical");
+          return true;
+        },
+        () => false,
+      )
+      .finally(() => historicalRequests.delete(requestKey));
+    historicalRequests.set(requestKey, request);
+    return request;
   };
   const isCurrentLoad = (workspaceId: string, generation: number) =>
     !disposed && state.activeWorkspaceId === workspaceId && workspaceLoadGeneration === generation;
@@ -847,6 +923,7 @@ export function createWorkspaceController(
                   ? {
                       ...item,
                       document: {
+                        parseAttempt: document.parseAttempt,
                         revision: document.revision,
                         sections: document.sections,
                       },
@@ -1112,23 +1189,35 @@ export function createWorkspaceController(
         messageId,
         citation: current,
         spanIndex: 0,
+        documentView: "auto",
       });
+      void loadPreviousCitationDocument(workspace.id, session.id, messageId, current.key, 0);
       return true;
     },
-    async selectReferenceSpan(index) {
+    async selectReferenceSpan(spanIndex) {
       const active = state.activeReference;
       const workspace = activeWorkspace();
-      const span = active?.citation.spans[index];
+      const span = active?.citation.spans[spanIndex];
       if (!active || !workspace || !span) return false;
       const file = workspace.files.find(
         (candidate) =>
           candidate.backendDocumentId === span.documentId || candidate.id === span.documentId,
       );
       if (!file) return false;
-      setState("activeReference", "spanIndex", index);
+      setState("activeReference", { ...active, spanIndex, documentView: "auto" });
       setState("previewFileId", file.id);
       if (!file.document) return controller.loadDocument(file.id);
+      void loadPreviousCitationDocument(
+        active.workspaceId,
+        active.sessionId,
+        active.messageId,
+        active.citation.key,
+        spanIndex,
+      );
       return true;
+    },
+    setReferenceDocumentView(view) {
+      if (state.activeReference) setState("activeReference", "documentView", view);
     },
     clearActiveReference: () => setState("activeReference", null),
     async uploadFiles(knowledgeBaseId, files) {
@@ -1422,6 +1511,7 @@ export function createWorkspaceController(
       streamResources.clear();
       for (const localId of uploadResources.keys()) cancelUpload(localId);
       requests.clear();
+      historicalRequests.clear();
       fileRefreshes.clear();
     },
   };

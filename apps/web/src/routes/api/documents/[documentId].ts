@@ -1,7 +1,7 @@
 import { getPrincipalWorkspaceService, requirePrincipal } from "@/server/auth/principal";
 import { authErrorResponse } from "@/server/auth/session";
 import { getDocument } from "@/server/documents/catalog";
-import { errorResponse, parseWorkspaceId } from "@/server/validation";
+import { errorResponse, parseOptionalAttempt, parseWorkspaceId } from "@/server/validation";
 
 export async function GET({
   params,
@@ -12,11 +12,14 @@ export async function GET({
 }): Promise<Response> {
   try {
     const principal = await requirePrincipal(request);
-    const workspaceId = parseWorkspaceId(
-      new URL(request.url).searchParams.get("workspace_id") ?? "",
-    );
+    const query = new URL(request.url).searchParams;
+    const workspaceId = parseWorkspaceId(query.get("workspace_id") ?? "");
+    const attempt = parseOptionalAttempt(query);
     const service = await getPrincipalWorkspaceService(principal, workspaceId);
-    return Response.json({ success: true, data: await getDocument(params.documentId, service) });
+    return Response.json({
+      success: true,
+      data: await getDocument(params.documentId, service, attempt),
+    });
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Workspace not found:"))
       return Response.json(

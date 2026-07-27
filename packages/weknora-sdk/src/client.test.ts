@@ -182,6 +182,23 @@ describe("WeKnoraClient", () => {
     ]);
   });
 
+  it("adds an optional artifact attempt and preserves RequestOptions", async () => {
+    const controller = new AbortController();
+    const { client, requests } = mockClient(() => json({ success: true, data: {} }));
+
+    await client.knowledge.getArtifact("knowledge/1", "markdown", {
+      attempt: 3,
+      signal: controller.signal,
+      headers: { "X-Trace-ID": "artifact-3" },
+    });
+
+    expect(requests[0]?.url).toBe(
+      "https://weknora.test/api/v1/knowledge/knowledge%2F1/artifact?type=markdown&attempt=3",
+    );
+    expect(requests[0]?.signal.aborted).toBe(false);
+    expect(requests[0]?.headers.get("X-Trace-ID")).toBe("artifact-3");
+  });
+
   it("uploads files as multipart data", async () => {
     const { client, requests } = mockClient(() => json({ success: true, data: { id: "doc-1" } }));
 

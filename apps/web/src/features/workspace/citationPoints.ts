@@ -1,5 +1,12 @@
 import type { ArtifactRevision, CitationSpan } from "@/shared/contracts";
-import type { ChatMessage, ChatReference, CitationPoint, FileAsset, MessagePart } from "./model";
+import type {
+  ChatMessage,
+  ChatReference,
+  CitationPoint,
+  FileAsset,
+  FileDocument,
+  MessagePart,
+} from "./model";
 
 const revisionKey = (revision: ArtifactRevision): string =>
   JSON.stringify([
@@ -48,26 +55,67 @@ interface SpanCandidate {
   referenceOrder: number;
 }
 
-interface LocatedSpan {
-  status: "valid" | "invalid" | "unavailable";
-  sectionMarkdown?: string;
+export interface ResolvedCitationSpan {
+  status: "valid";
+  span: CitationSpan;
+  target: "current" | "historical";
+  attempt: number;
+  revisionDrift: boolean;
+  document: FileDocument;
+  sectionMarkdown: string;
 }
 
-const locateSpan = (span: CitationSpan, files: readonly FileAsset[]): LocatedSpan => {
-  const file = fileForDocument(files, span.documentId);
-  if (!file?.document) return { status: "unavailable" };
-  const section = file.document.sections.find((candidate) => candidate.id === span.sectionId);
+export interface CitationSpanLocations {
+  valid: CitationSpan[];
+  invalid: CitationSpan[];
+  unavailable: CitationSpan[];
+  resolved: ResolvedCitationSpan[];
+  schemaMismatch: CitationSpan[];
+}
+
+type LocatedSpan =
+  | ResolvedCitationSpan
+  | { status: "invalid"; schemaMismatch: boolean }
+  | { status: "unavailable"; schemaMismatch: false };
+
+const tryLocate = (
+  span: CitationSpan,
+  document: FileDocument,
+  target: ResolvedCitationSpan["target"],
+): LocatedSpan => {
+  if (span.revision.mappingSchemaVersion !== document.revision.mappingSchemaVersion)
+    return { status: "invalid", schemaMismatch: true };
+  const section = document.sections.find((candidate) => candidate.id === span.sectionId);
   const range = span.rendered;
   if (
-    !sameRevision(span.revision, file.document.revision) ||
     !section ||
     range.start < 0 ||
     range.end < range.start ||
     range.end > section.markdown.length ||
     section.markdown.slice(range.start, range.end) !== range.text
   )
-    return { status: "invalid" };
-  return { status: "valid", sectionMarkdown: section.markdown };
+    return { status: "invalid", schemaMismatch: false };
+  return {
+    status: "valid",
+    span,
+    target,
+    attempt: document.parseAttempt,
+    revisionDrift: !sameRevision(span.revision, document.revision),
+    document,
+    sectionMarkdown: section.markdown,
+  };
+};
+
+const fileForDocument = (files: readonly FileAsset[], documentId: string): FileAsset | undefined =>
+  files.find((file) => file.backendDocumentId === documentId || file.id === documentId);
+
+const locateSpan = (span: CitationSpan, files: readonly FileAsset[]): LocatedSpan => {
+  const file = fileForDocument(files, span.documentId);
+  if (!file?.document) return { status: "unavailable", schemaMismatch: false };
+  const current = tryLocate(span, file.document, "current");
+  if (current.status === "valid" || current.schemaMismatch) return current;
+  const previous = file.historicalDocuments?.[file.document.parseAttempt - 1];
+  return previous ? tryLocate(span, previous, "historical") : current;
 };
 
 const uniqueReferences = (candidates: readonly SpanCandidate[]): ChatReference[] => {
@@ -150,28 +198,31 @@ const deriveClaimPoints = (
   const candidates = references.flatMap((reference, referenceOrder) =>
     reference.spans.map((span) => ({ reference, span, referenceOrder })),
   );
-  const valid = new Set<CitationSpan>();
-  for (const candidate of candidates) {
-    if (locateSpan(candidate.span, files).status === "valid") valid.add(candidate.span);
-  }
+  const locations = new Map(
+    candidates.map((candidate) => [candidate.span, locateSpan(candidate.span, files)]),
+  );
 
   const groups: SpanCandidate[][] = [];
   for (const candidate of candidates
-    .filter((item) => valid.has(item.span))
+    .filter((item) => locations.get(item.span)?.status === "valid")
     .sort((left, right) => spanOrder(left.span, right.span))) {
+    const location = locations.get(candidate.span);
+    if (location?.status !== "valid") continue;
     const group = groups.at(-1);
     const previous = group?.at(-1);
-    const file = fileForDocument(files, candidate.span.documentId);
-    const section = file?.document?.sections.find((item) => item.id === candidate.span.sectionId);
+    const previousLocation = previous ? locations.get(previous.span) : undefined;
     const gap = previous
-      ? section?.markdown.slice(previous.span.rendered.end, candidate.span.rendered.start)
+      ? location.sectionMarkdown.slice(previous.span.rendered.end, candidate.span.rendered.start)
       : undefined;
     if (
       group &&
       previous &&
+      previousLocation?.status === "valid" &&
       previous.span.documentId === candidate.span.documentId &&
       previous.span.sectionId === candidate.span.sectionId &&
       sameRevision(previous.span.revision, candidate.span.revision) &&
+      previousLocation.target === location.target &&
+      previousLocation.attempt === location.attempt &&
       (candidate.span.rendered.start <= previous.span.rendered.end || mergeableGapOnly(gap ?? "x"))
     ) {
       group.push(candidate);
@@ -182,17 +233,16 @@ const deriveClaimPoints = (
 
   const locatedPoints = groups.flatMap((group) => {
     const first = group[0];
-    if (!first) return [];
-    const section = fileForDocument(files, first.span.documentId)?.document?.sections.find(
-      (item) => item.id === first.span.sectionId,
-    );
-    return section ? [pointFromCandidates(claimIndex, group, section.markdown)] : [];
+    const location = first ? locations.get(first.span) : undefined;
+    return location?.status === "valid"
+      ? [pointFromCandidates(claimIndex, group, location.sectionMarkdown)]
+      : [];
   });
   const fallbackPoints = references.flatMap((reference) => {
     if (reference.legacyLocation || reference.spans.length === 0)
       return [fallbackPoint(claimIndex, reference)];
     return reference.spans.flatMap((span) =>
-      valid.has(span) ? [] : [fallbackPoint(claimIndex, reference, span)],
+      locations.get(span)?.status === "valid" ? [] : [fallbackPoint(claimIndex, reference, span)],
     );
   });
   return [...locatedPoints, ...fallbackPoints].sort((left, right) => {
@@ -203,9 +253,6 @@ const deriveClaimPoints = (
     return spanOrder(leftSpan, rightSpan);
   });
 };
-
-const fileForDocument = (files: readonly FileAsset[], documentId: string): FileAsset | undefined =>
-  files.find((file) => file.backendDocumentId === documentId || file.id === documentId);
 
 export const citationDocumentIds = (message: ChatMessage): string[] => {
   const referencesById = new Map(
@@ -227,17 +274,23 @@ export const citationDocumentIds = (message: ChatMessage): string[] => {
 export const locateCitationSpans = (
   citation: CitationPoint,
   files: readonly FileAsset[],
-): { valid: CitationSpan[]; invalid: CitationSpan[]; unavailable: CitationSpan[] } => {
+): CitationSpanLocations => {
   const valid: CitationSpan[] = [];
   const invalid: CitationSpan[] = [];
   const unavailable: CitationSpan[] = [];
+  const resolved: ResolvedCitationSpan[] = [];
+  const schemaMismatch: CitationSpan[] = [];
   for (const span of citation.spans) {
     const location = locateSpan(span, files);
-    if (location.status === "valid") valid.push(span);
-    else if (location.status === "invalid") invalid.push(span);
-    else unavailable.push(span);
+    if (location.status === "valid") {
+      valid.push(span);
+      resolved.push(location);
+    } else if (location.status === "invalid") {
+      invalid.push(span);
+      if (location.schemaMismatch) schemaMismatch.push(span);
+    } else unavailable.push(span);
   }
-  return { valid, invalid, unavailable };
+  return { valid, invalid, unavailable, resolved, schemaMismatch };
 };
 
 export const deriveCitationPoints = (

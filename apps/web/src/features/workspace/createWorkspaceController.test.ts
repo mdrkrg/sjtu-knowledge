@@ -56,6 +56,7 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
     fetchDocument: async (_workspace, id) => ({
       id,
       name: id,
+      parseAttempt: 1,
       revision: { markdownSha256: "markdown", imageManifestSha256: null, mappingSchemaVersion: 2 },
       sections: [],
     }),
@@ -514,6 +515,7 @@ describe("workspace controller", () => {
     const fetchDocument = vi.fn(async (_workspace: string, id: string) => ({
       id,
       name: id,
+      parseAttempt: 1,
       revision: {
         markdownSha256: "markdown",
         imageManifestSha256: null,
@@ -864,6 +866,7 @@ describe("workspace controller", () => {
     const fetchDocument = vi.fn(async (_workspace: string, id: string) => ({
       id,
       name: id,
+      parseAttempt: 1,
       revision: {
         markdownSha256: "markdown",
         imageManifestSha256: null,
@@ -998,6 +1001,80 @@ describe("workspace controller", () => {
       },
     });
   });
+  it("loads and caches only the previous attempt after current exact verification fails", async () => {
+    const fetchDocument = vi.fn(async (_workspace: string, id: string, attempt?: number) => ({
+      id,
+      name: id,
+      parseAttempt: attempt ?? 2,
+      revision: {
+        markdownSha256: attempt ? "markdown-v1" : "markdown-v2",
+        imageManifestSha256: null,
+        mappingSchemaVersion: 2,
+      },
+      sections: [
+        {
+          id: "section",
+          heading: "Section",
+          level: 1,
+          markdown: attempt ? "Original evidence" : "Changed evidence",
+        },
+      ],
+    }));
+    const controller = await loadedController({
+      fetchDocument,
+      fetchSession: async () =>
+        sessionDetail([
+          {
+            id: "assistant",
+            sequence: 1,
+            role: "assistant",
+            created_at: "2026-01-01T00:00:00Z",
+            turn_id: "turn",
+            turn_status: "completed",
+            parts: [{ type: "claim", text: "Claim", reference_ids: ["reference"] }],
+            references: [
+              {
+                version: 2,
+                id: "reference",
+                fingerprint: "fingerprint",
+                kind: "sentence",
+                snapshot: { text: "Original", raw: "Original" },
+                memberships: [],
+                spans: [
+                  {
+                    documentId: "doc-A",
+                    sectionId: "section",
+                    chunkId: "chunk",
+                    revision: {
+                      markdownSha256: "markdown-v1",
+                      imageManifestSha256: null,
+                      mappingSchemaVersion: 2,
+                    },
+                    source: { start: 0, end: 8, text: "Original" },
+                    rendered: { start: 0, end: 8, text: "Original" },
+                  },
+                ],
+              },
+            ],
+            citation_status: "complete",
+          },
+        ]),
+    });
+    const part = controller.activeSession()?.messages[0]?.content[0];
+    const citation = part?.type === "claim" ? part.citations[0] : undefined;
+
+    expect(controller.activateReference("assistant", citation!)).toBe(true);
+    await vi.waitFor(() =>
+      expect(controller.activeWorkspace()?.files[0]?.historicalDocuments?.[1]).toBeDefined(),
+    );
+    expect(fetchDocument.mock.calls.filter((call) => call[2] === 1)).toHaveLength(1);
+    expect(controller.state.activeReference?.documentView).toBe("historical");
+    expect(
+      controller.activateReference("assistant", controller.state.activeReference!.citation),
+    ).toBe(true);
+    expect(fetchDocument.mock.calls.filter((call) => call[2] === 1)).toHaveLength(1);
+  });
+
   it("opens legacy referenced files for preview without changing retrieval selection", async () => {
     const controller = await loadedController({
       fetchSession: async () =>
