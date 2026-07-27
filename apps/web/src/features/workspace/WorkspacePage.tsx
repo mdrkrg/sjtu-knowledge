@@ -117,8 +117,18 @@ export function WorkspacePage(
     <RightPanel
       controller={controller}
       evidenceRef={(key, element) => {
-        if (element) evidenceElements.set(key, element);
-        else evidenceElements.delete(key);
+        if (!element) {
+          evidenceElements.delete(key);
+          return;
+        }
+        evidenceElements.set(key, element);
+        const active = controller.state.activeReference;
+        if (active && key === `${active.messageId}:${active.citation.key}`)
+          queueMicrotask(() =>
+            element.isConnected
+              ? element.scrollIntoView({ block: "center", behavior: behavior() })
+              : undefined,
+          );
       }}
       onSection={(messageId, citation) => {
         if (controller.activateReference(messageId, citation))

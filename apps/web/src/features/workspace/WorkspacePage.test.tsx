@@ -899,6 +899,132 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(scrollIntoView.mock.calls.length).toBeGreaterThan(scrollCount));
   });
 
+  it("scrolls to evidence after the verified previous version renders", async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/workspaces") return json(bootstrap);
+      if (url.pathname === "/api/documents") return json(catalog("1"));
+      if (url.pathname === "/api/sessions")
+        return json({
+          items: [
+            {
+              id: "session",
+              workspace_id: "1",
+              title: "Historical citation",
+              workflow_id: "blank",
+              message_count: 1,
+              active_turn: null,
+              created_at: "",
+              updated_at: "",
+            },
+          ],
+          next_cursor: null,
+        });
+      if (url.pathname === "/api/sessions/session")
+        return json({
+          id: "session",
+          workspace_id: "1",
+          title: "Historical citation",
+          workflow_id: "blank",
+          message_count: 1,
+          active_turn: null,
+          messages: {
+            items: [
+              {
+                id: "assistant-message",
+                sequence: 1,
+                role: "assistant",
+                parts: [{ type: "claim", text: "Historical claim.", reference_ids: ["reference"] }],
+                references: [
+                  {
+                    version: 2,
+                    id: "reference",
+                    fingerprint: "fingerprint",
+                    kind: "sentence",
+                    snapshot: { text: "Original evidence.", raw: "Original evidence." },
+                    memberships: [],
+                    spans: [
+                      {
+                        documentId: "doc-1",
+                        sectionId: "section",
+                        chunkId: "chunk",
+                        revision: {
+                          markdownSha256: "markdown-v1",
+                          imageManifestSha256: null,
+                          mappingSchemaVersion: 2,
+                        },
+                        source: { start: 0, end: 18, text: "Original evidence." },
+                        rendered: { start: 0, end: 18, text: "Original evidence." },
+                      },
+                    ],
+                  },
+                ],
+                citation_status: "complete",
+                created_at: "",
+                turn_id: null,
+                turn_status: null,
+              },
+            ],
+            next_cursor: null,
+          },
+          created_at: "",
+          updated_at: "",
+        });
+      if (url.pathname === "/api/documents/doc-1") {
+        const attempt = url.searchParams.get("attempt");
+        return json({
+          id: "doc-1",
+          name: "Evidence",
+          parseAttempt: attempt ? 1 : 2,
+          revision: {
+            markdownSha256: attempt ? "markdown-v1" : "markdown-v2",
+            imageManifestSha256: null,
+            mappingSchemaVersion: 2,
+          },
+          sections: [
+            {
+              id: "section",
+              heading: "Section",
+              level: 1,
+              markdown: attempt ? "Original evidence." : "Changed evidence.",
+            },
+          ],
+        });
+      }
+      if (url.pathname.includes("/cards")) return json([]);
+      throw new Error(`Unexpected ${request.method} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    fireEvent.click(await screen.findByRole("tab", { name: "会话" }));
+    fireEvent.click(await screen.findByRole("button", { name: "查看引用 1：Historical claim." }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          new URL(
+            input instanceof Request ? input.url : String(input),
+            "http://localhost",
+          ).searchParams.has("attempt"),
+        ),
+      ).toBe(true),
+    );
+    await screen.findByText("可验证的上一版本");
+    await waitFor(() => {
+      const target = scrollIntoView.mock.instances.at(-1) as HTMLElement | undefined;
+      expect(target?.isConnected).toBe(true);
+      expect(target?.textContent).toBe("Original evidence.");
+    });
+  });
+
   it("renders one citation point per unit and highlights each legacy source range", async () => {
     const markdown = "First **evidence**.\n\nSecond [evidence](https://example.test).";
     const first = "First **evidence**.";

@@ -945,6 +945,22 @@ export function createWorkspaceController(
               );
               if (requiresRegrouping) applyCitationPoints(workspace.id, session.id);
             }
+            const active = state.activeReference;
+            if (active?.workspaceId === workspace.id) {
+              const activeSpan = active.citation.spans[active.spanIndex];
+              if (
+                activeSpan &&
+                (activeSpan.documentId === file.backendDocumentId ||
+                  activeSpan.documentId === file.id)
+              )
+                void loadPreviousCitationDocument(
+                  active.workspaceId,
+                  active.sessionId,
+                  active.messageId,
+                  active.citation.key,
+                  active.spanIndex,
+                );
+            }
             return true;
           },
           () => {
