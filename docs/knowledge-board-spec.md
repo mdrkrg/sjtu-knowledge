@@ -16,6 +16,7 @@
 ```
 
 卡片文字和来源锚点相互独立。修改文字不得改变锚点，以便未来增加 AI 改写时继续复用同一来源。
+MVP 的锚点精确到 Message，不实现字符级来源定位。
 
 ## 2. 范围决策
 
@@ -23,15 +24,20 @@
 
 - 一次选区必须位于同一条 Message 内。
 - 跨 Message 和多个不连续选区不属于 MVP。
-- 偏移使用 Unicode code point 计数和左闭右开区间。
-- 前端选区和服务端校验使用同一份规范化消息文本。
+- 前端将用户选中的非空文字作为 Card 初始内容。
+- MVP 不持久化字符偏移，也不要求回溯时重新映射原选区。
+
+字符级偏移和高亮等待 issue #29（UTF-16 与 rune 偏移不一致）解决后再单独设计，不阻塞 MVP。
 
 ### 2.2 共享与权限
 
 - Card 属于 Workspace，Workspace 成员可以读取。
 - 创建、修改和删除 Card 需要 Workspace 写权限。
+- 当前应用没有 Workspace 权限的本地持久化；后端通过 WeKnora 获取并校验权限。
 - 来源 Session 继续使用现有权限；共享 Card 不自动共享原对话。
 - 用户无权访问来源、来源被删除或锚点失效时，Card 仍然可见，但显示“来源不可用”。
+
+应用侧持久化或缓存 Workspace 权限属于后续性能优化，不在 MVP 范围内。
 
 ### 2.3 不可变锚点
 
@@ -39,8 +45,6 @@ Card 创建后，编辑接口不得修改：
 
 - `source_session_id`
 - `source_message_id`
-- `source_start_offset`
-- `source_end_offset`
 
 来源选错时，用户需要删除 Card 后重新创建。
 
@@ -57,7 +61,6 @@ Card 创建后，编辑接口不得修改：
 
 - Session 属于路径中的 Workspace，且当前用户有权访问。
 - Message 属于该 Session。
-- 字符偏移有效且选区非空。
 - Card 内容非空且不超过 5,000 个 Unicode code point。
 
 创建失败不得影响聊天发送、接收和浏览。
@@ -77,7 +80,6 @@ Card 更新接口只接受 `content`，不得接受来源锚点字段。此边�
 1. 用户点击 Card 主体。
 2. 系统打开来源 Session，并确保来源 Message 已加载。
 3. 界面滚动到来源 Message。
-4. 字符范围仍可映射时高亮原选区；无法高亮时仍定位到 Message。
 
 Card 内的编辑、删除等独立控件不得触发回溯。来源不可用时不得泄漏用户无权访问的 Session
 是否存在。
@@ -92,8 +94,6 @@ Card 内的编辑、删除等独立控件不得触发回溯。来源不可用时
 | --- | --- | --- |
 | `source_session_id` | text, nullable | 来源 Session |
 | `source_message_id` | text, nullable | 来源 Message |
-| `source_start_offset` | integer, nullable | 选区起始偏移 |
-| `source_end_offset` | integer, nullable | 选区结束偏移 |
 
 `content` 是 Card 唯一的可编辑正文。锚点允许为空仅用于兼容已有 Card；通过划词创建的新 Card
 必须具有完整锚点。已有无锚点 Card 继续显示，但来源不可用。
@@ -110,9 +110,7 @@ POST /api/workspaces/:workspaceId/cards
 {
   "content": "被记录的文字",
   "source_session_id": "session-id",
-  "source_message_id": "message-id",
-  "source_start_offset": 10,
-  "source_end_offset": 18
+  "source_message_id": "message-id"
 }
 ```
 
@@ -142,18 +140,18 @@ GET /api/workspaces/:workspaceId/cards/:cardId/source
 
 - 用户可以从有效消息选区创建 Card。
 - 同一 Workspace 的成员能看到 Card，其他 Workspace 的成员不能看到。
-- 空选区、越界偏移、跨 Workspace 来源和无写权限请求被拒绝。
+- 空内容、跨 Workspace 来源和无写权限请求被拒绝。
 
 ### AC-2：修改不改变锚点
 
 - 用户修改 Card 后看到新文字。
-- 修改前后的四个来源锚点字段完全一致。
+- 修改前后的两个来源锚点字段完全一致。
 - 空文字和超过长度限制的文字无法保存。
 
 ### AC-3：点击回溯
 
 - 点击 Card 主体会打开来源 Session 并滚动到来源 Message。
-- 修改 Card 文字后仍定位到同一 Message 和字符范围。
+- 修改 Card 文字后仍定位到同一 Message。
 - 来源不可用时 Card 仍可阅读，并显示统一的不可用状态。
 
 ## 6. 非目标与后续
@@ -162,6 +160,7 @@ MVP 不实现：
 
 - AI 生成、总结或改写 Card。
 - 自动分析聊天历史并批量创建 Card。
+- 字符级来源偏移和原选区高亮。
 - 树状目录、主题聚类和自动整理。
 - Canvas、关系图、节点、边和图文件。
 - 标签、阶段、学习进度、高级搜索和推荐。
