@@ -155,6 +155,7 @@ const sourceMessage = (id: string, sequence: number, role: "user" | "assistant",
 function knowledgeCardFetch(options: {
   cards?: object[];
   onCreate?: (body: Record<string, unknown>) => void;
+  role?: "owner" | "viewer";
   sourceSession?: object;
   targetMessageId?: string;
 }) {
@@ -162,7 +163,10 @@ function knowledgeCardFetch(options: {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const url = new URL(request.url, "http://localhost");
     if (url.pathname === "/api/workspaces")
-      return json({ ...bootstrap, workspaces: [bootstrap.workspaces[0]] });
+      return json({
+        ...bootstrap,
+        workspaces: [{ ...bootstrap.workspaces[0], role: options.role ?? "owner" }],
+      });
     if (url.pathname === "/api/documents") return json(catalog("1"));
     if (url.pathname === "/api/sessions" && request.method === "GET")
       return json({
@@ -249,6 +253,22 @@ function selectRange(start: Node, end: Node, text: string): void {
     isCollapsed: false,
     rangeCount: 1,
     anchorNode: start,
+    getRangeAt: () => range,
+  } as unknown as Selection);
+  window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+}
+
+function selectMultipleRanges(node: Node): void {
+  const range = {
+    startContainer: node,
+    endContainer: node,
+    cloneContents: () => document.createDocumentFragment(),
+    getBoundingClientRect: () => ({ right: 80, bottom: 80 }),
+  } as unknown as Range;
+  vi.spyOn(window, "getSelection").mockReturnValue({
+    isCollapsed: false,
+    rangeCount: 2,
+    anchorNode: node,
     getRangeAt: () => range,
   } as unknown as Selection);
   window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
@@ -1790,6 +1810,8 @@ describe("WorkspacePage", () => {
         source_message_id: messageId,
       }),
     );
+    expect(screen.getByRole("tab", { name: "看板" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText(`${text} edited`)).toBeTruthy();
   });
 
   // Spec 2.1 and FR-1: a selection crossing message boundaries cannot create a card.
@@ -1805,6 +1827,41 @@ describe("WorkspacePage", () => {
     const assistant = await screen.findByText("Assistant source");
     if (!user.firstChild || !assistant.firstChild) throw new Error("Expected message text nodes");
     selectRange(user.firstChild, assistant.firstChild, "User source Assistant source");
+
+    expect(screen.queryByRole("button", { name: "创建卡片" })).toBeNull();
+  });
+
+  // Spec 2.1 and FR-1: blank and discontinuous selections cannot create a card.
+  it.each(["blank", "multiple"])("rejects a %s selection", async (kind) => {
+    vi.stubGlobal("fetch", knowledgeCardFetch({}));
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    const content = await screen.findByText("User source");
+    const textNode = content.firstChild;
+    if (!textNode) throw new Error("Expected selectable message text");
+    if (kind === "blank") selectRange(textNode, textNode, "   ");
+    else selectMultipleRanges(textNode);
+
+    expect(screen.queryByRole("button", { name: "创建卡片" })).toBeNull();
+  });
+
+  // Spec 2.2 and AC-1: a viewer cannot start card creation from a selection.
+  it("does not offer selection creation to a viewer", async () => {
+    vi.stubGlobal("fetch", knowledgeCardFetch({ role: "viewer" }));
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    const content = await screen.findByText("User source");
+    const textNode = content.firstChild;
+    if (!textNode) throw new Error("Expected selectable message text");
+    selectRange(textNode, textNode, "User source");
 
     expect(screen.queryByRole("button", { name: "创建卡片" })).toBeNull();
   });
@@ -1851,6 +1908,8 @@ describe("WorkspacePage", () => {
 
     expect(screen.getByText("Card source")).toBeTruthy();
     expect(screen.getByText("来源不可用")).toBeTruthy();
+    fireEvent.click(screen.getByText("Card source"));
+    expect(controller.openCardSource).not.toHaveBeenCalled();
   });
 
   // Spec 2.2 and AC-1: viewers can navigate cards but cannot mutate them.

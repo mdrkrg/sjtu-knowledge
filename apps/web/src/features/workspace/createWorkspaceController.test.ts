@@ -1578,6 +1578,37 @@ describe("workspace card controller", () => {
     ]);
   });
 
+  // Spec FR-1: a failed card create leaves the current chat and cards unchanged.
+  it("isolates card creation failure from the active conversation", async () => {
+    const existing = {
+      id: "existing-card",
+      workspace_id: "A",
+      content: "Existing",
+      position: 0,
+      source_session_id: "session",
+      source_message_id: "message",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const createCard = vi.fn(async () => {
+      throw new Error("Create failed");
+    });
+    const controller = await loadedController({
+      listCards: async () => [existing],
+      createCard,
+    });
+    const activeSession = controller.activeSession();
+
+    await expect(
+      controller.createCardFromSelection("Selected text", "session", "message"),
+    ).resolves.toBeNull();
+
+    expect(controller.activeSession()).toBe(activeSession);
+    expect(controller.activeWorkspace()?.cards).toEqual([
+      expect.objectContaining({ id: "existing-card", content: "Existing" }),
+    ]);
+  });
+
   // Spec FR-2 and AC-2: edits update content only and deletes remove the scoped card.
   it("updates and deletes cards without replacing their source anchors", async () => {
     const original = {
@@ -1596,10 +1627,26 @@ describe("workspace card controller", () => {
       updated_at: "2026-01-02T00:00:00Z",
     }));
     const deleteCard = vi.fn(async () => undefined);
+    const getCardSource = vi.fn(async () => ({
+      session: sessionDetail([
+        {
+          id: "message",
+          sequence: 1,
+          role: "assistant" as const,
+          parts: [{ type: "text" as const, text: "Source" }],
+          references: [],
+          created_at: "2026-01-01T00:00:00Z",
+          turn_id: null,
+          turn_status: null,
+        },
+      ]),
+      target_message_id: "message",
+    }));
     const controller = await loadedController({
       listCards: async () => [original],
       updateCard,
       deleteCard,
+      getCardSource,
     });
 
     await expect(controller.updateCard("card", " Rewritten ")).resolves.toBe(true);
@@ -1609,6 +1656,9 @@ describe("workspace card controller", () => {
       sourceSessionId: "session",
       sourceMessageId: "message",
     });
+
+    await expect(controller.openCardSource("card")).resolves.toBe("message");
+    expect(getCardSource).toHaveBeenCalledWith("A", "card");
 
     await expect(controller.deleteCard("card")).resolves.toBe(true);
     expect(deleteCard).toHaveBeenCalledWith("A", "card");
