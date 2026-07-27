@@ -11,6 +11,10 @@ overrides:
   h3: 1.15.11
   postcss: 8.5.18
   brace-expansion: 5.0.8
+  "@park-ui/cli>effect": 3.20.0
+  "@esbuild-kit/core-utils>esbuild": 0.25.0
+  "@modelcontextprotocol/sdk>@hono/node-server": 2.0.10
+  "@mapbox/node-pre-gyp>tar": 7.5.21
 
 minimumReleaseAgeExclude:
   - lucide-solid@1.24.0
