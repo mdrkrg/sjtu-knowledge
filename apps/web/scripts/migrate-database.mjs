@@ -75,6 +75,16 @@ try {
         sqlite.exec(statement);
     }
 
+    const cardColumns = new Set(
+      sqlite
+        .prepare("PRAGMA table_info(workspace_cards)")
+        .all()
+        .map(({ name }) => name),
+    );
+    const cardSourceMigration = migrationSql("0005_workspace_card_sources.sql");
+    if (!cardColumns.has("source_session_id")) sqlite.exec(cardSourceMigration[0]);
+    if (!cardColumns.has("source_message_id")) sqlite.exec(cardSourceMigration[1]);
+
     sqlite.exec(
       "CREATE TABLE IF NOT EXISTS app_migrations (name text PRIMARY KEY NOT NULL, applied_at text NOT NULL)",
     );
@@ -90,6 +100,9 @@ try {
     sqlite
       .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
       .run("reference-highlight-v2", new Date().toISOString());
+    sqlite
+      .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
+      .run("workspace-card-sources-v1", new Date().toISOString());
   })();
 
   process.stdout.write(`${JSON.stringify({ event: "database.migrations_applied" })}\n`);

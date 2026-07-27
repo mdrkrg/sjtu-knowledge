@@ -10,6 +10,7 @@ import type {
   SourceReference,
   TurnStatus,
 } from "@/shared/contracts";
+import { CardSourceUnavailableError } from "../cards/errors";
 import type { RawRetrievalSnapshot } from "../chat/retrieval";
 import { getDatabase } from "../db/client";
 import {
@@ -109,6 +110,47 @@ export class SessionService {
   scope(id: string, userId: string): { id: string; workspace_id: string } {
     const session = this.owned(id, userId);
     return { id: session.id, workspace_id: String(session.workspaceId) };
+  }
+
+  requireMessageSource(input: {
+    sessionId: string;
+    messageId: string;
+    userId: string;
+    workspaceId: number;
+  }): {
+    session: typeof chatSessions.$inferSelect;
+    message: typeof chatMessages.$inferSelect;
+  } {
+    const { db } = getDatabase();
+    const session = db
+      .select()
+      .from(chatSessions)
+      .where(
+        and(
+          eq(chatSessions.id, input.sessionId),
+          eq(chatSessions.userId, input.userId),
+          eq(chatSessions.workspaceId, input.workspaceId),
+        ),
+      )
+      .get();
+    if (!session) throw new CardSourceUnavailableError();
+    const sourceMessage = db
+      .select()
+      .from(chatMessages)
+      .where(and(eq(chatMessages.id, input.messageId), eq(chatMessages.sessionId, input.sessionId)))
+      .get();
+    if (!sourceMessage) throw new CardSourceUnavailableError();
+    return { session, message: sourceMessage };
+  }
+
+  sourceWindow(input: {
+    sessionId: string;
+    messageId: string;
+    userId: string;
+    workspaceId: number;
+  }): SessionDetail {
+    const source = this.requireMessageSource(input);
+    return this.detail(source.session, 50, source.message.sequence + 50);
   }
 
   private summary(

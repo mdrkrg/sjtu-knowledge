@@ -181,6 +181,8 @@ export const workspaceCards = sqliteTable(
     position: integer("position").notNull(),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
+    sourceSessionId: text("source_session_id"),
+    sourceMessageId: text("source_message_id"),
   },
   (table) => [
     uniqueIndex("ux_workspace_cards_workspace_position").on(table.workspaceId, table.position),

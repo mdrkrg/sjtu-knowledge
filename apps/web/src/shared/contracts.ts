@@ -300,6 +300,8 @@ export interface WorkspaceCard {
   position: number;
   created_at: string;
   updated_at: string;
+  source_session_id: string | null;
+  source_message_id: string | null;
 }
 export interface SessionSummary {
   workspace_id: string;
