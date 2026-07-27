@@ -7,6 +7,7 @@
     "pnpm": ">=11.17.0 <12"
   },
   "scripts": {
+    "coverage": "pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage && pnpm --filter @sjtu-knowledge/web run test:coverage",
     "hooks:install": "prek install",
     "hooks:check": "prek validate-config prek.toml && prek run --all-files"
   },

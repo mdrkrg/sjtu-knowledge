@@ -20,13 +20,13 @@ verify: sync
     pnpm audit --prod --audit-level high
     pnpm --filter @sjtu-knowledge/weknora-sdk exec biome check .
     pnpm --filter @sjtu-knowledge/weknora-sdk run typecheck
-    pnpm --filter @sjtu-knowledge/weknora-sdk run test
+    pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage
     pnpm --filter @sjtu-knowledge/weknora-sdk run build
     pnpm --filter @sjtu-knowledge/web run codegen
     pnpm --filter @sjtu-knowledge/web run cssgen
     pnpm --filter @sjtu-knowledge/web exec biome check .
     pnpm --filter @sjtu-knowledge/web run typecheck
-    pnpm --filter @sjtu-knowledge/web run test
+    pnpm --filter @sjtu-knowledge/web run test:coverage
     pnpm --filter @sjtu-knowledge/web run build
 
 fix: sync

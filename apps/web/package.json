@@ -17,6 +17,7 @@
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:watch": "vitest"
   },
   "dependencies": {
@@ -42,6 +43,7 @@
     "@types/better-sqlite3": "7.6.13",
     "@types/node": "26.1.1",
     "@unocss/reset": "66.7.5",
+    "@vitest/coverage-istanbul": "4.1.10",
     "drizzle-kit": "0.31.10",
     "jsdom": "29.1.1",
     "typescript": "5.9.3",

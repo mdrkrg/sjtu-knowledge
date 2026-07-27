@@ -21,10 +21,12 @@
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
+    "test:coverage": "vitest run --coverage --passWithNoTests",
     "test:watch": "vitest --passWithNoTests"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",
+    "@vitest/coverage-v8": "4.1.10",
     "typescript": "5.9.3",
     "vitest": "4.1.10"
   },
