@@ -362,4 +362,146 @@ describe("knowledge-file upload authorization", () => {
     expect(getKnowledgeBase).not.toHaveBeenCalled();
     expect(upload).not.toHaveBeenCalled();
   });
+
+  it("lists only owned knowledge bases and validates workspace IDs", async () => {
+    expect(() => createService({} as never, 0, async () => ({}) as never)).toThrow(
+      "workspaceId must be a positive safe integer",
+    );
+    const service = createService(
+      {
+        knowledgeBases: {
+          list: vi.fn(async () => [
+            { id: "kb-a", name: "A", tenant_id: 1 },
+            { id: "kb-b", name: "B", tenant_id: 2 },
+          ]),
+        },
+      } as never,
+      1,
+      async () => ({}) as never,
+    );
+    await expect(service.listKnowledgeBases()).resolves.toEqual([
+      expect.objectContaining({ id: "kb-a", name: "A", tenant_id: 1 }),
+    ]);
+  });
+
+  it("creates, updates, pins, and deletes owned knowledge bases", async () => {
+    const knowledgeBases = {
+      get: vi.fn(async () => ({ id: "kb-a", name: "A", tenant_id: 1 })),
+      create: vi.fn(async () => ({ id: "kb-new", name: "New", tenant_id: 1 })),
+      update: vi.fn(async () => ({ id: "kb-a", name: "Updated", tenant_id: 1 })),
+      togglePin: vi.fn(async () => ({ id: "kb-a", name: "A", tenant_id: 1, is_pinned: true })),
+      delete: vi.fn(async () => undefined),
+    };
+    const service = createService(
+      { knowledgeBases } as never,
+      1,
+      async () => ({ memberships: [{ tenant_id: 1, role: "owner" }] }) as never,
+    );
+
+    await expect(service.createKnowledgeBase({ name: "New" })).resolves.toMatchObject({
+      id: "kb-new",
+    });
+    await expect(service.updateKnowledgeBase("kb-a", { name: "Updated" })).resolves.toMatchObject({
+      name: "Updated",
+    });
+    await expect(service.toggleKnowledgeBasePin("kb-a")).resolves.toMatchObject({
+      is_pinned: true,
+    });
+    await service.deleteKnowledgeBase("kb-a");
+    expect(knowledgeBases.delete).toHaveBeenCalledWith("kb-a");
+  });
+
+  it("rejects foreign knowledge-base ownership responses", async () => {
+    const service = createService(
+      {
+        knowledgeBases: {
+          get: vi.fn(async () => ({ id: "kb-a", tenant_id: 2 })),
+          create: vi.fn(async () => ({ id: "foreign", name: "Foreign", tenant_id: 2 })),
+        },
+      } as never,
+      1,
+      async () => ({ memberships: [{ tenant_id: 1, role: "owner" }] }) as never,
+    );
+    await expect(service.getKnowledgeBase("kb-a")).rejects.toThrow("Knowledge base not found");
+    await expect(service.createKnowledgeBase({ name: "Foreign" })).rejects.toThrow(
+      "Invalid WeKnora knowledge base ownership response",
+    );
+  });
+
+  it("rejects invalid mutation ownership responses", async () => {
+    const knowledgeBases = {
+      get: vi.fn(async () => ({ id: "kb-a", tenant_id: 1 })),
+      update: vi.fn(async () => ({ id: "other", name: "Updated", tenant_id: 1 })),
+      togglePin: vi.fn(async () => ({ id: "kb-a", name: "A", tenant_id: 1 })),
+    };
+    const service = createService(
+      { knowledgeBases } as never,
+      1,
+      async () => ({ memberships: [{ tenant_id: 1, role: "owner" }] }) as never,
+    );
+    await expect(service.updateKnowledgeBase("kb-a", { name: "Updated" })).rejects.toThrow(
+      "Invalid WeKnora knowledge base ownership response",
+    );
+    await expect(service.toggleKnowledgeBasePin("kb-a")).rejects.toThrow(
+      "Invalid WeKnora knowledge base ownership response",
+    );
+  });
+
+  it("rejects foreign uploads and documents", async () => {
+    const foreign = { ...knowledge, tenant_id: 2 };
+    const service = createService(
+      {
+        knowledgeBases: { get: vi.fn(async () => ({ id: "kb-a", tenant_id: 1 })) },
+        knowledge: {
+          upload: vi.fn(async () => foreign),
+          get: vi.fn(async () => foreign),
+          delete: vi.fn(),
+        },
+      } as never,
+      1,
+      async () => ({ memberships: [{ tenant_id: 1, role: "contributor" }] }) as never,
+    );
+    await expect(service.uploadKnowledgeFile("kb-a", file)).rejects.toThrow(
+      "Invalid WeKnora upload ownership response",
+    );
+    await expect(service.deleteKnowledgeFile("kb-a", "doc-a")).rejects.toThrow(
+      "Document not found: doc-a",
+    );
+    await expect(service.getKnowledgeFileStatus("kb-a", "doc-a")).rejects.toThrow(
+      "Document not found: doc-a",
+    );
+  });
+
+  it("returns base file status when processing spans are unavailable", async () => {
+    const service = createService(
+      {
+        knowledgeBases: { get: vi.fn(async () => ({ id: "kb-a", tenant_id: 1 })) },
+        knowledge: {
+          get: vi.fn(async () => knowledge),
+          getSpans: vi.fn(async () => {
+            throw new Error("spans unavailable");
+          }),
+        },
+      } as never,
+      1,
+      async () => ({}) as never,
+    );
+    await expect(service.getKnowledgeFileStatus("kb-a", "doc-a")).resolves.toMatchObject({
+      id: "doc-a",
+      parseStatus: "processing",
+    });
+  });
+  it("deletes only files owned by the selected knowledge base", async () => {
+    const remove = vi.fn(async () => undefined);
+    const service = createService(
+      {
+        knowledgeBases: { get: vi.fn(async () => ({ id: "kb-a", tenant_id: 1 })) },
+        knowledge: { get: vi.fn(async () => knowledge), delete: remove },
+      } as never,
+      1,
+      async () => ({ memberships: [{ tenant_id: 1, role: "contributor" }] }) as never,
+    );
+    await service.deleteKnowledgeFile("kb-a", "doc-a");
+    expect(remove).toHaveBeenCalledWith("doc-a");
+  });
 });

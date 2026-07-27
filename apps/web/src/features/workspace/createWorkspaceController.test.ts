@@ -15,6 +15,30 @@ const record = (id: string, role = "owner") => ({
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 });
+const contractTimestamps = {
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+const cardContract = (overrides: Partial<import("@/shared/contracts").WorkspaceCard> = {}) => ({
+  id: "card-1",
+  workspace_id: "A",
+  content: "Insight",
+  position: 0,
+  ...contractTimestamps,
+  ...overrides,
+});
+const knowledgeBaseContract = (
+  overrides: Partial<import("@/shared/contracts").KnowledgeBaseDetail> = {},
+) => ({
+  id: "kb-1",
+  name: "Knowledge",
+  type: "document" as const,
+  description: "",
+  tenant_id: 1,
+  is_pinned: false,
+  ...contractTimestamps,
+  ...overrides,
+});
 const catalog = (id: string) => ({
   knowledgeBases: [{ id: `kb-${id}`, name: id }],
   files: [
@@ -1209,6 +1233,131 @@ describe("workspace controller", () => {
         content: [{ type: "text", text: "Accepted request" }],
       },
     ]);
+  });
+  it("validates, renames, and deletes sessions through the controller boundary", async () => {
+    const renameSession = vi.fn(async (_id: string, title: string) => ({
+      ...sessionDetail(),
+      title,
+    }));
+    const deleteSession = vi.fn(async () => undefined);
+    const controller = await loadedController({ renameSession, deleteSession });
+
+    await expect(controller.renameSession("session", " ")).resolves.toBe("empty-name");
+    await expect(controller.renameSession("session", "x".repeat(81))).resolves.toBe(
+      "name-too-long",
+    );
+    await expect(controller.renameSession("session", " Renamed ")).resolves.toBe("renamed");
+    expect(renameSession).toHaveBeenCalledWith("session", "Renamed");
+    expect(controller.activeSession()?.title).toBe("Renamed");
+    await expect(controller.deleteSession("missing")).resolves.toBe(false);
+    await expect(controller.deleteSession("session")).resolves.toBe(true);
+    expect(deleteSession).toHaveBeenCalledWith("session");
+  });
+
+  it("returns not-found when renaming fails and false when deletion fails", async () => {
+    const controller = await loadedController({
+      renameSession: async () => {
+        throw new Error("gone");
+      },
+      deleteSession: async () => {
+        throw new Error("busy");
+      },
+    });
+
+    await expect(controller.renameSession("session", "Renamed")).resolves.toBe("not-found");
+    await expect(controller.deleteSession("session")).resolves.toBe(false);
+  });
+
+  it("creates and reorders cards while rejecting foreign or empty results", async () => {
+    const createCard = vi.fn(async (_workspaceId: string, content: string) =>
+      cardContract({ content }),
+    );
+    const reorderCards = vi.fn(async () => [cardContract()]);
+    const controller = await loadedController({ createCard, reorderCards });
+
+    await expect(controller.createCardFromSelection(" ")).resolves.toBeNull();
+    await expect(controller.createCardFromSelection(" Insight ")).resolves.toBe("card-1");
+    expect(createCard).toHaveBeenCalledWith("A", "Insight");
+    await expect(controller.reorderCards(["card-1"])).resolves.toBe(true);
+    expect(controller.activeWorkspace()?.cards).toEqual([
+      { id: "card-1", workspaceId: "A", content: "Insight", position: 0 },
+    ]);
+  });
+
+  it("rejects card responses from another workspace", async () => {
+    const controller = await loadedController({
+      createCard: async () =>
+        cardContract({ id: "foreign", workspace_id: "B", content: "Foreign" }),
+      reorderCards: async () => [
+        cardContract({ id: "foreign", workspace_id: "B", content: "Foreign" }),
+      ],
+    });
+
+    await expect(controller.createCardFromSelection("Foreign")).resolves.toBeNull();
+    await expect(controller.reorderCards(["foreign"])).resolves.toBe(false);
+  });
+
+  it("creates, updates, pins, and deletes knowledge bases", async () => {
+    const createKnowledgeBase = vi.fn(async () =>
+      knowledgeBaseContract({ id: "kb-new", name: "New" }),
+    );
+    const updateKnowledgeBase = vi.fn(async () => knowledgeBaseContract({ name: "Updated" }));
+    const toggleKnowledgeBasePin = vi.fn(async () => knowledgeBaseContract({ is_pinned: true }));
+    const deleteKnowledgeBase = vi.fn(async () => undefined);
+    const controller = await loadedController({
+      fetchWorkspaceBootstrap: async () => ({
+        user: {
+          id: "u",
+          username: "alice",
+          email: "a@example.com",
+          avatar: "",
+          canAccessAllWorkspaces: false,
+          isSystemAdmin: false,
+        },
+        activeWorkspaceId: "1",
+        workspaces: [record("1")],
+        tenantRequired: false,
+        canCreateWorkspace: false,
+      }),
+      listDocuments: async () => ({
+        knowledgeBases: [{ id: "kb-1", name: "Knowledge", tenant_id: 1 }],
+        files: [],
+      }),
+      createKnowledgeBase,
+      updateKnowledgeBase,
+      toggleKnowledgeBasePin,
+      deleteKnowledgeBase,
+    });
+
+    await expect(controller.createKnowledgeBase({ name: "New" })).resolves.toBe(true);
+    await expect(controller.updateKnowledgeBase("kb-1", { name: "Updated" })).resolves.toBe(true);
+    await expect(controller.toggleKnowledgeBasePin("kb-1")).resolves.toBe(true);
+    await expect(controller.deleteKnowledgeBase("kb-1")).resolves.toBe(true);
+    expect(createKnowledgeBase).toHaveBeenCalledWith("1", { name: "New" });
+    expect(deleteKnowledgeBase).toHaveBeenCalledWith("1", "kb-1");
+    expect(controller.activeWorkspace()?.knowledgeBases.some(({ id }) => id === "kb-1")).toBe(
+      false,
+    );
+  });
+
+  it("surfaces knowledge-base mutations that fail or return foreign ownership", async () => {
+    const controller = await loadedController({
+      createKnowledgeBase: async () =>
+        knowledgeBaseContract({ id: "foreign", name: "Foreign", tenant_id: 2 }),
+      updateKnowledgeBase: async () => {
+        throw new Error("update failed");
+      },
+      toggleKnowledgeBasePin: async () => knowledgeBaseContract({ id: "kb-A", name: "A" }),
+      deleteKnowledgeBase: async () => {
+        throw new Error("delete failed");
+      },
+    });
+
+    await expect(controller.createKnowledgeBase({ name: "Foreign" })).resolves.toBe(false);
+    await expect(controller.updateKnowledgeBase("kb-A", { name: "No" })).resolves.toBe(false);
+    await expect(controller.toggleKnowledgeBasePin("kb-A")).resolves.toBe(false);
+    await expect(controller.deleteKnowledgeBase("kb-A")).resolves.toBe(false);
+    expect(controller.activeWorkspace()?.knowledgeBaseError).toBe("delete failed");
   });
 });
 

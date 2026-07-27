@@ -106,4 +106,16 @@ describe("document image proxy", () => {
 
     expect(response.status).toBe(404);
   });
+
+  it("returns 404 when the upstream image download fails", async () => {
+    const downloadFile = vi.fn().mockRejectedValue(new Error("download failed"));
+
+    const response = await getDocumentImage(
+      "knowledge-1",
+      "local://tenant/exports/image.png",
+      serviceFor(undefined, downloadFile) as never,
+    );
+
+    expect(response.status).toBe(404);
+  });
 });

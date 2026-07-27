@@ -1149,6 +1149,40 @@ describe("server domain", () => {
     expect(() => sessions.fork(source.id, "user-1")).toThrow("copy failed");
     expect(sessions.list(Number(source.workspace_id), "user-1", 100).items).toHaveLength(2);
   });
+  it("bootstraps once, paginates sessions, renames them, and enforces ownership", () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const first = sessions.bootstrap(10000, "user-1");
+    const repeated = sessions.bootstrap(10000, "user-1");
+    expect(first.created).toBe(true);
+    expect(repeated).toMatchObject({ created: false, session: { id: first.session.id } });
+    expect(sessions.scope(first.session.id, "user-1")).toEqual({
+      id: first.session.id,
+      workspace_id: "10000",
+    });
+
+    const renamed = sessions.rename(first.session.id, "user-1", "Renamed session");
+    expect(renamed.title).toBe("Renamed session");
+    expect(() => sessions.get(first.session.id, "other-user")).toThrow("Session not found");
+
+    sessions.create(10000, "user-1", "Second", "blank");
+    const page = sessions.list(10000, "user-1", 1);
+    expect(page.items).toHaveLength(1);
+    expect(page.next_cursor).toBeTruthy();
+    expect(sessions.list(10000, "user-1", 10, page.next_cursor ?? undefined).items).toHaveLength(1);
+    expect(() => sessions.list(10000, "user-1", 10, "invalid")).toThrow("Invalid cursor");
+
+    sessions.delete(first.session.id, "user-1");
+    expect(() => sessions.get(first.session.id, "user-1")).toThrow("Session not found");
+  });
+
+  it("rejects forking a session while a turn is active", () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const source = sessions.create(10000, "user-1", "Active", "blank");
+    sessions.beginTurn(source.id, "user-1", 10000, "turn-key", "question");
+    expect(() => sessions.fork(source.id, "user-1")).toThrow("Session busy");
+  });
   it("isolates cards and validates complete reorderings by external tenant ID", () => {
     useDatabase();
     const cards = new CardService();

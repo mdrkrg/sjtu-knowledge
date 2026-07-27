@@ -6,6 +6,7 @@ import {
   listSessions,
   streamChat,
   uploadKnowledgeFile,
+  WorkspaceRequestError,
 } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -199,6 +200,100 @@ describe("workspace API", () => {
     const request = (fetchMock.mock.calls as unknown as [Request][])[0]?.[0];
     expect(request?.url).toContain(
       "/api/knowledge-bases/kb%2Fa/documents/doc%2Fa/status?workspace_id=10001",
+    );
+  });
+
+  it("uses the API error message for failed chat streams", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          { success: false, error: { code: "BUSY", message: "Session is busy", retryable: true } },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    await expect(
+      streamChat(
+        "session",
+        { message: "Hi" },
+        {
+          start: () => undefined,
+          title: () => undefined,
+          delta: () => undefined,
+          complete: () => undefined,
+          error: () => undefined,
+        },
+        "turn-1",
+      ),
+    ).rejects.toEqual(new WorkspaceRequestError(409, "Session is busy"));
+  });
+
+  it("retains HTTP status text for non-JSON chat errors", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("upstream", { status: 502, statusText: "Bad Gateway" })),
+    );
+
+    await expect(
+      streamChat(
+        "session",
+        { message: "Hi" },
+        {
+          start: () => undefined,
+          title: () => undefined,
+          delta: () => undefined,
+          complete: () => undefined,
+          error: () => undefined,
+        },
+        "turn-1",
+      ),
+    ).rejects.toEqual(new WorkspaceRequestError(502, "Bad Gateway"));
+  });
+
+  it("rejects a successful stream response without a body", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 204 })),
+    );
+    await expect(
+      streamChat(
+        "session",
+        { message: "Hi" },
+        {
+          start: () => undefined,
+          title: () => undefined,
+          delta: () => undefined,
+          complete: () => undefined,
+          error: () => undefined,
+        },
+        "turn-1",
+      ),
+    ).rejects.toThrow("Streaming response has no body");
+  });
+
+  it("dispatches terminal error events and rejects unknown SSE events", async () => {
+    const respond = (body: string) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(body)),
+      );
+    const errors: string[] = [];
+    const handlers: StreamHandlers = {
+      start: () => undefined,
+      title: () => undefined,
+      delta: () => undefined,
+      complete: () => undefined,
+      error: ({ message }) => errors.push(message),
+    };
+    respond('event: error\ndata: {"message":"Provider failed"}\n\n');
+    await streamChat("session", { message: "Hi" }, handlers, "turn-1");
+    expect(errors).toEqual(["Provider failed"]);
+
+    respond('event: mystery\ndata: {"value":1}\n\n');
+    await expect(streamChat("session", { message: "Hi" }, handlers, "turn-2")).rejects.toThrow(
+      "Unknown SSE event: mystery",
     );
   });
 });

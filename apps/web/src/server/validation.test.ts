@@ -5,9 +5,16 @@ import {
   createKnowledgeBaseSchema,
   createSessionSchema,
   errorResponse,
+  parseJson,
+  parseOptionalAttempt,
+  parsePositiveId,
+  parseUuid,
   parseWorkspaceId,
+  parseWorkspacePage,
+  parseWorkspacePageSize,
   switchWorkspaceSchema,
   updateKnowledgeBaseSchema,
+  ValidationError,
 } from "./validation";
 import { WorkspaceAuthorizationError } from "./weknora/errors";
 
@@ -65,6 +72,45 @@ describe("knowledge base validation", () => {
   });
 });
 
+describe("request parsing", () => {
+  it("parses valid JSON and reports malformed or invalid bodies", async () => {
+    await expect(
+      parseJson(
+        new Request("http://test", { body: '{"name":"A"}', method: "POST" }),
+        updateKnowledgeBaseSchema,
+      ),
+    ).resolves.toEqual({ name: "A" });
+    await expect(
+      parseJson(
+        new Request("http://test", { body: "{", method: "POST" }),
+        updateKnowledgeBaseSchema,
+      ),
+    ).rejects.toThrow("Invalid JSON body");
+    await expect(
+      parseJson(
+        new Request("http://test", { body: "{}", method: "POST" }),
+        updateKnowledgeBaseSchema,
+      ),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("validates route IDs, optional attempts, and pagination defaults", () => {
+    const id = "b0633685-1a7d-4cc4-9553-ef058e9c0f49";
+    expect(parseUuid(id)).toBe(id);
+    expect(parsePositiveId("7", "document ID")).toBe(7);
+    expect(parseOptionalAttempt(new URLSearchParams("attempt=2"))).toBe(2);
+    expect(parseOptionalAttempt(new URLSearchParams())).toBeUndefined();
+    expect(parseWorkspacePage(null)).toBe(1);
+    expect(parseWorkspacePageSize(null)).toBe(20);
+    expect(() => parseUuid("not-a-uuid")).toThrow("Invalid UUID");
+    expect(() => parsePositiveId("0", "document ID")).toThrow("Invalid document ID");
+    expect(() => parseOptionalAttempt(new URLSearchParams("attempt=1&attempt=2"))).toThrow(
+      "Invalid attempt",
+    );
+    expect(() => parseWorkspacePage("0")).toThrow("Invalid page");
+    expect(() => parseWorkspacePageSize("101")).toThrow("Invalid page size");
+  });
+});
 describe("WeKnora error mapping", () => {
   it.each([
     [400, 400, "PROVIDER_ERROR", false],
@@ -91,6 +137,42 @@ describe("WeKnora error mapping", () => {
 
   it("maps Ky timeouts to a gateway timeout", () => {
     expect(errorResponse(new TimeoutError(new Request("https://weknora.test"))).status).toBe(504);
+  });
+
+  it.each([
+    ["InvalidCursorError", "cursor", 400, "INVALID_CURSOR"],
+    ["SessionNotFoundError", "missing", 404, "SESSION_NOT_FOUND"],
+    ["SessionBusyError", "busy", 409, "SESSION_BUSY"],
+  ])("maps %s domain failures", async (name, message, status, code) => {
+    const error = new Error(message);
+    error.name = name;
+    const response = errorResponse(error);
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toMatchObject({ error: { code } });
+  });
+
+  it.each([
+    ["Workspace not found: 7", 404, "WORKSPACE_NOT_FOUND"],
+    ["Session not found", 404, "SESSION_NOT_FOUND"],
+    ["Session already exists", 409, "SESSION_BUSY"],
+    ["Session busy", 409, "SESSION_BUSY"],
+  ])("maps message-based domain failure %j", async (message, status, code) => {
+    const response = errorResponse(new Error(message));
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toMatchObject({ error: { code } });
+  });
+
+  it("hides unrecognized internal failures", async () => {
+    const response = errorResponse(new Error("database password leaked"));
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      success: false,
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "Internal server error",
+        retryable: false,
+      },
+    });
   });
 
   it("separates workspace authorization from CSRF rejection", async () => {

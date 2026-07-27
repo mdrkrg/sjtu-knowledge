@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeDatabase, getDatabase } from "../db/client";
 import { decryptToken, encryptToken, generateSessionToken, hashSessionToken } from "./crypto";
 import { requireCsrf } from "./csrf";
+import { requirePrincipal } from "./principal";
 import {
   AppSessionTokenProvider,
   AuthSessionError,
@@ -162,6 +163,30 @@ describe("app sessions", () => {
     expect(appSessionCookie(token)).toBe(
       `__Host-sjtu_session=${token}; Path=/; HttpOnly; SameSite=Lax; Secure`,
     );
+  });
+
+  it("adapts a resolved app session into a request principal", async () => {
+    const created = createAppSession({
+      userId: "user-1",
+      accessToken: "access-secret",
+      refreshToken: "refresh-secret",
+    });
+    const request = new Request("http://localhost/api/auth/session", {
+      headers: { Cookie: `sjtu_session=${created.token}` },
+    });
+
+    const principal = await requirePrincipal(request);
+    expect(principal).toMatchObject({
+      sessionId: created.session.id,
+      userId: "user-1",
+      accessToken: "access-secret",
+      refreshToken: "refresh-secret",
+      absoluteExpiresAt: created.session.absoluteExpiresAt,
+    });
+    expect(Date.parse(principal.expiresAt)).toBeGreaterThanOrEqual(
+      Date.parse(created.session.idleExpiresAt),
+    );
+    await expect(principal.tokenProvider.getAccessToken()).resolves.toBe("access-secret");
   });
 });
 

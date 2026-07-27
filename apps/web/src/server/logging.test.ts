@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createOperationId,
+  enterLogContext,
+  errorFields,
   getLogContext,
   logger,
   runWithLogContext,
@@ -111,6 +113,30 @@ describe("structured logging", () => {
       await runWithLogContext({ operation_id: operationId }, async () => {
         expect(getLogContext()).toMatchObject({ request_id: "request", operation_id: operationId });
       });
+    });
+  });
+
+  it("supports every severity and explicit context entry", () => {
+    setLogSinkForTests((record) => records.push(record));
+    enterLogContext({ request_id: "entered" });
+    logger.debug("debug.event");
+    logger.error("error.event");
+    logger.fatal("fatal.event");
+    expect(records.map(({ level }) => level)).toEqual(["debug", "error", "fatal"]);
+    expect(records.every(({ request_id }) => request_id === "entered")).toBe(true);
+  });
+
+  it("formats Error and unknown failures as safe structured fields", () => {
+    expect(errorFields(new TypeError("bad input"), "INVALID", false)).toMatchObject({
+      error: { type: "TypeError", code: "INVALID", message: "bad input", retryable: false },
+    });
+    expect(errorFields("failure", "UNKNOWN", true)).toEqual({
+      error: {
+        type: "UnknownError",
+        code: "UNKNOWN",
+        message: "failure",
+        retryable: true,
+      },
     });
   });
 });

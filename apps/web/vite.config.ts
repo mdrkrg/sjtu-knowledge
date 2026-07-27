@@ -16,13 +16,18 @@ export default defineConfig({
     coverage: {
       provider: "istanbul",
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/app.tsx", "src/entry-*.tsx", "src/theme/**"],
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/**/testHelpers.{ts,tsx}",
+        "src/components/ui/**",
+        "src/app.tsx",
+        "src/entry-*.tsx",
+        "src/theme/**",
+        "src/server/db/schema.ts",
+      ],
       reporter: ["text", "html", "lcov"],
       thresholds: {
-        statements: 70,
-        branches: 60,
-        functions: 65,
-        lines: 75,
+        lines: 90,
       },
     },
   },

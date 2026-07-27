@@ -1,0 +1,107 @@
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ConversationPanel } from "./ConversationPanel";
+import { controller, session, workspace } from "./testHelpers";
+
+afterEach(cleanup);
+
+describe("ConversationPanel", () => {
+  it("renders messages, errors, and forwards composer commands", () => {
+    const currentSession = session({
+      draft: "Explain this",
+      responseError: "The response stopped",
+      messages: [
+        {
+          id: "user-message",
+          role: "user",
+          deliveryState: "complete",
+          content: [{ type: "text", text: "What is retrieval?" }],
+        },
+        {
+          id: "assistant-message",
+          role: "assistant",
+          deliveryState: "complete",
+          citationStatus: "degraded",
+          content: [{ type: "text", text: "It finds relevant material." }],
+        },
+      ],
+    });
+    const setDraft = vi.fn();
+    const sendMessage = vi.fn(async () => true);
+    const messageRef = vi.fn();
+    render(() => (
+      <ConversationPanel
+        controller={controller(
+          workspace({ sessions: [currentSession], activeSessionId: currentSession.id }),
+          { setDraft, sendMessage },
+        )}
+        composerRef={vi.fn()}
+        claimRef={vi.fn()}
+        messageRef={messageRef}
+        onClaim={vi.fn()}
+        onCardCreated={vi.fn()}
+      />
+    ));
+
+    expect(screen.getByRole("heading", { name: "Planning session" })).toBeTruthy();
+    expect(screen.getByText("What is retrieval?")).toBeTruthy();
+    expect(screen.getByText("It finds relevant material.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("部分引用标签无效");
+    expect(screen.getByText("The response stopped")).toBeTruthy();
+    expect(messageRef).toHaveBeenCalledWith("user-message", expect.any(HTMLElement));
+
+    const composer = screen.getByRole("textbox", { name: "消息内容" });
+    fireEvent.input(composer, { target: { value: "Changed draft" } });
+    expect(setDraft).toHaveBeenCalledWith("Changed draft");
+    fireEvent.keyDown(composer, { key: "Enter", shiftKey: false });
+    expect(sendMessage).toHaveBeenCalledOnce();
+    const form = composer.closest("form");
+    if (!form) throw new Error("Expected composer form");
+    fireEvent.submit(form);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates a session, exposes workspace errors, and disables unavailable commands", () => {
+    const createSession = vi.fn(async () => "new-session");
+    const currentSession = session({ draft: "   ", responseStatus: "responding" });
+    render(() => (
+      <ConversationPanel
+        controller={controller(
+          workspace({
+            sessions: [currentSession],
+            activeSessionId: currentSession.id,
+            sessionStatus: "loading",
+            sessionError: "Could not refresh sessions",
+          }),
+          { createSession },
+        )}
+        composerRef={vi.fn()}
+        claimRef={vi.fn()}
+        messageRef={vi.fn()}
+        onClaim={vi.fn()}
+        onCardCreated={vi.fn()}
+      />
+    ));
+
+    expect(screen.getByRole("alert").textContent).toBe("Could not refresh sessions");
+    expect(screen.getByRole("button", { name: "新建会话" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "回复中" })).toHaveProperty("disabled", true);
+  });
+
+  it("hides session-only controls for users without session permission", () => {
+    render(() => (
+      <ConversationPanel
+        controller={controller(workspace(), { canUseSessions: () => false })}
+        composerRef={vi.fn()}
+        claimRef={vi.fn()}
+        messageRef={vi.fn()}
+        onClaim={vi.fn()}
+        onCardCreated={vi.fn()}
+      />
+    ));
+
+    expect(screen.getByRole("heading", { name: "开始一个新会话" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "新建会话" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "消息内容" })).toBeNull();
+  });
+});
