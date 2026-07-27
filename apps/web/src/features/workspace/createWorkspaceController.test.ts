@@ -1546,3 +1546,185 @@ describe("knowledge-file lifecycle", () => {
     controller.dispose();
   });
 });
+
+describe("workspace card controller", () => {
+  // Spec FR-1 and AC-1: selection creation sends immutable source IDs and updates local cards.
+  it("creates an anchored card from a persisted message selection", async () => {
+    const createCard = vi.fn(async () => ({
+      id: "card",
+      workspace_id: "A",
+      content: "Selected text",
+      position: 0,
+      source_session_id: "session",
+      source_message_id: "message",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    }));
+    const controller = await loadedController({ createCard });
+
+    await expect(
+      controller.createCardFromSelection(" Selected text ", "session", "message"),
+    ).resolves.toBe("card");
+
+    expect(createCard).toHaveBeenCalledWith("A", "Selected text", "session", "message");
+    expect(controller.activeWorkspace()?.cards).toEqual([
+      expect.objectContaining({
+        id: "card",
+        content: "Selected text",
+        sourceSessionId: "session",
+        sourceMessageId: "message",
+        sourceStatus: "idle",
+      }),
+    ]);
+  });
+
+  // Spec FR-2 and AC-2: edits update content only and deletes remove the scoped card.
+  it("updates and deletes cards without replacing their source anchors", async () => {
+    const original = {
+      id: "card",
+      workspace_id: "A",
+      content: "Original",
+      position: 0,
+      source_session_id: "session",
+      source_message_id: "message",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const updateCard = vi.fn(async () => ({
+      ...original,
+      content: "Rewritten",
+      updated_at: "2026-01-02T00:00:00Z",
+    }));
+    const deleteCard = vi.fn(async () => undefined);
+    const controller = await loadedController({
+      listCards: async () => [original],
+      updateCard,
+      deleteCard,
+    });
+
+    await expect(controller.updateCard("card", " Rewritten ")).resolves.toBe(true);
+    expect(updateCard).toHaveBeenCalledWith("A", "card", "Rewritten");
+    expect(controller.activeWorkspace()?.cards[0]).toMatchObject({
+      content: "Rewritten",
+      sourceSessionId: "session",
+      sourceMessageId: "message",
+    });
+
+    await expect(controller.deleteCard("card")).resolves.toBe(true);
+    expect(deleteCard).toHaveBeenCalledWith("A", "card");
+    expect(controller.activeWorkspace()?.cards).toEqual([]);
+  });
+
+  // Spec FR-3 and AC-3: source navigation inserts an unlisted session and loads the target.
+  it("opens a card source session window that is absent from the current session page", async () => {
+    const targetMessageId = "00000000-0000-4000-8000-000000000030";
+    const card = {
+      id: "card",
+      workspace_id: "A",
+      content: "Source card",
+      position: 0,
+      source_session_id: "archived-session",
+      source_message_id: targetMessageId,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const getCardSource = vi.fn(async () => ({
+      session: {
+        ...sessionDetail([
+          {
+            id: targetMessageId,
+            sequence: 30,
+            role: "user" as const,
+            parts: [{ type: "text" as const, text: "Old source" }],
+            references: [],
+            created_at: "2026-01-01T00:00:00Z",
+            turn_id: null,
+            turn_status: null,
+          },
+        ]),
+        id: "archived-session",
+      },
+      target_message_id: targetMessageId,
+    }));
+    const controller = await loadedController({ listCards: async () => [card], getCardSource });
+
+    await expect(controller.openCardSource("card")).resolves.toBe(targetMessageId);
+
+    expect(getCardSource).toHaveBeenCalledWith("A", "card");
+    expect(controller.activeSession()).toMatchObject({
+      id: "archived-session",
+      messages: [expect.objectContaining({ id: targetMessageId })],
+    });
+    expect(controller.activeWorkspace()?.sessions.map((session) => session.id)).toContain(
+      "archived-session",
+    );
+  });
+
+  // Spec 2.2 and AC-3: unavailable sources remain readable and expose one UI state.
+  it("marks a card source unavailable without removing its content", async () => {
+    const card = {
+      id: "card",
+      workspace_id: "A",
+      content: "Still readable",
+      position: 0,
+      source_session_id: "session",
+      source_message_id: "message",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const getCardSource = vi.fn(async () => {
+      throw Object.assign(new Error("Card source unavailable"), {
+        status: 404,
+        code: "CARD_SOURCE_UNAVAILABLE",
+      });
+    });
+    const controller = await loadedController({
+      listCards: async () => [card],
+      getCardSource,
+    });
+
+    await expect(controller.openCardSource("card")).resolves.toBeNull();
+    expect(controller.activeWorkspace()?.cards[0]).toMatchObject({
+      content: "Still readable",
+      sourceStatus: "unavailable",
+    });
+  });
+
+  // Spec FR-3: a source response from a prior workspace cannot replace current state.
+  it("discards a stale card source after switching workspaces", async () => {
+    let resolveSource: ((source: unknown) => void) | undefined;
+    const getCardSource = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveSource = resolve;
+        }),
+    );
+    const card = {
+      id: "card",
+      workspace_id: "A",
+      content: "Source card",
+      position: 0,
+      source_session_id: "session",
+      source_message_id: "message",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const controller = await loadedController({
+      listCards: async (workspaceId) => (workspaceId === "A" ? [card] : []),
+      getCardSource,
+    });
+
+    const opening = controller.openCardSource("card");
+    await controller.selectWorkspace("B");
+    resolveSource?.({
+      session: { ...sessionDetail(), id: "stale-session" },
+      target_message_id: "stale-message",
+    });
+
+    await expect(opening).resolves.toBeNull();
+    expect(controller.state.activeWorkspaceId).toBe("B");
+    expect(controller.activeWorkspace()?.sessions.map((session) => session.id)).not.toContain(
+      "stale-session",
+    );
+  });
+});
