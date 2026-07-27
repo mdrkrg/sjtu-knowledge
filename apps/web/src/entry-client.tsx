@@ -8,4 +8,4 @@ const startClient = () => mount(() => <StartClient />, root);
 
 export default startClient;
 
-if (import.meta.env.DEV) startClient();
+startClient();
