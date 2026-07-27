@@ -13,6 +13,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    exclude: ["tests/browser/**", "node_modules/**", "dist/**"],
     coverage: {
       provider: "istanbul",
       include: ["src/**/*.{ts,tsx}"],

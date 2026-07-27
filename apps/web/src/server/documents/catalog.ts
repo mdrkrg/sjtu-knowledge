@@ -476,6 +476,14 @@ export async function getDocumentArtifact(
   };
 }
 
+export async function downloadDocument(
+  documentId: string,
+  service: WeKnoraService,
+): Promise<Response> {
+  await requireWorkspaceDocument(documentId, service);
+  return service.client.knowledge.download(documentId);
+}
+
 export async function getDocument(
   documentId: string,
   service: WeKnoraService,

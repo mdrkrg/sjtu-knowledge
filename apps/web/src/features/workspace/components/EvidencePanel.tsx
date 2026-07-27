@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-solid";
+import { ChevronLeft, ChevronRight, Copy, Download } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { locateCitationSpans } from "../citationPoints";
 import type { CitationPoint } from "../model";
@@ -15,12 +15,32 @@ export function EvidencePanel(props: EvidencePanelProps) {
   const [evidenceStatus, setEvidenceStatus] = createSignal<EvidenceLocationStatus>("idle");
   const [fallbackExpanded, setFallbackExpanded] = createSignal(false);
   const [fallbackOverflowing, setFallbackOverflowing] = createSignal(false);
+  const [downloadNotice, setDownloadNotice] = createSignal("");
   let fallbackContent: HTMLParagraphElement | undefined;
+  let downloadLinkInput: HTMLInputElement | undefined;
   const selectedFile = createMemo(() =>
     props.controller
       .activeWorkspace()
       ?.files.find((file) => file.id === props.controller.state.previewFileId),
   );
+  const downloadUrl = (file: { id: string }) =>
+    `/api/documents/${encodeURIComponent(file.id)}/download?workspace_id=${encodeURIComponent(
+      props.controller.state.activeWorkspaceId ?? "",
+    )}`;
+  const copyDownloadLink = async (file: { id: string }) => {
+    const url = new URL(downloadUrl(file), window.location.href).href;
+    if (downloadLinkInput) downloadLinkInput.value = url;
+    setDownloadNotice("");
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(url);
+      setDownloadNotice("下载链接已复制。");
+    } catch {
+      downloadLinkInput?.focus();
+      downloadLinkInput?.select();
+      setDownloadNotice("无法自动复制，下载链接已选中，请使用系统复制命令。");
+    }
+  };
   const activeCitation = () => props.controller.state.activeReference?.citation;
   const activeReferenceKey = () => {
     const active = props.controller.state.activeReference;
@@ -247,8 +267,41 @@ export function EvidencePanel(props: EvidencePanelProps) {
             return (
               <section class="overflow-hidden rounded-lg border border-slate-200">
                 <header class="workspace-document-header">
-                  <span>{file().name}</span>
+                  <span class="workspace-document-title">{file().name}</span>
                   <small>{displayDocument()?.sections.length ?? 0} 个章节</small>
+                  <span class="workspace-document-actions">
+                    <a
+                      class="workspace-icon-button"
+                      href={downloadUrl(file())}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`下载 ${file().name}`}
+                      title="下载原文件"
+                    >
+                      <Download size={16} aria-hidden="true" />
+                    </a>
+                    <button
+                      type="button"
+                      class="workspace-icon-button"
+                      aria-label={`复制 ${file().name} 下载链接`}
+                      title="复制下载链接"
+                      onClick={() => void copyDownloadLink(file())}
+                    >
+                      <Copy size={16} aria-hidden="true" />
+                    </button>
+                  </span>
+                  <input
+                    ref={downloadLinkInput}
+                    class="sr-only"
+                    readonly
+                    value={downloadUrl(file())}
+                    aria-label={`${file().name} 下载链接`}
+                  />
+                  <Show when={downloadNotice()}>
+                    <span class="sr-only" role="status">
+                      {downloadNotice()}
+                    </span>
+                  </Show>
                 </header>
                 <div class="border-t border-slate-200 p-3">
                   <Show when={status() === "loading"}>

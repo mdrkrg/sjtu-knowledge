@@ -10,6 +10,12 @@ export default defineConfig({
   middleware: "src/middleware/index.ts",
   server: { preset: "node" },
   vite: {
+    build: {
+      target: "safari15",
+    },
+    esbuild: {
+      target: "safari15",
+    },
     plugins: [UnoCSS()],
     resolve: {
       alias: {

@@ -364,6 +364,7 @@ export function LibraryPanel(props: Props) {
                             <FileUp size={16} />
                             <input
                               type="file"
+                              accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.markdown,.csv,.rtf,.odt,.ods,.odp"
                               multiple
                               aria-label={`上传到 ${group.knowledgeBase.name}`}
                               onChange={(event) => {

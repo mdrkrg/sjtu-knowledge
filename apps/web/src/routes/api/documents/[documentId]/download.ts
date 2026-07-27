@@ -1,0 +1,33 @@
+import { getPrincipalWorkspaceService, requirePrincipal } from "@/server/auth/principal";
+import { authErrorResponse } from "@/server/auth/session";
+import { downloadDocument } from "@/server/documents/catalog";
+import { errorResponse, parseWorkspaceId } from "@/server/validation";
+
+export async function GET({
+  params,
+  request,
+}: {
+  params: { documentId: string };
+  request: Request;
+}): Promise<Response> {
+  try {
+    const principal = await requirePrincipal(request);
+    const workspaceId = parseWorkspaceId(
+      new URL(request.url).searchParams.get("workspace_id") ?? "",
+    );
+    return await downloadDocument(
+      params.documentId,
+      await getPrincipalWorkspaceService(principal, workspaceId),
+    );
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("Workspace not found:"))
+      return Response.json(
+        {
+          success: false,
+          error: { code: "WORKSPACE_NOT_FOUND", message: error.message, retryable: false },
+        },
+        { status: 404 },
+      );
+    return authErrorResponse(error) ?? errorResponse(error);
+  }
+}

@@ -46,6 +46,7 @@ export function WorkspaceManagementPanel(props: Props) {
   const [inviteMessage, setInviteMessage] = createSignal("");
   const [createdLink, setCreatedLink] = createSignal("");
   const [myInvitations, setMyInvitations] = createSignal<MyWorkspaceInvitations | null>(null);
+  let createdLinkInput: HTMLInputElement | undefined;
 
   const run = async (operation: () => Promise<void>, fallback: string) => {
     if (busy()) return;
@@ -58,6 +59,18 @@ export function WorkspaceManagementPanel(props: Props) {
       setError(message(caught, fallback));
     } finally {
       setBusy(false);
+    }
+  };
+  const copyCreatedLink = async () => {
+    setNotice(null);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(createdLink());
+      setNotice("邀请链接已复制。");
+    } catch {
+      createdLinkInput?.focus();
+      createdLinkInput?.select();
+      setNotice("无法自动复制，链接已选中，请使用系统复制命令。");
     }
   };
   const loadMembers = async () => {
@@ -336,12 +349,14 @@ export function WorkspaceManagementPanel(props: Props) {
         </div>
         <Show when={createdLink()}>
           <div class="workspace-management-link">
-            <input class="workspace-input" readonly value={createdLink()} aria-label="邀请链接" />
-            <button
-              type="button"
-              aria-label="复制邀请链接"
-              onClick={() => void navigator.clipboard.writeText(createdLink())}
-            >
+            <input
+              ref={createdLinkInput}
+              class="workspace-input"
+              readonly
+              value={createdLink()}
+              aria-label="邀请链接"
+            />
+            <button type="button" aria-label="复制邀请链接" onClick={() => void copyCreatedLink()}>
               <Copy size={14} />
             </button>
           </div>

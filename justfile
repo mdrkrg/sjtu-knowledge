@@ -27,6 +27,7 @@ verify: sync
     pnpm --filter @sjtu-knowledge/web exec biome check .
     pnpm --filter @sjtu-knowledge/web run typecheck
     pnpm --filter @sjtu-knowledge/web run test:coverage
+    pnpm --filter @sjtu-knowledge/web run test:browser
     pnpm --filter @sjtu-knowledge/web run build
 
 fix: sync

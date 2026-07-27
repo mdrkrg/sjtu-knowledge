@@ -9,3 +9,5 @@ styled-system
 *.db
 data/
 .output/
+test-results/
+playwright-report/

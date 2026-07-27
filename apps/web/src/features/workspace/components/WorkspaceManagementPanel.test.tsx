@@ -195,6 +195,31 @@ describe("WorkspaceManagementPanel", () => {
     );
   });
 
+  it("selects the invitation link when the Clipboard API fails", async () => {
+    const writeText = vi.fn(async () => Promise.reject(new Error("denied")));
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    render(() => <WorkspaceManagementPanel controller={controller(workspace())} view="manage" />);
+    await screen.findByText("Alice");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /创建链接/ })).toHaveProperty("disabled", false),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /创建链接/ }));
+    const link = (await screen.findByRole("textbox", { name: "邀请链接" })) as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "复制邀请链接" }));
+
+    expect(await screen.findByRole("status")).toHaveProperty(
+      "textContent",
+      "无法自动复制，链接已选中，请使用系统复制命令。",
+    );
+    expect(document.activeElement).toBe(link);
+    expect(link.selectionStart).toBe(0);
+    expect(link.selectionEnd).toBe(link.value.length);
+  });
+
   it("accepts and declines invitations from the invitation inbox", async () => {
     const refreshWorkspaceDirectory = vi.fn(async () => true);
     const view = render(() => (

@@ -17,6 +17,7 @@
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:browser": "playwright test",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest"
   },
@@ -39,6 +40,7 @@
   "devDependencies": {
     "@pandacss/dev": "1.11.5",
     "@park-ui/cli": "1.0.1",
+    "@playwright/test": "1.58.2",
     "@solidjs/testing-library": "0.8.10",
     "@types/better-sqlite3": "7.6.13",
     "@types/node": "26.1.1",

@@ -7,6 +7,7 @@ const fixture = vi.hoisted(() => ({
   listKnowledgeCatalog: vi.fn(),
   getDocument: vi.fn(),
   getDocumentImage: vi.fn(),
+  downloadDocument: vi.fn(),
 }));
 
 vi.mock("@/server/auth/principal", () => ({
@@ -14,12 +15,16 @@ vi.mock("@/server/auth/principal", () => ({
   getPrincipalWorkspaceService: fixture.getWorkspaceService,
 }));
 vi.mock("@/server/auth/session", () => ({ authErrorResponse: () => undefined }));
-vi.mock("@/server/documents/catalog", () => ({ getDocument: fixture.getDocument }));
+vi.mock("@/server/documents/catalog", () => ({
+  downloadDocument: fixture.downloadDocument,
+  getDocument: fixture.getDocument,
+}));
 vi.mock("@/server/documents/image-proxy", () => ({
   getDocumentImage: fixture.getDocumentImage,
 }));
 
 import { GET as getDocument } from "./[documentId]";
+import { GET as downloadDocument } from "./[documentId]/download";
 import { GET as getDocumentImage } from "./[documentId]/images";
 import { GET as listDocuments } from "./index";
 
@@ -40,11 +45,20 @@ describe("document routes", () => {
     fixture.getDocumentImage.mockResolvedValue(
       new Response(new Uint8Array([1]), { headers: { "Content-Type": "image/png" } }),
     );
+    fixture.downloadDocument.mockResolvedValue(
+      new Response("original", {
+        headers: { "Content-Disposition": 'attachment; filename="notes.pdf"' },
+      }),
+    );
 
     const list = await listDocuments({ request: request("") });
     const detail = await getDocument({
       params: { documentId: "document-1" },
       request: request("/document-1"),
+    });
+    const download = await downloadDocument({
+      params: { documentId: "document-1" },
+      request: request("/document-1/download"),
     });
     const image = await getDocumentImage({
       params: { documentId: "document-1" },
@@ -62,12 +76,15 @@ describe("document routes", () => {
       data: { id: "document-1", name: "Notes", sections: [] },
     });
     expect(image.status).toBe(200);
-    expect(fixture.requirePrincipal).toHaveBeenCalledTimes(3);
-    expect(fixture.getWorkspaceService).toHaveBeenCalledTimes(3);
+    expect(download.headers.get("Content-Disposition")).toBe('attachment; filename="notes.pdf"');
+    await expect(download.text()).resolves.toBe("original");
+    expect(fixture.requirePrincipal).toHaveBeenCalledTimes(4);
+    expect(fixture.getWorkspaceService).toHaveBeenCalledTimes(4);
     expect(fixture.getWorkspaceService).toHaveBeenCalledWith(fixture.principal, 10001);
     expect(fixture.listKnowledgeCatalog).toHaveBeenCalledAfter(fixture.getWorkspaceService);
     expect(fixture.getDocument).toHaveBeenCalledAfter(fixture.getWorkspaceService);
     expect(fixture.getDocumentImage).toHaveBeenCalledAfter(fixture.getWorkspaceService);
+    expect(fixture.downloadDocument).toHaveBeenCalledAfter(fixture.getWorkspaceService);
   });
 
   it("returns WORKSPACE_NOT_FOUND without document or upstream reads after membership loss", async () => {
@@ -78,6 +95,10 @@ describe("document routes", () => {
       params: { documentId: "document-1" },
       request: request("/document-1"),
     });
+    const download = await downloadDocument({
+      params: { documentId: "document-1" },
+      request: request("/document-1/download"),
+    });
     const image = await getDocumentImage({
       params: { documentId: "document-1" },
       request: new Request(
@@ -85,7 +106,7 @@ describe("document routes", () => {
       ),
     });
 
-    for (const response of [list, detail, image]) {
+    for (const response of [list, detail, download, image]) {
       expect(response.status).toBe(404);
       await expect(response.json()).resolves.toMatchObject({
         success: false,
@@ -95,5 +116,6 @@ describe("document routes", () => {
     expect(fixture.listKnowledgeCatalog).not.toHaveBeenCalled();
     expect(fixture.getDocument).not.toHaveBeenCalled();
     expect(fixture.getDocumentImage).not.toHaveBeenCalled();
+    expect(fixture.downloadDocument).not.toHaveBeenCalled();
   });
 });

@@ -6,21 +6,47 @@ import "./styles/global.css";
 import { MetaProvider } from "@solidjs/meta";
 import { Router, type RouteSectionProps } from "@solidjs/router";
 import { FileRoutes } from "@solidjs/start/router";
-import { Suspense } from "solid-js";
+import { onCleanup, onMount, Suspense } from "solid-js";
 import { AppLayout } from "./components/AppLayout";
+
+function VisibleViewport() {
+  onMount(() => {
+    const viewport = window.visualViewport;
+    const update = () => {
+      document.documentElement.style.setProperty(
+        "--visible-viewport-height",
+        `${viewport?.height ?? window.innerHeight}px`,
+      );
+    };
+    update();
+    window.addEventListener("resize", update);
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
+    onCleanup(() => {
+      window.removeEventListener("resize", update);
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
+      document.documentElement.style.removeProperty("--visible-viewport-height");
+    });
+  });
+  return null;
+}
 
 export default function App() {
   return (
-    <MetaProvider>
-      <Router
-        root={(props: RouteSectionProps) => (
-          <Suspense>
-            <AppLayout {...props} />
-          </Suspense>
-        )}
-      >
-        <FileRoutes />
-      </Router>
-    </MetaProvider>
+    <>
+      <VisibleViewport />
+      <MetaProvider>
+        <Router
+          root={(props: RouteSectionProps) => (
+            <Suspense>
+              <AppLayout {...props} />
+            </Suspense>
+          )}
+        >
+          <FileRoutes />
+        </Router>
+      </MetaProvider>
+    </>
   );
 }
