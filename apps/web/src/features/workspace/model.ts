@@ -109,6 +109,9 @@ export interface WorkspaceCard {
   workspaceId: WorkspaceId;
   content: string;
   position: number;
+  sourceSessionId: SessionId | null;
+  sourceMessageId: MessageId | null;
+  sourceStatus: "idle" | "unavailable";
 }
 export interface Workspace {
   id: WorkspaceId;

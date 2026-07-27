@@ -18,6 +18,7 @@ import type {
   UpdateKnowledgeBaseRequest,
   WorkspaceBootstrap,
   WorkspaceCard,
+  WorkspaceCardSource,
   WorkspaceInvitation,
   WorkspaceInvitationPage,
   WorkspaceMemberPage,
@@ -38,6 +39,7 @@ export type {
   SourceReference,
   StreamHandlers,
   WorkspaceCard,
+  WorkspaceCardSource,
 } from "@/shared/contracts";
 
 export function fetchWorkspaceBootstrap(): Promise<WorkspaceBootstrap> {
@@ -187,6 +189,7 @@ export class WorkspaceRequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message);
     this.name = "WorkspaceRequestError";
@@ -199,7 +202,11 @@ async function workspaceRequest<T>(request: Promise<T>): Promise<T> {
   } catch (error) {
     if (!isHTTPError(error)) throw error;
     const body = error.data as ApiError | undefined;
-    throw new WorkspaceRequestError(error.response.status, body?.error.message || error.message);
+    throw new WorkspaceRequestError(
+      error.response.status,
+      body?.error.message || error.message,
+      body?.error.code,
+    );
   }
 }
 
@@ -366,11 +373,45 @@ export function listCards(workspaceId: string): Promise<WorkspaceCard[]> {
     api.get(`api/workspaces/${workspaceId}/cards`).json<ApiEnvelope<WorkspaceCard[]>>(),
   );
 }
-export function createCard(workspaceId: string, content: string): Promise<WorkspaceCard> {
+export function createCard(
+  workspaceId: string,
+  content: string,
+  sessionId: string,
+  messageId: string,
+): Promise<WorkspaceCard> {
   return apiData(
     api
-      .post(`api/workspaces/${workspaceId}/cards`, { json: { content } })
+      .post(`api/workspaces/${workspaceId}/cards`, {
+        json: {
+          content,
+          source_session_id: sessionId,
+          source_message_id: messageId,
+        },
+      })
       .json<ApiEnvelope<WorkspaceCard>>(),
+  );
+}
+export function updateCard(
+  workspaceId: string,
+  cardId: string,
+  content: string,
+): Promise<WorkspaceCard> {
+  return apiData(
+    api
+      .patch(`api/workspaces/${workspaceId}/cards/${cardId}`, { json: { content } })
+      .json<ApiEnvelope<WorkspaceCard>>(),
+  );
+}
+export function deleteCard(workspaceId: string, cardId: string): Promise<void> {
+  return workspaceRequest(api.delete(`api/workspaces/${workspaceId}/cards/${cardId}`)).then(
+    () => undefined,
+  );
+}
+export function getCardSource(workspaceId: string, cardId: string): Promise<WorkspaceCardSource> {
+  return apiData(
+    api
+      .get(`api/workspaces/${workspaceId}/cards/${cardId}/source`)
+      .json<ApiEnvelope<WorkspaceCardSource>>(),
   );
 }
 export function reorderCards(workspaceId: string, cardIds: string[]): Promise<WorkspaceCard[]> {

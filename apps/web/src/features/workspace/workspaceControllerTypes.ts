@@ -14,6 +14,7 @@ import type {
   SessionSummary,
   StreamHandlers,
   WorkspaceCard as WorkspaceCardContract,
+  WorkspaceCardSource,
 } from "./api";
 import type {
   CitationPoint,
@@ -49,7 +50,15 @@ export interface WorkspaceApiClient {
   renameSession(sessionId: string, title: string): Promise<SessionSummary>;
   deleteSession(sessionId: string): Promise<void>;
   listCards(workspaceId: string): Promise<WorkspaceCardContract[]>;
-  createCard(workspaceId: string, content: string): Promise<WorkspaceCardContract>;
+  createCard(
+    workspaceId: string,
+    content: string,
+    sessionId: string,
+    messageId: string,
+  ): Promise<WorkspaceCardContract>;
+  updateCard(workspaceId: string, cardId: string, content: string): Promise<WorkspaceCardContract>;
+  deleteCard(workspaceId: string, cardId: string): Promise<void>;
+  getCardSource(workspaceId: string, cardId: string): Promise<WorkspaceCardSource>;
   reorderCards(workspaceId: string, cardIds: string[]): Promise<WorkspaceCardContract[]>;
   streamChat(
     sessionId: string,
@@ -111,7 +120,14 @@ export interface WorkspaceController {
     title: string,
   ): Promise<"renamed" | "empty-name" | "name-too-long" | "not-found">;
   deleteSession(id: SessionId): Promise<boolean>;
-  createCardFromSelection(content: string): Promise<string | null>;
+  createCardFromSelection(
+    content: string,
+    sessionId: SessionId,
+    messageId: string,
+  ): Promise<string | null>;
+  updateCard(cardId: string, content: string): Promise<boolean>;
+  deleteCard(cardId: string): Promise<boolean>;
+  openCardSource(cardId: string): Promise<string | null>;
   reorderCards(cardIds: string[]): Promise<boolean>;
   setSidebarView(view: SidebarView): void;
   setRightPaneView(view: RightPaneView): void;

@@ -303,6 +303,10 @@ export interface WorkspaceCard {
   source_session_id: string | null;
   source_message_id: string | null;
 }
+export interface WorkspaceCardSource {
+  session: SessionDetail;
+  target_message_id: string;
+}
 export interface SessionSummary {
   workspace_id: string;
   id: string;

@@ -11,6 +11,7 @@ import {
   mapSessionDetail,
   mapSessionMessage,
   mapSessionSummary,
+  mapWorkspaceCard,
 } from "./workspaceControllerMappers";
 import type { WorkspaceApiClient, WorkspaceController } from "./workspaceControllerTypes";
 
@@ -523,17 +524,7 @@ export function createWorkspaceController(
         !cards.every((card) => card.workspace_id === workspaceId)
       )
         return false;
-      setState(
-        "workspaces",
-        wi,
-        "cards",
-        cards.map((card) => ({
-          id: card.id,
-          workspaceId: card.workspace_id,
-          content: card.content,
-          position: card.position,
-        })),
-      );
+      setState("workspaces", wi, "cards", cards.map(mapWorkspaceCard));
       setState("workspaces", wi, "cardStatus", "idle");
       return true;
     } catch (error) {
@@ -829,38 +820,130 @@ export function createWorkspaceController(
         return false;
       }
     },
-    async createCardFromSelection(content) {
+    async createCardFromSelection(content, sessionId, messageId) {
       const workspace = activeWorkspace();
       if (!workspace || !canWrite() || !content.trim()) return null;
-      const card = await client.createCard(workspace.id, content.trim());
-      if (card.workspace_id !== workspace.id) return null;
-      setState("workspaces", index(workspace.id), "cards", (cards) => [
-        ...cards,
-        {
-          id: card.id,
-          workspaceId: card.workspace_id,
-          content: card.content,
-          position: card.position,
-        },
-      ]);
-      return card.id;
+      const workspaceId = workspace.id;
+      const generation = workspaceLoadGeneration;
+      try {
+        const card = await client.createCard(workspaceId, content.trim(), sessionId, messageId);
+        if (!isCurrentLoad(workspaceId, generation) || card.workspace_id !== workspaceId)
+          return null;
+        setState("workspaces", index(workspaceId), "cards", (cards) => [
+          ...cards,
+          mapWorkspaceCard(card),
+        ]);
+        return card.id;
+      } catch (error) {
+        if (isCurrentLoad(workspaceId, generation)) {
+          setState("workspaces", index(workspaceId), "cardStatus", "error");
+          setState(
+            "workspaces",
+            index(workspaceId),
+            "cardError",
+            error instanceof Error ? error.message : "创建卡片失败。",
+          );
+        }
+        return null;
+      }
+    },
+    async updateCard(cardId, content) {
+      const workspace = activeWorkspace();
+      if (!workspace || !canWrite() || !content.trim()) return false;
+      const workspaceId = workspace.id;
+      const generation = workspaceLoadGeneration;
+      if (!workspace.cards.some((card) => card.id === cardId)) return false;
+      try {
+        const card = await client.updateCard(workspaceId, cardId, content.trim());
+        if (!isCurrentLoad(workspaceId, generation) || card.workspace_id !== workspaceId)
+          return false;
+        setState("workspaces", index(workspaceId), "cards", (cards) =>
+          cards.map((item) => (item.id === cardId ? mapWorkspaceCard(card) : item)),
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async deleteCard(cardId) {
+      const workspace = activeWorkspace();
+      if (!workspace || !canWrite() || !workspace.cards.some((card) => card.id === cardId))
+        return false;
+      const workspaceId = workspace.id;
+      const generation = workspaceLoadGeneration;
+      try {
+        await client.deleteCard(workspaceId, cardId);
+        if (!isCurrentLoad(workspaceId, generation)) return false;
+        setState("workspaces", index(workspaceId), "cards", (cards) =>
+          cards.filter((card) => card.id !== cardId),
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async openCardSource(cardId) {
+      const workspace = activeWorkspace();
+      const card = workspace?.cards.find((item) => item.id === cardId);
+      if (!workspace || !card || card.sourceStatus === "unavailable") return null;
+      const workspaceId = workspace.id;
+      const generation = workspaceLoadGeneration;
+      try {
+        const source = await client.getCardSource(workspaceId, cardId);
+        if (
+          !isCurrentLoad(workspaceId, generation) ||
+          source.session.workspace_id !== workspaceId ||
+          !source.session.messages.items.some((message) => message.id === source.target_message_id)
+        )
+          return null;
+        const mapped = mapSession(source.session);
+        const wi = index(workspaceId);
+        setState("workspaces", wi, "sessions", (sessions) => {
+          const existing = sessions.find((session) => session.id === mapped.id);
+          const sourceIds = new Set(mapped.messages.map((message) => message.id));
+          const next = existing
+            ? {
+                ...mapped,
+                messageCount: Math.max(mapped.messageCount, existing.messageCount),
+                messages: [
+                  ...mapped.messages,
+                  ...existing.messages.filter((message) => !sourceIds.has(message.id)),
+                ],
+                activeTurn: existing.activeTurn,
+                draft: existing.draft,
+                responseStatus: existing.responseStatus,
+                responseError: existing.responseError,
+              }
+            : mapped;
+          return existing
+            ? sessions.map((session) => (session.id === mapped.id ? next : session))
+            : [...sessions, next];
+        });
+        setState("workspaces", wi, "activeSessionId", mapped.id);
+        setState("activeReference", null);
+        await hydrateCitationPoints(workspaceId, mapped.id, generation);
+        return isCurrentLoad(workspaceId, generation) ? source.target_message_id : null;
+      } catch (error) {
+        if (
+          isCurrentLoad(workspaceId, generation) &&
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "CARD_SOURCE_UNAVAILABLE"
+        )
+          setState("workspaces", index(workspaceId), "cards", (cards) =>
+            cards.map((item) =>
+              item.id === cardId ? { ...item, sourceStatus: "unavailable" } : item,
+            ),
+          );
+        return null;
+      }
     },
     async reorderCards(cardIds) {
       const workspace = activeWorkspace();
       if (!workspace || !canWrite()) return false;
       const cards = await client.reorderCards(workspace.id, cardIds);
       if (cards.some((card) => card.workspace_id !== workspace.id)) return false;
-      setState(
-        "workspaces",
-        index(workspace.id),
-        "cards",
-        cards.map((card) => ({
-          id: card.id,
-          workspaceId: card.workspace_id,
-          content: card.content,
-          position: card.position,
-        })),
-      );
+      setState("workspaces", index(workspace.id), "cards", cards.map(mapWorkspaceCard));
       return true;
     },
     setSidebarView: (view) => setState("sidebarView", view),

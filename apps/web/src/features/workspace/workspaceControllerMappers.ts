@@ -1,6 +1,23 @@
-import type { SourceReference, WorkspaceRecord } from "@/shared/contracts";
+import type { SourceReference, WorkspaceCard, WorkspaceRecord } from "@/shared/contracts";
 import type { ChatResponse, SessionDetail, SessionSummary } from "./api";
-import type { ChatMessage, FileAsset, Session, Workspace, WorkspaceState } from "./model";
+import type {
+  ChatMessage,
+  FileAsset,
+  Session,
+  Workspace,
+  WorkspaceCard as WorkspaceCardModel,
+  WorkspaceState,
+} from "./model";
+
+export const mapWorkspaceCard = (card: WorkspaceCard): WorkspaceCardModel => ({
+  id: card.id,
+  workspaceId: card.workspace_id,
+  content: card.content,
+  position: card.position,
+  sourceSessionId: card.source_session_id,
+  sourceMessageId: card.source_message_id,
+  sourceStatus: card.source_session_id && card.source_message_id ? "idle" : "unavailable",
+});
 
 export const emptyWorkspace = (record: WorkspaceRecord): Workspace => ({
   ...record,

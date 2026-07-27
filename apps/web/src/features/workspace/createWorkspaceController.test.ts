@@ -121,6 +121,13 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
     createCard: async () => {
       throw new Error("unused");
     },
+    updateCard: async () => {
+      throw new Error("unused");
+    },
+    deleteCard: async () => undefined,
+    getCardSource: async () => {
+      throw new Error("unused");
+    },
     reorderCards: async () => [],
     streamChat: async () => undefined,
     uploadKnowledgeFile: async () => {
@@ -1761,10 +1768,12 @@ describe("workspace card controller", () => {
 
   // Spec FR-3: a source response from a prior workspace cannot replace current state.
   it("discards a stale card source after switching workspaces", async () => {
-    let resolveSource: ((source: unknown) => void) | undefined;
+    let resolveSource:
+      | ((source: import("@/shared/contracts").WorkspaceCardSource) => void)
+      | undefined;
     const getCardSource = vi.fn(
       () =>
-        new Promise((resolve) => {
+        new Promise<import("@/shared/contracts").WorkspaceCardSource>((resolve) => {
           resolveSource = resolve;
         }),
     );
