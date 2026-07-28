@@ -1021,6 +1021,7 @@ describe("server domain", () => {
       unknownIdCount: 1,
       duplicateIdCount: 0,
       unboundTagCount: 0,
+      missingCitationCount: 0,
     };
     const assistant = sessions.completeTurn(
       turn.turnId,
@@ -1056,6 +1057,20 @@ describe("server domain", () => {
       id: assistant.id,
       citation_status: "degraded",
       citation_diagnostics: diagnostics,
+    });
+    getDatabase()
+      .sqlite.prepare("UPDATE chat_messages SET citation_diagnostics_json = ? WHERE id = ?")
+      .run(
+        JSON.stringify({
+          malformedTagCount: 0,
+          unknownIdCount: 1,
+          duplicateIdCount: 0,
+          unboundTagCount: 0,
+        }),
+        assistant.id,
+      );
+    expect(sessions.get(session.id, "user-1").messages.items.at(-1)).toMatchObject({
+      citation_diagnostics: { missingCitationCount: 0 },
     });
     expect(
       getDatabase()

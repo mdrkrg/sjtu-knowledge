@@ -61,6 +61,41 @@ describe("ConversationPanel", () => {
     expect(sendMessage).toHaveBeenCalledTimes(2);
   });
 
+  it("distinguishes a completely missing citation from malformed citation tags", () => {
+    const currentSession = session({
+      messages: [
+        {
+          id: "assistant-message",
+          role: "assistant",
+          deliveryState: "complete",
+          citationStatus: "degraded",
+          citationDiagnostics: {
+            malformedTagCount: 0,
+            unknownIdCount: 0,
+            duplicateIdCount: 0,
+            unboundTagCount: 0,
+            missingCitationCount: 1,
+          },
+          content: [{ type: "text", text: "Answer without citations." }],
+        },
+      ],
+    });
+    render(() => (
+      <ConversationPanel
+        controller={controller(
+          workspace({ sessions: [currentSession], activeSessionId: currentSession.id }),
+        )}
+        composerRef={vi.fn()}
+        claimRef={vi.fn()}
+        messageRef={vi.fn()}
+        onClaim={vi.fn()}
+        onCardCreated={vi.fn()}
+      />
+    ));
+
+    expect(screen.getByRole("status").textContent).toContain("回答未生成可验证引用");
+  });
+
   it("creates a session, exposes workspace errors, and disables unavailable commands", () => {
     const createSession = vi.fn(async () => "new-session");
     const currentSession = session({ draft: "   ", responseStatus: "responding" });

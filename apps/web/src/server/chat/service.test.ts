@@ -34,6 +34,67 @@ const service = () => ({
   client: { search: { retrieve: vi.fn() } },
 });
 
+const serviceWithCitationUnit = () => {
+  const markdown = "The verification codename is SJTU-E2E-7F31.";
+  return {
+    workspaceId: 10001,
+    listKnowledgeCatalog: vi.fn().mockResolvedValue({
+      knowledgeBases: [{ id: "kb-1", name: "Base", summary_model_id: "chat-model" }],
+      files: [
+        {
+          id: "knowledge-1",
+          knowledgeBaseId: "kb-1",
+          parseStatus: "completed",
+          enableStatus: "enabled",
+        },
+      ],
+    }),
+    client: {
+      search: {
+        retrieve: vi.fn().mockResolvedValue({
+          results: [
+            {
+              id: "result-1",
+              knowledge_id: "knowledge-1",
+              content: markdown,
+              score: 1,
+              match_type: "vector",
+              sub_chunk_id: ["chunk-1"],
+              content_segments: [
+                {
+                  text: markdown,
+                  chunk_id: "chunk-1",
+                  knowledge_id: "knowledge-1",
+                  source_start: 0,
+                  source_end: markdown.length,
+                  chunk_type: "content",
+                },
+              ],
+            },
+          ],
+        }),
+      },
+      knowledgeBases: {
+        list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 10001 }]),
+      },
+      knowledge: {
+        get: vi.fn().mockResolvedValue({
+          id: "knowledge-1",
+          title: "Fixture",
+          tenant_id: 10001,
+          knowledge_base_id: "kb-1",
+        }),
+        getArtifact: vi.fn(async (_id: string, type: string) => ({
+          knowledge_id: "knowledge-1",
+          content: type === "markdown" ? markdown : "{}",
+          parse_attempt: 1,
+        })),
+        getChunk: vi.fn().mockResolvedValue({ id: "chunk-1", knowledge_id: "knowledge-1" }),
+      },
+    },
+  };
+};
+
 const sessions = (status = "pending", messages = [userMessage]) => ({
   scope: vi.fn(() => ({ id: sessionId, workspace_id: "10001" })),
   getTurn: vi.fn(() => ({
@@ -116,6 +177,61 @@ describe("ChatService durable turns", () => {
     expect(sessionStore.terminateTurn).not.toHaveBeenCalled();
   });
 
+  it("degrades a non-empty answer that omits citations despite available citation units", async () => {
+    const sessionStore = sessions();
+    const generator = {
+      async *stream() {
+        yield "The verification codename is SJTU-E2E-7F31.";
+      },
+    };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, serviceWithCitationUnit() as never, generator),
+    );
+
+    expect(events.map((event) => event.name)).toEqual(["start", "delta", "warning", "complete"]);
+    expect(events.at(-2)).toEqual({
+      name: "warning",
+      data: {
+        turn_id: turnId,
+        code: "citation_degraded",
+        malformed_tag_count: 0,
+        unknown_id_count: 0,
+        duplicate_id_count: 0,
+        unbound_tag_count: 0,
+        missing_citation_count: 1,
+      },
+    });
+    expect(events.at(-1)).toMatchObject({
+      name: "complete",
+      data: {
+        citation_status: "degraded",
+        citation_diagnostics: {
+          malformedTagCount: 0,
+          unknownIdCount: 0,
+          duplicateIdCount: 0,
+          unboundTagCount: 0,
+          missingCitationCount: 1,
+        },
+        references: [],
+      },
+    });
+    expect(sessionStore.completeTurn).toHaveBeenCalledWith(
+      turnId,
+      [{ type: "text", text: "The verification codename is SJTU-E2E-7F31." }],
+      [],
+      "degraded",
+      {
+        malformedTagCount: 0,
+        unknownIdCount: 0,
+        duplicateIdCount: 0,
+        unboundTagCount: 0,
+        missingCitationCount: 1,
+      },
+      expect.any(Array),
+    );
+  });
+
   it("replays a completed turn from persistence without retrieval or generation", async () => {
     const sessionStore = sessions("completed", [userMessage, assistantMessage]);
     const upstream = service();
@@ -143,6 +259,36 @@ describe("ChatService durable turns", () => {
     expect(generator.stream).not.toHaveBeenCalled();
     expect(sessionStore.markTurnStreaming).not.toHaveBeenCalled();
     expect(sessionStore.completeTurn).not.toHaveBeenCalled();
+  });
+
+  it("replays the persisted missing-citation warning", async () => {
+    const degradedAssistant: ChatMessage = {
+      ...assistantMessage,
+      citation_status: "degraded",
+      citation_diagnostics: {
+        malformedTagCount: 0,
+        unknownIdCount: 0,
+        duplicateIdCount: 0,
+        unboundTagCount: 0,
+        missingCitationCount: 1,
+      },
+    };
+    const sessionStore = sessions("completed", [userMessage, degradedAssistant]);
+
+    const events = await collect(new ChatService(sessionStore as never, service() as never));
+
+    expect(events.map((event) => event.name)).toEqual(["start", "warning", "complete"]);
+    expect(events[1]).toMatchObject({
+      name: "warning",
+      data: { missing_citation_count: 1 },
+    });
+    expect(events[2]).toMatchObject({
+      name: "complete",
+      data: {
+        citation_status: "degraded",
+        citation_diagnostics: { missingCitationCount: 1 },
+      },
+    });
   });
 
   it.each<[string, ChatTurnStateError["code"], boolean]>([

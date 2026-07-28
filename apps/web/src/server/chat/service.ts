@@ -49,6 +49,7 @@ export type ChatEvent =
         unknown_id_count: number;
         duplicate_id_count: number;
         unbound_tag_count: number;
+        missing_citation_count: number;
       };
     }
   | { name: "complete"; data: ChatResponse & { turn_id: string } }
@@ -165,6 +166,7 @@ export class ChatService {
           unknown_id_count: diagnostics.unknownIdCount,
           duplicate_id_count: diagnostics.duplicateIdCount,
           unbound_tag_count: diagnostics.unboundTagCount,
+          missing_citation_count: diagnostics.missingCitationCount,
         },
       };
     }
@@ -313,6 +315,7 @@ export class ChatService {
         unknownIdCount: diagnostics.unknownIdCount,
         duplicateIdCount: diagnostics.duplicateIdCount,
         unboundTagCount: diagnostics.unboundTagCount,
+        missingCitationCount: diagnostics.missingCitationCount,
       };
       const degraded = Object.values(publicDiagnostics).some((count) => count > 0);
       const citationStatus = degraded ? "degraded" : "complete";
@@ -341,6 +344,7 @@ export class ChatService {
             unknown_id_count: publicDiagnostics.unknownIdCount,
             duplicate_id_count: publicDiagnostics.duplicateIdCount,
             unbound_tag_count: publicDiagnostics.unboundTagCount,
+            missing_citation_count: publicDiagnostics.missingCitationCount,
           },
         };
       const response: ChatResponse = {
@@ -549,12 +553,22 @@ export class ChatService {
     appendText(sanitizedOutput.slice(cursor));
     if (/<\/?cite\b[^>]*$/i.test(sanitizedOutput)) malformedTagCount += 1;
     if (!parts.length) appendText(sanitizedOutput);
+    const hasCitationProtocolError =
+      malformedTagCount > 0 || unknownIdCount > 0 || duplicateIdCount > 0 || unboundTagCount > 0;
+    const missingCitationCount =
+      units.length > 0 &&
+      parts.some((part) => part.text.trim()) &&
+      resolvedOccurrences === 0 &&
+      !hasCitationProtocolError
+        ? 1
+        : 0;
     if (diagnostics)
       Object.assign(diagnostics, {
         malformedTagCount,
         unknownIdCount,
         duplicateIdCount,
         unboundTagCount,
+        missingCitationCount,
         available_unit_count: units.length,
         observed_cite_tag_count: observedCandidates.length,
         syntactically_valid_tag_count: validTagCount,

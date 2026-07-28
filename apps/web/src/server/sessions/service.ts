@@ -22,6 +22,12 @@ import {
 
 const now = (): string => new Date().toISOString();
 const truncate = (value: string, length: number) => Array.from(value).slice(0, length).join("");
+const normalizeCitationDiagnostics = (
+  diagnostics: CitationDiagnostics | null,
+): CitationDiagnostics | undefined =>
+  diagnostics
+    ? { ...diagnostics, missingCitationCount: diagnostics.missingCitationCount ?? 0 }
+    : undefined;
 export class SessionNotFoundError extends Error {
   constructor(id: string) {
     super(`Session not found: ${id}`);
@@ -69,18 +75,21 @@ const decodeCursor = (cursor: string): { updatedAt: string; id: string } => {
 const message = (
   row: typeof chatMessages.$inferSelect,
   turnStatus: TurnStatus | null,
-): ChatMessage => ({
-  id: row.id,
-  sequence: row.sequence,
-  role: row.role as ChatMessage["role"],
-  parts: row.partsJson,
-  references: row.referencesJson,
-  citation_status: row.citationStatus,
-  ...(row.citationDiagnosticsJson ? { citation_diagnostics: row.citationDiagnosticsJson } : {}),
-  created_at: row.createdAt,
-  turn_id: row.turnId,
-  turn_status: turnStatus,
-});
+): ChatMessage => {
+  const citationDiagnostics = normalizeCitationDiagnostics(row.citationDiagnosticsJson);
+  return {
+    id: row.id,
+    sequence: row.sequence,
+    role: row.role as ChatMessage["role"],
+    parts: row.partsJson,
+    references: row.referencesJson,
+    citation_status: row.citationStatus,
+    ...(citationDiagnostics ? { citation_diagnostics: citationDiagnostics } : {}),
+    created_at: row.createdAt,
+    turn_id: row.turnId,
+    turn_status: turnStatus,
+  };
+};
 
 export class SessionService {
   private owned(id: string, userId: string, workspaceId?: number) {

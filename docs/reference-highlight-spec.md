@@ -65,7 +65,7 @@
 - **Located**：引用存在 locator，且 `mapping_schema_version` 相同，并在 current 或可验证的上一 attempt 的已知 section、已知 rendered offset 上通过 exact slice；SHA drift 不单独否定定位。
 - **Stale**：引用生成时存在 locator，但 mapping schema 不兼容，或 current 与可用 previous attempt 均无法在已知 section/offset 上通过 rendered exact slice。
 - **Snapshot Only**：引用生成时从未建立可信 locator，只能展示该引用单元的 Evidence Snapshot。
-- **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它只描述模型输出引用协议是否完整合法，不描述 retrieval/locator 降级。
+- **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它只描述模型输出引用协议是否完整合法，包括存在可引用单元时引用完全缺失的情况，不描述 retrieval/locator 降级。
 - **Citation Point**：浏览器从一个 Claim 的 references 派生的临时展示与导航对象。一个 point 表示一个连续的可验证 rendered 范围组，可能聚合多个 Citation Units；它不是持久化实体。
 
 ## 3. 端到端流程
@@ -155,7 +155,7 @@
 - **FR-34：** prompt **MUST** 告知模型：只有带正整数 ID 的 `<unit>` 是可引用 retrieval evidence；`<uncitable-contexts>` 只能辅助生成，不能支持带 citation ID 的事实主张，也不得为其发明 ID。
 - **FR-35：** 一个 Claim 使用一个或多个 units 时，模型 **MUST** 在 Claim 原位置末尾输出唯一规范形式 `<cite ids="1,2"/>`。ID 必须去重并按首次使用顺序排列，逗号间不得有空白。
 - **FR-36：** 不得继续生成 `<cite id="N"/>`、连续多个单 ID 标签、Markdown 脚注、`[N]` 或回答末尾统一参考列表作为结构化引用协议。
-- **FR-37：** 没有足够可引用 retrieval evidence 时，模型可以利用 Uncitable Context 生成无引用回答，但不得把该上下文表述为可追溯引用证据。其内容完整传入，不在本规格内新增截断策略。
+- **FR-37：** 没有足够可引用 retrieval evidence 时，模型可以利用 Uncitable Context 生成无引用回答，但不得把该上下文表述为可追溯引用证据。其内容完整传入，不在本规格内新增截断策略。若本轮 registry 不含 Citation Units，合法无引用回答的 `citation_status` 为 `complete`；若 registry 含 Citation Units，服务端无法从自由文本可靠区分拒答与引用遗漏，必须按 FR-43a 保守降级。
 
 ### 4.6 流式过滤、解析和降级
 
@@ -165,6 +165,7 @@
 - **FR-41：** 只有精确匹配 `<cite ids="[1-9][0-9]*(,[1-9][0-9]*)*"/>` 的标签具有结构意义。有效标签中的 ID 按出现顺序去重并绑定紧邻 Claim。
 - **FR-42：** 对语法合法但混有未知 ID 的标签，服务端必须保留存在于本次 registry 的 ID、丢弃未知 ID，并令消息 `citation_status = "degraded"`。标签中没有有效 ID 时不得创建 Claim 引用。
 - **FR-43：** 格式错误、重复 ID、旧协议标签、无法绑定 Claim 或其他保留 `<cite` 变体不得创建错误引用，并必须令消息 `degraded`。被过滤的协议文本不得出现在最终可见回答中。
+- **FR-43a：** 本轮 registry 含至少一个 Citation Unit、模型产生非空可见回答、没有解析出任何引用，且不存在 FR-42/FR-43 的其他协议错误时，服务端必须记录一次 missing citation 并令消息 `degraded`。显式空范围、零 Citation Units 或仅有 Uncitable Context 的合法无引用回答不得因此降级。
 - **FR-44：** 流式回答不因引用降级而撤回、重试或替换；服务端在终态解析后发送 `warning` 事件，再发送权威 `complete`。
 - **FR-45：** warning 只允许包含安全 code 和计数，不得包含模型原文、retrieval 文本、文档路径、URL 或 prompt。
 - **FR-46：** `complete` 必须携带持久化的 Citation Integrity Status；刷新或重放 completed turn 后，客户端必须恢复同一警告状态。
@@ -176,7 +177,7 @@
 - **FR-49：** Raw Retrieval Snapshots **MUST** 与最终助手消息关联持久化，覆盖所有 adopted results，而不仅是最终被模型引用的 results。
 - **FR-50：** snapshot 只保存生成与审计所需字段；不得保存 provider 任意 metadata、凭据、认证头、内部下载 URL 或未使用的 prompt。
 - **FR-51：** 助手消息必须持久化可选 `citation_status` 与安全 `citation_diagnostics`。新消息取 `complete` 或 `degraded`；旧消息字段缺失时视为 `legacy`，不得显示“部分引用生成失败”。
-- **FR-52：** Citation diagnostics 至少可记录 malformed tag、unknown ID、duplicate ID 和 unbound tag 的计数，但不得记录其相邻回答文本。
+- **FR-52：** Citation diagnostics 至少可记录 malformed tag、unknown ID、duplicate ID、unbound tag 和 missing citation 的计数，但不得记录其相邻回答文本。
 - **FR-53：** 持久化助手消息、SourceReferences、retrieval snapshots 和 citation status 必须在同一事务内完成；不得产生已完成消息但缺少其引用审计记录的状态。
 
 ### 4.8 前端引用状态与高亮
@@ -333,6 +334,7 @@ interface CitationDiagnostics {
   unknownIdCount: number;
   duplicateIdCount: number;
   unboundTagCount: number;
+  missingCitationCount: number;
 }
 
 interface ChatResponse {
@@ -389,6 +391,7 @@ type ChatWarningEvent = {
     unknown_id_count: number;
     duplicate_id_count: number;
     unbound_tag_count: number;
+    missing_citation_count: number;
   };
 };
 ```
@@ -621,6 +624,15 @@ interface LegacySourceReference {
 **And** 不撤回或重试已显示正文
 **And** 依次发送 `warning` 和 `complete`
 **And** 消息持久化为 `degraded`，刷新后警告仍显示。
+
+### AC-16a：引用完全缺失不会静默成功
+
+**Given** 本轮 registry 含 Citation Units，模型输出非空正文但没有任何引用标签
+**When** 服务端完成终态解析
+**Then** `missingCitationCount = 1`，消息 `citation_status = "degraded"`
+**And** 依次发送包含 `missing_citation_count = 1` 的 `warning` 和权威 `complete`
+**And** 刷新或重放 completed turn 后保持同一诊断
+**And** 零 Citation Units 的合法无引用回答仍为 `complete`。
 
 ### AC-17：引用标签不泄漏到流式正文
 

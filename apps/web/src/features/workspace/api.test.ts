@@ -47,7 +47,7 @@ describe("workspace API", () => {
         controller.enqueue(encoder.encode('event: start\ndata: {"message_id":"m"}\n\nevent: ti'));
         controller.enqueue(
           encoder.encode(
-            'tle\ndata: {"title":"ZooKeeper 协调机制"}\n\nevent: delta\ndata: {"text":"Hi"}\n\nevent: warning\ndata: {"malformed_tag_count":2,"unknown_id_count":3,"duplicate_id_count":4,"unbound_tag_count":5}\n\nevent: complete\ndata: {"id":"a","role":"assistant","parts":[],"references":[]}\n\n',
+            'tle\ndata: {"title":"ZooKeeper 协调机制"}\n\nevent: delta\ndata: {"text":"Hi"}\n\nevent: warning\ndata: {"malformed_tag_count":2,"unknown_id_count":3,"duplicate_id_count":4,"unbound_tag_count":5,"missing_citation_count":6}\n\nevent: complete\ndata: {"id":"a","role":"assistant","parts":[],"references":[]}\n\n',
           ),
         );
         controller.close();
@@ -62,9 +62,15 @@ describe("workspace API", () => {
       start: () => events.push("start"),
       title: ({ title }) => events.push(title),
       delta: ({ text }) => events.push(text),
-      warning: ({ malformed_tag_count, unknown_id_count, duplicate_id_count, unbound_tag_count }) =>
+      warning: ({
+        malformed_tag_count,
+        unknown_id_count,
+        duplicate_id_count,
+        unbound_tag_count,
+        missing_citation_count,
+      }) =>
         events.push(
-          `warning:${malformed_tag_count}/${unknown_id_count}/${duplicate_id_count}/${unbound_tag_count}`,
+          `warning:${malformed_tag_count}/${unknown_id_count}/${duplicate_id_count}/${unbound_tag_count}/${missing_citation_count}`,
         ),
       complete: () => events.push("complete"),
       error: () => events.push("error"),
@@ -75,7 +81,7 @@ describe("workspace API", () => {
       handlers,
       "9f7a8ca2-6ca4-4c40-8b58-18f18e0bc9ed",
     );
-    expect(events).toEqual(["start", "ZooKeeper 协调机制", "Hi", "warning:2/3/4/5", "complete"]);
+    expect(events).toEqual(["start", "ZooKeeper 协调机制", "Hi", "warning:2/3/4/5/6", "complete"]);
   });
 
   it("serializes multiple and empty knowledge scopes exactly", async () => {

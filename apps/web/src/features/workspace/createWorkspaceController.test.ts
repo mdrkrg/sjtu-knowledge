@@ -1024,6 +1024,7 @@ describe("workspace controller", () => {
           unknown_id_count: 2,
           duplicate_id_count: 0,
           unbound_tag_count: 1,
+          missing_citation_count: 0,
         });
         handlers.complete({
           turn_id: "turn",
@@ -1037,6 +1038,7 @@ describe("workspace controller", () => {
             unknownIdCount: 2,
             duplicateIdCount: 0,
             unboundTagCount: 1,
+            missingCitationCount: 0,
           },
         });
       },
@@ -1052,6 +1054,7 @@ describe("workspace controller", () => {
         unknownIdCount: 2,
         duplicateIdCount: 0,
         unboundTagCount: 1,
+        missingCitationCount: 0,
       },
     });
   });

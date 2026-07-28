@@ -51,6 +51,7 @@ describe("reference v2 protocol", () => {
       unknownIdCount: 1,
       duplicateIdCount: 1,
       unboundTagCount: 0,
+      missingCitationCount: 0,
     });
   });
   it("does not persist a citation without a verifiable source span", () => {
@@ -67,7 +68,7 @@ describe("reference v2 protocol", () => {
     expect(parsed.references).toEqual([]);
     expect(diagnostics).toMatchObject({ unknownIdCount: 1, claim_part_count: 0 });
   });
-  it("treats bracketed numbers as ordinary prose rather than citations", () => {
+  it("treats bracketed numbers as ordinary prose and detects the missing citation", () => {
     const diagnostics = {} as CitationParseDiagnostics;
     const output = "Fact.[46,47] Another [1] and [2, 3].";
     const parsed = new ChatService().parseAnswer(output, [unit(46), unit(47)], diagnostics);
@@ -79,7 +80,18 @@ describe("reference v2 protocol", () => {
       unknownIdCount: 0,
       duplicateIdCount: 0,
       unboundTagCount: 0,
+      missingCitationCount: 1,
     });
+  });
+
+  it("does not require a citation when no citation units are available", () => {
+    const diagnostics = {} as CitationParseDiagnostics;
+
+    const parsed = new ChatService().parseAnswer("General answer.", [], diagnostics);
+
+    expect(parsed.parts).toEqual([{ type: "text", text: "General answer." }]);
+    expect(parsed.references).toEqual([]);
+    expect(diagnostics.missingCitationCount).toBe(0);
   });
 
   it("removes malformed protocol tags and marks them degraded", () => {
@@ -93,6 +105,7 @@ describe("reference v2 protocol", () => {
     expect(parsed.parts.map((part) => part.text).join("")).toBe("Visible. Tail.");
     expect(parsed.references).toEqual([]);
     expect(diagnostics.malformedTagCount).toBe(2);
+    expect(diagnostics.missingCitationCount).toBe(0);
   });
   it("removes malformed paired citations with their leaked payload", () => {
     const diagnostics = {} as CitationParseDiagnostics;

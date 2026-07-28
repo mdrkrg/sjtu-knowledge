@@ -156,6 +156,7 @@ export interface CitationDiagnostics {
   unknownIdCount: number;
   duplicateIdCount: number;
   unboundTagCount: number;
+  missingCitationCount: number;
 }
 export type AnswerPart =
   | { type: "text"; text: string }
@@ -328,6 +329,7 @@ export interface StreamHandlers {
     unknown_id_count: number;
     duplicate_id_count: number;
     unbound_tag_count: number;
+    missing_citation_count: number;
   }): void;
   complete(data: ChatResponse & { turn_id: string }): void;
   error(data: { turn_id: string; code: string; message: string; retryable: boolean }): void;
