@@ -288,20 +288,19 @@
 | Safari / iOS / WKWebView | 否 | 不承诺 | Apple 平台暂不纳入本轮支持范围 |
 | 旧 WebView / IE11 | 否 | 可显示升级提示，但不承诺业务 | 不属于 Browserslist 目标 |
 
-### 实现与验证记录（2026-07-27）
+### 实现与验证记录（2026-07-28）
 
 | 验证项 | 状态 | 可审计证据 |
 | --- | --- | --- |
-| Chromium 自动化视口矩阵 | 通过 | `pnpm --filter @sjtu-knowledge/web test:browser`：10/10；覆盖 320 × 568、568 × 320、768 × 1024、1024 × 768、1280 × 720、1536 × 864 |
+| Firefox / Chrome / Edge 自动化矩阵 | 通过 | Playwright 1.58.2：Firefox 151.0、Google Chrome 150.0.7871.186、Microsoft Edge 150.0.4078.99；每个项目覆盖全部 10 项响应式 smoke |
 | 窄屏与 200% 等效回流 | 通过 | 根路由浏览器测试检查页面无横向溢出，320px 与 640px 等效回流下聊天主操作可达 |
 | 低高度与可见视口变化 | 通过（模拟） | 568 × 320 下登录字段、提交和输入保留通过；该结果不等同于真实移动软键盘验证 |
 | 抽屉键盘与焦点行为 | 通过 | 320 × 568 下检查抽屉边界、初始焦点、Escape 关闭及触发器焦点恢复 |
-| 组件与业务行为回归 | 通过 | `just verify`：Web Vitest 52 个文件、404 项测试通过；SDK 8 个文件、269 项测试通过 |
-| TypeScript、Biome 与生产构建 | 通过 | `just verify`：Panda codegen/cssgen、Biome、TypeScript 与 Vinxi production build 全部通过 |
-| Firefox / Chrome / Edge 产品浏览器 | **待验证** | 已配置 Playwright 项目矩阵；安装匹配项目版本的浏览器后执行 smoke |
+| 组件与业务行为回归 | 通过 | Web Vitest 53 个文件、414 项测试通过 |
+| TypeScript 与生产构建 | 通过 | TypeScript 检查通过；Vinxi production build 和 Nitro Server build 通过；产物包含 legacy chunks 与 polyfill chunk |
 | Android Chrome | **未验证** | 当前无真实设备或云真机；桌面自动化不能替代系统文件选择器或真实软键盘验证 |
 
-上述“待验证”或“未验证”环境不得标记为通过。完成对应自动化或真机 smoke，并记录浏览器/内核版本、操作系统、方向和流程后，方可更新为“通过”。
+上述“未验证”环境不得标记为通过。完成真机 smoke，并记录浏览器/内核版本、操作系统、方向和流程后，方可更新为“通过”。
 
 ### 统一验收底线
 
