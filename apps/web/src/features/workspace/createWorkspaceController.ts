@@ -1,5 +1,5 @@
 import { createMemo } from "solid-js";
-import { createStore } from "solid-js/store";
+import { createStore, reconcile } from "solid-js/store";
 import type { KnowledgeFileStatus } from "@/shared/contracts";
 import * as backend from "./api";
 import { WorkspaceRequestError } from "./api";
@@ -948,7 +948,12 @@ export function createWorkspaceController(
       if (!workspace || !canWrite()) return false;
       const cards = await client.reorderCards(workspace.id, cardIds);
       if (cards.some((card) => card.workspace_id !== workspace.id)) return false;
-      setState("workspaces", index(workspace.id), "cards", cards.map(mapWorkspaceCard));
+      setState(
+        "workspaces",
+        index(workspace.id),
+        "cards",
+        reconcile(cards.map(mapWorkspaceCard), { key: "id" }),
+      );
       return true;
     },
     setSidebarView: (view) => setState("sidebarView", view),

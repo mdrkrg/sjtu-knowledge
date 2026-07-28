@@ -1635,6 +1635,50 @@ describe("workspace card controller", () => {
     );
   });
 
+  // Board layout regression: reordering must preserve keyed Card identities for DOM reuse.
+  it("reorders cards without replacing their model identities", async () => {
+    const first = {
+      id: "first-card",
+      workspace_id: "A",
+      content: "First",
+      position: 0,
+      source_session_id: "session",
+      source_message_id: "first-message",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const second = {
+      id: "second-card",
+      workspace_id: "A",
+      content: "Second",
+      position: 1,
+      source_session_id: "session",
+      source_message_id: "second-message",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const controller = await loadedController({
+      listCards: async () => [first, second],
+      reorderCards: async () => [
+        { ...second, position: 0 },
+        { ...first, position: 1 },
+      ],
+    });
+    const initial = controller.activeWorkspace()?.cards;
+    const firstModel = initial?.[0];
+    const secondModel = initial?.[1];
+
+    await expect(controller.reorderCards([second.id, first.id])).resolves.toBe(true);
+
+    const reordered = controller.activeWorkspace()?.cards;
+    expect(reordered?.map((card) => [card.id, card.position])).toEqual([
+      [second.id, 0],
+      [first.id, 1],
+    ]);
+    expect(reordered?.[0]).toBe(secondModel);
+    expect(reordered?.[1]).toBe(firstModel);
+  });
+
   // Spec FR-2 and AC-2: edits update content only and deletes remove the scoped card.
   it("updates and deletes cards without replacing their source anchors", async () => {
     const original = {
