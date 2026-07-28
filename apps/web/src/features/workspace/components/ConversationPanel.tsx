@@ -72,6 +72,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
     const fragment = range.cloneContents();
     for (const element of fragment.querySelectorAll(".workspace-citation, [role='status']"))
       element.remove();
+    for (const element of fragment.querySelectorAll("th, td"))
+      element.after(document.createTextNode("\t"));
     for (const element of fragment.querySelectorAll(
       "address, article, aside, blockquote, br, div, dl, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, tr, ul",
     ))
@@ -104,6 +106,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
           ? anchor.closest(".workspace-bubble")
           : anchor?.parentElement?.closest(".workspace-bubble");
       if (bubble instanceof HTMLElement) selectText(bubble);
+      else dismissSelection();
     };
     const selectionChange = () => captureSelection();
     const dismissOnEscape = (event: KeyboardEvent) => {

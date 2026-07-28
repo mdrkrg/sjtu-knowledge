@@ -317,6 +317,30 @@ function selectBlockRange(start: Node, end: Node): void {
   window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
 }
 
+function selectTableRange(start: Node, end: Node): void {
+  const fragment = document.createDocumentFragment();
+  const row = document.createElement("tr");
+  const first = document.createElement("td");
+  const second = document.createElement("td");
+  first.textContent = "Cell one";
+  second.textContent = "Cell two";
+  row.append(first, second);
+  fragment.append(row);
+  const range = {
+    startContainer: start,
+    endContainer: end,
+    cloneContents: () => fragment.cloneNode(true),
+    getBoundingClientRect: () => ({ right: 80, bottom: 80 }),
+  } as unknown as Range;
+  vi.spyOn(window, "getSelection").mockReturnValue({
+    isCollapsed: false,
+    rangeCount: 1,
+    anchorNode: start,
+    getRangeAt: () => range,
+  } as unknown as Selection);
+  window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+}
+
 function boardController(
   role: "owner" | "viewer" = "owner",
   sourceStatus: "idle" | "unavailable" = "idle",
@@ -1931,6 +1955,27 @@ describe("WorkspacePage", () => {
     expect(await screen.findByRole("button", { name: "创建卡片" })).toBeTruthy();
   });
 
+  // Spec 2.1: a selection outside a Message clears the previous Card action.
+  it("clears a stale card action when selection moves outside messages", async () => {
+    vi.stubGlobal("fetch", knowledgeCardFetch({}));
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    const message = await screen.findByText("User source");
+    if (!message.firstChild) throw new Error("Expected selectable message text");
+    selectRangeByKeyboard(message.firstChild, "User source");
+    expect(await screen.findByRole("button", { name: "创建卡片" })).toBeTruthy();
+
+    const heading = screen.getByText("当前会话");
+    if (!heading.firstChild) throw new Error("Expected selectable external text");
+    selectRangeByKeyboard(heading.firstChild, "当前会话");
+
+    expect(screen.queryByRole("button", { name: "创建卡片" })).toBeNull();
+  });
+
   // Spec FR-1: Card initial content preserves visible Markdown block boundaries.
   it("preserves line breaks in a multi-paragraph selection", async () => {
     vi.stubGlobal(
@@ -1956,6 +2001,38 @@ describe("WorkspacePage", () => {
 
     expect(((await screen.findByLabelText("卡片内容")) as HTMLTextAreaElement).value).toBe(
       "Alpha\nBeta",
+    );
+  });
+
+  // Spec FR-1: Card initial content preserves visible Markdown table cell boundaries.
+  it("preserves separators in a multi-cell table selection", async () => {
+    vi.stubGlobal(
+      "fetch",
+      knowledgeCardFetch({
+        messages: [
+          sourceMessage(
+            assistantMessageId,
+            1,
+            "assistant",
+            "| Left | Right |\n| --- | --- |\n| Cell one | Cell two |",
+          ),
+        ],
+      }),
+    );
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    const first = await screen.findByText("Cell one");
+    const second = await screen.findByText("Cell two");
+    if (!first.firstChild || !second.firstChild) throw new Error("Expected Markdown cells");
+    selectTableRange(first.firstChild, second.firstChild);
+    fireEvent.click(await screen.findByRole("button", { name: "创建卡片" }));
+
+    expect(((await screen.findByLabelText("卡片内容")) as HTMLTextAreaElement).value).toBe(
+      "Cell one\tCell two",
     );
   });
 
