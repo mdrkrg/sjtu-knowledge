@@ -92,7 +92,21 @@ const tableLocationScopes = (
   return undefined;
 };
 
-const tableSafeRange = (
+const isTableEvidence = (markdown: string, evidence: EvidenceSpan): boolean => {
+  let cursor = 0;
+  for (const token of marked.lexer(markdown)) {
+    const tokenStart = markdown.indexOf(token.raw, cursor);
+    if (tokenStart < 0) return false;
+    const tokenEnd = tokenStart + token.raw.length;
+    cursor = tokenEnd;
+    if (token.type === "table" && evidence.start >= tokenStart && evidence.end <= tokenEnd) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const evidenceSafeRange = (
   markdown: string,
   evidence: EvidenceSpan,
 ): { start: number; end: number } => {
@@ -102,12 +116,23 @@ const tableSafeRange = (
   let start = evidence.start;
   let end = evidence.end;
   if (evidence.start === lineStart) {
-    while (start < end && (markdown[start] === "|" || /\s/u.test(markdown.charAt(start))))
-      start += 1;
+    const source = markdown.slice(start, end);
+    const structuralPrefix = /^(?: {0,3})(?:#{1,6}|[-+*]|\d+[.)]|>)\s+/u.exec(source)?.[0];
+    if (structuralPrefix) start += structuralPrefix.length;
+    else if (isTableEvidence(markdown, evidence)) {
+      while (start < end && (markdown[start] === "|" || /\s/u.test(markdown.charAt(start)))) {
+        start += 1;
+      }
+    }
   }
   if (evidence.end === lineEnd) {
-    while (end > start && (markdown[end - 1] === "|" || /\s/u.test(markdown.charAt(end - 1))))
+    const tableEvidence = isTableEvidence(markdown, evidence);
+    while (
+      end > start &&
+      (/\s/u.test(markdown.charAt(end - 1)) || (tableEvidence && markdown[end - 1] === "|"))
+    ) {
       end -= 1;
+    }
   }
   return { start, end };
 };
@@ -189,7 +214,7 @@ export function MarkdownView(props: {
         return;
       }
       const [startSentinel, endSentinel] = sentinels;
-      const safeRange = tableSafeRange(props.markdown, rangeValue);
+      const safeRange = evidenceSafeRange(props.markdown, rangeValue);
       if (safeRange.start >= safeRange.end) {
         reportFailure("rendering-failed");
         return;

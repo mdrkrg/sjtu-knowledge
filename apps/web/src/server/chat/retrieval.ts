@@ -81,7 +81,7 @@ interface SegmentProjection {
   units: ProjectedUnit[];
 }
 
-const semanticProjectionVersion = 3;
+const semanticProjectionVersion = 4;
 const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
 const sentenceTerminalPattern = /[.!?。！？]["'”’）)\]】》」』]*\s*$/u;
 const structureLinePattern = /^(?:#{1,6}\s+|[-+*]\s+|\d+[.)]\s+|```|~~~|>\s*|\|)/u;
@@ -113,30 +113,83 @@ const trimProjected = (chars: readonly ProjectedChar[]): ProjectedChar[] => {
 };
 
 const visibleMarkdownChars = (raw: string, offset = 0): ProjectedChar[] => {
-  const chars: ProjectedChar[] = [];
-  const pushRange = (start: number, end: number) => {
-    for (let index = start; index < end; index += 1)
-      chars.push({
-        value: raw[index] ?? "",
-        relativeCodeUnitStart: offset + index,
-        relativeCodeUnitEnd: offset + index + 1,
-      });
+  const excluded = new Set<number>();
+  const codeText = new Set<number>();
+  const exclude = (start: number, end: number) => {
+    for (let index = start; index < end; index += 1) excluded.add(index);
   };
-  let cursor = 0;
-  for (const match of raw.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)) {
-    const index = match.index ?? 0;
-    pushRange(cursor, index);
-    const labelStart = index + 1;
-    pushRange(labelStart, labelStart + (match[1]?.length ?? 0));
-    cursor = index + match[0].length;
+  const overlapsCodeText = (start: number, end: number) => {
+    for (let index = start; index < end; index += 1) {
+      if (codeText.has(index)) return true;
+    }
+    return false;
+  };
+
+  const prefix = /^(?: {0,3})(?:#{1,6}(?=\s)|[-+*](?=\s)|\d+[.)](?=\s)|>(?=\s|$))/u.exec(raw);
+  if (prefix) exclude(prefix.index, prefix.index + prefix[0].length);
+
+  for (const match of raw.matchAll(/(`+)([^`\n]*?)\1/g)) {
+    const start = match.index ?? 0;
+    const delimiterLength = match[1]?.length ?? 0;
+    exclude(start, start + delimiterLength);
+    exclude(start + match[0].length - delimiterLength, start + match[0].length);
+    for (
+      let index = start + delimiterLength;
+      index < start + match[0].length - delimiterLength;
+      index += 1
+    ) {
+      codeText.add(index);
+    }
   }
-  pushRange(cursor, raw.length);
-  return chars.filter((char, index, all) => {
-    if (!/[#*_~`>|]/u.test(char.value)) return true;
-    const previous = all[index - 1]?.value;
-    const next = all[index + 1]?.value;
-    return char.value === "|" && Boolean(previous && next && !/\s/u.test(previous + next));
-  });
+
+  for (const match of raw.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)) {
+    const start = match.index ?? 0;
+    const labelLength = match[1]?.length ?? 0;
+    if (overlapsCodeText(start, start + match[0].length)) continue;
+    exclude(start, start + 1);
+    exclude(start + 1 + labelLength, start + match[0].length);
+  }
+
+  for (const pattern of [
+    /\*\*(?=\S)[^*\n]*?\S\*\*/g,
+    /__(?=\S)[^_\n]*?\S__/g,
+    /~~(?=\S)[^~\n]*?\S~~/g,
+  ]) {
+    for (const match of raw.matchAll(pattern)) {
+      const start = match.index ?? 0;
+      if (overlapsCodeText(start, start + match[0].length)) continue;
+      exclude(start, start + 2);
+      exclude(start + match[0].length - 2, start + match[0].length);
+    }
+  }
+  for (const pattern of [
+    /(?<![*\p{L}\p{N}])\*(?!\*)(?=\S)([^\n]*?\S)\*(?![*\p{L}\p{N}])/gu,
+    /(?<![_\p{L}\p{N}])_(?!_)(?=\S)([^\n]*?\S)_(?![_\p{L}\p{N}])/gu,
+  ]) {
+    for (const match of raw.matchAll(pattern)) {
+      const start = match.index ?? 0;
+      if (overlapsCodeText(start, start + match[0].length)) continue;
+      exclude(start, start + 1);
+      exclude(start + match[0].length - 1, start + match[0].length);
+    }
+  }
+
+  if (/^\s*\|.*\|\s*$/u.test(raw)) {
+    for (let index = 0; index < raw.length; index += 1) {
+      if (raw[index] === "|") excluded.add(index);
+    }
+  }
+
+  const chars: ProjectedChar[] = [];
+  for (let index = 0; index < raw.length; index += 1) {
+    if (excluded.has(index)) continue;
+    chars.push({
+      value: raw[index] ?? "",
+      relativeCodeUnitStart: offset + index,
+      relativeCodeUnitEnd: offset + index + 1,
+    });
+  }
+  return chars;
 };
 
 const unitFromChars = (
@@ -166,11 +219,25 @@ const unitFromChars = (
 export function projectCitationUnits(content: string): ProjectedUnit[] {
   const units: ProjectedUnit[] = [];
   const segmenter = new Intl.Segmenter(["zh-CN", "en"], { granularity: "sentence" });
+  let codeFence: "`" | "~" | undefined;
   const projectText = (raw: string, offset: number) => {
     for (const lineMatch of raw.matchAll(/[^\r\n]+/g)) {
       const line = lineMatch[0];
+      const fence = /^(?: {0,3})(`{3,}|~{3,})/u.exec(line)?.[1];
+      if (fence) {
+        const marker = fence[0] as "`" | "~";
+        if (!codeFence) codeFence = marker;
+        else if (codeFence === marker) codeFence = undefined;
+        continue;
+      }
       const lineOffset = offset + (lineMatch.index ?? 0);
-      const chars = visibleMarkdownChars(line, lineOffset);
+      const chars = codeFence
+        ? line.split("").map((value, index) => ({
+            value,
+            relativeCodeUnitStart: lineOffset + index,
+            relativeCodeUnitEnd: lineOffset + index + 1,
+          }))
+        : visibleMarkdownChars(line, lineOffset);
       const visible = chars.map((char) => char.value).join("");
       if (!visible.trim()) continue;
       const sentences = [...segmenter.segment(visible)];

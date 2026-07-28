@@ -1,11 +1,13 @@
 # Content Segments 引用解析与版本化高亮协议规格
 
-- **状态：** Approved
+- **状态：** Approved（2026-07-28 corrective amendment）
 - **作者：** Codex
-- **日期：** 2026-07-25
+- **日期：** 2026-07-25；2026-07-28 修订
 - **审阅者：** 项目维护者
 - **适用范围：** `apps/web`、`@sjtu-knowledge/weknora-sdk`
 - **相关规格：** [`retrieval-image-rewrite-spec.md`](./retrieval-image-rewrite-spec.md)、[`assistant-markdown-streaming-spec.md`](./assistant-markdown-streaming-spec.md)、[`file-pane-retrieval-selection-spec.md`](./file-pane-retrieval-selection-spec.md)、[`workspace-isolation-boundaries.md`](./workspace-isolation-boundaries.md)
+
+> **2026-07-28 修订说明：** 远程 Raft 会话复现确认两项独立缺陷：语义投影会把普通比较运算符 `>` 当作 Markdown 删除；前端在证据覆盖行首列表标记时插入哨兵会改变 GFM AST，令合法 span 报 `rendering-failed`。本修订补充上下文感知投影、结构安全 DOM 定位、projection version 切换及对应验收要求；不改变网络、数据库或持久化 span 契约。
 
 ## 1. 目标、优先级与成功标准
 
@@ -32,6 +34,8 @@
 - Source 与 Rendered 坐标始终分离；图片 URL 重写导致的长度变化只由统一 mapping 处理。
 - 前端只合并可证明兼容且间隙无语义的 ranges；不得吞入普通文本或 Markdown/运算符结构。
 - 实时流式回答、引用完整性状态、快照持久化和历史引用兼容继续有效。
+- Citation Unit 的模型文本必须保留比较符、箭头、代码符号等有语义的标点；Markdown 格式字符只有在其当前位置被证明承担语法作用时才可省略。
+- exact-valid 的 rendered span 即使覆盖列表、标题、引用块或表格等行首 Markdown 结构，也必须在不改变原始 GFM 解析结果的前提下定位其可见内容。
 
 ### 1.1 规格优先级
 
@@ -98,11 +102,12 @@
 - **FR-9：** 系统 **MUST** 分别基于每个 `segment.text` 构造 Citation Units，再尝试该 segment 的 locator。locator 成功与否不得改变 unit 文本、segment-relative 边界、顺序或 ID 分配基础。
 - **FR-10：** 自然语言内容 **MUST** 使用 `Intl.Segmenter(["zh-CN", "en"], { granularity: "sentence" })` 或行为等价且确定性的分句器；常见英文称谓缩写不得错误拆开。
 - **FR-11：** 分句后未覆盖的非空、受支持语义内容 **MUST** 以最小合理 Structure Unit 兜底。标题、无句号短语、列表项、代码行和表格行不得因为“不像句子”而被跳过。
-- **FR-12：** Markdown 语法可以投影，但普通文本、代码文本、表格值和链接可见标签不得丢失；emphasis、heading marker、list marker 和链接 destination 等纯格式内容可以不发送给模型。
+- **FR-12：** Markdown 语法可以投影，但投影必须保守且上下文感知：普通文本、代码文本、表格值、链接可见标签、比较运算符和图形/代码箭头不得丢失。只有在当前位置被确定识别为 Markdown 语法的 emphasis delimiter、ATX heading marker、list marker、blockquote marker、code fence、table delimiter、链接 destination 等纯格式内容才可以不发送给模型；不得使用全局字符黑名单删除 `#`、`*`、`_`、`~`、反引号、`>` 或 `|`。
 - **FR-13：** 后端 **MUST NOT** 生成新的 `kind = "image"` Citation Unit。Markdown 图片表达式、图片 destination、result 级 `image_info` 以及由 alt/title/filename/description 合成的图片表述均不是本版可引用内容。
 - **FR-14：** 图片表达式边界不得被切成文本单元；系统应跳过完整图片表达式，并继续分别切分其前后受支持文本。仅含图片和空白的 segment 不生成 unit。
 - **FR-15：** 每个 Citation Unit **MUST** 完全包含于单个 Content Segment；即使自然句在两个 segments 的拼接视图中连续，也必须在 segment 边界处拆开。后端不得生成跨 segment 或多 span 的新 unit。
 - **FR-16：** 投影与切分必须版本化且确定性。同一规则版本、同一 segment identity 和同一 `segment.text` 必须产生相同 unit 文本、raw snapshot、相对 ranges 和顺序。
+- **FR-16a：** Semantic Projection **MUST** 为每个保留字符维持其原始 segment-relative UTF-16 起止边界。语义文本允许折叠空白和省略已确认的 Markdown 语法，但 `rawSnapshot` 与 locator range 必须继续覆盖该 unit 对应的连续原始 source slice。投影规则改变时必须提升 `semanticProjectionVersion`；修复本修订缺陷的新实现使用 version `4`，不得与 version `3` fingerprint 混用。
 
 ### 4.3 Segment locator、artifact mapping 与 Chunk 完整性检查
 
@@ -191,7 +196,9 @@
 - **FR-63：** 合并后的 `rendered.text` 必须来自该组唯一 resolved target 的 section exact slice；current 与 previous spans 永不得形成同一 merged span。
 - **FR-64：** 每个连续范围组派生一个 Citation Point。point 继续只保存引用协议数据；target、attempt、revision drift 和 resolved document 属于 view-time 定位结果，不得持久化进 Citation Point 或 SourceReference。
 - **FR-65：** Citation Point 显示序号继续按最终 points 的首次出现顺序连续派生。
-- **FR-66：** 点击连续范围 point 时，Evidence Panel 必须将 merged range 作为一个完整高亮显示；多个独立范围仍独立导航。
+- **FR-66：** 点击连续范围 point 时，Evidence Panel 必须将 merged range 的可见内容作为一个完整高亮显示；多个独立范围仍独立导航。高亮实现必须先对持久化 `rendered` range 执行原始 Markdown exact-slice 校验，再派生仅供 DOM 定位的结构安全范围；不得修改或回写持久化 span。
+- **FR-66a：** DOM 定位使用影子 Markdown 或哨兵时，插入位置 **MUST NOT** 改变实际文档的 GFM block/inline 结构。证据从行首开始并覆盖非可见结构前缀时，定位范围必须只越过已确认的 ATX heading、unordered/ordered list、blockquote 或等价纯语法前缀，再在首个可见 source 字符处放置 start marker；不得越过普通文字、数字、比较符、代码符号或链接可见标签。表格继续按 token/row 语义定位，不得把 delimiter row 当作证据正文。
+- **FR-66b：** 结构安全范围必须是原 exact-valid span 的子范围，且至少包含一个渲染后可见字符。影子 DOM 去除 marker 后必须与实际 DOM 的对应 scope 保持相同可见文本和结构语义；无法证明等价时必须 fail closed 为 `rendering-failed` 并展示 Evidence Snapshot，不得猜测 DOM offset、扩大范围或搜索相同文本。
 - **FR-67：** Located point 的 Evidence Snapshot 必须使用其 resolved target section 的 merged exact text。无法定位时回退参与 point 的 SourceReference unit snapshots，不得伪造合并原文。
 - **FR-68：** `citation_status = "degraded"` 的现有持久警告语义不变；view-time drift 不改变 Citation Integrity Status。
 - **FR-69：** warning、快照、版本状态和版本切换必须具备键盘操作及 screen reader 可理解文本。
@@ -212,6 +219,8 @@
 - **NFR-COMP-2：** 旧消息缺少 `citation_status` 时不得被误判 degraded。旧 `<cite id="N"/>` 只允许用于读取已持久化终态数据，不再作为新模型输出协议接受。
 - **NFR-A11Y-1：** Citation Point、多个 span 导航、快照和状态提示必须支持键盘操作及 screen reader 可理解名称。
 - **NFR-TEST-1：** 测试不得依赖真实 WeKnora、OpenAI、网络图片或非确定性分句环境；应使用固定 artifact、manifest、content segments、Chunk identity-check responses 和流 delta。
+- **NFR-REL-4：** source exact slice 成功但 DOM 定位失败必须保持可观察的 `rendering-failed`，不得误报 `source-mismatch`。单个 point 的渲染失败不得阻止同一 section 或同一消息的其他 points 高亮。
+- **NFR-TEST-2：** 高亮和投影回归测试必须使用固定、离线 Markdown/segment fixtures；不得依赖真实 WeKnora、远程数据库、认证 token 或网络。fixture 应最小化为已确认的失败形态，不保存生产会话或凭据。
 
 ## 6. API 与数据契约
 
@@ -471,6 +480,15 @@ interface LegacySourceReference {
 **And** Raw Retrieval Snapshot 仍保存原始 `result.content`
 **And** locator 仍以每个 segment 自身范围和 exact artifact slice 为准。
 
+### AC-1B：上下文感知投影保留语义运算符
+
+**Given** 一个 segment 同时包含 blockquote `> quoted`、比较表达式 `commitIndex > lastApplied`、`T > currentTerm`、Mermaid 箭头 `A --> B`、Markdown emphasis、链接标签与 destination
+**When** 服务端构造 Semantic Projection
+**Then** blockquote、emphasis 和链接 destination 的纯语法可以省略，链接可见标签保留
+**And** 两个比较表达式中的 `>` 与 Mermaid 箭头完整保留
+**And** 每个 unit 的 raw snapshot 和 relative UTF-16 range exact-slice 原 segment
+**And** 新 fingerprint 使用 semantic projection version `4`，相同输入重复执行得到完全相同的 units、ranges、顺序和 fingerprints。
+
 ### AC-2：单份正文与重叠去重
 
 **Given** 两个有序 segments 指向同一 canonical source range，另各自包含独有 ranges
@@ -561,6 +579,15 @@ interface LegacySourceReference {
 **Then** ranges 保持独立 points
 **And** 不得因 Reference UUID、后端数组顺序或 snapshot 文本相同而合并。
 
+### AC-12A：行首 Markdown 结构不阻断合法高亮
+
+**Given** exact-valid rendered spans 分别覆盖完整的 `- list item`、`1. ordered item`、`# heading`、`> blockquote`、表格正文行，以及不含行首 marker 的普通段落
+**When** `MarkdownView` 渲染并定位这些证据
+**Then** 原始 GFM 结构与未高亮渲染一致，列表仍为列表、标题仍为标题、引用块仍为引用块、表格仍为表格
+**And** 每个包含可见正文的 span 均报告 `highlighted`，高亮覆盖可见正文而不要求不可见语法 marker 出现在 DOM
+**And** marker 不泄漏到 DOM 文本
+**And** source text 不匹配仍单独报告 `source-mismatch`，无法建立结构等价映射时才报告 `rendering-failed`。
+
 ### AC-13：Snapshot Only 只展示被引用单元快照
 
 **Given** 一个定位失败的 segment 被切分为多个 units，模型只引用其中一个
@@ -611,6 +638,47 @@ interface LegacySourceReference {
 **And** message、references、snapshots 和 citation status 原子提交
 **And** legacy reference 继续按 exact slice 高亮或显示历史快照，且不出现错误 degraded 警告。
 
+### AC-19：远程失败形态的最小离线回归
+
+**Given** 固定离线 fixture 含 Raft 规则列表中的六类已确认失败 span，包括普通列表项、带 `>` 比较表达式的列表项及带尾随 Markdown hard-break 空格的列表项
+**When** 测试逐条通过生产 `MarkdownView` interface 渲染
+**Then** 所有 fixture 均稳定报告 `highlighted`
+**And** 测试不读取远程数据库、不解密会话、不访问网络
+**And** 删除任一结构安全范围规则时至少一个 fixture 重新稳定报告 `rendering-failed`。
+
+## 8.1 修复实施计划（2026-07-28）
+
+### 阶段 A：建立离线红色反馈环
+
+1. 在 `apps/web/src/features/workspace/components/MarkdownView.test.tsx` 增加 AC-12A/AC-19 的最小 fixtures，先证明覆盖行首列表 marker 的合法 span 稳定得到 `rendering-failed`。
+2. 在 `apps/web/src/server/chat/retrieval.v2.test.ts` 增加 AC-1B，先证明 version 3 投影会删除比较符和箭头。
+3. fixtures 只保留公开 Markdown 片段和期望范围；不得复制数据库、token、用户标识或网络 harness。
+
+### 阶段 B：修复 Semantic Projection
+
+1. 在 `apps/web/src/server/chat/retrieval.ts` 用带原始 UTF-16 边界的上下文感知 scanner 取代全局字符黑名单。默认保留字符；只有已证明承担 Markdown 语法作用的 delimiter/prefix/destination 才省略。
+2. 保持 `projectCitationUnits(content)` interface、segment-local 顺序、图片排除、`Intl.Segmenter`、连续 raw range 和 locator exact checks 不变。
+3. 将 `semanticProjectionVersion` 从 `3` 提升到 `4`。不迁移或重写历史 references；新生成 fingerprint 自然与旧投影隔离。
+
+### 阶段 C：修复结构安全高亮
+
+1. 在 `MarkdownView.tsx` 内部建立一个纯函数 seam：输入 Markdown 与 exact-valid `EvidenceSpan`，输出原 span 内的结构安全 marker range 或明确失败。
+2. 该实现只跳过已确认、非可见的行首 Markdown 结构前缀；不通过 `trim`、全文搜索或可见文本匹配猜测位置。表格保留现有 token/row scope，普通 inline Markdown 继续使用等价 shadow scope。
+3. marker 插入前后必须证明 shadow 与 actual scope 等价，再把 offsets 映射到 DOM Range；失败保持现有 snapshot fallback，不修改 `EvidenceSpan`、`CitationPoint` 或公开 component props。
+
+### 阶段 D：回归与端到端验证
+
+1. 运行两个新增红色用例，确认修复后转绿；重跑现有 Markdown table、inline、blockquote、source-mismatch、citation merge 与 retrieval Unicode/rune tests。
+2. 运行 `pnpm typecheck`、`just fix` 和 `just verify`。
+3. 以不含凭据的本地 fixture smoke test 点击列表引用，确认 UI 滚动到实际高亮；远程数据库只用于人工对照，不进入自动化测试。
+
+### 契约与迁移决策
+
+- 不修改 `projectCitationUnits` 的调用 interface、`MarkdownView` props、`CitationSpan`、`SourceReferenceV2`、SSE 或数据库 schema。
+- 不提升 `mappingSchemaVersion`：Source-to-Rendered mapping、section IDs 和 persisted rendered coordinates 未改变。
+- 必须提升 `semanticProjectionVersion`：模型可见 unit text 与 fingerprint 语义发生改变。
+- 不回填历史 `snapshot.text` 或 fingerprint；历史 `raw`/span 继续按现有 exact validation 和结构安全 DOM 定位读取。
+
 ## 9. 边界与错误场景
 
 - **EC-1：** `content_segments` 缺失或为空且 `result.content` 为空时，不产生 unit 或 Uncitable Context；记录无支持内容诊断，但不得制造空引用。
@@ -621,6 +689,7 @@ interface LegacySourceReference {
 - **EC-6：** image manifest 缺失与空 manifest 使用明确 revision sentinel；两者不得与任意实际 hash 混淆。
 - **EC-7：** mapping schema version 改变即使 Markdown 未变，也必须令旧 rendered locator stale。
 - **EC-8：** emoji 或 supplementary-plane CJK 位于 segment 前或 segment 内时，provider rune range 必须先确定性转换为 UTF-16；非法 rune range 安全降级，不得尝试 byte offset 或全文搜索。
+- **EC-8a：** 行首 `>` 后跟空白时可作为 blockquote marker 省略；自然语言/代码中的 `a > b`、`>=`、`-->` 和 HTML/Mermaid 内容中的 `>` 不得仅因字符值相同被删除。无法证明是 Markdown 语法时必须保留。
 - **EC-9：** Chunk 完整性检查超时、404 或 identity mismatch 均只影响 `invalid_chunk_count`，不得清空或修改 Citation Span。
 - **EC-10：** `<cite ids="1,1"/>` 保留 ID `1` 一次并令消息 degraded。
 - **EC-11：** `<cite ids="1, 2"/>`、单引号属性、额外属性、非自闭合标签和旧 `<cite id="1"/>` 均不是规范标签，必须降级且不得泄漏协议文本。
@@ -632,6 +701,7 @@ interface LegacySourceReference {
 - **EC-14：** 同一 Reference 的多个历史 spans 若跨 document、section 或 revision，或其间存在禁止间隙，必须形成独立 Citation Points。
 - **EC-15：** `，。；：、！？（）` 与 Unicode whitespace/换行可以作为合并间隙；字母、数字、运算符及 Markdown 结构符号阻止合并。
 - **EC-16：** 合并 compatible ranges 后，组件不得同时渲染原始 ranges 与 merged range；同一字符最多属于一个 active evidence `<mark>`。
+- **EC-17：** exact-valid span 覆盖列表或 heading marker 且正文为空时，不得制造空 `<mark>`；显示 snapshot fallback。span 同时覆盖 marker 与可见正文时只高亮可见正文，原 Markdown AST 不变。
 
 ## 10. 不在范围
 
@@ -649,13 +719,13 @@ interface LegacySourceReference {
 | 范围 | 必需验证 |
 | --- | --- |
 | FR-1–FR-8 | retrieval 行为测试：segment identity/白名单拒绝、SDK 顺序、缺失 segments 的完整 Uncitable Context、纯图片无 fallback、snapshot 审计 |
-| FR-9–FR-16 | segment 内投影测试：中英句子、标题、列表、代码、表格、链接、跨 segment 强制切分、图片跳过、确定性 |
+| FR-9–FR-16a | segment 内投影测试：中英句子、标题、列表、代码、表格、链接、比较符/箭头保留、blockquote marker 区分、跨 segment 强制切分、图片跳过、version 4 fingerprint 与确定性 |
 | FR-17–FR-25 | locator 测试：绝对 source range、exact slice、segment 级失败隔离、图片 rewrite、revision、非阻断 Chunk warning、无文本搜索 |
 | FR-26–FR-30 | fingerprint/分组测试：重叠 segments、同文异址、snapshot-only 同文异源、空 `unitIds`、稳定 ID 顺序 |
 | FR-31–FR-37 | 生成输入测试：unit/result/uncitable 三层结构、完整 uncitable 正文、XML escaping、禁止引用 prompt、无重复正文 |
 | FR-38–FR-47 | 流式与解析测试：任意 delta 边界、有效数组、多 ID、未知/重复/畸形/未绑定标签、warning 顺序、重放 |
 | FR-48–FR-53 | 数据库测试：V2 reference、全部 result snapshots、事务回滚、degraded diagnostics、敏感字段缺失 |
-| FR-54–FR-69 | 前端测试：located/stale/snapshot-only、单元快照、Unicode 空白/换行/允许标点合并、运算符/Markdown 符号阻止合并、单一高亮 |
+| FR-54–FR-69 | 前端测试：located/stale/snapshot-only、单元快照、Unicode 空白/换行/允许标点合并、运算符/Markdown 符号阻止合并、列表/有序列表/heading/blockquote/table 行首结构安全定位、单一高亮、source-mismatch 与 rendering-failed 区分 |
 | NFR-SEC-* | 安全测试：Workspace 隔离、segment identity 越界拒绝、标签伪造、正文/内部 URL/路径不进入日志和 warning |
 | NFR-COMP-* | legacy fixture、API schema、迁移、历史 image reference 读取及旧引用回归测试 |
 | 全部 TypeScript 变更 | `pnpm typecheck`、相关 Vitest、`just fix`、`just verify` |

@@ -95,6 +95,52 @@ describe("MarkdownView evidence positioning", () => {
     expect(result.container.textContent).not.toMatch(/[\uE000\uE001]/u);
   });
 
+  it.each([
+    { name: "unordered list", markdown: "- First item", expected: "First item" },
+    { name: "ordered list", markdown: "1. First item", expected: "First item" },
+    { name: "heading", markdown: "# Heading evidence", expected: "Heading evidence" },
+    { name: "blockquote marker", markdown: "> Quoted evidence", expected: "Quoted evidence" },
+    {
+      name: "comparison in list",
+      markdown: "- commitIndex > lastApplied  ",
+      expected: "commitIndex > lastApplied",
+    },
+    {
+      name: "inline formatting in list",
+      markdown: "- Send **initial empty AppendEntries RPCs**",
+      expected: "Send initial empty AppendEntries RPCs",
+    },
+  ])("highlights a full $name source range without changing its GFM structure", async ({
+    markdown,
+    expected,
+  }) => {
+    const result = renderEvidence(markdown, 0, markdown);
+
+    await waitFor(() => expect(result.statuses.at(-1)).toBe("highlighted"));
+
+    const highlighted = result.container.querySelector(".workspace-evidence-highlight");
+    expect(highlighted?.textContent).toContain(expected);
+    expect(result.container.textContent).not.toMatch(/[\uE000\uE001]/u);
+    if (markdown.startsWith("- ") || /^\d+[.)]\s/u.test(markdown)) {
+      expect(result.container.querySelector("li")).not.toBeNull();
+    }
+    if (markdown.startsWith("# ")) expect(result.container.querySelector("h1")).not.toBeNull();
+    if (markdown.startsWith("> ")) {
+      expect(result.container.querySelector("blockquote")).not.toBeNull();
+    }
+  });
+
+  it("preserves visible pipes in a non-table paragraph", async () => {
+    const markdown = "| visible pipe text |";
+    const result = renderEvidence(markdown, 0, markdown);
+
+    await waitFor(() => expect(result.statuses.at(-1)).toBe("highlighted"));
+
+    const highlighted = result.container.querySelector(".workspace-evidence-highlight");
+    expect(highlighted?.textContent).toBe(markdown);
+    expect(result.container.querySelector("table")).toBeNull();
+  });
+
   it("reports source mismatch separately from rendering failures", async () => {
     const statuses: EvidenceLocationStatus[] = [];
     render(() => (

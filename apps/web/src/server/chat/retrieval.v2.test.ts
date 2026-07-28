@@ -27,6 +27,35 @@ describe("citation unit projection", () => {
     expect(units.at(-1)?.text).toBe("Sentence 61.");
   });
 
+  it("preserves semantic operators while projecting Markdown syntax", () => {
+    const content = [
+      "> quoted evidence",
+      "commitIndex > lastApplied.",
+      "T >= currentTerm.",
+      "A --> B",
+      "Use **strong** [label](https://example.test).",
+    ].join("\n");
+
+    const units = projectCitationUnits(content);
+
+    expect(units.map((unit) => unit.text)).toEqual([
+      "quoted evidence",
+      "commitIndex > lastApplied.",
+      "T >= currentTerm.",
+      "A --> B",
+      "Use strong label.",
+    ]);
+    expect(
+      units.map((unit) => content.slice(unit.relativeCodeUnitStart, unit.relativeCodeUnitEnd)),
+    ).toEqual(units.map((unit) => unit.raw));
+  });
+
+  it("preserves code text and non-delimiter operators", () => {
+    const units = projectCitationUnits("Use `_a_` and a ** b ** c.\n```txt\n*a*\n```");
+
+    expect(units.map((unit) => unit.text)).toEqual(["Use _a_ and a ** b ** c.", "*a*"]);
+  });
+
   it("skips complete image expressions without leaking destinations", () => {
     const units = projectCitationUnits(
       "Before. ![Architecture](local://private/report.png) After.",

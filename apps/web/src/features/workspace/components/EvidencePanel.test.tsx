@@ -23,6 +23,7 @@ const file: FileAsset = {
   parseStatus: "completed",
   enableStatus: "enabled",
   errorMessage: "",
+  syncError: "",
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
   processedAt: "2026-01-01T00:00:00Z",
@@ -30,6 +31,8 @@ const file: FileAsset = {
   currentAttempt: null,
   knowledgeBaseId: "kb-1",
   retrievalSelected: true,
+  uploadState: "uploaded",
+  deleting: false,
   document: {
     parseAttempt: 1,
     revision: { markdownSha256: "hash", imageManifestSha256: null, mappingSchemaVersion: 2 },
