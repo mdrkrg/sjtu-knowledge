@@ -560,6 +560,41 @@ describe("server domain", () => {
     expect(concurrent.markdown).toBe(cached.markdown);
     expect(cached.document.name).toBe("Fresh title");
   });
+  it("refreshes the current artifact immediately when its parse attempt advances", async () => {
+    let currentAttempt = 1;
+    const get = vi.fn(async () => ({
+      id: "knowledge-1",
+      title: "Document",
+      tenant_id: 1,
+      knowledge_base_id: "kb-1",
+      current_attempt: currentAttempt,
+    }));
+    const getArtifact = vi.fn((_: string, type: string, options?: { attempt?: number }) =>
+      Promise.resolve({
+        knowledge_id: "knowledge-1",
+        parse_attempt: options?.attempt,
+        content: type === "markdown" ? `Attempt ${options?.attempt}` : "{}",
+      }),
+    );
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: { get, getArtifact },
+      },
+    };
+
+    const previousCurrent = await getDocumentArtifact("knowledge-1", service as never);
+    currentAttempt = 2;
+    const current = await getDocumentArtifact("knowledge-1", service as never);
+    const previous = await getDocumentArtifact("knowledge-1", service as never, undefined, 1);
+
+    expect(previousCurrent.document.parseAttempt).toBe(1);
+    expect(current.document.parseAttempt).toBe(2);
+    expect(current.markdown).toBe("Attempt 2");
+    expect(previous.document.parseAttempt).toBe(1);
+    expect(getArtifact).toHaveBeenCalledTimes(4);
+  });
   it("expires artifact projections after a non-sliding sixty-second TTL", async () => {
     vi.useFakeTimers();
     const getArtifact = vi.fn((_: string, type: string) =>

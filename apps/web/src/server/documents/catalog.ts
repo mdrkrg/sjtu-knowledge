@@ -380,15 +380,15 @@ const buildArtifactProjection = async (
   workspaceId: number,
   service: WeKnoraService,
   attempt?: number,
+  requireImageManifest = false,
 ): Promise<ArtifactProjection> => {
   const getArtifact = (type: "markdown" | "image_manifest") =>
     attempt !== undefined
       ? service.client.knowledge.getArtifact(documentId, type, { attempt })
       : service.client.knowledge.getArtifact(documentId, type);
-  const manifest =
-    attempt !== undefined
-      ? getArtifact("image_manifest")
-      : getArtifact("image_manifest").catch(() => undefined);
+  const manifest = requireImageManifest
+    ? getArtifact("image_manifest")
+    : getArtifact("image_manifest").catch(() => undefined);
   const [artifact, imageManifest] = await Promise.all([getArtifact("markdown"), manifest]);
   if (!artifact?.content || artifact.knowledge_id !== documentId)
     throw new Error(`Document not found: ${documentId}`);
@@ -396,7 +396,8 @@ const buildArtifactProjection = async (
     throw new Error("Invalid markdown artifact attempt");
   if (
     attempt !== undefined &&
-    (imageManifest?.knowledge_id !== documentId ||
+    imageManifest !== undefined &&
+    (imageManifest.knowledge_id !== documentId ||
       imageManifest.parse_attempt !== attempt ||
       typeof imageManifest.content !== "string")
   )
@@ -442,12 +443,19 @@ export async function getDocumentArtifact(
   const knowledge = await requireWorkspaceDocument(documentId, service);
   if (signal?.aborted)
     throw signal.reason ?? new DOMException("The operation was aborted", "AbortError");
-  const key = `${service.workspaceId}:${documentId}:${attempt ?? "current"}`;
+  const resolvedAttempt = attempt ?? knowledge.current_attempt;
+  const key = `${service.workspaceId}:${documentId}:${resolvedAttempt ?? "current"}`;
   let projection = cachedArtifact(key, Date.now());
   if (!projection) {
     let pending = inFlightArtifacts.get(key);
     if (!pending) {
-      pending = buildArtifactProjection(documentId, service.workspaceId, service, attempt);
+      pending = buildArtifactProjection(
+        documentId,
+        service.workspaceId,
+        service,
+        resolvedAttempt,
+        attempt !== undefined,
+      );
       inFlightArtifacts.set(key, pending);
       pending.then(
         (value) => {

@@ -67,6 +67,7 @@ export interface Knowledge {
   id: string;
   tenant_id: number;
   knowledge_base_id: string;
+  current_attempt: number;
   tag_id: string;
   type: "file" | "url" | "manual" | string;
   title: string;
