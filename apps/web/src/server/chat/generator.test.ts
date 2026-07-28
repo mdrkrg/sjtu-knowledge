@@ -2,13 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AnswerConfigurationError,
   AnswerGenerationTimeoutError,
-  CITATION_SYSTEM_PROMPT,
   CitationStreamFilter,
   getAnswerGenerator,
   getTitleGenerator,
   serializeGenerationInput,
-  TITLE_SYSTEM_PROMPT,
 } from "./generator";
+import { CITATION_SYSTEM_PROMPT, TITLE_SYSTEM_PROMPT } from "./prompts";
 
 const retrieval = {
   units: [
@@ -53,15 +52,7 @@ describe("answer generator", () => {
     );
   });
 
-  it("uses the canonical multi-id citation prompt and filters split tags", () => {
-    expect(CITATION_SYSTEM_PROMPT).toContain('<cite ids="1,2"/>');
-    expect(CITATION_SYSTEM_PROMPT).toContain("unique positive unit IDs in first-use order");
-    expect(CITATION_SYSTEM_PROMPT).toContain("Citation output is valid only in this exact form");
-    expect(CITATION_SYSTEM_PROMPT).toContain("Never expose unit IDs in visible prose");
-    expect(CITATION_SYSTEM_PROMPT).toContain(
-      "Before returning the answer, replace any other citation notation",
-    );
-
+  it("filters canonical citation tags split across chunks", () => {
     const filter = new CitationStreamFilter();
     expect(filter.push("Claim <ci")).toBe("Claim ");
     expect(filter.push('te ids="12"/> tail')).toBe(" tail");
@@ -89,7 +80,21 @@ describe("answer generator", () => {
     expect(values).toEqual(["hello"]);
     expect(fetchMock).toHaveBeenCalledWith(
       "https://api.openai.com/v1/chat/completions",
-      expect.objectContaining({ method: "POST" }),
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          model: "model",
+          stream: true,
+          messages: [
+            { role: "system", content: CITATION_SYSTEM_PROMPT },
+            {
+              role: "user",
+              content:
+                "<query>q</query>\n<history></history>\n<retrieval><units></units><results></results><uncitable-contexts></uncitable-contexts></retrieval>",
+            },
+          ],
+        }),
+      }),
     );
   });
 
