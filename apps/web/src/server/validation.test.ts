@@ -16,7 +16,7 @@ import {
   updateKnowledgeBaseSchema,
   ValidationError,
 } from "./validation";
-import { WorkspaceAuthorizationError } from "./weknora/errors";
+import { ActiveWorkspaceDeleteForbiddenError, WorkspaceAuthorizationError } from "./weknora/errors";
 
 describe("workspace ID validation", () => {
   it("accepts canonical positive safe-integer text", () => {
@@ -170,6 +170,19 @@ describe("WeKnora error mapping", () => {
       error: {
         code: "INTERNAL_ERROR",
         message: "Internal server error",
+        retryable: false,
+      },
+    });
+  });
+
+  it("maps active workspace deletion to a stable non-retryable conflict", async () => {
+    const response = errorResponse(new ActiveWorkspaceDeleteForbiddenError());
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      success: false,
+      error: {
+        code: "ACTIVE_WORKSPACE_DELETE_FORBIDDEN",
+        message: "请先切换到其他 Workspace",
         retryable: false,
       },
     });

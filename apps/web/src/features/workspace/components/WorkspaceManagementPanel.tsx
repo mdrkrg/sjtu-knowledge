@@ -192,19 +192,12 @@ export function WorkspaceManagementPanel(props: Props) {
                 退出 Workspace
               </button>
               <Show when={current().role === "owner"}>
-                <button
-                  type="button"
-                  disabled={busy()}
-                  onClick={() => {
-                    if (!window.confirm(`永久删除 ${current().name}？此操作不可撤销。`)) return;
-                    void run(async () => {
-                      await backend.deleteWorkspace(current().id);
-                      await props.controller.refreshWorkspaceDirectory();
-                    }, "删除 workspace 失败。");
-                  }}
-                >
+                <button type="button" disabled aria-describedby="active-workspace-delete-guidance">
                   <Trash2 size={14} /> 删除 Workspace
                 </button>
+                <p id="active-workspace-delete-guidance" class="workspace-empty">
+                  请先切换到其他 Workspace，再删除此 Workspace。
+                </p>
               </Show>
             </div>
           </>

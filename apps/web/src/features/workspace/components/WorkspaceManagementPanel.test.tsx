@@ -242,6 +242,18 @@ describe("WorkspaceManagementPanel", () => {
     await waitFor(() => expect(api.declineWorkspaceInvitation).toHaveBeenCalledWith(7));
   });
 
+  it("disables deleting the active workspace and explains how to proceed", async () => {
+    render(() => <WorkspaceManagementPanel controller={controller(workspace())} view="manage" />);
+    await screen.findByText("Alice");
+
+    const deleteButton = screen.getByRole("button", { name: "删除 Workspace" });
+    expect(deleteButton).toHaveProperty("disabled", true);
+    expect(screen.getByText("请先切换到其他 Workspace，再删除此 Workspace。")).toBeTruthy();
+    fireEvent.click(deleteButton);
+    expect(api.deleteWorkspace).not.toHaveBeenCalled();
+    expect(window.confirm).not.toHaveBeenCalled();
+  });
+
   it("shows permission guidance rather than member commands to viewers", () => {
     render(() => (
       <WorkspaceManagementPanel

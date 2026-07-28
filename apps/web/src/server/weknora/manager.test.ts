@@ -58,7 +58,7 @@ vi.mock("@sjtu-knowledge/weknora-sdk", async (importOriginal) => {
 });
 
 import { RequestWeKnoraManager } from "./client";
-import { WorkspaceAuthorizationError } from "./errors";
+import { ActiveWorkspaceDeleteForbiddenError, WorkspaceAuthorizationError } from "./errors";
 
 const principal = { userId: "user-1", sessionId: "session-1", tokenProvider: {} as never };
 const membership = (tenantId: number, role: string) => ({
@@ -152,18 +152,32 @@ describe("request-scoped workspace manager", () => {
     );
   });
 
-  it("creates, updates, and deletes owner workspaces with fallback switching", async () => {
+  it("rejects deleting the active workspace before calling the provider", async () => {
+    const manager = new RequestWeKnoraManager(principal);
+
+    await expect(manager.deleteWorkspace(42)).rejects.toBeInstanceOf(
+      ActiveWorkspaceDeleteForbiddenError,
+    );
+    expect(fixture.withWorkspace).not.toHaveBeenCalled();
+    expect(fixture.removeWorkspace).not.toHaveBeenCalled();
+    expect(fixture.switchWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("creates, updates, and deletes a non-active owner workspace without switching", async () => {
     fixture.create.mockResolvedValue({ id: 99 });
     const manager = new RequestWeKnoraManager(principal);
 
     await expect(manager.createWorkspace({ name: "New" })).resolves.toBe(99);
     await manager.updateWorkspace(42, { name: "Renamed" });
+    fixture.authMe.mockResolvedValue({ ...current(), tenant: { ...current().tenant, id: 7 } });
     await manager.deleteWorkspace(42);
 
     expect(fixture.create).toHaveBeenCalledWith({ name: "New" });
     expect(fixture.update).toHaveBeenCalledWith({ name: "Renamed" });
+    expect(fixture.withWorkspace).toHaveBeenLastCalledWith(42);
     expect(fixture.removeWorkspace).toHaveBeenCalledOnce();
-    expect(fixture.switchWorkspace).toHaveBeenCalledWith(7);
+    expect(fixture.switchWorkspace).toHaveBeenCalledTimes(1);
+    expect(fixture.switchWorkspace).toHaveBeenCalledWith(99);
   });
 
   it("enforces workspace creation and owner-only mutations", async () => {

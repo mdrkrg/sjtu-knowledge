@@ -2,7 +2,7 @@ import { WeKnoraApiError } from "@sjtu-knowledge/weknora-sdk";
 import { isTimeoutError } from "ky";
 import { z } from "zod";
 import { errorFields, logger } from "./logging";
-import { WorkspaceAuthorizationError } from "./weknora/errors";
+import { ActiveWorkspaceDeleteForbiddenError, WorkspaceAuthorizationError } from "./weknora/errors";
 
 const title = z.string().trim().min(1).max(80);
 export const workspaceIdTextSchema = z
@@ -169,6 +169,8 @@ export function errorResponse(error: unknown): Response {
       message.includes("Message") ? "INVALID_MESSAGE" : "INVALID_REQUEST",
       message,
     );
+  if (error instanceof ActiveWorkspaceDeleteForbiddenError)
+    return apiError(error.status, error.code, error.message);
   if (error instanceof WorkspaceAuthorizationError)
     return apiError(error.status, error.code, error.message);
   if (message.includes("not found")) return apiError(404, "SESSION_NOT_FOUND", "Session not found");

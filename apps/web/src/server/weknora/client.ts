@@ -32,7 +32,7 @@ import type {
   WorkspaceRecord,
 } from "@/shared/contracts";
 import { canGrantWorkspaceRole } from "@/shared/workspacePermissions";
-import { WorkspaceAuthorizationError } from "./errors";
+import { ActiveWorkspaceDeleteForbiddenError, WorkspaceAuthorizationError } from "./errors";
 
 export type { WeKnoraApiError };
 
@@ -461,9 +461,8 @@ export class RequestWeKnoraManager {
   async deleteWorkspace(workspaceId: number): Promise<void> {
     const current = await this.getCurrentUser();
     requireWorkspaceActor(current, workspaceId, ["owner"]);
-    const fallbackId = firstFallbackWorkspaceId(current, workspaceId);
+    if (current.tenant?.id === workspaceId) throw new ActiveWorkspaceDeleteForbiddenError();
     await this.session.client.withWorkspace(workspaceId).workspaces.delete();
-    if (fallbackId) await this.session.switchWorkspace(fallbackId);
   }
 
   async listWorkspaceMembers(

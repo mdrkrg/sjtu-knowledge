@@ -3,6 +3,7 @@
 **规格编号：** SPEC-TKB-001
 **作者：** 项目工程团队
 **日期：** 2026-07-23
+**修订日期：** 2026-07-28
 **状态：** Approved
 **评审人：** 项目工程团队
 **相关规格：** [`workspace-isolation-boundaries.md`](./workspace-isolation-boundaries.md)、[`weknora-auth-guide.md`](./weknora-auth-guide.md)
@@ -16,9 +17,10 @@
 本规格定义：
 
 1. 必须保持的 Tenant/Workspace 查看、切换和隔离边界；
-2. 第一阶段知识库管理的可观察行为、权限和 API 契约；
-3. 文件上传作为现有能力的兼容边界；
-4. 尚不能实施的 Tenant 生命周期和成员管理范围。
+2. Workspace 删除的活动上下文约束与失败语义；
+3. 第一阶段知识库管理的可观察行为、权限和 API 契约；
+4. 文件上传作为现有能力的兼容边界；
+5. 其余尚不能实施的 Tenant 生命周期和成员管理范围。
 
 ## 2. 术语与角色
 
@@ -55,6 +57,7 @@
 - **FR-6：** 系统 MUST 根据 Workspace 角色控制写操作：`owner`、`editor` 可写，`viewer` 只读；前端控制不得替代服务端授权。
 - **FR-7：** `canCreateWorkspace` MAY 继续作为能力信息展示，但在没有已确认的创建接口前，系统 MUST NOT 展示一个实际不可用的“创建 Workspace”操作。
 
+
 ### 4.2 知识库目录与详情
 
 - **FR-8：** 系统 MUST 提供当前 Workspace 的知识库列表，并过滤掉 `tenant_id` 不等于请求 Workspace 的结果。
@@ -90,6 +93,15 @@
 - **FR-26：** 创建、更新、删除或置顶成功后，系统 MUST 以服务端响应更新状态；若响应无法安全映射到当前 Workspace，系统 MUST 放弃本地更新并重新加载目录。
 - **FR-27：** 请求失败不得把当前 Workspace、当前知识库或权限状态静默替换为其他 Workspace 的数据。
 
+### 4.7 Workspace 删除
+
+- **FR-28：** 只有目标 Workspace 的 `owner` 能删除该 Workspace；其他角色 MUST 被服务端拒绝。前端隐藏或禁用操作不得替代服务端授权。
+- **FR-29：** 系统 MUST 禁止删除当前认证会话的活动 Workspace。服务端 MUST 以删除请求内 `auth.me().tenant.id` 与目标 Workspace ID 的相等性作为权威判断，不得依赖浏览器状态。
+- **FR-30：** 删除活动 Workspace MUST 在调用 WeKnora 删除接口之前返回 `409 ACTIVE_WORKSPACE_DELETE_FORBIDDEN`，错误 MUST 为非重试错误，并提示用户先切换到另一个 Workspace。
+- **FR-31：** 删除非活动 Workspace 时，服务端 MUST 使用固定到目标 Workspace 的 client 调用一次上游删除；删除成功后 MUST NOT 自动切换到 fallback Workspace，也 MUST NOT 改写当前会话 token。
+- **FR-32：** 前端 MUST 禁用当前活动 Workspace 的删除操作并说明“请先切换到其他 Workspace”；对非活动 Workspace，删除操作 MUST 要求二次确认。服务端规则仍为最终约束。
+- **FR-33：** Workspace 删除接口只有在上游删除成功返回后才能报告成功。上游删除失败时 MUST 保留当前活动 Workspace 和会话 token，不得尝试 fallback 切换。
+
 ## 5. 非功能需求
 
 ### 安全
@@ -105,6 +117,8 @@
 - **NFR-P2：** 知识库列表 MUST 使用单次列表请求返回分页或上游已定义的完整列表；不得通过每个列表项的无界串行请求获取基本字段。
 - **NFR-R1：** 异步上传状态轮询 MUST 在切换 Workspace、删除知识库和组件销毁时可取消，且取消后不得更新已失效状态。
 - **NFR-R2：** 上游 401、403、404、409、413、408 和网关错误 MUST 映射为稳定的 Web 错误状态，不得默认降级到无 Workspace 上下文。
+- **NFR-R3：** Workspace 删除 MUST 是单个上游删除请求，不得把 fallback 切换作为成功条件。应用 MUST NOT 通过“先删除、后切换”模拟原子操作。
+- **NFR-R4：** `ACTIVE_WORKSPACE_DELETE_FORBIDDEN` MUST 为稳定、非重试的业务冲突；客户端和测试清理程序 MUST 先成功切换到保留 Workspace，再另行删除原 Workspace。
 
 ### 可访问性
 
@@ -234,6 +248,24 @@
 - **When** 用户查看 Workspace 管理区域
 - **Then** 界面不得显示可提交的“创建 Workspace”按钮；可以显示能力状态或说明该操作尚未开放。
 
+### AC-21：禁止删除活动 Workspace（FR-29、FR-30、FR-32、NFR-R4）
+
+- **Given** 当前认证会话的活动 Workspace 为 A，当前用户是 A 的 `owner`
+- **When** 用户或测试清理程序请求 `DELETE /api/workspaces/A`
+- **Then** 服务端返回 `409 ACTIVE_WORKSPACE_DELETE_FORBIDDEN` 且 `retryable: false`，不调用 WeKnora Tenant 删除或 Workspace 切换接口；前端禁用该操作并提示先切换。
+
+### AC-22：删除非活动 Workspace（FR-28、FR-31、FR-33、NFR-R3）
+
+- **Given** 当前认证会话的活动 Workspace 为 A，当前用户也是 Workspace B 的 `owner`
+- **When** 用户确认删除 B
+- **Then** 服务端以固定到 B 的 client 调用一次 WeKnora Tenant 删除；成功后返回成功，活动 Workspace、session token 和 A 的界面状态保持不变，且不调用 Workspace 切换接口。
+
+### AC-23：安全的测试清理顺序（FR-29、NFR-R4）
+
+- **Given** 测试上下文需要删除当前活动 Workspace A，且存在不在本轮删除范围内的保留 Workspace B
+- **When** 清理程序先切换到 B 并验证切换成功，再请求删除 A
+- **Then** 删除 A 成功；若切换 B 失败，清理程序报告切换失败和 A 的资源 ID，且不得请求删除 A。
+
 ## 7. 边界场景与错误场景
 
 - **EC-1：** 请求缺少、格式错误、为零、负数或超出安全整数范围的 `workspace_id`，服务端 MUST 在访问 WeKnora 前返回 400。
@@ -248,6 +280,10 @@
 - **EC-10：** 知识库名称包含首尾空白、空字符串或超过 120 个字符，服务端 MUST 在调用上游前拒绝。
 - **EC-11：** 知识库删除成功后仍有旧文件状态轮询响应到达，前端 MUST 忽略该响应。
 - **EC-12：** WeKnora 返回未识别的角色或 `my_permission`，前端 MUST 默认按只读处理，服务端仍以 WeKnora 授权为准。
+- **EC-13：** 当前活动 Workspace 与目标删除 Workspace 相同，即使用户为 `owner` 且存在其他 membership，服务端仍 MUST 返回 `409 ACTIVE_WORKSPACE_DELETE_FORBIDDEN`，不得自动选择 fallback。
+- **EC-14：** 删除非活动 Workspace 时，当前活动 Workspace 在上游仍有效；删除成功后服务端 MUST NOT 发出 `/auth/switch-tenant` 请求。
+- **EC-15：** 删除前的活动 Workspace 校验与删除请求属于同一应用请求，但不构成跨上游事务；若上游 DELETE 的响应结果因网络中断而未知，服务端 MUST 按网关错误报告，不得声称已回滚，也不得自动重放非幂等后置动作。
+- **EC-16：** 账号只有一个 Workspace 时，该 Workspace 必然是活动 Workspace，因而 MUST NOT 通过普通应用会话删除；最终 Tenant 回收需要独立的上游管理能力，不得清空或伪造本地 token 绕过规则。
 
 ## 8. API 契约
 
@@ -290,6 +326,18 @@ interface SwitchWorkspaceRequest {
   workspace_id: number;
 }
 ```
+
+Workspace 删除接口契约：
+
+```ts
+// DELETE /api/workspaces/:workspaceId
+// 200: { success: true; data: null }
+// 403 WORKSPACE_FORBIDDEN: 当前用户不是目标 Workspace owner
+// 404 WORKSPACE_NOT_FOUND: 目标不可见或 membership 已失效
+// 409 ACTIVE_WORKSPACE_DELETE_FORBIDDEN: 目标是当前认证会话的活动 Workspace
+```
+
+成功删除非活动 Workspace 不改变 `activeWorkspaceId`，也不返回 fallback Workspace。调用方若要删除当前 Workspace，必须先单独调用切换接口并等待其成功。
 
 ### 8.2 知识库摘要与详情
 
@@ -352,7 +400,7 @@ interface UpdateKnowledgeBaseRequest {
 }
 ```
 
-第一阶段 Web API 只接受以上基础字段。`owner` 与 `editor` 可创建、编辑、置顶及上传；只有 `owner` 可删除。不得提交或代理 Chunk、模型、存储、配置、复制、迁移、标签、Tenant CRUD、成员或 Shared Space 字段。
+第一阶段知识库 Web API 只接受以上基础字段。`owner` 与 `editor` 可创建、编辑、置顶及上传；只有 `owner` 可删除知识库。除 8.1 明确定义的 Workspace 删除外，不得提交或代理 Chunk、模型、存储、配置、复制、迁移、标签、其他 Tenant 生命周期、成员或 Shared Space 字段。
 
 // GET /api/knowledge-bases?workspace_id=...
 // 200: KnowledgeBaseSummary[]
@@ -395,7 +443,11 @@ interface KnowledgeCatalog {
 ```ts
 interface ErrorResponse {
   success: false;
-  error: string;
+  error: {
+    code: string;
+    message: string;
+    retryable: boolean;
+  };
 }
 
 // 400: 参数或请求体校验失败
@@ -403,6 +455,7 @@ interface ErrorResponse {
 // 403: membership、角色或上游权限不足
 // 404: Workspace、知识库或文档不存在/不可见
 // 409: 资源冲突、删除依赖或重复操作
+// 409 ACTIVE_WORKSPACE_DELETE_FORBIDDEN: 目标是活动 Workspace；非重试
 // 413: 上传内容超过限制
 // 502: WeKnora 返回不可用的上游结果或网关错误
 // 504: WeKnora 请求超时
@@ -452,13 +505,13 @@ interface ErrorResponse {
 | --- | --- | --- |
 | `workspaceId` | string | 当前请求固定归属；不得从 UI 活动状态推断授权 |
 | `knowledgeBaseId` | string/null | 资源操作时必须存在 |
-| `operation` | `create \| update \| delete \| pin \| upload` | 单个请求操作 |
+| `operation` | `create \| update \| delete \| pin \| upload \| deleteWorkspace` | 单个请求操作 |
 | `status` | `idle \| loading \| saving \| success \| error` | 同一资源不得并发提交相同操作 |
 | `error` | string/null | 用户可读，不含内部堆栈 |
 
 ## 10. 明确不在本阶段范围内
 
-- **OS-1：** Tenant 创建、修改、删除。当前 SDK 和已确认的 WeKnora API 契约没有对应的 Tenant 生命周期接口；`can_create_tenant` 只能作为能力信息，不能构成可实现按钮。
+- **OS-1：** Tenant 创建和其他未由本规格定义的生命周期操作。非活动 Workspace 删除及活动 Workspace 删除禁令由 FR-28 至 FR-33 定义；删除当前活动 Workspace、删除后自动 fallback，以及通过普通应用会话删除唯一 Workspace 均不受支持。
 - **OS-2：** Tenant 成员邀请、移除和角色管理。需要单独确认上游接口、审计要求和管理员角色矩阵。
 - **OS-3：** Shared Space/Organization 管理、成员管理和知识库共享。Shared Space 与 Tenant 是不同概念，不得在本规格中混用。
 - **OS-4：** 知识库复制、跨库搬迁、批量清空、异步任务进度管理。SDK 已有部分能力，但需要单独定义任务生命周期、确认文案和回滚语义。
