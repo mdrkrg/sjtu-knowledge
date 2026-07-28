@@ -395,34 +395,28 @@ export class SessionService {
     return this.summary({ ...found, title, autoTitlePending: false, updatedAt });
   }
 
-  consumeAutoTitlePending(id: string, userId: string): boolean {
-    const { db } = getDatabase();
-    this.owned(id, userId);
-    return (
-      db
-        .update(chatSessions)
-        .set({ autoTitlePending: false })
-        .where(
-          and(
-            eq(chatSessions.id, id),
-            eq(chatSessions.userId, userId),
-            eq(chatSessions.autoTitlePending, true),
-          ),
-        )
-        .run().changes === 1
-    );
+  isAutoTitlePending(id: string, userId: string): boolean {
+    return this.owned(id, userId).autoTitlePending;
   }
 
-  setGeneratedTitle(id: string, userId: string, title: string): SessionSummary {
+  setGeneratedTitle(id: string, userId: string, title: string): SessionSummary | null {
     const { db } = getDatabase();
     const found = this.owned(id, userId);
     const value = truncate(title.replace(/\s+/g, " ").trim(), 80);
-    if (!value) return this.summary(found);
+    if (!value) return null;
     const updatedAt = now();
-    db.update(chatSessions)
+    const result = db
+      .update(chatSessions)
       .set({ title: value, autoTitlePending: false, updatedAt })
-      .where(and(eq(chatSessions.id, id), eq(chatSessions.userId, userId)))
+      .where(
+        and(
+          eq(chatSessions.id, id),
+          eq(chatSessions.userId, userId),
+          eq(chatSessions.autoTitlePending, true),
+        ),
+      )
       .run();
+    if (result.changes !== 1) return null;
     return this.summary({ ...found, title: value, autoTitlePending: false, updatedAt });
   }
 

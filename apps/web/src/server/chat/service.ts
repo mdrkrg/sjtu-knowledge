@@ -17,6 +17,8 @@ import {
   type AnswerGenerator,
   CitationStreamFilter,
   getAnswerGenerator,
+  getTitleGenerator,
+  type TitleGenerator,
 } from "./generator";
 import {
   type CitationUnit,
@@ -98,20 +100,26 @@ export interface CitationParseDiagnostics extends CitationDiagnostics {
 
 export class ChatService {
   private readonly generator: AnswerGenerator;
+  private readonly titleGenerator: TitleGenerator;
   constructor(
     private readonly sessions = new SessionService(),
     private readonly service?: WeKnoraService,
     generator?: AnswerGenerator,
+    titleGenerator?: TitleGenerator,
   ) {
     this.generator = generator ?? {
       stream: (input, options) => getAnswerGenerator().stream(input, options),
     };
+    this.titleGenerator = titleGenerator ?? {
+      generate: (input, options) => getTitleGenerator().generate(input, options),
+    };
   }
-  private generateTitle(message: string): string | null {
-    const value = message
+
+  private normalizeTitle(title: string): string | null {
+    const value = title
       .replace(/\s+/g, " ")
       .trim()
-      .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+      .replace(/^['"“”‘’]+|['"“”‘’]+$/g, "")
       .trim();
     return value ? Array.from(value).slice(0, 20).join("") : null;
   }
@@ -275,14 +283,6 @@ export class ChatService {
           content: item.parts.map((part) => part.text).join(""),
         }));
       historyMessageCount = history.length;
-      if (this.sessions.consumeAutoTitlePending(sessionId, userId)) {
-        const title = this.generateTitle(message);
-        if (title) {
-          this.sessions.setGeneratedTitle(sessionId, userId, title);
-          yield { name: "title", data: { turn_id: turnId, title } };
-          throwIfStopped();
-        }
-      }
       const retrieval =
         request.knowledgeIds?.length === 0
           ? withoutRetrieval(message)
@@ -347,6 +347,30 @@ export class ChatService {
             missing_citation_count: publicDiagnostics.missingCitationCount,
           },
         };
+      if (this.sessions.isAutoTitlePending(sessionId, userId)) {
+        try {
+          failureStage = "title_generation";
+          const visibleAnswer = parts.map((part) => part.text).join("");
+          const generated = await this.titleGenerator.generate(
+            { query: message, answer: Array.from(visibleAnswer).slice(0, 4_000).join("") },
+            { signal },
+          );
+          throwIfStopped();
+          const title = this.normalizeTitle(generated);
+          if (title) {
+            const updated = this.sessions.setGeneratedTitle(sessionId, userId, title);
+            if (updated) yield { name: "title", data: { turn_id: turnId, title: updated.title } };
+          }
+        } catch (error) {
+          if (isAbortError(error, signal)) throw error;
+          logger.warn("session.title_generation.failed", {
+            session_id: sessionId,
+            turn_id: turnId,
+            ...errorFields(error, "title_generation_failed", true),
+          });
+        }
+      }
+      failureStage = "completion";
       const response: ChatResponse = {
         id: assistant.id,
         role: "assistant",

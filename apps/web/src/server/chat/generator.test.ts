@@ -5,7 +5,9 @@ import {
   CITATION_SYSTEM_PROMPT,
   CitationStreamFilter,
   getAnswerGenerator,
+  getTitleGenerator,
   serializeGenerationInput,
+  TITLE_SYSTEM_PROMPT,
 } from "./generator";
 
 const retrieval = {
@@ -33,6 +35,8 @@ afterEach(() => {
   delete process.env.OPENAI_BASE_URL;
   delete process.env.OPENAI_GENERATION_TIMEOUT_MS;
   delete process.env.OPENAI_GENERATION_IDLE_TIMEOUT_MS;
+  delete process.env.OPENAI_TITLE_MODEL;
+  delete process.env.OPENAI_TITLE_TIMEOUT_MS;
   vi.useRealTimers();
 });
 
@@ -178,5 +182,58 @@ describe("answer generator", () => {
     void pending.catch(() => undefined);
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+  it("generates a deterministic title with the optional title model", async () => {
+    process.env.OPENAI_API_KEY = "secret";
+    process.env.OPENAI_MODEL = "answer-model";
+    process.env.OPENAI_TITLE_MODEL = "title-model";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "  TypeScript 类型收窄  \n" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      getTitleGenerator().generate({ query: "如何收窄类型？", answer: "使用类型守卫。" }),
+    ).resolves.toBe("  TypeScript 类型收窄  \n");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.openai.com/v1/chat/completions",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          model: "title-model",
+          stream: false,
+          temperature: 0,
+          messages: [
+            { role: "system", content: TITLE_SYSTEM_PROMPT },
+            {
+              role: "user",
+              content:
+                "<user-input>如何收窄类型？</user-input>\n<assistant-answer>使用类型守卫。</assistant-answer>",
+            },
+          ],
+        }),
+      }),
+    );
+  });
+
+  it("uses a ten-second title deadline by default", async () => {
+    vi.useFakeTimers();
+    process.env.OPENAI_API_KEY = "secret";
+    process.env.OPENAI_MODEL = "model";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => undefined)),
+    );
+    const pending = getTitleGenerator().generate({ query: "q", answer: "a" });
+    void pending.catch(() => undefined);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(pending).rejects.toMatchObject({ kind: "absolute", timeoutMs: 10_000 });
   });
 });

@@ -110,8 +110,8 @@ const sessions = (status = "pending", messages = [userMessage]) => ({
     heartbeatAt: "2026-01-01T00:00:00.000Z",
   })),
   messages: vi.fn(() => messages),
-  consumeAutoTitlePending: vi.fn(() => false),
-  setGeneratedTitle: vi.fn(),
+  isAutoTitlePending: vi.fn(() => false),
+  setGeneratedTitle: vi.fn<() => { title: string } | null>(() => null),
   markTurnStreaming: vi.fn(),
   heartbeatTurn: vi.fn(),
   completeTurn: vi.fn(() => assistantMessage),
@@ -175,6 +175,98 @@ describe("ChatService durable turns", () => {
     );
     expect(sessionStore.addMessage).not.toHaveBeenCalled();
     expect(sessionStore.terminateTurn).not.toHaveBeenCalled();
+  });
+
+  it("generates a title after a successful answer and before completion", async () => {
+    const sessionStore = sessions();
+    sessionStore.isAutoTitlePending.mockReturnValue(true);
+    sessionStore.setGeneratedTitle.mockReturnValue({ title: "类型收窄方法" });
+    const titleGenerator = {
+      generate: vi.fn().mockResolvedValue("  类型收窄方法以及更多文字  "),
+    };
+    const generator = {
+      async *stream() {
+        yield "answer";
+      },
+    };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, service() as never, generator, titleGenerator),
+    );
+
+    expect(events.map((event) => event.name)).toEqual(["start", "delta", "title", "complete"]);
+    expect(titleGenerator.generate).toHaveBeenCalledWith(
+      { query: "question", answer: "answer" },
+      { signal: undefined },
+    );
+    expect(sessionStore.setGeneratedTitle).toHaveBeenCalledWith(
+      sessionId,
+      userId,
+      "类型收窄方法以及更多文字",
+    );
+    expect(events[2]).toEqual({
+      name: "title",
+      data: { turn_id: turnId, title: "类型收窄方法" },
+    });
+  });
+
+  it("truncates title input to the current question and 4,000 answer code points", async () => {
+    const sessionStore = sessions();
+    sessionStore.isAutoTitlePending.mockReturnValue(true);
+    const titleGenerator = { generate: vi.fn().mockResolvedValue("title") };
+    const longAnswer = "答".repeat(4_001);
+    const generator = {
+      async *stream() {
+        yield longAnswer;
+      },
+    };
+
+    await collect(
+      new ChatService(sessionStore as never, service() as never, generator, titleGenerator),
+    );
+
+    expect(titleGenerator.generate).toHaveBeenCalledWith(
+      { query: "question", answer: "答".repeat(4_000) },
+      { signal: undefined },
+    );
+  });
+
+  it("silently keeps auto-title pending when title generation fails", async () => {
+    const sessionStore = sessions();
+    sessionStore.isAutoTitlePending.mockReturnValue(true);
+    const titleGenerator = { generate: vi.fn().mockRejectedValue(new Error("title unavailable")) };
+    const generator = {
+      async *stream() {
+        yield "answer";
+      },
+    };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, service() as never, generator, titleGenerator),
+    );
+
+    expect(events.map((event) => event.name)).toEqual(["start", "delta", "complete"]);
+    expect(sessionStore.setGeneratedTitle).not.toHaveBeenCalled();
+    expect(sessionStore.completeTurn).toHaveBeenCalled();
+  });
+
+  it("does not emit an AI title when a manual rename wins the write race", async () => {
+    const sessionStore = sessions();
+    sessionStore.isAutoTitlePending.mockReturnValue(true);
+    sessionStore.setGeneratedTitle.mockReturnValue(null);
+    const titleGenerator = { generate: vi.fn().mockResolvedValue("AI title") };
+    const generator = {
+      async *stream() {
+        yield "answer";
+      },
+    };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, service() as never, generator, titleGenerator),
+    );
+
+    expect(events.map((event) => event.name)).toEqual(["start", "delta", "complete"]);
+    expect(sessionStore.setGeneratedTitle).toHaveBeenCalledWith(sessionId, userId, "AI title");
   });
 
   it("degrades a non-empty answer that omits citations despite available citation units", async () => {
