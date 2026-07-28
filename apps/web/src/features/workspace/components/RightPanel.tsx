@@ -35,7 +35,7 @@ export function RightPanel(props: RightPanelProps) {
             onSection={props.onSection}
           />
         </Tabs.Content>
-        <Tabs.Content value="board" class="min-h-0 flex-1">
+        <Tabs.Content value="board" class="min-h-0 flex-1 overflow-y-auto">
           <BoardPanel controller={props.controller} onSourceOpened={props.onSourceOpened} />
         </Tabs.Content>
       </Tabs.Root>

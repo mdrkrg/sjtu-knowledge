@@ -2092,6 +2092,40 @@ describe("WorkspacePage", () => {
     expect(screen.queryByRole("button", { name: /删除卡片/ })).toBeNull();
   });
 
+  // Board layout regression: long cards must not hide later cards outside the panel viewport.
+  it("keeps board content in an independent vertical scroll container", async () => {
+    vi.stubGlobal(
+      "fetch",
+      knowledgeCardFetch({
+        cards: [
+          {
+            id: cardId,
+            workspace_id: "1",
+            content: "Long card content ".repeat(200),
+            position: 0,
+            source_session_id: sourceSessionId,
+            source_message_id: assistantMessageId,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+      }),
+    );
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    const boardTab = await screen.findByRole("tab", { name: "看板" });
+    fireEvent.click(boardTab);
+    const boardPanel = (await screen.findByRole("region", { name: "看板" })).closest(
+      '[role="tabpanel"]',
+    );
+
+    expect(boardPanel?.classList.contains("overflow-y-auto")).toBe(true);
+  });
+
   // Spec FR-3 and AC-3: opening an old source loads and scrolls to its target message.
   it("loads an unlisted source session and scrolls to its target message", async () => {
     const archivedSessionId = "00000000-0000-4000-8000-000000000005";
