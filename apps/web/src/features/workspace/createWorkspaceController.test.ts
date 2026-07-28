@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { DocumentResponse, KnowledgeCatalog, SessionDetail } from "@/shared/contracts";
+import type {
+  DocumentResponse,
+  KnowledgeCatalog,
+  SessionDetail,
+  WorkspaceCard,
+} from "@/shared/contracts";
 import { createWorkspaceController } from "./createWorkspaceController";
 import type { WorkspaceApiClient } from "./workspaceControllerTypes";
 
@@ -19,13 +24,15 @@ const contractTimestamps = {
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
-const cardContract = (overrides: Partial<import("@/shared/contracts").WorkspaceCard> = {}) => ({
+const cardContract = (overrides: Partial<WorkspaceCard> = {}): WorkspaceCard => ({
   id: "card-1",
   workspace_id: "A",
   content: "Insight",
   position: 0,
   ...contractTimestamps,
   ...overrides,
+  source_session_id: overrides.source_session_id ?? null,
+  source_message_id: overrides.source_message_id ?? null,
 });
 const knowledgeBaseContract = (
   overrides: Partial<import("@/shared/contracts").KnowledgeBaseDetail> = {},
@@ -1282,18 +1289,40 @@ describe("workspace controller", () => {
   });
 
   it("creates and reorders cards while rejecting foreign or empty results", async () => {
-    const createCard = vi.fn(async (_workspaceId: string, content: string) =>
-      cardContract({ content }),
+    const createCard = vi.fn(
+      async (
+        _workspaceId: string,
+        content: string,
+        sourceSessionId: string,
+        sourceMessageId: string,
+      ) =>
+        cardContract({
+          content,
+          source_session_id: sourceSessionId,
+          source_message_id: sourceMessageId,
+        }),
     );
-    const reorderCards = vi.fn(async () => [cardContract()]);
+    const reorderCards = vi.fn(async () => [
+      cardContract({ source_session_id: "session", source_message_id: "message" }),
+    ]);
     const controller = await loadedController({ createCard, reorderCards });
 
-    await expect(controller.createCardFromSelection(" ")).resolves.toBeNull();
-    await expect(controller.createCardFromSelection(" Insight ")).resolves.toBe("card-1");
-    expect(createCard).toHaveBeenCalledWith("A", "Insight");
+    await expect(controller.createCardFromSelection(" ", "session", "message")).resolves.toBeNull();
+    await expect(
+      controller.createCardFromSelection(" Insight ", "session", "message"),
+    ).resolves.toBe("card-1");
+    expect(createCard).toHaveBeenCalledWith("A", "Insight", "session", "message");
     await expect(controller.reorderCards(["card-1"])).resolves.toBe(true);
     expect(controller.activeWorkspace()?.cards).toEqual([
-      { id: "card-1", workspaceId: "A", content: "Insight", position: 0 },
+      expect.objectContaining({
+        id: "card-1",
+        workspaceId: "A",
+        content: "Insight",
+        position: 0,
+        sourceSessionId: "session",
+        sourceMessageId: "message",
+        sourceStatus: "idle",
+      }),
     ]);
   });
 
@@ -1306,7 +1335,9 @@ describe("workspace controller", () => {
       ],
     });
 
-    await expect(controller.createCardFromSelection("Foreign")).resolves.toBeNull();
+    await expect(
+      controller.createCardFromSelection("Foreign", "session", "message"),
+    ).resolves.toBeNull();
     await expect(controller.reorderCards(["foreign"])).resolves.toBe(false);
   });
 
