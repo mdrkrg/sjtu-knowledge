@@ -48,6 +48,7 @@ describe("database migration runner", () => {
       { name: "oauth-login-v1" },
       { name: "reference-highlight-v2" },
       { name: "session-management-repair-v1" },
+      { name: "workspace-card-sources-v1" },
     ]);
     migrated.close();
   });
