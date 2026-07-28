@@ -1,6 +1,7 @@
 import { createListCollection, Select } from "@ark-ui/solid";
 import { Check, ChevronDown, RotateCcw, Users } from "lucide-solid";
 import { createMemo, createSignal, For, Show } from "solid-js";
+import { Portal } from "solid-js/web";
 import type { Workspace } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 
@@ -80,26 +81,28 @@ export function WorkspaceSwitcher(props: Props) {
             </Select.Trigger>
           </Select.Control>
           <Select.HiddenSelect />
-          <Select.Positioner class="workspace-switcher-positioner">
-            <Select.Content class="workspace-switcher-content">
-              <For each={options()}>
-                {(item) => (
-                  <Select.Item class="workspace-switcher-item" item={item}>
-                    <span class="workspace-switcher-item-copy">
-                      <Select.ItemText>{item.name}</Select.ItemText>
-                      <Show when={item.description}>
-                        <small>{item.description}</small>
-                      </Show>
-                    </span>
-                    <span class="workspace-switcher-item-role">{roleLabel(item.role)}</span>
-                    <Select.ItemIndicator class="workspace-switcher-item-indicator">
-                      <Check size={14} aria-hidden="true" />
-                    </Select.ItemIndicator>
-                  </Select.Item>
-                )}
-              </For>
-            </Select.Content>
-          </Select.Positioner>
+          <Portal>
+            <Select.Positioner class="workspace-switcher-positioner">
+              <Select.Content class="workspace-switcher-content">
+                <For each={options()}>
+                  {(item) => (
+                    <Select.Item class="workspace-switcher-item" item={item}>
+                      <span class="workspace-switcher-item-copy">
+                        <Select.ItemText>{item.name}</Select.ItemText>
+                        <Show when={item.description}>
+                          <small>{item.description}</small>
+                        </Show>
+                      </span>
+                      <span class="workspace-switcher-item-role">{roleLabel(item.role)}</span>
+                      <Select.ItemIndicator class="workspace-switcher-item-indicator">
+                        <Check size={14} aria-hidden="true" />
+                      </Select.ItemIndicator>
+                    </Select.Item>
+                  )}
+                </For>
+              </Select.Content>
+            </Select.Positioner>
+          </Portal>
         </Select.Root>
         <button
           class="workspace-manage-trigger"

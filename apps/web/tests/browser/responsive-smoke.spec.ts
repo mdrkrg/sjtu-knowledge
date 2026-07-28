@@ -22,6 +22,11 @@ const workspace = {
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-02T00:00:00Z",
 };
+const workspaces = Array.from({ length: 6 }, (_, index) => ({
+  ...workspace,
+  id: String(index + 1),
+  name: index === 0 ? workspace.name : `Secondary workspace ${index + 1}`,
+}));
 const user = {
   id: "user-1",
   username: "Alice Responsive",
@@ -44,7 +49,7 @@ async function mockRootApi(page: Page, authenticated = true) {
       if (authenticated) {
         body = success({
           user,
-          workspaces: [{ id: workspace.id, name: workspace.name }],
+          workspaces: workspaces.map(({ id, name }) => ({ id, name })),
           expires_at: "2026-08-01T00:00:00Z",
           absolute_expires_at: "2026-08-07T00:00:00Z",
         });
@@ -60,7 +65,7 @@ async function mockRootApi(page: Page, authenticated = true) {
     } else if (path === "/api/auth/login") {
       body = success({
         user,
-        workspaces: [{ id: workspace.id, name: workspace.name }],
+        workspaces: workspaces.map(({ id, name }) => ({ id, name })),
         expires_at: "2026-08-01T00:00:00Z",
         absolute_expires_at: "2026-08-07T00:00:00Z",
       });
@@ -71,7 +76,7 @@ async function mockRootApi(page: Page, authenticated = true) {
       body = success({
         user,
         activeWorkspaceId: workspace.id,
-        workspaces: [workspace],
+        workspaces,
         tenantRequired: false,
         canCreateWorkspace: true,
       });
@@ -162,6 +167,28 @@ for (const viewport of viewports) {
     await expectNoPageOverflow(page);
   });
 }
+
+test("workspace choices stay above the session conversation pane", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await mockRootApi(page);
+  await page.goto("/");
+
+  await page.getByRole("combobox", { name: "工作区" }).click();
+  const choices = page.locator(".workspace-switcher-content");
+  await expect(choices).toBeVisible();
+  await expect
+    .poll(() =>
+      choices.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return (
+          document
+            .elementFromPoint(box.left + box.width / 2, box.bottom - 4)
+            ?.closest(".workspace-switcher-content") === element
+        );
+      }),
+    )
+    .toBe(true);
+});
 
 test("phone drawer is bounded, traps focus, closes with Escape, and restores focus", async ({
   page,
