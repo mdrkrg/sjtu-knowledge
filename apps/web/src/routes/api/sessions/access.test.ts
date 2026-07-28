@@ -1,23 +1,41 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({
-  detail: { id: "session", workspace_id: "10001" },
-  principal: { userId: "user-1", sessionId: "app-session-1", tokenProvider: {} },
-  requirePrincipal: vi.fn(),
-  getWorkspaceService: vi.fn(),
-  scope: vi.fn(),
-  get: vi.fn(),
-  rename: vi.fn(),
-  remove: vi.fn(),
-  fork: vi.fn(),
-}));
+const fixture = vi.hoisted(() => {
+  const SessionNotFoundError = class SessionNotFoundError extends Error {};
+  const AuthSessionError = class AuthSessionError extends Error {};
+  return {
+    detail: { id: "session", workspace_id: "10001" },
+    principal: { userId: "user-1", sessionId: "app-session-1", tokenProvider: {} },
+    requirePrincipal: vi.fn(),
+    getWorkspaceService: vi.fn(),
+    scope: vi.fn(),
+    get: vi.fn(),
+    rename: vi.fn(),
+    remove: vi.fn(),
+    fork: vi.fn(),
+    SessionNotFoundError,
+    AuthSessionError,
+  };
+});
 vi.mock("@/server/auth/principal", () => ({
   requirePrincipal: fixture.requirePrincipal,
   getPrincipalWorkspaceService: fixture.getWorkspaceService,
 }));
-vi.mock("@/server/auth/session", () => ({ authErrorResponse: () => undefined }));
+vi.mock("@/server/auth/session", () => ({
+  AuthSessionError: fixture.AuthSessionError,
+  authErrorResponse: (error: unknown) =>
+    error instanceof fixture.AuthSessionError
+      ? Response.json(
+          {
+            success: false,
+            error: { code: "AUTH_REQUIRED", message: "Authentication required", retryable: false },
+          },
+          { status: 401 },
+        )
+      : undefined,
+}));
 vi.mock("@/server/sessions/service", () => ({
-  SessionNotFoundError: class extends Error {},
+  SessionNotFoundError: fixture.SessionNotFoundError,
   SessionService: class {
     scope = fixture.scope;
     get = fixture.get;
@@ -47,11 +65,13 @@ afterEach(() => {
 });
 
 describe("session ID routes", () => {
-  process.env.APP_PUBLIC_ORIGIN = "http://localhost";
-  fixture.requirePrincipal.mockResolvedValue(fixture.principal);
-  fixture.getWorkspaceService.mockResolvedValue({});
-  fixture.scope.mockReturnValue(fixture.detail);
-  fixture.get.mockReturnValue(fixture.detail);
+  beforeEach(() => {
+    process.env.APP_PUBLIC_ORIGIN = "http://localhost";
+    fixture.requirePrincipal.mockResolvedValue(fixture.principal);
+    fixture.getWorkspaceService.mockResolvedValue({});
+    fixture.scope.mockReturnValue(fixture.detail);
+    fixture.get.mockReturnValue(fixture.detail);
+  });
   it("authorizes before returning or mutating a session", async () => {
     fixture.rename.mockReturnValue({ id: sessionId, title: "Renamed" });
     fixture.fork.mockReturnValue(fixture.detail);
@@ -80,5 +100,42 @@ describe("session ID routes", () => {
     expect((await GET({ params: { sessionId }, request: request() })).status).toBe(404);
     expect(fixture.get).not.toHaveBeenCalled();
     expect(fixture.rename).not.toHaveBeenCalled();
+  });
+
+  it("returns authentication failures without reading session data", async () => {
+    fixture.requirePrincipal.mockRejectedValueOnce(
+      new fixture.AuthSessionError("Authentication required"),
+    );
+    const response = await fork({ params: { sessionId }, request: request("POST") });
+    expect(response.status).toBe(401);
+    expect(fixture.scope).not.toHaveBeenCalled();
+  });
+
+  it("conceals missing sessions and lost workspace membership", async () => {
+    fixture.scope.mockImplementationOnce(() => {
+      throw new fixture.SessionNotFoundError();
+    });
+    const missing = await fork({ params: { sessionId }, request: request("POST") });
+    expect(missing.status).toBe(404);
+    await expect(missing.json()).resolves.toMatchObject({
+      error: { code: "SESSION_NOT_FOUND" },
+    });
+
+    fixture.scope.mockReturnValueOnce(fixture.detail);
+    fixture.getWorkspaceService.mockRejectedValueOnce(new Error("Workspace not found: 10001"));
+    const lostMembership = await fork({ params: { sessionId }, request: request("POST") });
+    expect(lostMembership.status).toBe(404);
+    await expect(lostMembership.json()).resolves.toMatchObject({
+      error: { code: "SESSION_NOT_FOUND" },
+    });
+    expect(fixture.fork).not.toHaveBeenCalled();
+  });
+
+  it("maps invalid fork identifiers through the shared validation response", async () => {
+    const response = await fork({ params: { sessionId: "invalid" }, request: request("POST") });
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "INVALID_REQUEST", message: "Invalid UUID" },
+    });
   });
 });

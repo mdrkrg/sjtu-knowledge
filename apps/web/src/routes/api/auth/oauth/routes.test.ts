@@ -79,6 +79,39 @@ describe("OAuth auth routes", () => {
     });
   });
 
+  it("falls back when the provider name is blank or too long", async () => {
+    fixture.getConfig.mockResolvedValueOnce({ enabled: false, provider_display_name: "   " });
+    const blankName = await config();
+    await expect(blankName.json()).resolves.toEqual({
+      success: true,
+      data: { enabled: false, providerDisplayName: "单点登录" },
+    });
+    expect(blankName.headers.get("cache-control")).toBe("no-store");
+
+    fixture.getConfig.mockResolvedValueOnce({
+      enabled: true,
+      provider_display_name: "a".repeat(81),
+    });
+    await expect((await config()).json()).resolves.toMatchObject({
+      data: { providerDisplayName: "单点登录" },
+    });
+  });
+
+  it("returns a retryable provider error when configuration cannot be loaded", async () => {
+    fixture.getConfig.mockRejectedValueOnce(new Error("provider unavailable"));
+    const response = await config();
+    expect(response.status).toBe(502);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(response.json()).resolves.toEqual({
+      success: false,
+      error: {
+        code: "AUTH_PROVIDER_ERROR",
+        message: "Authentication provider unavailable",
+        retryable: true,
+      },
+    });
+  });
+
   it("starts from a trusted origin with the fixed callback URI", async () => {
     const response = await start({
       request: new Request("http://localhost:3000/api/auth/oauth/start", {
@@ -92,6 +125,34 @@ describe("OAuth auth routes", () => {
       "http://localhost:3000/api/auth/oauth/callback",
     );
     expect(fixture.createTransaction).toHaveBeenCalledWith("signed-state", "nonce");
+  });
+
+  it("rejects OAuth start when the provider is disabled", async () => {
+    fixture.getConfig.mockResolvedValueOnce({ enabled: false });
+    const response = await start({
+      request: new Request("http://localhost:3000/api/auth/oauth/start", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000" },
+      }),
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(fixture.createAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("maps provider startup failures to a retryable gateway error", async () => {
+    fixture.createAuthorization.mockRejectedValueOnce(new Error("provider unavailable"));
+    const response = await start({
+      request: new Request("http://localhost:3000/api/auth/oauth/start", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000" },
+      }),
+    });
+    expect(response.status).toBe(502);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "AUTH_PROVIDER_ERROR", retryable: true },
+    });
   });
 
   it("rejects an untrusted start before contacting the provider", async () => {
