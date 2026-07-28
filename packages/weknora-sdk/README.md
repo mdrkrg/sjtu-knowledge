@@ -59,6 +59,9 @@ const client = new WeKnoraClient({
 | `retry` | ky retry options | 重试配置，默认不重试 |
 | `fetch` | `typeof fetch` | 自定义 Fetch 实现，主要用于测试或服务端代理 |
 
+资源方法的可选请求参数支持 `signal`、`headers` 和 `timeout`；其中 `timeout` 可为毫秒数或
+`false`，用于覆盖当前客户端的默认值。
+
 ## 认证与错误处理
 
 ### 更换认证凭证
@@ -233,7 +236,7 @@ const retrieval = await client.search.retrieve({
     { role: "user", content: "登录功能在哪里？" },
     { role: "assistant", content: "在统一身份认证页面。" },
   ],
-});
+}, { timeout: 130_000 });
 
 console.log(retrieval.rewrite_query, retrieval.intent, retrieval.results);
 ```
@@ -244,15 +247,9 @@ console.log(retrieval.rewrite_query, retrieval.intent, retrieval.results);
 
 `chat_model_id` 和 `rerank_model_id` 均为可选。省略 `rerank_model_id` 时，服务端先使用 Tenant RetrievalConfig 中配置的 `rerank_model_id`，再自动探测首个可用的 Rerank 模型。
 
-服务端完整管线的超时上限为 120 秒，而 SDK 默认请求超时为 30 秒。需要容纳慢模型或大范围检索时，应在构造客户端时显式提高超时，例如：
-
-```ts
-const client = new WeKnoraClient({
-  baseUrl: "https://weknora.example.com",
-  apiKey: process.env.WEKNORA_API_KEY!,
-  timeout: 130_000,
-});
-```
+服务端完整管线的超时上限为 120 秒，而 SDK 默认请求超时为 30 秒。需要容纳慢模型或
+大范围检索时，应像上例一样只为该请求提供超过服务端上限的 `timeout`，无需延长其他
+SDK 请求的超时。
 
 ## 知识库管理
 

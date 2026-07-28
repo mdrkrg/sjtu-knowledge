@@ -100,7 +100,10 @@ describe("SearchApi.retrieve", () => {
       ],
     };
 
-    const result = await client.search.retrieve(input, { headers: { "X-Request-ID": "req-1" } });
+    const result = await client.search.retrieve(input, {
+      headers: { "X-Request-ID": "req-1" },
+      timeout: 130_000,
+    });
 
     expect(result).toEqual(data);
     expect(result.results[0]?.content_segments).toEqual(data.results[0]?.content_segments);

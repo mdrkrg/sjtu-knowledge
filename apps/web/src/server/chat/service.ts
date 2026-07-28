@@ -24,6 +24,7 @@ import {
   type CitationUnit,
   InvalidKnowledgeScopeError,
   RetrievalConfigurationError,
+  RetrievalTimeoutError,
   retrieve,
   withoutRetrieval,
 } from "./retrieval";
@@ -420,17 +421,19 @@ export class ChatService {
       const code =
         error instanceof InvalidKnowledgeScopeError
           ? "invalid_knowledge_scope"
-          : error instanceof EmptyAnswerError
-            ? "empty_answer"
-            : error instanceof AnswerGenerationTimeoutError
-              ? "generation_timeout"
-              : error instanceof AnswerContextOverflowError
-                ? "context_overflow"
-                : error instanceof AnswerConfigurationError ||
-                    error instanceof RetrievalConfigurationError ||
-                    isWeKnoraConfigurationError(error)
-                  ? "configuration_error"
-                  : "provider_error";
+          : error instanceof RetrievalTimeoutError
+            ? "retrieval_timeout"
+            : error instanceof EmptyAnswerError
+              ? "empty_answer"
+              : error instanceof AnswerGenerationTimeoutError
+                ? "generation_timeout"
+                : error instanceof AnswerContextOverflowError
+                  ? "context_overflow"
+                  : error instanceof AnswerConfigurationError ||
+                      error instanceof RetrievalConfigurationError ||
+                      isWeKnoraConfigurationError(error)
+                    ? "configuration_error"
+                    : "provider_error";
       const retryable = code !== "configuration_error";
       this.sessions.terminateTurn(turnId, "failed", code);
       terminalPersisted = true;
@@ -443,7 +446,9 @@ export class ChatService {
         failure_stage: failureStage,
         ...(error instanceof AnswerGenerationTimeoutError
           ? { timeout_kind: error.kind, timeout_ms: error.timeoutMs }
-          : {}),
+          : error instanceof RetrievalTimeoutError
+            ? { timeout_ms: error.timeoutMs }
+            : {}),
         history_message_count: historyMessageCount,
         input_chars: Array.from(message).length,
         output_chars: outputChars,
@@ -452,13 +457,15 @@ export class ChatService {
       });
       terminalLogged = true;
       const publicMessage =
-        error instanceof AnswerGenerationTimeoutError
-          ? "回答服务响应超时，请重试。"
-          : error instanceof AnswerContextOverflowError
-            ? "检索上下文超出模型限制，请缩小检索范围后重试。"
-            : error instanceof Error
-              ? error.message
-              : String(error);
+        error instanceof RetrievalTimeoutError
+          ? error.message
+          : error instanceof AnswerGenerationTimeoutError
+            ? "回答服务响应超时，请重试。"
+            : error instanceof AnswerContextOverflowError
+              ? "检索上下文超出模型限制，请缩小检索范围后重试。"
+              : error instanceof Error
+                ? error.message
+                : String(error);
       yield {
         name: "error",
         data: {

@@ -26,10 +26,11 @@ interface WeKnoraClientBaseConfig {
 /** SDK transport, authentication, and optional Shared Space selection settings. */
 export type WeKnoraClientConfig = WeKnoraClientBaseConfig & WeKnoraAuth;
 
-/** Per-request cancellation and header overrides. */
+/** Per-request cancellation, header, and timeout overrides. */
 export interface RequestOptions {
   signal?: AbortSignal;
   headers?: HeadersInit;
+  timeout?: number | false;
 }
 
 interface ApiErrorPayload {

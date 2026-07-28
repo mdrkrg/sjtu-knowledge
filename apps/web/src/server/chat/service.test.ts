@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/shared/contracts";
 import { AnswerGenerationTimeoutError } from "./generator";
-import { RetrievalConfigurationError } from "./retrieval";
+import { RetrievalConfigurationError, RetrievalTimeoutError } from "./retrieval";
 import { ChatService, type ChatTurnStateError } from "./service";
 
 const sessionId = "10000000-0000-4000-8000-000000000001";
@@ -457,6 +457,30 @@ describe("ChatService durable turns", () => {
       "failed",
       "configuration_error",
     );
+    expect(sessionStore.completeTurn).not.toHaveBeenCalled();
+    expect(generator.stream).not.toHaveBeenCalled();
+  });
+
+  it("persists retrieval timeouts as retryable typed terminals", async () => {
+    const sessionStore = sessions();
+    const upstream = serviceWithCitationUnit();
+    upstream.client.search.retrieve.mockRejectedValue(new RetrievalTimeoutError(130_000));
+    const generator = { stream: vi.fn() };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, upstream as never, generator as never),
+    );
+
+    expect(events.at(-1)).toEqual({
+      name: "error",
+      data: {
+        turn_id: turnId,
+        code: "retrieval_timeout",
+        message: "资料检索超时，请重试。",
+        retryable: true,
+      },
+    });
+    expect(sessionStore.terminateTurn).toHaveBeenCalledWith(turnId, "failed", "retrieval_timeout");
     expect(sessionStore.completeTurn).not.toHaveBeenCalled();
     expect(generator.stream).not.toHaveBeenCalled();
   });

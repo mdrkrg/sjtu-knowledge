@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import Database from "better-sqlite3";
+import { TimeoutError } from "ky";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeBaseSummary } from "@/shared/contracts";
 import { CardService } from "./cards/service";
-import { retrieve } from "./chat/retrieval";
+import { type RetrievalTimeoutError, retrieve } from "./chat/retrieval";
 import { ChatService } from "./chat/service";
 import { closeDatabase, getDatabase } from "./db/client";
 import {
@@ -28,6 +29,7 @@ afterEach(() => {
   delete process.env.WEKNORA_BASE_URL;
   delete process.env.WEKNORA_EMAIL;
   delete process.env.WEKNORA_PASSWORD;
+  delete process.env.WEKNORA_RETRIEVAL_TIMEOUT_MS;
   resetDocumentArtifactCacheForTests();
 });
 const useDatabase = (): void => {
@@ -781,11 +783,14 @@ describe("server domain", () => {
     } as never);
 
     expect(listKnowledgeCatalog).toHaveBeenCalledTimes(1);
-    expect(retrieveMock).toHaveBeenCalledWith({
-      query: "question",
-      knowledge_ids: ["knowledge-a", "knowledge-b"],
-      chat_model_id: "model-1",
-    });
+    expect(retrieveMock).toHaveBeenCalledWith(
+      {
+        query: "question",
+        knowledge_ids: ["knowledge-a", "knowledge-b"],
+        chat_model_id: "model-1",
+      },
+      { timeout: 130_000 },
+    );
   });
   it("deduplicates explicit scope while preserving request order", async () => {
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
@@ -801,11 +806,14 @@ describe("server domain", () => {
 
     await retrieve("question", service as never, ["knowledge-b", "knowledge-a", "knowledge-b"]);
 
-    expect(retrieveMock).toHaveBeenCalledWith({
-      query: "question",
-      knowledge_ids: ["knowledge-b", "knowledge-a"],
-      chat_model_id: "model-1",
-    });
+    expect(retrieveMock).toHaveBeenCalledWith(
+      {
+        query: "question",
+        knowledge_ids: ["knowledge-b", "knowledge-a"],
+        chat_model_id: "model-1",
+      },
+      { timeout: 130_000 },
+    );
   });
   it("rejects unavailable explicit scope without enhanced retrieval", async () => {
     const retrieveMock = vi.fn();
@@ -873,6 +881,42 @@ describe("server domain", () => {
 
     expect(context).toEqual({ units: [], results: [], uncitableContexts: [], snapshots: [] });
   });
+  it("uses a configurable retrieval timeout above the provider deadline", async () => {
+    process.env.WEKNORA_RETRIEVAL_TIMEOUT_MS = "150000";
+    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
+
+    await retrieve("question", {
+      listKnowledgeCatalog: vi
+        .fn()
+        .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
+      client: { search: { retrieve: retrieveMock } },
+    } as never);
+
+    expect(retrieveMock).toHaveBeenCalledWith(
+      { query: "question", knowledge_ids: ["knowledge-1"], chat_model_id: "model-1" },
+      { timeout: 150_000 },
+    );
+  });
+  it("maps SDK timeouts to a typed retrieval timeout", async () => {
+    process.env.WEKNORA_RETRIEVAL_TIMEOUT_MS = "45000";
+    const retrieveMock = vi
+      .fn()
+      .mockRejectedValue(new TimeoutError(new Request("https://weknora.test/knowledge-retrieve")));
+
+    await expect(
+      retrieve("question", {
+        listKnowledgeCatalog: vi
+          .fn()
+          .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
+        client: { search: { retrieve: retrieveMock } },
+      } as never),
+    ).rejects.toMatchObject({
+      name: "RetrievalTimeoutError",
+      code: "retrieval_timeout",
+      timeoutMs: 45_000,
+      message: "资料检索超时，请重试。",
+    } satisfies Partial<RetrievalTimeoutError>);
+  });
   it("forwards the exact abort signal to enhanced retrieval", async () => {
     const controller = new AbortController();
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
@@ -890,7 +934,7 @@ describe("server domain", () => {
 
     expect(retrieveMock).toHaveBeenCalledWith(
       { query: "question", knowledge_ids: ["knowledge-1"], chat_model_id: "model-1" },
-      { signal: controller.signal },
+      { signal: controller.signal, timeout: 130_000 },
     );
   });
   it("returns invalid scope before invoking the answer generator", async () => {

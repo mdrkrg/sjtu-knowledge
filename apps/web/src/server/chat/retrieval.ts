@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Chunk, ContentSegment, KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
+import { isTimeoutError } from "ky";
 import type {
   CitationSpan,
   CitationUnitKind,
@@ -97,6 +98,29 @@ export class RetrievalConfigurationError extends Error {
     super(message);
   }
 }
+
+export class RetrievalTimeoutError extends Error {
+  readonly code = "retrieval_timeout";
+
+  constructor(
+    readonly timeoutMs: number,
+    options?: ErrorOptions,
+  ) {
+    super("资料检索超时，请重试。", options);
+    this.name = "RetrievalTimeoutError";
+  }
+}
+
+const retrievalTimeoutMs = (): number => {
+  const name = "WEKNORA_RETRIEVAL_TIMEOUT_MS";
+  const value = process.env[name];
+  if (value === undefined) return 130_000;
+  if (!/^\d+$/.test(value)) throw new RetrievalConfigurationError(`${name} must be an integer`);
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 31_000 || parsed > 600_000)
+    throw new RetrievalConfigurationError(`${name} is outside the supported range`);
+  return parsed;
+};
 
 const hash = (parts: readonly string[]): string => {
   const digest = createHash("sha256");
@@ -595,17 +619,17 @@ export async function retrieve(
     const bases = new Map(catalog.knowledgeBases.map((base) => [base.id, base]));
     const modelIds = new Set(baseIds.map((id) => bases.get(id)?.summary_model_id?.trim() || ""));
     if (modelIds.size !== 1 || modelIds.has("")) throw new RetrievalConfigurationError();
+    const timeoutMs = retrievalTimeoutMs();
     attemptCount = 1;
-    const response = await (signal
-      ? service.client.search.retrieve(
-          { query, knowledge_ids: knowledgeIds, chat_model_id: [...modelIds][0] },
-          { signal },
-        )
-      : service.client.search.retrieve({
-          query,
-          knowledge_ids: knowledgeIds,
-          chat_model_id: [...modelIds][0],
-        }));
+    const response = await service.client.search
+      .retrieve(
+        { query, knowledge_ids: knowledgeIds, chat_model_id: [...modelIds][0] },
+        { ...(signal ? { signal } : {}), timeout: timeoutMs },
+      )
+      .catch((error: unknown) => {
+        if (isTimeoutError(error)) throw new RetrievalTimeoutError(timeoutMs, { cause: error });
+        throw error;
+      });
 
     const context = await buildRetrievalContext(response.results, selected, service, signal);
     logger.info("retrieval.completed", {
