@@ -2166,6 +2166,24 @@
   margin: 0;
   line-height: 1.55;
 }
+.workspace-board-card-content {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  color: inherit;
+  text-align: left;
+  white-space: pre-wrap;
+}
+.workspace-board-card-content:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+.workspace-board-card-unavailable span {
+  display: block;
+  margin-top: 8px;
+  color: #667085;
+  font-size: 12px;
+}
 .workspace-board-controls {
   display: flex;
   gap: 8px;
@@ -2175,6 +2193,27 @@
 .workspace-card-error button {
   color: #1d4ed8;
   font-size: 12px;
+}
+.workspace-board-controls button {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+}
+.workspace-card-editor-label {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+  color: #344054;
+  font-size: 13px;
+  font-weight: 600;
+}
+.workspace-card-editor {
+  min-height: 120px;
+  resize: vertical;
+  font-weight: 400;
 }
 .workspace-card-error {
   border: 1px solid #fda4af;

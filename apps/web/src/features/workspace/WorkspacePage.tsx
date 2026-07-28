@@ -56,8 +56,11 @@ export function WorkspacePage(
   const evidenceElements = new Map<string, HTMLElement>();
   const messageElements = new Map<string, HTMLElement>();
   let mediaQuery: MediaQueryList | undefined;
-  const behavior = () =>
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  const behavior = () => {
+    const query = "(prefers-reduced-motion: reduce)";
+    const preference = window.matchMedia?.(query);
+    return preference?.media === query && preference.matches ? "auto" : "smooth";
+  };
   onMount(() => {
     if (window.matchMedia) {
       mediaQuery = window.matchMedia("(min-width: 1280px)");
@@ -136,6 +139,12 @@ export function WorkspacePage(
             .get(messageId)
             ?.scrollIntoView({ block: "nearest", behavior: behavior() });
       }}
+      onSourceOpened={(messageId) => {
+        setEvidenceOpen(false);
+        queueMicrotask(() =>
+          messageElements.get(messageId)?.scrollIntoView({ block: "center", behavior: behavior() }),
+        );
+      }}
     />
   );
   const conversation = (
@@ -156,6 +165,7 @@ export function WorkspacePage(
         if (!isDesktop()) setEvidenceOpen(true);
       }}
       onCardCreated={() => {
+        controller.setRightPaneView("board");
         if (!isDesktop()) setEvidenceOpen(true);
       }}
     />

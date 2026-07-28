@@ -1,8 +1,19 @@
+import { Dialog } from "@ark-ui/solid";
+import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
+import { Portal } from "solid-js/web";
+import { Button } from "@/components/ui";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 
-export function BoardPanel(props: { controller: WorkspaceController }) {
+export function BoardPanel(props: {
+  controller: WorkspaceController;
+  onSourceOpened(messageId: string): void;
+}) {
   const [draggedId, setDraggedId] = createSignal<string | null>(null);
+  const [editingId, setEditingId] = createSignal<string | null>(null);
+  const [deletingId, setDeletingId] = createSignal<string | null>(null);
+  const [editorContent, setEditorContent] = createSignal("");
+  const [saving, setSaving] = createSignal(false);
   const workspace = () => props.controller.activeWorkspace();
   const move = (id: string, direction: -1 | 1) => {
     const cards = workspace()?.cards ?? [];
@@ -65,33 +76,154 @@ export function BoardPanel(props: { controller: WorkspaceController }) {
             }}
             onDragEnd={() => setDraggedId(null)}
           >
-            <p>{card.content}</p>
+            <Show
+              when={card.sourceStatus === "idle"}
+              fallback={
+                <div class="workspace-board-card-content workspace-board-card-unavailable">
+                  <p>{card.content}</p>
+                  <span>来源不可用</span>
+                </div>
+              }
+            >
+              <button
+                type="button"
+                class="workspace-board-card-content"
+                onClick={async () => {
+                  const messageId = await props.controller.openCardSource(card.id);
+                  if (messageId) props.onSourceOpened(messageId);
+                }}
+              >
+                {card.content}
+              </button>
+            </Show>
             <Show when={props.controller.canWriteWorkspace()}>
               <div class="workspace-board-controls">
                 <button
                   type="button"
                   aria-label={`上移 ${card.content}`}
+                  title="上移"
                   disabled={index() === 0 || workspace()?.cardStatus === "saving"}
                   onClick={() => move(card.id, -1)}
                 >
-                  上移
+                  <ArrowUp size={15} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   aria-label={`下移 ${card.content}`}
+                  title="下移"
                   disabled={
                     index() === (workspace()?.cards.length ?? 0) - 1 ||
                     workspace()?.cardStatus === "saving"
                   }
                   onClick={() => move(card.id, 1)}
                 >
-                  下移
+                  <ArrowDown size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`编辑卡片 ${card.content}`}
+                  title="编辑卡片"
+                  onClick={() => {
+                    setEditorContent(card.content);
+                    setEditingId(card.id);
+                  }}
+                >
+                  <Pencil size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`删除卡片 ${card.content}`}
+                  title="删除卡片"
+                  onClick={() => setDeletingId(card.id)}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
                 </button>
               </div>
             </Show>
           </article>
         )}
       </For>
+      <Show when={editingId()}>
+        <Dialog.Root
+          open
+          onOpenChange={(details) => !saving() && !details.open && setEditingId(null)}
+        >
+          <Portal>
+            <Dialog.Backdrop class="workspace-drawer-backdrop" />
+            <Dialog.Positioner class="workspace-dialog-positioner">
+              <Dialog.Content class="workspace-dialog">
+                <Dialog.Title>编辑卡片</Dialog.Title>
+                <label class="workspace-card-editor-label">
+                  卡片内容
+                  <textarea
+                    class="workspace-input workspace-card-editor"
+                    value={editorContent()}
+                    onInput={(event) => setEditorContent(event.currentTarget.value)}
+                  />
+                </label>
+                <div class="workspace-dialog-actions">
+                  <button type="button" disabled={saving()} onClick={() => setEditingId(null)}>
+                    取消
+                  </button>
+                  <Button
+                    type="button"
+                    variant="solid"
+                    loading={saving()}
+                    disabled={!editorContent().trim() || saving()}
+                    onClick={async () => {
+                      const id = editingId();
+                      if (!id) return;
+                      setSaving(true);
+                      const updated = await props.controller.updateCard(id, editorContent());
+                      setSaving(false);
+                      if (updated) setEditingId(null);
+                    }}
+                  >
+                    保存
+                  </Button>
+                </div>
+              </Dialog.Content>
+            </Dialog.Positioner>
+          </Portal>
+        </Dialog.Root>
+      </Show>
+      <Show when={deletingId()}>
+        <Dialog.Root
+          open
+          onOpenChange={(details) => !saving() && !details.open && setDeletingId(null)}
+        >
+          <Portal>
+            <Dialog.Backdrop class="workspace-drawer-backdrop" />
+            <Dialog.Positioner class="workspace-dialog-positioner">
+              <Dialog.Content class="workspace-dialog">
+                <Dialog.Title>删除卡片</Dialog.Title>
+                <p>删除后无法恢复。</p>
+                <div class="workspace-dialog-actions">
+                  <button type="button" disabled={saving()} onClick={() => setDeletingId(null)}>
+                    取消
+                  </button>
+                  <Button
+                    type="button"
+                    variant="solid"
+                    loading={saving()}
+                    disabled={saving()}
+                    onClick={async () => {
+                      const id = deletingId();
+                      if (!id) return;
+                      setSaving(true);
+                      const deleted = await props.controller.deleteCard(id);
+                      setSaving(false);
+                      if (deleted) setDeletingId(null);
+                    }}
+                  >
+                    确认
+                  </Button>
+                </div>
+              </Dialog.Content>
+            </Dialog.Positioner>
+          </Portal>
+        </Dialog.Root>
+      </Show>
     </section>
   );
 }

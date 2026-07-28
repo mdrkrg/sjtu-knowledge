@@ -1,3 +1,4 @@
+import { Dialog } from "@ark-ui/solid";
 import { LoaderCircle, Plus, Send } from "lucide-solid";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
@@ -47,15 +48,25 @@ export function ConversationPanel(props: ConversationPanelProps) {
     event.preventDefault();
     void props.controller.sendMessage();
   };
-  const [selection, setSelection] = createSignal<{ content: string; x: number; y: number } | null>(
-    null,
-  );
+  const [selection, setSelection] = createSignal<{
+    content: string;
+    sessionId: string;
+    messageId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [cardEditorOpen, setCardEditorOpen] = createSignal(false);
+  const [cardContent, setCardContent] = createSignal("");
+  const [cardSaving, setCardSaving] = createSignal(false);
   const selectText = (bubble: HTMLElement) => {
     const value = window.getSelection();
     if (!value || value.isCollapsed || value.rangeCount !== 1) return setSelection(null);
     const range = value.getRangeAt(0);
     if (!bubble.contains(range.startContainer) || !bubble.contains(range.endContainer))
       return setSelection(null);
+    const messageId = bubble.dataset.messageId;
+    const sessionId = bubble.dataset.sessionId;
+    if (!messageId || !sessionId || bubble.dataset.selectable !== "true") return setSelection(null);
     const fragment = range.cloneContents();
     for (const element of fragment.querySelectorAll(".workspace-citation, [role='status']"))
       element.remove();
@@ -64,6 +75,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
     const rect = range.getBoundingClientRect();
     setSelection({
       content,
+      sessionId,
+      messageId,
       x: Math.max(8, Math.min(innerWidth - 96, rect.right)),
       y: Math.max(8, Math.min(innerHeight - 40, rect.bottom + 6)),
     });
@@ -80,8 +93,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
       const anchor = window.getSelection()?.anchorNode;
       const bubble =
         anchor instanceof Element
-          ? anchor.closest(".workspace-assistant-bubble")
-          : anchor?.parentElement?.closest(".workspace-assistant-bubble");
+          ? anchor.closest(".workspace-bubble")
+          : anchor?.parentElement?.closest(".workspace-bubble");
       if (bubble instanceof HTMLElement) selectText(bubble);
     };
     window.addEventListener("selectionchange", selectionChange);
@@ -154,6 +167,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
                       </Show>
                       <div
                         class={`workspace-bubble ${message.role === "user" ? "workspace-user-bubble" : "workspace-assistant-bubble"}`}
+                        data-session-id={current().id}
+                        data-message-id={message.id}
+                        data-selectable={message.deliveryState === "complete" ? "true" : "false"}
                       >
                         <Show
                           when={message.role === "assistant"}
@@ -243,17 +259,70 @@ export function ConversationPanel(props: ConversationPanelProps) {
               type="button"
               style={{ position: "fixed", left: `${current().x}px`, top: `${current().y}px` }}
               onClick={async () => {
-                if (await props.controller.createCardFromSelection(current().content)) {
-                  setSelection(null);
-                  props.onCardCreated();
-                }
+                setCardContent(current().content);
+                setCardEditorOpen(true);
               }}
             >
-              生成卡片
+              创建卡片
             </button>
           </Portal>
         )}
       </Show>
+      <Dialog.Root
+        open={cardEditorOpen()}
+        lazyMount
+        unmountOnExit
+        onOpenChange={(details) => {
+          if (!cardSaving()) setCardEditorOpen(details.open);
+        }}
+      >
+        <Portal>
+          <Dialog.Backdrop class="workspace-drawer-backdrop" />
+          <Dialog.Positioner class="workspace-dialog-positioner">
+            <Dialog.Content class="workspace-dialog">
+              <Dialog.Title>创建卡片</Dialog.Title>
+              <label class="workspace-card-editor-label">
+                卡片内容
+                <textarea
+                  class="workspace-input workspace-card-editor"
+                  value={cardContent()}
+                  onInput={(event) => setCardContent(event.currentTarget.value)}
+                />
+              </label>
+              <div class="workspace-dialog-actions">
+                <Dialog.CloseTrigger type="button" disabled={cardSaving()}>
+                  取消
+                </Dialog.CloseTrigger>
+                <Button
+                  type="button"
+                  variant="solid"
+                  loading={cardSaving()}
+                  disabled={!cardContent().trim() || cardSaving()}
+                  onClick={async () => {
+                    const current = selection();
+                    if (!current) return;
+                    setCardSaving(true);
+                    const id = await props.controller.createCardFromSelection(
+                      cardContent(),
+                      current.sessionId,
+                      current.messageId,
+                    );
+                    setCardSaving(false);
+                    if (!id) return;
+                    setCardEditorOpen(false);
+                    setSelection(null);
+                    props.onCardCreated();
+                    const selected = window.getSelection();
+                    if (typeof selected?.removeAllRanges === "function") selected.removeAllRanges();
+                  }}
+                >
+                  保存
+                </Button>
+              </div>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
     </div>
   );
 }

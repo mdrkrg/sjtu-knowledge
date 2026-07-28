@@ -7,6 +7,7 @@ interface RightPanelProps {
   controller: WorkspaceController;
   evidenceRef: EvidencePanelProps["evidenceRef"];
   onSection: EvidencePanelProps["onSection"];
+  onSourceOpened(messageId: string): void;
 }
 
 export function RightPanel(props: RightPanelProps) {
@@ -35,7 +36,7 @@ export function RightPanel(props: RightPanelProps) {
           />
         </Tabs.Content>
         <Tabs.Content value="board" class="min-h-0 flex-1">
-          <BoardPanel controller={props.controller} />
+          <BoardPanel controller={props.controller} onSourceOpened={props.onSourceOpened} />
         </Tabs.Content>
       </Tabs.Root>
     </aside>
