@@ -102,6 +102,11 @@ export function ConversationPanel(props: ConversationPanelProps) {
     });
   };
   const dismissSelection = () => setSelection(null);
+  const dismissMessageMenuOutside = (event: PointerEvent) => {
+    const target = event.target;
+    if (target instanceof Node && !target.parentElement?.closest(".workspace-message-menu"))
+      setOpenMessageMenuId(null);
+  };
   onMount(() => {
     const captureSelection = () => {
       const value = window.getSelection();
@@ -116,15 +121,19 @@ export function ConversationPanel(props: ConversationPanelProps) {
     };
     const selectionChange = () => captureSelection();
     const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") dismissSelection();
+      if (event.key !== "Escape") return;
+      dismissSelection();
+      setOpenMessageMenuId(null);
     };
     window.addEventListener("selectionchange", selectionChange);
     window.addEventListener("mouseup", captureSelection);
     window.addEventListener("keydown", dismissOnEscape);
+    window.addEventListener("pointerdown", dismissMessageMenuOutside);
     onCleanup(() => {
       window.removeEventListener("selectionchange", selectionChange);
       window.removeEventListener("mouseup", captureSelection);
       window.removeEventListener("keydown", dismissOnEscape);
+      window.removeEventListener("pointerdown", dismissMessageMenuOutside);
     });
   });
   return (
@@ -185,7 +194,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
                     return (
                       <article
                         ref={(element) => props.messageRef(message.id, element)}
-                        class={`flex ${message.role === "user" ? "justify-end" : "gap-3"}`}
+                        class={`flex ${message.role === "user" ? "justify-end" : "gap-3"} ${
+                          openMessageMenuId() === message.id ? "workspace-message-menu-open" : ""
+                        }`}
                       >
                         <Show when={message.role === "assistant"}>
                           <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-xs font-semibold text-white">

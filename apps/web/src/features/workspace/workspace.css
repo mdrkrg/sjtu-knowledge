@@ -1264,6 +1264,11 @@
   animation: workspace-message-enter var(--workspace-motion-complex) ease both;
 }
 
+.workspace-message-list > article.workspace-message-menu-open {
+  position: relative;
+  z-index: 31;
+}
+
 @keyframes workspace-message-enter {
   from {
     opacity: 0;

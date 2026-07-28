@@ -104,7 +104,12 @@ describe("ConversationPanel", () => {
     expect(screen.queryByRole("button", { name: "消息操作 Partial answer" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "消息操作 Revise me" }));
     const forkItem = await screen.findByRole("menuitem", { name: "Fork Revise me" });
-    fireEvent.click(forkItem);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menuitem", { name: "Fork Revise me" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "消息操作 Revise me" }));
+    const reopenedForkItem = await screen.findByRole("menuitem", { name: "Fork Revise me" });
+    fireEvent.click(reopenedForkItem);
+    expect(forkItem).not.toBe(reopenedForkItem);
     await waitFor(() => expect(forkSession).toHaveBeenCalledWith("session-1", "user-message"));
   });
 

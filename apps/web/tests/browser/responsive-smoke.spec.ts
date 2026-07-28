@@ -36,7 +36,21 @@ const user = {
   isSystemAdmin: true,
 };
 
-async function mockRootApi(page: Page, authenticated = true) {
+async function mockRootApi(
+  page: Page,
+  authenticated = true,
+  messages: Array<{
+    id: string;
+    sequence: number;
+    role: "user" | "assistant";
+    parts: Array<{ type: "text"; text: string }>;
+    references: [];
+    citation_status: "complete";
+    created_at: string;
+    turn_id: null;
+    turn_status: null;
+  }> = [],
+) {
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -109,9 +123,9 @@ async function mockRootApi(page: Page, authenticated = true) {
           workspace_id: workspace.id,
           title: "Responsive conversation",
           workflow_id: "blank",
-          message_count: 0,
+          message_count: messages.length,
           active_turn: null,
-          messages: { items: [], next_cursor: null },
+          messages: { items: messages, next_cursor: null },
           created_at: "2026-01-01T00:00:00Z",
           updated_at: "2026-01-01T00:00:00Z",
         },
@@ -246,4 +260,46 @@ test("404 route remains keyboard reachable at 320px", async ({ page }) => {
   await home.focus();
   await expect(home).toBeFocused();
   await expectNoPageOverflow(page);
+});
+
+test("message Fork menu stays above following conversation bubbles", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const messages = [
+    {
+      id: "message-1",
+      sequence: 1,
+      role: "user" as const,
+      parts: [{ type: "text" as const, text: "First message" }],
+      references: [] as [],
+      citation_status: "complete" as const,
+      created_at: "2026-01-01T00:00:00Z",
+      turn_id: null,
+      turn_status: null,
+    },
+    {
+      id: "message-2",
+      sequence: 2,
+      role: "assistant" as const,
+      parts: [{ type: "text" as const, text: "Following conversation bubble" }],
+      references: [] as [],
+      citation_status: "complete" as const,
+      created_at: "2026-01-01T00:00:01Z",
+      turn_id: null,
+      turn_status: null,
+    },
+  ];
+  await mockRootApi(page, true, messages);
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "消息操作 First message" }).click();
+  const fork = page.getByRole("menuitem", { name: "Fork First message" });
+  await expect(fork).toBeVisible();
+  await expect
+    .poll(async () =>
+      fork.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element;
+      }),
+    )
+    .toBe(true);
 });
