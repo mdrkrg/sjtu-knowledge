@@ -22,6 +22,7 @@ import {
 } from "../db/schema";
 
 const now = (): string => new Date().toISOString();
+const staleTurnThreshold = (): string => new Date(Date.now() - 2 * 60_000).toISOString();
 const truncate = (value: string, length: number) => Array.from(value).slice(0, length).join("");
 const normalizeCitationDiagnostics = (
   diagnostics: CitationDiagnostics | null,
@@ -93,6 +94,20 @@ const message = (
 };
 
 export class SessionService {
+  private expireStaleTurns(sessionId: string): void {
+    const { db } = getDatabase();
+    db.update(chatTurns)
+      .set({ status: "failed", errorCode: "TURN_STALE", updatedAt: now() })
+      .where(
+        and(
+          eq(chatTurns.sessionId, sessionId),
+          sql`${chatTurns.status} IN ('pending', 'streaming')`,
+          lt(chatTurns.heartbeatAt, staleTurnThreshold()),
+        ),
+      )
+      .run();
+  }
+
   private owned(id: string, userId: string, workspaceId?: number) {
     const { db } = getDatabase();
     const scope =
@@ -158,6 +173,7 @@ export class SessionService {
     messageCount?: number,
   ): SessionSummary {
     const { db } = getDatabase();
+    this.expireStaleTurns(session.id);
 
     const active = db
       .select({ id: chatTurns.id, status: chatTurns.status })
@@ -197,6 +213,7 @@ export class SessionService {
     beforeSequence?: number,
   ): SessionDetail {
     const { db } = getDatabase();
+    this.expireStaleTurns(session.id);
     const limit = Math.max(1, Math.min(200, messageLimit));
     const predicate =
       beforeSequence === undefined
@@ -562,17 +579,7 @@ export class SessionService {
     const { db } = getDatabase();
     return db.transaction(() => {
       const session = this.owned(sessionId, userId, workspaceId);
-      const stale = new Date(Date.now() - 2 * 60_000).toISOString();
-      db.update(chatTurns)
-        .set({ status: "failed", errorCode: "TURN_STALE", updatedAt: now() })
-        .where(
-          and(
-            eq(chatTurns.sessionId, session.id),
-            sql`${chatTurns.status} IN ('pending', 'streaming')`,
-            lt(chatTurns.heartbeatAt, stale),
-          ),
-        )
-        .run();
+      this.expireStaleTurns(session.id);
       const existing = db
         .select()
         .from(chatTurns)
@@ -689,7 +696,7 @@ export class SessionService {
     citationStatus: CitationIntegrityStatus,
     citationDiagnostics: CitationDiagnostics | undefined,
     snapshots: readonly RawRetrievalSnapshot[],
-  ): ChatMessage {
+  ): ChatMessage | null {
     const { db } = getDatabase();
     return db.transaction(() => {
       const turn = db.select().from(chatTurns).where(eq(chatTurns.id, turnId)).get();
@@ -720,6 +727,17 @@ export class SessionService {
         citationDiagnosticsJson: citationDiagnostics ?? null,
         createdAt: timestamp,
       };
+      const claimed = db
+        .update(chatTurns)
+        .set({
+          status: "completed",
+          assistantMessageId: row.id,
+          updatedAt: timestamp,
+          heartbeatAt: timestamp,
+        })
+        .where(and(eq(chatTurns.id, turnId), sql`${chatTurns.status} IN ('pending', 'streaming')`))
+        .run();
+      if (claimed.changes !== 1) return null;
       db.insert(chatMessages).values(row).run();
       if (snapshots.length)
         db.insert(chatRetrievalSnapshots)
@@ -737,15 +755,6 @@ export class SessionService {
             })),
           )
           .run();
-      db.update(chatTurns)
-        .set({
-          status: "completed",
-          assistantMessageId: row.id,
-          updatedAt: timestamp,
-          heartbeatAt: timestamp,
-        })
-        .where(eq(chatTurns.id, turnId))
-        .run();
       db.update(chatSessions)
         .set({ updatedAt: timestamp })
         .where(eq(chatSessions.id, session.id))
@@ -758,12 +767,14 @@ export class SessionService {
     turnId: string,
     status: Exclude<TurnStatus, "pending" | "streaming" | "completed">,
     errorCode: string | null = null,
-  ): void {
+  ): boolean {
     const { db } = getDatabase();
-    db.update(chatTurns)
+    const result = db
+      .update(chatTurns)
       .set({ status, errorCode, updatedAt: now(), heartbeatAt: now() })
-      .where(eq(chatTurns.id, turnId))
+      .where(and(eq(chatTurns.id, turnId), sql`${chatTurns.status} IN ('pending', 'streaming')`))
       .run();
+    return result.changes === 1;
   }
 
   heartbeatTurn(turnId: string): void {

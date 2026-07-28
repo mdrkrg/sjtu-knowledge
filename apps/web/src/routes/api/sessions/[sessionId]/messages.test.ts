@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
@@ -48,6 +49,12 @@ function request(origin = "http://localhost", body: unknown = { message: "ZooKee
     },
     body: JSON.stringify(body),
   });
+}
+
+function nativeEvent() {
+  const req = Object.assign(new EventEmitter(), { aborted: false });
+  const res = Object.assign(new EventEmitter(), { destroyed: false, writableFinished: false });
+  return { req, res, event: { node: { req, res } } as never };
 }
 
 beforeEach(() => {
@@ -122,6 +129,61 @@ describe("session message SSE route", () => {
     await reader?.read();
     await reader?.cancel();
     await vi.waitFor(() => expect(receivedSignal?.aborted).toBe(true));
+  });
+
+  it("aborts generation when the native connection closes before start", async () => {
+    let receivedSignal: AbortSignal | undefined;
+    fixture.streamAnswer.mockImplementation(async function* (input: { signal?: AbortSignal }) {
+      receivedSignal = input.signal;
+      await new Promise<void>((resolve) => {
+        if (input.signal?.aborted) resolve();
+        else input.signal?.addEventListener("abort", () => resolve(), { once: true });
+      });
+      yield* [];
+    });
+    const native = nativeEvent();
+
+    const responsePromise = POST({
+      params: { sessionId },
+      request: request(),
+      nativeEvent: native.event,
+    });
+    await vi.waitFor(() => expect(receivedSignal).toBeDefined());
+    native.res.emit("close");
+    const response = await responsePromise;
+
+    expect(receivedSignal?.aborted).toBe(true);
+    await response.body?.cancel();
+  });
+
+  it("aborts generation when the native connection closes after start", async () => {
+    let receivedSignal: AbortSignal | undefined;
+    fixture.streamAnswer.mockImplementation(async function* (input: { signal?: AbortSignal }) {
+      receivedSignal = input.signal;
+      yield {
+        name: "start",
+        data: {
+          turn_id: "00000000-0000-4000-8000-000000000003",
+          message_id: "message-1",
+        },
+      };
+      await new Promise<void>((resolve) =>
+        input.signal?.addEventListener("abort", () => resolve(), { once: true }),
+      );
+    });
+    const native = nativeEvent();
+    const response = await POST({
+      params: { sessionId },
+      request: request(),
+      nativeEvent: native.event,
+    });
+    const reader = response.body?.getReader();
+    await reader?.read();
+
+    native.res.emit("close");
+
+    await vi.waitFor(() => expect(receivedSignal?.aborted).toBe(true));
+    await reader?.cancel();
   });
 
   it("emits the current terminal provider error event when the producer throws", async () => {

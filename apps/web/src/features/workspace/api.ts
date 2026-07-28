@@ -426,9 +426,11 @@ export function reorderCards(workspaceId: string, cardIds: string[]): Promise<Wo
   );
 }
 
-export function fetchSession(sessionId: string): Promise<SessionDetail> {
+export function fetchSession(sessionId: string, signal?: AbortSignal): Promise<SessionDetail> {
   const search = new URLSearchParams({ message_limit: "50" });
-  return apiData(api.get(`api/sessions/${sessionId}?${search}`).json<ApiEnvelope<SessionDetail>>());
+  return apiData(
+    api.get(`api/sessions/${sessionId}?${search}`, { signal }).json<ApiEnvelope<SessionDetail>>(),
+  );
 }
 
 export function renameSession(sessionId: string, title: string): Promise<SessionSummary> {

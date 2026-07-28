@@ -34,6 +34,17 @@ export function createWorkspaceController(
     string,
     { workspaceId: string; generation: number; controller: AbortController }
   >();
+  const turnRecoveryResources = new Map<
+    string,
+    {
+      workspaceId: string;
+      generation: number;
+      turnId: string;
+      controller: AbortController;
+      attempt: number;
+      timer?: ReturnType<typeof setTimeout>;
+    }
+  >();
   let workspaceLoadGeneration = 0;
   const fileRefreshes = new Map<string, { generation: number; promise: Promise<boolean> }>();
   const index = (id: string) => state.workspaces.findIndex((workspace) => workspace.id === id);
@@ -220,6 +231,12 @@ export function createWorkspaceController(
         resource.controller.abort();
         streamResources.delete(sessionId);
       }
+    for (const [sessionId, resource] of turnRecoveryResources)
+      if (resource.workspaceId === workspaceId) {
+        if (resource.timer) clearTimeout(resource.timer);
+        resource.controller.abort();
+        turnRecoveryResources.delete(sessionId);
+      }
   };
   const activeWorkspace = createMemo(() =>
     state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId),
@@ -378,6 +395,88 @@ export function createWorkspaceController(
   };
   const isCurrentLoad = (workspaceId: string, generation: number) =>
     !disposed && state.activeWorkspaceId === workspaceId && workspaceLoadGeneration === generation;
+  const cancelTurnRecovery = (sessionId: string) => {
+    const resource = turnRecoveryResources.get(sessionId);
+    if (!resource) return;
+    if (resource.timer) clearTimeout(resource.timer);
+    resource.controller.abort();
+    turnRecoveryResources.delete(sessionId);
+  };
+  const ensureTurnRecovery = (workspaceId: string, sessionId: string, generation: number) => {
+    const session = state.workspaces[index(workspaceId)]?.sessions.find(
+      (item) => item.id === sessionId,
+    );
+    if (!session?.activeTurn || streamResources.has(sessionId)) {
+      cancelTurnRecovery(sessionId);
+      return;
+    }
+    const existing = turnRecoveryResources.get(sessionId);
+    if (
+      existing?.workspaceId === workspaceId &&
+      existing.generation === generation &&
+      existing.turnId === session.activeTurn.id
+    )
+      return;
+    cancelTurnRecovery(sessionId);
+    const resource: NonNullable<ReturnType<typeof turnRecoveryResources.get>> = {
+      workspaceId,
+      generation,
+      turnId: session.activeTurn.id,
+      controller: new AbortController(),
+      attempt: 0,
+    };
+    turnRecoveryResources.set(sessionId, resource);
+    const delays = [500, 1_000, 2_000, 5_000] as const;
+    const schedule = () => {
+      const delay = delays[Math.min(resource.attempt, delays.length - 1)] ?? 5_000;
+      resource.timer = setTimeout(() => void poll(), delay);
+    };
+    const poll = async (): Promise<void> => {
+      resource.timer = undefined;
+      if (
+        resource.controller.signal.aborted ||
+        !isCurrentLoad(workspaceId, generation) ||
+        turnRecoveryResources.get(sessionId) !== resource
+      ) {
+        cancelTurnRecovery(sessionId);
+        return;
+      }
+      try {
+        const detail = await client.fetchSession(sessionId, resource.controller.signal);
+        if (
+          resource.controller.signal.aborted ||
+          !isCurrentLoad(workspaceId, generation) ||
+          detail.workspace_id !== workspaceId ||
+          turnRecoveryResources.get(sessionId) !== resource
+        ) {
+          cancelTurnRecovery(sessionId);
+          return;
+        }
+        const wi = index(workspaceId);
+        const current = state.workspaces[wi]?.sessions.find((item) => item.id === sessionId);
+        if (!current) {
+          cancelTurnRecovery(sessionId);
+          return;
+        }
+        const mapped = mapSession(detail);
+        setState("workspaces", wi, "sessions", (items) =>
+          items.map((item) => (item.id === sessionId ? { ...mapped, draft: item.draft } : item)),
+        );
+        if (detail.active_turn) {
+          resource.attempt += 1;
+          schedule();
+          return;
+        }
+        turnRecoveryResources.delete(sessionId);
+        await hydrateCitationPoints(workspaceId, sessionId, generation);
+      } catch {
+        if (resource.controller.signal.aborted) return;
+        resource.attempt += 1;
+        schedule();
+      }
+    };
+    schedule();
+  };
   const loadWorkspaceData = async (workspaceId: string, generation: number) => {
     await loadFiles(workspaceId, generation);
     await Promise.all([loadSessions(workspaceId, generation), loadCards(workspaceId, generation)]);
@@ -694,6 +793,7 @@ export function createWorkspaceController(
       setState("workspaces", index(workspaceId), "activeSessionId", id);
       if (session.messagesLoaded) {
         setState("activeReference", null);
+        ensureTurnRecovery(workspaceId, id, generation);
         await hydrateCitationPoints(workspaceId, id, generation);
         return true;
       }
@@ -710,6 +810,7 @@ export function createWorkspaceController(
         setState("workspaces", index(workspaceId), "sessions", (items) =>
           items.map((item) => (item.id === id ? { ...mapped, draft: item.draft } : item)),
         );
+        ensureTurnRecovery(workspaceId, id, generation);
         await hydrateCitationPoints(workspaceId, id, generation);
         return (
           selectionGeneration === sessionSelectionGeneration &&
@@ -848,6 +949,7 @@ export function createWorkspaceController(
       if (!isCurrentLoad(workspaceId, generation)) return { status: "failure" };
       streamResources.get(id)?.controller.abort();
       streamResources.delete(id);
+      cancelTurnRecovery(id);
       setState("workspaces", index(workspaceId), "sessions", (items) =>
         items.filter((item) => item.id !== id),
       );
@@ -1745,6 +1847,7 @@ export function createWorkspaceController(
       sessionSelectionGeneration += 1;
       for (const resource of streamResources.values()) resource.controller.abort();
       streamResources.clear();
+      for (const sessionId of turnRecoveryResources.keys()) cancelTurnRecovery(sessionId);
       for (const localId of uploadResources.keys()) cancelUpload(localId);
       clearStatusScheduler();
       requests.clear();

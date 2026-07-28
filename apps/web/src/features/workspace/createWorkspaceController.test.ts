@@ -1278,6 +1278,123 @@ describe("workspace controller", () => {
     });
   });
 
+  it("reconciles an orphaned active turn after refresh and allows another message", async () => {
+    vi.useFakeTimers();
+    try {
+      const acceptedUser = {
+        id: "accepted-user",
+        sequence: 1,
+        role: "user" as const,
+        parts: [{ type: "text" as const, text: "Interrupted question" }],
+        references: [],
+        citation_status: null,
+        created_at: "2026-01-01T00:00:00Z",
+        turn_id: "orphan-turn",
+        turn_status: "streaming" as const,
+      };
+      const fetchSession = vi
+        .fn<WorkspaceApiClient["fetchSession"]>()
+        .mockResolvedValueOnce({
+          ...sessionDetail([acceptedUser]),
+          active_turn: { id: "orphan-turn", status: "streaming" },
+        })
+        .mockResolvedValueOnce({
+          ...sessionDetail([{ ...acceptedUser, turn_status: "cancelled" }]),
+          active_turn: null,
+        });
+      const streamChat = vi.fn<WorkspaceApiClient["streamChat"]>(
+        async (_sessionId, _request, handlers) => {
+          handlers.start({ turn_id: "new-turn", message_id: "new-user" });
+          handlers.complete({
+            turn_id: "new-turn",
+            id: "new-answer",
+            role: "assistant",
+            parts: [{ type: "text", text: "Recovered answer" }],
+            references: [],
+            citation_status: "complete",
+          });
+        },
+      );
+      const controller = await loadedController({ fetchSession, streamChat });
+      controller.setDraft("Next question");
+
+      expect(controller.activeSession()).toMatchObject({
+        activeTurn: { id: "orphan-turn", status: "streaming" },
+        responseStatus: "responding",
+        draft: "Next question",
+      });
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(controller.activeSession()).toMatchObject({
+        activeTurn: null,
+        responseStatus: "idle",
+        draft: "Next question",
+      });
+      expect(controller.activeSession()?.messages).toEqual([
+        expect.objectContaining({ id: "accepted-user", role: "user" }),
+      ]);
+      await expect(controller.sendMessage()).resolves.toBe(true);
+      expect(streamChat).toHaveBeenCalledTimes(1);
+      expect(
+        controller.activeSession()?.messages.filter((message) => message.role === "assistant"),
+      ).toEqual([expect.objectContaining({ id: "new-answer" })]);
+      controller.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hydrates a remotely completed orphaned turn exactly once", async () => {
+    vi.useFakeTimers();
+    try {
+      const acceptedUser = {
+        id: "accepted-user",
+        sequence: 1,
+        role: "user" as const,
+        parts: [{ type: "text" as const, text: "Interrupted question" }],
+        references: [],
+        citation_status: null,
+        created_at: "2026-01-01T00:00:00Z",
+        turn_id: "orphan-turn",
+        turn_status: "streaming" as const,
+      };
+      const completedAnswer = {
+        id: "completed-answer",
+        sequence: 2,
+        role: "assistant" as const,
+        parts: [{ type: "text" as const, text: "Durable answer" }],
+        references: [],
+        citation_status: "complete" as const,
+        created_at: "2026-01-01T00:00:01Z",
+        turn_id: "orphan-turn",
+        turn_status: "completed" as const,
+      };
+      const fetchSession = vi
+        .fn<WorkspaceApiClient["fetchSession"]>()
+        .mockResolvedValueOnce({
+          ...sessionDetail([acceptedUser]),
+          active_turn: { id: "orphan-turn", status: "streaming" },
+        })
+        .mockResolvedValueOnce(sessionDetail([acceptedUser, completedAnswer]));
+      const controller = await loadedController({ fetchSession });
+
+      await vi.advanceTimersByTimeAsync(500);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(fetchSession).toHaveBeenCalledTimes(2);
+      expect(controller.activeSession()).toMatchObject({
+        activeTurn: null,
+        responseStatus: "idle",
+      });
+      expect(
+        controller.activeSession()?.messages.filter((message) => message.id === "completed-answer"),
+      ).toHaveLength(1);
+      controller.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps an accepted user message after a terminal stream error", async () => {
     const controller = await loadedController({
       streamChat: async (_sessionId, _request, handlers) => {

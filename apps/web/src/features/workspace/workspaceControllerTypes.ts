@@ -46,7 +46,7 @@ export interface WorkspaceApiClient {
     workflow_id?: WorkflowId;
   }): Promise<SessionDetail>;
   forkSession(sessionId: string, messageId: string): Promise<SessionDetail>;
-  fetchSession(sessionId: string): Promise<SessionDetail>;
+  fetchSession(sessionId: string, signal?: AbortSignal): Promise<SessionDetail>;
   renameSession(sessionId: string, title: string): Promise<SessionSummary>;
   deleteSession(sessionId: string): Promise<void>;
   listCards(workspaceId: string): Promise<WorkspaceCardContract[]>;

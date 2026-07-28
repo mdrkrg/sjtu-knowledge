@@ -1098,6 +1098,8 @@ describe("server domain", () => {
         },
       ],
     );
+    expect(assistant).not.toBeNull();
+    if (!assistant) throw new Error("Expected the active turn to complete");
     const persisted = sessions.get(session.id, "user-1").messages.items.at(-1);
     expect(persisted).toMatchObject({
       id: assistant.id,
@@ -1138,6 +1140,55 @@ describe("server domain", () => {
         content: "second raw result",
       },
     ]);
+  });
+
+  it("does not persist a late assistant after a turn is cancelled", () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const session = sessions.create(10000, "user-1", "Cancelled", "blank");
+    const turn = sessions.beginTurn(session.id, "user-1", 10000, "cancel-turn", "question");
+
+    expect(sessions.terminateTurn(turn.turnId, "cancelled")).toBe(true);
+    expect(
+      sessions.completeTurn(
+        turn.turnId,
+        [{ type: "text", text: "late answer" }],
+        [],
+        "complete",
+        undefined,
+        [],
+      ),
+    ).toBeNull();
+
+    const detail = sessions.get(session.id, "user-1");
+    expect(detail.active_turn).toBeNull();
+    expect(detail.messages.items).toHaveLength(1);
+    expect(detail.messages.items[0]).toMatchObject({
+      role: "user",
+      turn_status: "cancelled",
+    });
+  });
+
+  it("reclaims stale active turns while reading session details", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+      useDatabase();
+      const sessions = new SessionService();
+      const session = sessions.create(10000, "user-1", "Stale", "blank");
+      const turn = sessions.beginTurn(session.id, "user-1", 10000, "stale-turn", "question");
+      vi.setSystemTime(new Date("2026-01-01T00:02:01.000Z"));
+
+      const detail = sessions.get(session.id, "user-1");
+
+      expect(detail.active_turn).toBeNull();
+      expect(sessions.getTurn(session.id, "user-1", turn.turnId)).toMatchObject({
+        status: "failed",
+        errorCode: "TURN_STALE",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("initializes the session-management migration schema", () => {
@@ -1300,6 +1351,8 @@ describe("server domain", () => {
         },
       ],
     );
+    expect(firstAnswer).not.toBeNull();
+    if (!firstAnswer) throw new Error("Expected the fork source turn to complete");
     const second = sessions.beginTurn(source.id, "user-1", 10000, "turn-2", "revise me");
     sessions.completeTurn(
       second.turnId,

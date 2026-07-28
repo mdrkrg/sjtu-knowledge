@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { requireCsrf } from "@/server/auth/csrf";
 import { getPrincipalWorkspaceService, requirePrincipal } from "@/server/auth/principal";
 import { authErrorResponse } from "@/server/auth/session";
@@ -11,6 +12,45 @@ import {
   parseUuid,
   parseWorkspaceId,
 } from "@/server/validation";
+
+interface NativeRequestEvent {
+  node?: { req?: IncomingMessage; res?: ServerResponse };
+}
+
+function observeClientDisconnect(
+  request: Request,
+  nativeEvent?: NativeRequestEvent,
+): {
+  signal: AbortSignal;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  const requestMessage = nativeEvent?.node?.req;
+  const responseMessage = nativeEvent?.node?.res;
+  const abort = () => controller.abort();
+  const close = () => {
+    if (!responseMessage?.writableFinished) abort();
+  };
+  request.signal.addEventListener("abort", abort, { once: true });
+  requestMessage?.once("aborted", abort);
+  responseMessage?.once("close", close);
+  responseMessage?.once("error", abort);
+  if (
+    request.signal.aborted ||
+    requestMessage?.aborted ||
+    (responseMessage?.destroyed && !responseMessage.writableFinished)
+  )
+    abort();
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      request.signal.removeEventListener("abort", abort);
+      requestMessage?.off("aborted", abort);
+      responseMessage?.off("close", close);
+      responseMessage?.off("error", abort);
+    },
+  };
+}
 
 function chatErrorResponse(error: unknown): Response {
   const auth = authErrorResponse(error);
@@ -56,10 +96,14 @@ function repeatedTurnResponse(status: "pending" | "streaming" | "failed" | "canc
 export async function POST({
   params,
   request,
+  nativeEvent,
 }: {
   params: { sessionId: string };
   request: Request;
+  nativeEvent?: NativeRequestEvent;
 }): Promise<Response> {
+  const disconnect = observeClientDisconnect(request, nativeEvent);
+  let streamOwnsDisconnect = false;
   try {
     requireCsrf(request);
     const principal = await requirePrincipal(request);
@@ -91,7 +135,8 @@ export async function POST({
       cancelled = true;
       abortController.abort();
     };
-    request.signal.addEventListener("abort", onAbort, { once: true });
+    if (disconnect.signal.aborted) onAbort();
+    else disconnect.signal.addEventListener("abort", onAbort, { once: true });
     const iterator = new ChatService(sessions, workspaceService).streamAnswer({
       sessionId,
       userId: principal.userId,
@@ -104,7 +149,7 @@ export async function POST({
     try {
       first = await iterator.next();
     } catch (error) {
-      request.signal.removeEventListener("abort", onAbort);
+      disconnect.signal.removeEventListener("abort", onAbort);
       throw error;
     }
 
@@ -117,7 +162,8 @@ export async function POST({
           if (closed) return;
           closed = true;
           if (timer) clearInterval(timer);
-          request.signal.removeEventListener("abort", onAbort);
+          disconnect.signal.removeEventListener("abort", onAbort);
+          disconnect.cleanup();
           if (!cancelled) controller.close();
         };
         const emit = (event: ChatEvent): void => {
@@ -157,11 +203,13 @@ export async function POST({
         cancelled = true;
         abortController.abort();
         if (timer) clearInterval(timer);
-        request.signal.removeEventListener("abort", onAbort);
+        disconnect.signal.removeEventListener("abort", onAbort);
+        disconnect.cleanup();
         closed = true;
         await iterator.return(undefined);
       },
     });
+    streamOwnsDisconnect = true;
     return new Response(stream, {
       headers: {
         "Content-Type": "text/event-stream",
@@ -171,5 +219,7 @@ export async function POST({
     });
   } catch (error) {
     return chatErrorResponse(error);
+  } finally {
+    if (!streamOwnsDisconnect) disconnect.cleanup();
   }
 }

@@ -334,6 +334,23 @@ export class ChatService {
         degraded ? publicDiagnostics : undefined,
         retrieval.snapshots,
       );
+      if (!assistant) {
+        terminalPersisted = true;
+        logger.info("message.generation.cancelled", {
+          workspace_id: String(workspaceId),
+          session_id: sessionId,
+          turn_id: turnId,
+          message_id: turn.userMessageId,
+          failure_stage: failureStage,
+          history_message_count: historyMessageCount,
+          input_chars: Array.from(message).length,
+          output_chars: outputChars,
+          duration_ms: performance.now() - startedAt,
+          cancelled: true,
+        });
+        terminalLogged = true;
+        return;
+      }
       terminalPersisted = true;
       if (degraded)
         yield {

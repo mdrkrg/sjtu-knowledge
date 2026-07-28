@@ -423,6 +423,23 @@ describe("ChatService durable turns", () => {
     expect(sessionStore.completeTurn).not.toHaveBeenCalled();
   });
 
+  it("does not emit complete when cancellation wins the durable terminal race", async () => {
+    const sessionStore = sessions();
+    sessionStore.completeTurn.mockReturnValue(null as never);
+    const generator = {
+      async *stream() {
+        yield "late answer";
+      },
+    };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, service() as never, generator),
+    );
+
+    expect(events.map((event) => event.name)).toEqual(["start", "delta"]);
+    expect(sessionStore.terminateTurn).not.toHaveBeenCalled();
+  });
+
   it("persists retrieval model configuration failures as non-retryable terminals", async () => {
     const sessionStore = sessions();
     const upstream = service();

@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "playwright test",
+    "test:browser:stream-recovery": "pnpm run build && playwright test --config playwright.stream-recovery.config.ts",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest"
   },
