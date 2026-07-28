@@ -1805,4 +1805,111 @@ describe("workspace card controller", () => {
       "stale-session",
     );
   });
+
+  // Spec FR-3: a later explicit Session choice wins over an in-flight source request.
+  it("discards a card source after selecting another session", async () => {
+    let resolveSource:
+      | ((source: import("@/shared/contracts").WorkspaceCardSource) => void)
+      | undefined;
+    const card = {
+      id: "card",
+      workspace_id: "A",
+      content: "Source card",
+      position: 0,
+      source_session_id: "source-session",
+      source_message_id: "source-message",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    const summary = (id: string) => {
+      const { messages: _messages, ...detail } = sessionDetail();
+      return { ...detail, id };
+    };
+    const controller = await loadedController({
+      listSessions: async () => ({
+        items: [summary("session"), summary("other-session")],
+        next_cursor: null,
+      }),
+      fetchSession: async (id) => ({ ...sessionDetail(), id }),
+      listCards: async () => [card],
+      getCardSource: () =>
+        new Promise((resolve) => {
+          resolveSource = resolve;
+        }),
+    });
+
+    const opening = controller.openCardSource("card");
+    await controller.selectSession("other-session");
+    resolveSource?.({
+      session: {
+        ...sessionDetail([
+          {
+            id: "source-message",
+            sequence: 1,
+            role: "assistant",
+            parts: [{ type: "text", text: "Source" }],
+            references: [],
+            created_at: "2026-01-01T00:00:00Z",
+            turn_id: null,
+            turn_status: null,
+          },
+        ]),
+        id: "source-session",
+      },
+      target_message_id: "source-message",
+    });
+
+    await expect(opening).resolves.toBeNull();
+    expect(controller.activeSession()?.id).toBe("other-session");
+  });
+
+  // Spec FR-3: the newest Card source navigation wins when responses arrive out of order.
+  it("discards an older card source response", async () => {
+    type Source = import("@/shared/contracts").WorkspaceCardSource;
+    const resolvers = new Map<string, (source: Source) => void>();
+    const card = (id: string) => ({
+      id,
+      workspace_id: "A",
+      content: id,
+      position: id === "first" ? 0 : 1,
+      source_session_id: `${id}-session`,
+      source_message_id: `${id}-message`,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    const source = (id: string): Source => ({
+      session: {
+        ...sessionDetail([
+          {
+            id: `${id}-message`,
+            sequence: 1,
+            role: "assistant",
+            parts: [{ type: "text", text: id }],
+            references: [],
+            created_at: "2026-01-01T00:00:00Z",
+            turn_id: null,
+            turn_status: null,
+          },
+        ]),
+        id: `${id}-session`,
+      },
+      target_message_id: `${id}-message`,
+    });
+    const controller = await loadedController({
+      listCards: async () => [card("first"), card("second")],
+      getCardSource: (_workspaceId, id) =>
+        new Promise((resolve) => {
+          resolvers.set(id, resolve);
+        }),
+    });
+
+    const first = controller.openCardSource("first");
+    const second = controller.openCardSource("second");
+    resolvers.get("second")?.(source("second"));
+    await expect(second).resolves.toBe("second-message");
+    resolvers.get("first")?.(source("first"));
+
+    await expect(first).resolves.toBeNull();
+    expect(controller.activeSession()?.id).toBe("second-session");
+  });
 });

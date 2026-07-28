@@ -888,9 +888,11 @@ export function createWorkspaceController(
       if (!workspace || !card || card.sourceStatus === "unavailable") return null;
       const workspaceId = workspace.id;
       const generation = workspaceLoadGeneration;
+      const selectionGeneration = ++sessionSelectionGeneration;
       try {
         const source = await client.getCardSource(workspaceId, cardId);
         if (
+          selectionGeneration !== sessionSelectionGeneration ||
           !isCurrentLoad(workspaceId, generation) ||
           source.session.workspace_id !== workspaceId ||
           !source.session.messages.items.some((message) => message.id === source.target_message_id)
@@ -922,7 +924,10 @@ export function createWorkspaceController(
         setState("workspaces", wi, "activeSessionId", mapped.id);
         setState("activeReference", null);
         await hydrateCitationPoints(workspaceId, mapped.id, generation);
-        return isCurrentLoad(workspaceId, generation) ? source.target_message_id : null;
+        return selectionGeneration === sessionSelectionGeneration &&
+          isCurrentLoad(workspaceId, generation)
+          ? source.target_message_id
+          : null;
       } catch (error) {
         if (
           isCurrentLoad(workspaceId, generation) &&

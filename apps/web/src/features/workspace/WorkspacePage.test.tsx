@@ -154,6 +154,7 @@ const sourceMessage = (id: string, sequence: number, role: "user" | "assistant",
 
 function knowledgeCardFetch(options: {
   cards?: object[];
+  messages?: ReturnType<typeof sourceMessage>[];
   onCreate?: (body: Record<string, unknown>) => void;
   role?: "owner" | "viewer";
   sourceSession?: object;
@@ -176,7 +177,7 @@ function knowledgeCardFetch(options: {
             workspace_id: "1",
             title: "Source session",
             workflow_id: "blank",
-            message_count: 2,
+            message_count: options.messages?.length ?? 2,
             active_turn: null,
             created_at: "2026-01-01T00:00:00Z",
             updated_at: "2026-01-01T00:00:00Z",
@@ -190,10 +191,10 @@ function knowledgeCardFetch(options: {
         workspace_id: "1",
         title: "Source session",
         workflow_id: "blank",
-        message_count: 2,
+        message_count: options.messages?.length ?? 2,
         active_turn: null,
         messages: {
-          items: [
+          items: options.messages ?? [
             sourceMessage(userMessageId, 1, "user", "User source"),
             sourceMessage(assistantMessageId, 2, "assistant", "Assistant source"),
           ],
@@ -271,6 +272,46 @@ function selectMultipleRanges(node: Node): void {
     isCollapsed: false,
     rangeCount: 2,
     anchorNode: node,
+    getRangeAt: () => range,
+  } as unknown as Selection);
+  window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+}
+
+function selectRangeByKeyboard(node: Node, text: string): void {
+  const fragment = document.createDocumentFragment();
+  fragment.append(document.createTextNode(text));
+  const range = {
+    startContainer: node,
+    endContainer: node,
+    cloneContents: () => fragment.cloneNode(true),
+    getBoundingClientRect: () => ({ right: 80, bottom: 80 }),
+  } as unknown as Range;
+  vi.spyOn(window, "getSelection").mockReturnValue({
+    isCollapsed: false,
+    rangeCount: 1,
+    anchorNode: node,
+    getRangeAt: () => range,
+  } as unknown as Selection);
+  window.dispatchEvent(new Event("selectionchange"));
+}
+
+function selectBlockRange(start: Node, end: Node): void {
+  const fragment = document.createDocumentFragment();
+  const first = document.createElement("p");
+  const second = document.createElement("p");
+  first.textContent = "Alpha";
+  second.textContent = "Beta";
+  fragment.append(first, second);
+  const range = {
+    startContainer: start,
+    endContainer: end,
+    cloneContents: () => fragment.cloneNode(true),
+    getBoundingClientRect: () => ({ right: 80, bottom: 80 }),
+  } as unknown as Range;
+  vi.spyOn(window, "getSelection").mockReturnValue({
+    isCollapsed: false,
+    rangeCount: 1,
+    anchorNode: start,
     getRangeAt: () => range,
   } as unknown as Selection);
   window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
@@ -1871,6 +1912,51 @@ describe("WorkspacePage", () => {
     selectRange(textNode, textNode, "User source");
 
     expect(screen.queryByRole("button", { name: "创建卡片" })).toBeNull();
+  });
+
+  // Spec FR-1: keyboard-created selections expose the same Card action.
+  it("offers card creation for a keyboard selection", async () => {
+    vi.stubGlobal("fetch", knowledgeCardFetch({}));
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    const content = await screen.findByText("User source");
+    const textNode = content.firstChild;
+    if (!textNode) throw new Error("Expected selectable message text");
+    selectRangeByKeyboard(textNode, "User source");
+
+    expect(await screen.findByRole("button", { name: "创建卡片" })).toBeTruthy();
+  });
+
+  // Spec FR-1: Card initial content preserves visible Markdown block boundaries.
+  it("preserves line breaks in a multi-paragraph selection", async () => {
+    vi.stubGlobal(
+      "fetch",
+      knowledgeCardFetch({
+        messages: [sourceMessage(assistantMessageId, 1, "assistant", "Alpha\n\nBeta")],
+      }),
+    );
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+
+    await screen.findByText("Beta");
+    const paragraphs = document.querySelectorAll(".workspace-assistant-bubble p");
+    const alpha = Array.from(paragraphs).find((element) => element.textContent === "Alpha");
+    const beta = Array.from(paragraphs).find((element) => element.textContent === "Beta");
+    if (!alpha || !beta) throw new Error("Expected Markdown paragraphs");
+    if (!alpha.firstChild || !beta.firstChild) throw new Error("Expected Markdown paragraphs");
+    selectBlockRange(alpha.firstChild, beta.firstChild);
+    fireEvent.click(await screen.findByRole("button", { name: "创建卡片" }));
+
+    expect(((await screen.findByLabelText("卡片内容")) as HTMLTextAreaElement).value).toBe(
+      "Alpha\nBeta",
+    );
   });
 
   // Spec FR-2 and FR-3: card controls are independent from source navigation.

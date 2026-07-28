@@ -72,7 +72,17 @@ export function ConversationPanel(props: ConversationPanelProps) {
     const fragment = range.cloneContents();
     for (const element of fragment.querySelectorAll(".workspace-citation, [role='status']"))
       element.remove();
-    const content = fragment.textContent?.trim() ?? "";
+    for (const element of fragment.querySelectorAll(
+      "address, article, aside, blockquote, br, div, dl, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, tr, ul",
+    ))
+      element.after(document.createTextNode("\n"));
+    const content =
+      fragment.textContent
+        ?.replaceAll("\u00a0", " ")
+        .replace(/[ \t]+\n/g, "\n")
+        .replace(/\n[ \t]+/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim() ?? "";
     if (!content || Array.from(content).length > 5000) return setSelection(null);
     const rect = range.getBoundingClientRect();
     setSelection({
@@ -85,19 +95,19 @@ export function ConversationPanel(props: ConversationPanelProps) {
   };
   const dismissSelection = () => setSelection(null);
   onMount(() => {
-    const selectionChange = () => {
-      if (window.getSelection()?.isCollapsed) dismissSelection();
-    };
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") dismissSelection();
-    };
     const captureSelection = () => {
-      const anchor = window.getSelection()?.anchorNode;
+      const value = window.getSelection();
+      if (!value || value.isCollapsed) return dismissSelection();
+      const anchor = value.anchorNode;
       const bubble =
         anchor instanceof Element
           ? anchor.closest(".workspace-bubble")
           : anchor?.parentElement?.closest(".workspace-bubble");
       if (bubble instanceof HTMLElement) selectText(bubble);
+    };
+    const selectionChange = () => captureSelection();
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") dismissSelection();
     };
     window.addEventListener("selectionchange", selectionChange);
     window.addEventListener("mouseup", captureSelection);
