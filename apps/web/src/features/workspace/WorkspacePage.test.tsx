@@ -1799,6 +1799,11 @@ describe("WorkspacePage", () => {
     if (!textNode) throw new Error("Expected selectable message text");
     selectRange(textNode, textNode, text);
     fireEvent.click(await screen.findByRole("button", { name: "创建卡片" }));
+    vi.spyOn(window, "getSelection").mockReturnValue({
+      isCollapsed: true,
+      rangeCount: 0,
+    } as Selection);
+    window.dispatchEvent(new Event("selectionchange"));
 
     const editor = await screen.findByLabelText("卡片内容");
     expect((editor as HTMLTextAreaElement).value).toBe(text);

@@ -48,13 +48,15 @@ export function ConversationPanel(props: ConversationPanelProps) {
     event.preventDefault();
     void props.controller.sendMessage();
   };
-  const [selection, setSelection] = createSignal<{
+  type CardSelection = {
     content: string;
     sessionId: string;
     messageId: string;
     x: number;
     y: number;
-  } | null>(null);
+  };
+  const [selection, setSelection] = createSignal<CardSelection | null>(null);
+  const [cardSource, setCardSource] = createSignal<CardSelection | null>(null);
   const [cardEditorOpen, setCardEditorOpen] = createSignal(false);
   const [cardContent, setCardContent] = createSignal("");
   const [cardSaving, setCardSaving] = createSignal(false);
@@ -258,7 +260,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
               class="workspace-selection-card-button"
               type="button"
               style={{ position: "fixed", left: `${current().x}px`, top: `${current().y}px` }}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={async () => {
+                setCardSource(current());
                 setCardContent(current().content);
                 setCardEditorOpen(true);
               }}
@@ -273,7 +277,10 @@ export function ConversationPanel(props: ConversationPanelProps) {
         lazyMount
         unmountOnExit
         onOpenChange={(details) => {
-          if (!cardSaving()) setCardEditorOpen(details.open);
+          if (!cardSaving()) {
+            setCardEditorOpen(details.open);
+            if (!details.open) setCardSource(null);
+          }
         }}
       >
         <Portal>
@@ -299,7 +306,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
                   loading={cardSaving()}
                   disabled={!cardContent().trim() || cardSaving()}
                   onClick={async () => {
-                    const current = selection();
+                    const current = cardSource();
                     if (!current) return;
                     setCardSaving(true);
                     const id = await props.controller.createCardFromSelection(
@@ -310,6 +317,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
                     setCardSaving(false);
                     if (!id) return;
                     setCardEditorOpen(false);
+                    setCardSource(null);
                     setSelection(null);
                     props.onCardCreated();
                     const selected = window.getSelection();
