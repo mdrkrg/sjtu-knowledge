@@ -50,6 +50,7 @@ const useDatabase = (): void => {
       id text primary key, workspace_id integer not null, user_id text not null,
       title text not null, workflow_id text not null,
       auto_title_pending integer not null default false,
+      source_session_id text, source_message_id text,
       created_at text not null, updated_at text not null
     );
     CREATE INDEX ix_chat_sessions_owner_workspace_updated
@@ -1145,7 +1146,7 @@ describe("server domain", () => {
     sqlite.pragma("foreign_keys = ON");
     const migrations = readdirSync("drizzle").filter((file) => /^\d{4}_.+\.sql$/.test(file));
     // Spec 4.1 and AC-3: legacy cards gain nullable anchors without source foreign keys.
-    expect(migrations).toHaveLength(6);
+    expect(migrations).toHaveLength(7);
     for (const migration of migrations)
       sqlite.exec(
         readFileSync(`drizzle/${migration}`, "utf8").replaceAll("--> statement-breakpoint", ""),
@@ -1168,6 +1169,25 @@ describe("server domain", () => {
     ]);
     expect(sqlite.prepare("PRAGMA foreign_key_list(chat_sessions)").all()).toEqual([]);
     expect(sqlite.prepare("PRAGMA foreign_key_list(workspace_cards)").all()).toEqual([]);
+    expect(
+      sqlite
+        .prepare("PRAGMA table_info(chat_sessions)")
+        .all()
+        .map((column: unknown) =>
+          column && typeof column === "object" && "name" in column ? column.name : undefined,
+        ),
+    ).toEqual([
+      "id",
+      "workspace_id",
+      "title",
+      "workflow_id",
+      "auto_title_pending",
+      "created_at",
+      "updated_at",
+      "user_id",
+      "source_session_id",
+      "source_message_id",
+    ]);
     expect(
       sqlite
         .prepare("PRAGMA table_info(workspace_cards)")
@@ -1242,32 +1262,139 @@ describe("server domain", () => {
     expect(journal.entries[0]).toMatchObject({ idx: 0, tag: migrations[0]?.replace(/\.sql$/, "") });
     sqlite.close();
   });
-  it("forks ordered messages independently and rolls back a failed copy", () => {
+  it("forks at assistant and user messages with independent evidence and lineage", () => {
     useDatabase();
     const sessions = new SessionService();
     const source = sessions.create(10000, "user-1", "Original", "blank");
-    sessions.addMessage(source.id, "user-1", "user", [{ type: "text", text: "first" }], []);
-    sessions.addMessage(source.id, "user-1", "assistant", [{ type: "text", text: "second" }], []);
-    const fork = sessions.fork(source.id, "user-1");
-    expect(fork).toMatchObject({
+    const first = sessions.beginTurn(source.id, "user-1", 10000, "turn-1", "first question");
+    const diagnostics = {
+      malformedTagCount: 0,
+      unknownIdCount: 1,
+      duplicateIdCount: 0,
+      unboundTagCount: 0,
+      missingCitationCount: 0,
+    };
+    const reference = {
+      id: "reference-1",
+      ordinal: 1,
+      document_id: "document-1",
+      section_id: "section-1",
+      evidence: { start: 0, end: 8, text: "Evidence" },
+    };
+    const firstAnswer = sessions.completeTurn(
+      first.turnId,
+      [{ type: "text", text: "first answer" }],
+      [reference],
+      "degraded",
+      diagnostics,
+      [
+        {
+          resultId: "result-1",
+          knowledgeId: "knowledge-1",
+          rank: 1,
+          score: 0.9,
+          matchType: "embedding",
+          subChunkIds: ["chunk-1"],
+          content: "retrieval evidence",
+          unitFingerprints: ["fingerprint-1"],
+        },
+      ],
+    );
+    const second = sessions.beginTurn(source.id, "user-1", 10000, "turn-2", "revise me");
+    sessions.completeTurn(
+      second.turnId,
+      [{ type: "text", text: "later answer" }],
+      [],
+      "complete",
+      undefined,
+      [],
+    );
+
+    const assistantFork = sessions.fork(source.id, "user-1", firstAnswer.id);
+    expect(assistantFork).toMatchObject({
       workspace_id: source.workspace_id,
       workflow_id: "blank",
       title: "Fork · Original",
+      message_count: 2,
     });
-    expect(fork.messages.items.map((item) => item.parts)).toEqual(
-      sessions.get(source.id, "user-1").messages.items.map((item) => item.parts),
+    expect(assistantFork.messages.items.map((item) => item.parts)).toEqual([
+      [{ type: "text", text: "first question" }],
+      [{ type: "text", text: "first answer" }],
+    ]);
+    expect(assistantFork.messages.items.map((item) => item.id)).not.toEqual(
+      sessions
+        .get(source.id, "user-1")
+        .messages.items.slice(0, 2)
+        .map((item) => item.id),
     );
-    expect(fork.messages.items.map((item) => item.id)).not.toEqual(
-      sessions.get(source.id, "user-1").messages.items.map((item) => item.id),
+    expect(assistantFork.messages.items.every((item) => item.turn_id === null)).toBe(true);
+    expect(assistantFork.messages.items[1]).toMatchObject({
+      references: [reference],
+      citation_status: "degraded",
+      citation_diagnostics: diagnostics,
+    });
+    const { sqlite } = getDatabase();
+    expect(
+      sqlite
+        .prepare("SELECT content FROM chat_retrieval_snapshots WHERE assistant_message_id = ?")
+        .get(assistantFork.messages.items[1]?.id),
+    ).toEqual({ content: "retrieval evidence" });
+    expect(
+      sqlite
+        .prepare(
+          "SELECT source_session_id, source_message_id, auto_title_pending FROM chat_sessions WHERE id = ?",
+        )
+        .get(assistantFork.id),
+    ).toEqual({
+      source_session_id: source.id,
+      source_message_id: firstAnswer.id,
+      auto_title_pending: 1,
+    });
+    expect(
+      sessions.setGeneratedTitle(assistantFork.id, "user-1", "Generated branch title"),
+    ).toMatchObject({ title: "Generated branch title" });
+    expect(sessions.isAutoTitlePending(assistantFork.id, "user-1")).toBe(false);
+    const manuallyRenamedFork = sessions.fork(source.id, "user-1", firstAnswer.id);
+    sessions.rename(manuallyRenamedFork.id, "user-1", "Manual branch title");
+    expect(
+      sessions.setGeneratedTitle(manuallyRenamedFork.id, "user-1", "Generated title"),
+    ).toBeNull();
+    expect(sessions.get(manuallyRenamedFork.id, "user-1").title).toBe("Manual branch title");
+
+    const userFork = sessions.fork(source.id, "user-1", second.userMessage.id);
+    expect(userFork.messages.items.map((item) => item.parts)).toEqual(
+      assistantFork.messages.items.map((item) => item.parts),
     );
-    sessions.addMessage(fork.id, "user-1", "user", [{ type: "text", text: "fork only" }], []);
-    expect(sessions.get(source.id, "user-1").message_count).toBe(2);
+    const nested = sessions.fork(assistantFork.id, "user-1", assistantFork.messages.items[1]!.id);
+    sessions.delete(source.id, "user-1");
+    expect(sessions.get(assistantFork.id, "user-1").message_count).toBe(2);
+    expect(
+      sqlite
+        .prepare("SELECT source_session_id, source_message_id FROM chat_sessions WHERE id = ?")
+        .get(nested.id),
+    ).toEqual({
+      source_session_id: assistantFork.id,
+      source_message_id: assistantFork.messages.items[1]?.id,
+    });
+  });
+
+  it("rolls back every fork row when copying evidence fails", () => {
+    useDatabase();
+    const sessions = new SessionService();
+    const source = sessions.create(10000, "user-1", "Original", "blank");
+    const message = sessions.addMessage(
+      source.id,
+      "user-1",
+      "assistant",
+      [{ type: "text", text: "answer" }],
+      [],
+    );
     const { sqlite } = getDatabase();
     sqlite.exec(
       `CREATE TRIGGER reject_fork_copy BEFORE INSERT ON chat_messages WHEN NEW.session_id != '${source.id}' BEGIN SELECT RAISE(ABORT, 'copy failed'); END;`,
     );
-    expect(() => sessions.fork(source.id, "user-1")).toThrow("copy failed");
-    expect(sessions.list(Number(source.workspace_id), "user-1", 100).items).toHaveLength(2);
+    expect(() => sessions.fork(source.id, "user-1", message.id)).toThrow("copy failed");
+    expect(sessions.list(Number(source.workspace_id), "user-1", 100).items).toHaveLength(1);
   });
   it("bootstraps once, paginates sessions, renames them, and enforces ownership", () => {
     useDatabase();
@@ -1296,12 +1423,27 @@ describe("server domain", () => {
     expect(() => sessions.get(first.session.id, "user-1")).toThrow("Session not found");
   });
 
-  it("rejects forking a session while a turn is active", () => {
+  it("rejects ineligible targets and active source turns", () => {
     useDatabase();
     const sessions = new SessionService();
     const source = sessions.create(10000, "user-1", "Active", "blank");
-    sessions.beginTurn(source.id, "user-1", 10000, "turn-key", "question");
-    expect(() => sessions.fork(source.id, "user-1")).toThrow("Session busy");
+    const turn = sessions.beginTurn(source.id, "user-1", 10000, "turn-key", "question");
+    expect(() => sessions.fork(source.id, "user-1", turn.userMessage.id)).toThrow("Session busy");
+    sessions.terminateTurn(turn.turnId, "failed", "provider_error");
+    expect(() => sessions.fork(source.id, "user-1", crypto.randomUUID())).toThrow(
+      "Session not found",
+    );
+    const failedAssistant = sessions.addMessage(
+      source.id,
+      "user-1",
+      "assistant",
+      [{ type: "text", text: "partial" }],
+      [],
+      turn.turnId,
+    );
+    expect(() => sessions.fork(source.id, "user-1", failedAssistant.id)).toThrow(
+      "Session not found",
+    );
   });
   it("isolates cards and validates complete reorderings by external tenant ID", () => {
     useDatabase();
@@ -1435,6 +1577,7 @@ describe("server domain", () => {
     expect(() => cards.source(10000, legacyId, "user-1")).toThrow("Card source unavailable");
 
     sessions.delete(source.id, "user-1");
+    expect(cards.list(10000)).toContainEqual(expect.objectContaining({ id: anchored.id }));
     expect(() => cards.source(10000, anchored.id, "user-1")).toThrow("Card source unavailable");
   });
 

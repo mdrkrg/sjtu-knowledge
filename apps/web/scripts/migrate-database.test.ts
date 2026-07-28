@@ -47,6 +47,7 @@ describe("database migration runner", () => {
       { name: "auth-maintenance-v1" },
       { name: "oauth-login-v1" },
       { name: "reference-highlight-v2" },
+      { name: "session-fork-lineage-v1" },
       { name: "session-management-repair-v1" },
       { name: "workspace-card-sources-v1" },
     ]);

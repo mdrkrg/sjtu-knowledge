@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConversationPanel } from "./ConversationPanel";
 import { controller, session, workspace } from "./testHelpers";
@@ -59,6 +59,53 @@ describe("ConversationPanel", () => {
     if (!form) throw new Error("Expected composer form");
     fireEvent.submit(form);
     expect(sendMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers Fork only for stable messages and forwards the exact branch point", async () => {
+    const forkSession = vi.fn(async () => ({ status: "success" as const, sessionId: "fork" }));
+    const currentSession = session({
+      messages: [
+        {
+          id: "user-message",
+          role: "user",
+          deliveryState: "complete",
+          content: [{ type: "text", text: "Revise me" }],
+        },
+        {
+          id: "assistant-message",
+          role: "assistant",
+          deliveryState: "complete",
+          content: [{ type: "text", text: "Stable answer" }],
+        },
+        {
+          id: "streaming-message",
+          role: "assistant",
+          deliveryState: "streaming",
+          content: [{ type: "text", text: "Partial answer" }],
+        },
+      ],
+    });
+    render(() => (
+      <ConversationPanel
+        controller={controller(
+          workspace({ sessions: [currentSession], activeSessionId: currentSession.id }),
+          { forkSession },
+        )}
+        composerRef={vi.fn()}
+        claimRef={vi.fn()}
+        messageRef={vi.fn()}
+        onClaim={vi.fn()}
+        onCardCreated={vi.fn()}
+      />
+    ));
+
+    const triggers = screen.getAllByRole("button", { name: /消息操作/ });
+    expect(triggers).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "消息操作 Partial answer" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "消息操作 Revise me" }));
+    const forkItem = await screen.findByRole("menuitem", { name: "Fork Revise me" });
+    fireEvent.click(forkItem);
+    await waitFor(() => expect(forkSession).toHaveBeenCalledWith("session-1", "user-message"));
   });
 
   it("distinguishes a completely missing citation from malformed citation tags", () => {

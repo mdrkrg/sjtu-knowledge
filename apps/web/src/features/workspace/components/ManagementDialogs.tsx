@@ -21,6 +21,7 @@ export function ManagementDialogs(props: Props) {
   const [description, setDescription] = createSignal("");
   const [type, setType] = createSignal<"document" | "faq">("document");
   const [deletingFile, setDeletingFile] = createSignal(false);
+  const [deletingSession, setDeletingSession] = createSignal(false);
   const [error, setError] = createSignal("");
   createEffect(() => {
     const action = props.knowledgeBaseAction;
@@ -38,6 +39,10 @@ export function ManagementDialogs(props: Props) {
     setError("");
   });
   const saving = () => props.controller.activeWorkspace()?.knowledgeBaseMutationStatus === "saving";
+  const sessionTitle = () =>
+    props.controller
+      .activeWorkspace()
+      ?.sessions.find((session) => session.id === props.sessionAction?.id)?.title ?? "此会话";
   const submit = async () => {
     const fileAction = props.fileAction;
     if (fileAction) {
@@ -74,8 +79,16 @@ export function ManagementDialogs(props: Props) {
     const action = props.sessionAction;
     if (!action) return;
     if (action.action === "delete") {
-      if (await props.controller.deleteSession(action.id)) props.close();
-      else setError("删除会话失败");
+      setDeletingSession(true);
+      try {
+        const result = await props.controller.deleteSession(action.id);
+        if (result.status === "success") props.close();
+        else if (result.status === "busy") setError("请先停止生成，再重试永久删除。");
+        else if (result.status === "not-found") setError("会话不存在或已被删除。");
+        else setError("删除会话失败，请重试。");
+      } finally {
+        setDeletingSession(false);
+      }
       return;
     }
     const result = await props.controller.renameSession(action.id, name());
@@ -95,7 +108,9 @@ export function ManagementDialogs(props: Props) {
   return (
     <Dialog.Root
       open={Boolean(props.sessionAction || kbAction() || props.fileAction)}
-      onOpenChange={(details) => !details.open && !saving() && !deletingFile() && props.close()}
+      onOpenChange={(details) =>
+        !details.open && !saving() && !deletingFile() && !deletingSession() && props.close()
+      }
     >
       <Portal>
         <Dialog.Backdrop class="workspace-drawer-backdrop" />
@@ -147,6 +162,12 @@ export function ManagementDialogs(props: Props) {
                 </label>
               </Show>
             </Show>
+            <Show when={props.sessionAction?.action === "delete"}>
+              <p class="mt-3">
+                永久删除“{sessionTitle()}”及其全部会话记录？由此会话保存的 Card
+                仍会保留，但对话来源将不可用。此操作无法撤销。
+              </p>
+            </Show>
             <Show when={kbAction()?.action === "delete"}>
               <p class="mt-3">删除知识库后，其中的知识可能同时被删除。此操作无法撤销。</p>
             </Show>
@@ -161,15 +182,27 @@ export function ManagementDialogs(props: Props) {
             </Show>
             <Show when={error()}>{(value) => <p role="alert">{value()}</p>}</Show>
             <div class="mt-4 flex justify-end gap-2">
-              <Button variant="outline" disabled={saving() || deletingFile()} onClick={props.close}>
+              <Button
+                variant="outline"
+                disabled={saving() || deletingFile() || deletingSession()}
+                onClick={props.close}
+              >
                 取消
               </Button>
               <Button
                 variant="solid"
-                disabled={saving() || deletingFile()}
+                disabled={saving() || deletingFile() || deletingSession()}
                 onClick={() => void submit()}
               >
-                {deletingFile() ? "删除中" : saving() ? "保存中" : "确认"}
+                {deletingFile()
+                  ? "删除中"
+                  : deletingSession()
+                    ? "永久删除中"
+                    : saving()
+                      ? "保存中"
+                      : props.sessionAction?.action === "delete"
+                        ? "永久删除"
+                        : "确认"}
               </Button>
             </div>
           </Dialog.Content>

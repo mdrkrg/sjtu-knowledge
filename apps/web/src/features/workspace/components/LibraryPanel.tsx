@@ -8,7 +8,6 @@ import {
   type FileText,
   FileUp,
   Folder,
-  GitFork,
   LoaderCircle,
   MoreHorizontal,
   Plus,
@@ -443,18 +442,6 @@ export function LibraryPanel(props: Props) {
                       </Menu.Trigger>
                       <Menu.Positioner>
                         <Menu.Content class="workspace-session-menu">
-                          <Menu.Item
-                            value="fork"
-                            disabled={
-                              workspace()?.sessionStatus === "loading" ||
-                              Boolean(item.activeTurn) ||
-                              item.responseStatus === "responding"
-                            }
-                            onSelect={() => void props.controller.forkSession(item.id)}
-                          >
-                            <GitFork size={16} />
-                            Fork
-                          </Menu.Item>
                           <Menu.Item
                             value="rename"
                             onSelect={() => props.onSessionManage("rename", item.id)}

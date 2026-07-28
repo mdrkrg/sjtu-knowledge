@@ -5,6 +5,7 @@ import type {
   SessionDetail,
   WorkspaceCard,
 } from "@/shared/contracts";
+import { WorkspaceRequestError } from "./api";
 import { createWorkspaceController } from "./createWorkspaceController";
 import type { WorkspaceApiClient } from "./workspaceControllerTypes";
 
@@ -615,7 +616,21 @@ describe("workspace controller", () => {
     };
     const controller = await loadedController({
       fetchDocument,
-      forkSession: async () => ({
+      fetchSession: async () =>
+        sessionDetail([
+          {
+            id: "assistant",
+            sequence: 1,
+            role: "assistant",
+            parts: [{ type: "claim", text: "Claim", reference_ids: [reference.id] }],
+            references: [reference],
+            citation_status: "complete",
+            created_at: "2026-01-01T00:00:00Z",
+            turn_id: null,
+            turn_status: null,
+          },
+        ]),
+      forkSession: async (_sessionId, _messageId) => ({
         ...sessionDetail([
           {
             id: "assistant",
@@ -633,7 +648,10 @@ describe("workspace controller", () => {
       }),
     });
 
-    await expect(controller.forkSession("session")).resolves.toBe("fork");
+    await expect(controller.forkSession("session", "assistant")).resolves.toEqual({
+      status: "success",
+      sessionId: "fork",
+    });
 
     expect(fetchDocument).toHaveBeenCalledWith("A", "doc-A");
     expect(controller.activeSession()?.messages[0]?.content[0]).toMatchObject({
@@ -646,6 +664,67 @@ describe("workspace controller", () => {
         },
       ],
     });
+  });
+
+  it("prefills a user branch draft without sending and keeps source state on fork failure", async () => {
+    const forkSession = vi.fn(async () => ({
+      ...sessionDetail(),
+      id: "fork",
+      title: "Fork · Original title",
+      messages: { items: [], next_cursor: null },
+    }));
+    const streamChat = vi.fn(async () => undefined);
+    const controller = await loadedController({
+      forkSession,
+      streamChat,
+      fetchSession: async () =>
+        sessionDetail([
+          {
+            id: "question",
+            sequence: 1,
+            role: "user",
+            parts: [{ type: "text", text: "Revise this question" }],
+            references: [],
+            created_at: "2026-01-01T00:00:00Z",
+            turn_id: null,
+            turn_status: null,
+          },
+        ]),
+    });
+
+    await expect(controller.forkSession("session", "question")).resolves.toEqual({
+      status: "success",
+      sessionId: "fork",
+    });
+    expect(forkSession).toHaveBeenCalledWith("session", "question");
+    expect(controller.activeSession()).toMatchObject({
+      id: "fork",
+      title: "Fork · Original title",
+      draft: "Revise this question",
+      messages: [],
+    });
+    expect(streamChat).not.toHaveBeenCalled();
+
+    const failed = await loadedController({
+      fetchSession: async () =>
+        sessionDetail([
+          {
+            id: "question",
+            sequence: 1,
+            role: "user",
+            parts: [{ type: "text", text: "Question" }],
+            references: [],
+            created_at: "2026-01-01T00:00:00Z",
+            turn_id: null,
+            turn_status: null,
+          },
+        ]),
+      forkSession: async () => {
+        throw new WorkspaceRequestError(409, "Session busy", "SESSION_BUSY");
+      },
+    });
+    await expect(failed.forkSession("session", "question")).resolves.toEqual({ status: "busy" });
+    expect(failed.activeSession()?.id).toBe("session");
   });
 
   it("discards a created session returned for another workspace", async () => {
@@ -1269,23 +1348,56 @@ describe("workspace controller", () => {
     await expect(controller.renameSession("session", " Renamed ")).resolves.toBe("renamed");
     expect(renameSession).toHaveBeenCalledWith("session", "Renamed");
     expect(controller.activeSession()?.title).toBe("Renamed");
-    await expect(controller.deleteSession("missing")).resolves.toBe(false);
-    await expect(controller.deleteSession("session")).resolves.toBe(true);
+    await expect(controller.deleteSession("missing")).resolves.toEqual({ status: "not-found" });
+    await expect(controller.deleteSession("session")).resolves.toEqual({
+      status: "success",
+      sessionId: "created-A",
+    });
     expect(deleteSession).toHaveBeenCalledWith("session");
+    expect(controller.activeSession()).toMatchObject({ id: "created-A", messages: [], draft: "" });
   });
 
-  it("returns not-found when renaming fails and false when deletion fails", async () => {
+  it("preserves current navigation when deleting another session", async () => {
+    const deleteSession = vi.fn(async () => undefined);
+    const controller = await loadedController({
+      deleteSession,
+      listSessions: async () => ({
+        items: [
+          { ...sessionDetail(), id: "session" },
+          { ...sessionDetail(), id: "other", title: "Other" },
+        ],
+        next_cursor: null,
+      }),
+    });
+    controller.setDraft("keep me");
+
+    await expect(controller.deleteSession("other")).resolves.toEqual({ status: "success" });
+    expect(controller.activeSession()).toMatchObject({ id: "session", draft: "keep me" });
+    expect(controller.activeWorkspace()?.sessions.map((item) => item.id)).toEqual(["session"]);
+  });
+
+  it.each([
+    [new WorkspaceRequestError(409, "Session busy", "SESSION_BUSY"), "busy"],
+    [new WorkspaceRequestError(404, "Session not found", "SESSION_NOT_FOUND"), "not-found"],
+    [new Error("offline"), "failure"],
+  ] as const)("preserves session state for failed deletion %s", async (error, status) => {
+    const controller = await loadedController({
+      deleteSession: async () => {
+        throw error;
+      },
+    });
+    await expect(controller.deleteSession("session")).resolves.toEqual({ status });
+    expect(controller.activeSession()?.id).toBe("session");
+  });
+
+  it("returns not-found when renaming fails", async () => {
     const controller = await loadedController({
       renameSession: async () => {
         throw new Error("gone");
       },
-      deleteSession: async () => {
-        throw new Error("busy");
-      },
     });
 
     await expect(controller.renameSession("session", "Renamed")).resolves.toBe("not-found");
-    await expect(controller.deleteSession("session")).resolves.toBe(false);
   });
 
   it("creates and reorders cards while rejecting foreign or empty results", async () => {

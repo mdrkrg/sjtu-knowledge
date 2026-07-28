@@ -365,8 +365,12 @@ export function createSession(request: {
 }): Promise<SessionDetail> {
   return apiData(api.post("api/sessions", { json: request }).json<ApiEnvelope<SessionDetail>>());
 }
-export function forkSession(sessionId: string): Promise<SessionDetail> {
-  return apiData(api.post(`api/sessions/${sessionId}/fork`).json<ApiEnvelope<SessionDetail>>());
+export function forkSession(sessionId: string, messageId: string): Promise<SessionDetail> {
+  return apiData(
+    api
+      .post(`api/sessions/${sessionId}/fork`, { json: { message_id: messageId } })
+      .json<ApiEnvelope<SessionDetail>>(),
+  );
 }
 export function listCards(workspaceId: string): Promise<WorkspaceCard[]> {
   return apiData(

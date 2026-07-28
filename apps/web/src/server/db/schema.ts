@@ -67,6 +67,8 @@ export const chatSessions = sqliteTable(
     title: text("title").notNull(),
     workflowId: text("workflow_id").notNull(),
     autoTitlePending: integer("auto_title_pending", { mode: "boolean" }).notNull().default(false),
+    sourceSessionId: text("source_session_id"),
+    sourceMessageId: text("source_message_id"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },

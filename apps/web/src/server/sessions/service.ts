@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, lt, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, lt, lte, or, sql } from "drizzle-orm";
 import type {
   AnswerPart,
   ChatMessage,
@@ -347,7 +347,7 @@ export class SessionService {
     });
   }
 
-  fork(sourceSessionId: string, userId: string): SessionDetail {
+  fork(sourceSessionId: string, userId: string, sourceMessageId: string): SessionDetail {
     const { db } = getDatabase();
     return db.transaction(() => {
       const source = this.owned(sourceSessionId, userId);
@@ -362,10 +362,25 @@ export class SessionService {
         )
         .get();
       if (active) throw busy();
+      const target = db
+        .select({ message: chatMessages, turnStatus: chatTurns.status })
+        .from(chatMessages)
+        .leftJoin(chatTurns, eq(chatMessages.turnId, chatTurns.id))
+        .where(and(eq(chatMessages.id, sourceMessageId), eq(chatMessages.sessionId, source.id)))
+        .get();
+      const eligible =
+        target?.message.role === "user" ||
+        (target?.message.role === "assistant" &&
+          (target.message.turnId === null || target.turnStatus === "completed"));
+      if (!target || !eligible) throw notFound(sourceSessionId);
+      const boundary =
+        target.message.role === "assistant"
+          ? lte(chatMessages.sequence, target.message.sequence)
+          : lt(chatMessages.sequence, target.message.sequence);
       const sourceMessages = db
         .select()
         .from(chatMessages)
-        .where(eq(chatMessages.sessionId, source.id))
+        .where(and(eq(chatMessages.sessionId, source.id), boundary))
         .orderBy(asc(chatMessages.sequence))
         .all();
       const id = crypto.randomUUID();
@@ -378,7 +393,9 @@ export class SessionService {
           userId,
           title,
           workflowId: source.workflowId,
-          autoTitlePending: false,
+          autoTitlePending: true,
+          sourceSessionId: source.id,
+          sourceMessageId: target.message.id,
           createdAt: timestamp,
           updatedAt: timestamp,
         })

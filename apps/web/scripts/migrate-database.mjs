@@ -85,6 +85,16 @@ try {
     if (!cardColumns.has("source_session_id")) sqlite.exec(cardSourceMigration[0]);
     if (!cardColumns.has("source_message_id")) sqlite.exec(cardSourceMigration[1]);
 
+    const sessionColumns = new Set(
+      sqlite
+        .prepare("PRAGMA table_info(chat_sessions)")
+        .all()
+        .map(({ name }) => name),
+    );
+    const forkLineageMigration = migrationSql("0006_session_fork_lineage.sql");
+    if (!sessionColumns.has("source_session_id")) sqlite.exec(forkLineageMigration[0]);
+    if (!sessionColumns.has("source_message_id")) sqlite.exec(forkLineageMigration[1]);
+
     sqlite.exec(
       "CREATE TABLE IF NOT EXISTS app_migrations (name text PRIMARY KEY NOT NULL, applied_at text NOT NULL)",
     );
@@ -103,6 +113,9 @@ try {
     sqlite
       .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
       .run("workspace-card-sources-v1", new Date().toISOString());
+    sqlite
+      .prepare("INSERT OR IGNORE INTO app_migrations (name, applied_at) VALUES (?, ?)")
+      .run("session-fork-lineage-v1", new Date().toISOString());
   })();
 
   process.stdout.write(`${JSON.stringify({ event: "database.migrations_applied" })}\n`);

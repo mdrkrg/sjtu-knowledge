@@ -1,10 +1,12 @@
+import { z } from "zod";
 import { requireCsrf } from "@/server/auth/csrf";
 import { getPrincipalWorkspaceService, requirePrincipal } from "@/server/auth/principal";
 import { authErrorResponse } from "@/server/auth/session";
 import { logger, runWithLogContext } from "@/server/logging";
 import { SessionNotFoundError, SessionService } from "@/server/sessions/service";
-import { errorResponse, parseUuid, parseWorkspaceId } from "@/server/validation";
+import { errorResponse, parseJson, parseUuid, parseWorkspaceId } from "@/server/validation";
 
+const forkSchema = z.object({ message_id: z.string() }).strict();
 function sessionErrorResponse(error: unknown): Response {
   const auth = authErrorResponse(error);
   if (auth) return auth;
@@ -33,12 +35,14 @@ export async function POST({
     requireCsrf(request);
     const principal = await requirePrincipal(request);
     const sessionId = parseUuid(params.sessionId);
+    const input = await parseJson(request, forkSchema);
+    const messageId = parseUuid(input.message_id);
     const sessions = new SessionService();
     const scope = sessions.scope(sessionId, principal.userId);
     await getPrincipalWorkspaceService(principal, parseWorkspaceId(scope.workspace_id));
     return runWithLogContext({ workspace_id: scope.workspace_id, session_id: sessionId }, () => {
       const startedAt = performance.now();
-      const forked = sessions.fork(sessionId, principal.userId);
+      const forked = sessions.fork(sessionId, principal.userId, messageId);
       logger.info("session.forked", {
         forked_session_id: forked.id,
         message_count: forked.message_count,

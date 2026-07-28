@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FileAsset } from "../model";
 import { ManagementDialogs } from "./ManagementDialogs";
-import { controller, workspace } from "./testHelpers";
+import { controller, session, workspace } from "./testHelpers";
 
 afterEach(cleanup);
 
@@ -48,17 +48,48 @@ describe("ManagementDialogs", () => {
     expect(close).toHaveBeenCalledOnce();
     view.unmount();
 
-    const deleteSession = vi.fn(async () => false);
+    let resolveDelete!: (value: { status: "success" }) => void;
+    const pendingDelete = new Promise<{ status: "success" }>((resolve) => {
+      resolveDelete = resolve;
+    });
+    const deleteSession = vi.fn(() => pendingDelete);
+    const deleteClose = vi.fn();
     render(() => (
       <ManagementDialogs
-        controller={controller(workspace(), { deleteSession })}
+        controller={controller(workspace({ sessions: [session()], activeSessionId: "session-1" }), {
+          deleteSession,
+        })}
+        sessionAction={{ action: "delete", id: "session-1" }}
+        close={deleteClose}
+      />
+    ));
+    expect(screen.getByText(/Planning session/)).toBeTruthy();
+    expect(screen.getByText(/Card 仍会保留/)).toBeTruthy();
+    const confirm = screen.getByRole("button", { name: "永久删除" });
+    fireEvent.click(confirm);
+    expect(await screen.findByRole("button", { name: "永久删除中" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    fireEvent.click(confirm);
+    expect(deleteSession).toHaveBeenCalledOnce();
+    resolveDelete({ status: "success" });
+    await waitFor(() => expect(deleteClose).toHaveBeenCalledOnce());
+
+    cleanup();
+    const busyDelete = vi.fn(async () => ({ status: "busy" as const }));
+    render(() => (
+      <ManagementDialogs
+        controller={controller(workspace({ sessions: [session()] }), {
+          deleteSession: busyDelete,
+        })}
         sessionAction={{ action: "delete", id: "session-1" }}
         close={vi.fn()}
       />
     ));
-    fireEvent.click(screen.getByRole("button", { name: "确认" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("删除会话失败");
-    expect(deleteSession).toHaveBeenCalledWith("session-1");
+    fireEvent.click(screen.getByRole("button", { name: "永久删除" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("请先停止生成，再重试永久删除。");
+    expect(busyDelete).toHaveBeenCalledWith("session-1");
   });
 
   it.each([

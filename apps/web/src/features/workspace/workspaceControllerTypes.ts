@@ -45,7 +45,7 @@ export interface WorkspaceApiClient {
     title?: string;
     workflow_id?: WorkflowId;
   }): Promise<SessionDetail>;
-  forkSession(sessionId: string): Promise<SessionDetail>;
+  forkSession(sessionId: string, messageId: string): Promise<SessionDetail>;
   fetchSession(sessionId: string): Promise<SessionDetail>;
   renameSession(sessionId: string, title: string): Promise<SessionSummary>;
   deleteSession(sessionId: string): Promise<void>;
@@ -102,6 +102,10 @@ export interface WorkspaceApiClient {
   toggleKnowledgeBasePin(workspaceId: string, id: string): Promise<KnowledgeBaseDetail>;
 }
 
+export type SessionMutationResult =
+  | { status: "success"; sessionId?: SessionId }
+  | { status: "busy" | "not-found" | "failure" };
+
 export interface WorkspaceController {
   readonly state: WorkspaceState;
   readonly activeWorkspace: () => Workspace | undefined;
@@ -114,12 +118,12 @@ export interface WorkspaceController {
   loadCards(workspaceId?: WorkspaceId): Promise<boolean>;
   selectSession(id: SessionId): Promise<boolean>;
   createSession(workflowId: WorkflowId): Promise<SessionId | null>;
-  forkSession(id: SessionId): Promise<SessionId | null>;
+  forkSession(id: SessionId, messageId: string): Promise<SessionMutationResult>;
   renameSession(
     id: SessionId,
     title: string,
   ): Promise<"renamed" | "empty-name" | "name-too-long" | "not-found">;
-  deleteSession(id: SessionId): Promise<boolean>;
+  deleteSession(id: SessionId): Promise<SessionMutationResult>;
   createCardFromSelection(
     content: string,
     sessionId: SessionId,

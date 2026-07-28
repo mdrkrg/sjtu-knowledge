@@ -1,5 +1,5 @@
 import { Dialog } from "@ark-ui/solid";
-import { LoaderCircle, Plus, Send } from "lucide-solid";
+import { GitFork, LoaderCircle, MoreHorizontal, Plus, Send } from "lucide-solid";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
@@ -19,6 +19,12 @@ export function ConversationPanel(props: ConversationPanelProps) {
   const workspace = () => props.controller.activeWorkspace();
   const session = () => props.controller.activeSession();
   let messageScroller: HTMLDivElement | undefined;
+  let composer: HTMLTextAreaElement | undefined;
+  const [openMessageMenuId, setOpenMessageMenuId] = createSignal<string | null>(null);
+  const forkFrom = async (sessionId: string, messageId: string) => {
+    const result = await props.controller.forkSession(sessionId, messageId);
+    if (result.status === "success") queueMicrotask(() => composer?.focus());
+  };
   let followedSessionId: string | undefined;
   let followLatest = true;
   createEffect(() => {
@@ -170,51 +176,93 @@ export function ConversationPanel(props: ConversationPanelProps) {
             <>
               <div class="workspace-message-list">
                 <For each={current().messages}>
-                  {(message) => (
-                    <article
-                      ref={(element) => props.messageRef(message.id, element)}
-                      class={`flex ${message.role === "user" ? "justify-end" : "gap-3"}`}
-                    >
-                      <Show when={message.role === "assistant"}>
-                        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-xs font-semibold text-white">
-                          A
-                        </div>
-                      </Show>
-                      <div
-                        class={`workspace-bubble ${message.role === "user" ? "workspace-user-bubble" : "workspace-assistant-bubble"}`}
-                        data-session-id={current().id}
-                        data-message-id={message.id}
-                        data-selectable={message.deliveryState === "complete" ? "true" : "false"}
+                  {(message) => {
+                    const messageText = () => message.content.map((part) => part.text).join("");
+                    const canFork = () =>
+                      message.deliveryState === "complete" &&
+                      current().responseStatus !== "responding" &&
+                      !current().activeTurn;
+                    return (
+                      <article
+                        ref={(element) => props.messageRef(message.id, element)}
+                        class={`flex ${message.role === "user" ? "justify-end" : "gap-3"}`}
                       >
-                        <Show
-                          when={message.role === "assistant"}
-                          fallback={
-                            <span>{message.content.map((part) => part.text).join("")}</span>
-                          }
-                        >
-                          <AssistantMessageContent
-                            message={message}
-                            activeCitationKey={
-                              message.id === props.controller.state.activeReference?.messageId
-                                ? props.controller.state.activeReference?.citation.key
-                                : undefined
-                            }
-                            claimRef={(key, element) =>
-                              props.claimRef(`${message.id}:${key}`, element)
-                            }
-                            onClaim={(citation) => props.onClaim(message.id, citation)}
-                          />
-                          <Show when={message.citationStatus === "degraded"}>
-                            <p class="mt-2 text-xs text-amber-700" role="status">
-                              {message.citationDiagnostics?.missingCitationCount
-                                ? "回答未生成可验证引用，请谨慎核对原始资料。"
-                                : "部分引用标签无效，已保留可验证的引用。"}
-                            </p>
-                          </Show>
+                        <Show when={message.role === "assistant"}>
+                          <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-xs font-semibold text-white">
+                            A
+                          </div>
                         </Show>
-                      </div>
-                    </article>
-                  )}
+                        <div class="workspace-message-with-actions">
+                          <div
+                            class={`workspace-bubble ${message.role === "user" ? "workspace-user-bubble" : "workspace-assistant-bubble"}`}
+                            data-session-id={current().id}
+                            data-message-id={message.id}
+                            data-selectable={
+                              message.deliveryState === "complete" ? "true" : "false"
+                            }
+                          >
+                            <Show
+                              when={message.role === "assistant"}
+                              fallback={<span>{messageText()}</span>}
+                            >
+                              <AssistantMessageContent
+                                message={message}
+                                activeCitationKey={
+                                  message.id === props.controller.state.activeReference?.messageId
+                                    ? props.controller.state.activeReference?.citation.key
+                                    : undefined
+                                }
+                                claimRef={(key, element) =>
+                                  props.claimRef(`${message.id}:${key}`, element)
+                                }
+                                onClaim={(citation) => props.onClaim(message.id, citation)}
+                              />
+                              <Show when={message.citationStatus === "degraded"}>
+                                <p class="mt-2 text-xs text-amber-700" role="status">
+                                  {message.citationDiagnostics?.missingCitationCount
+                                    ? "回答未生成可验证引用，请谨慎核对原始资料。"
+                                    : "部分引用标签无效，已保留可验证的引用。"}
+                                </p>
+                              </Show>
+                            </Show>
+                          </div>
+                          <Show when={canFork()}>
+                            <div class="workspace-message-menu">
+                              <button
+                                type="button"
+                                class="workspace-message-menu-trigger"
+                                aria-label={`消息操作 ${messageText()}`}
+                                aria-expanded={openMessageMenuId() === message.id}
+                                onClick={() =>
+                                  setOpenMessageMenuId((current) =>
+                                    current === message.id ? null : message.id,
+                                  )
+                                }
+                              >
+                                <MoreHorizontal size={16} aria-hidden="true" />
+                              </button>
+                              <Show when={openMessageMenuId() === message.id}>
+                                <div class="workspace-session-menu" role="menu">
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    aria-label={`Fork ${messageText()}`}
+                                    onClick={() => {
+                                      setOpenMessageMenuId(null);
+                                      void forkFrom(current().id, message.id);
+                                    }}
+                                  >
+                                    <GitFork size={16} aria-hidden="true" />
+                                    Fork
+                                  </button>
+                                </div>
+                              </Show>
+                            </div>
+                          </Show>
+                        </div>
+                      </article>
+                    );
+                  }}
                 </For>
               </div>
               <Show when={current().responseError}>
@@ -229,7 +277,10 @@ export function ConversationPanel(props: ConversationPanelProps) {
           <form class="border-t border-slate-200 p-3" onSubmit={send}>
             <div class="flex items-end gap-3">
               <textarea
-                ref={props.composerRef}
+                ref={(element) => {
+                  composer = element;
+                  props.composerRef(element);
+                }}
                 rows="3"
                 class="workspace-input min-h-20 flex-1 resize-none"
                 aria-label="消息内容"

@@ -768,17 +768,42 @@ export function createWorkspaceController(
           setState("workspaces", wi, "sessionStatus", "idle");
       }
     },
-    async forkSession(id) {
-      const detail = await client.forkSession(id);
-      if (detail.workspace_id !== state.activeWorkspaceId) return null;
-      setState("workspaces", index(detail.workspace_id), "sessions", (items) => [
-        ...items,
-        mapSession(detail),
-      ]);
-      setState("workspaces", index(detail.workspace_id), "activeSessionId", detail.id);
-      setState("activeReference", null);
-      await hydrateCitationPoints(detail.workspace_id, detail.id, workspaceLoadGeneration);
-      return detail.id;
+    async forkSession(id, messageId) {
+      const workspace = activeWorkspace();
+      const source = workspace?.sessions.find((item) => item.id === id);
+      const sourceMessage = source?.messages.find((item) => item.id === messageId);
+      if (!workspace || !source || !sourceMessage) return { status: "not-found" };
+      const workspaceId = workspace.id;
+      const generation = workspaceLoadGeneration;
+      try {
+        const detail = await client.forkSession(id, messageId);
+        if (!isCurrentLoad(workspaceId, generation) || detail.workspace_id !== workspaceId)
+          return { status: "failure" };
+        const forked = mapSession(detail);
+        if (sourceMessage.role === "user")
+          forked.draft = sourceMessage.content.map((part) => part.text).join("");
+        setState("workspaces", index(workspaceId), "sessions", (items) => [...items, forked]);
+        setState("workspaces", index(workspaceId), "activeSessionId", detail.id);
+        setState("workspaces", index(workspaceId), "sessionError", null);
+        setState("activeReference", null);
+        await hydrateCitationPoints(workspaceId, detail.id, generation);
+        return { status: "success", sessionId: detail.id };
+      } catch (error) {
+        if (!isCurrentLoad(workspaceId, generation)) return { status: "failure" };
+        const status =
+          error instanceof WorkspaceRequestError && error.code === "SESSION_BUSY"
+            ? "busy"
+            : error instanceof WorkspaceRequestError && error.code === "SESSION_NOT_FOUND"
+              ? "not-found"
+              : "failure";
+        setState(
+          "workspaces",
+          index(workspaceId),
+          "sessionError",
+          status === "busy" ? "请先停止生成，再重试 Fork。" : "创建 Fork 失败。",
+        );
+        return { status };
+      }
     },
     async renameSession(id, title) {
       const workspaceId = state.activeWorkspaceId;
@@ -797,27 +822,66 @@ export function createWorkspaceController(
     },
     async deleteSession(id) {
       const workspace = activeWorkspace();
-      if (!workspace) return false;
+      if (!workspace) return { status: "not-found" };
       const workspaceId = workspace.id;
       const generation = workspaceLoadGeneration;
-      const deletedIndex = workspace.sessions.findIndex((item) => item.id === id);
-      if (deletedIndex < 0) return false;
+      if (!workspace.sessions.some((item) => item.id === id)) return { status: "not-found" };
+      const deletingCurrent = workspace.activeSessionId === id;
       try {
         await client.deleteSession(id);
-        if (!isCurrentLoad(workspaceId, generation)) return false;
-        streamResources.get(id)?.controller.abort();
-        streamResources.delete(id);
-        const remaining =
-          state.workspaces[index(workspaceId)]?.sessions.filter((item) => item.id !== id) ?? [];
-        setState("workspaces", index(workspaceId), "sessions", remaining);
-        if (workspace.activeSessionId === id) {
-          const adjacent = remaining[deletedIndex] ?? remaining[deletedIndex - 1];
-          if (adjacent) await controller.selectSession(adjacent.id);
-          else await bootstrapEmptyWorkspace(workspaceId, generation);
+      } catch (error) {
+        const status =
+          error instanceof WorkspaceRequestError && error.code === "SESSION_BUSY"
+            ? "busy"
+            : error instanceof WorkspaceRequestError && error.code === "SESSION_NOT_FOUND"
+              ? "not-found"
+              : "failure";
+        if (isCurrentLoad(workspaceId, generation))
+          setState(
+            "workspaces",
+            index(workspaceId),
+            "sessionError",
+            status === "busy" ? "请先停止生成，再重试永久删除。" : "删除会话失败。",
+          );
+        return { status };
+      }
+      if (!isCurrentLoad(workspaceId, generation)) return { status: "failure" };
+      streamResources.get(id)?.controller.abort();
+      streamResources.delete(id);
+      setState("workspaces", index(workspaceId), "sessions", (items) =>
+        items.filter((item) => item.id !== id),
+      );
+      if (!deletingCurrent) return { status: "success" };
+      setState("workspaces", index(workspaceId), "activeSessionId", null);
+      setState("activeReference", null);
+      setState("workspaces", index(workspaceId), "sessionStatus", "loading");
+      setState("workspaces", index(workspaceId), "sessionError", null);
+      try {
+        const detail = await client.createSession({
+          workspace_id: workspaceId,
+          title: labels.blank,
+          workflow_id: "blank",
+        });
+        if (!isCurrentLoad(workspaceId, generation) || detail.workspace_id !== workspaceId)
+          throw new Error("Invalid replacement session");
+        setState("workspaces", index(workspaceId), "sessions", (items) => [
+          ...items,
+          mapSession(detail),
+        ]);
+        setState("workspaces", index(workspaceId), "activeSessionId", detail.id);
+        setState("workspaces", index(workspaceId), "sessionStatus", "idle");
+        return { status: "success", sessionId: detail.id };
+      } catch (error) {
+        if (isCurrentLoad(workspaceId, generation)) {
+          setState("workspaces", index(workspaceId), "sessionStatus", "error");
+          setState(
+            "workspaces",
+            index(workspaceId),
+            "sessionError",
+            error instanceof Error ? error.message : "创建新会话失败。",
+          );
         }
-        return true;
-      } catch {
-        return false;
+        return { status: "failure" };
       }
     },
     async createCardFromSelection(content, sessionId, messageId) {
