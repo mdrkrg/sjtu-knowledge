@@ -191,7 +191,7 @@ export function WorkspacePage(
           }}
         >
           <PanelRight size={16} />
-          原文与看板
+          原文与卡片
         </Button>
       </nav>
     </header>
@@ -239,7 +239,7 @@ export function WorkspacePage(
       />
       <Show when={hydrated() && !isDesktop()}>
         {drawer("left", libraryOpen(), setLibraryOpen, "资料与会话", library())}
-        {drawer("right", evidenceOpen(), setEvidenceOpen, "原文与看板", rightPanel())}
+        {drawer("right", evidenceOpen(), setEvidenceOpen, "原文与卡片", rightPanel())}
       </Show>
       <Dialog.Root
         open={workspaceManagementOpen()}

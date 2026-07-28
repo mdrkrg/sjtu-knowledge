@@ -25,7 +25,7 @@ export function RightPanel(props: RightPanelProps) {
             原文
           </Tabs.Trigger>
           <Tabs.Trigger class="workspace-tab" value="board">
-            看板
+            卡片
           </Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="evidence" class="min-h-0 flex-1">

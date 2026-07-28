@@ -2166,6 +2166,14 @@
   margin: 0;
   line-height: 1.55;
 }
+.workspace-board-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #667085;
+  font-size: 12px;
+}
 .workspace-board-card-content {
   display: block;
   width: 100%;
@@ -2173,6 +2181,24 @@
   color: inherit;
   text-align: left;
   white-space: pre-wrap;
+}
+button.workspace-board-card-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  cursor: pointer;
+  transition: color var(--workspace-motion) ease;
+}
+button.workspace-board-card-content > svg {
+  margin-top: 3px;
+  color: #98a2b3;
+  transition: color var(--workspace-motion) ease;
+}
+button.workspace-board-card-content:hover {
+  color: #1d4ed8;
+}
+button.workspace-board-card-content:hover > svg {
+  color: #2563eb;
 }
 .workspace-board-card-content:focus-visible {
   outline: 2px solid #2563eb;

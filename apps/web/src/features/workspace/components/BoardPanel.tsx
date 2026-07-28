@@ -1,5 +1,5 @@
 import { Dialog } from "@ark-ui/solid";
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-solid";
+import { ArrowDown, ArrowUp, ArrowUpRight, Pencil, Trash2 } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
@@ -25,7 +25,7 @@ export function BoardPanel(props: {
     void props.controller.reorderCards(ids);
   };
   return (
-    <section class="workspace-board" aria-label="看板">
+    <section class="workspace-board" aria-label="卡片">
       <Show when={workspace()?.cardError}>
         {(error) => (
           <div role="alert" class="workspace-card-error">
@@ -37,10 +37,16 @@ export function BoardPanel(props: {
         )}
       </Show>
       <Show when={workspace()?.cardStatus === "loading"}>
-        <p class="workspace-empty">加载看板中…</p>
+        <p class="workspace-empty">加载卡片中…</p>
       </Show>
       <Show when={workspace()?.cardStatus !== "loading" && !workspace()?.cards.length}>
-        <p class="workspace-empty">当前工作区暂无看板输出</p>
+        <p class="workspace-empty">当前工作区暂无卡片</p>
+      </Show>
+      <Show when={workspace()?.cards.some((card) => card.sourceStatus === "idle")}>
+        <p class="workspace-board-hint">
+          <ArrowUpRight size={15} aria-hidden="true" />
+          点击卡片可回到原文
+        </p>
       </Show>
       <For each={workspace()?.cards ?? []}>
         {(card, index) => (
@@ -88,12 +94,14 @@ export function BoardPanel(props: {
               <button
                 type="button"
                 class="workspace-board-card-content"
+                title="回到原文"
                 onClick={async () => {
                   const messageId = await props.controller.openCardSource(card.id);
                   if (messageId) props.onSourceOpened(messageId);
                 }}
               >
-                {card.content}
+                <span>{card.content}</span>
+                <ArrowUpRight size={16} aria-hidden="true" />
               </button>
             </Show>
             <Show when={props.controller.canWriteWorkspace()}>

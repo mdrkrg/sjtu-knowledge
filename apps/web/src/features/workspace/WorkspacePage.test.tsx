@@ -1882,7 +1882,7 @@ describe("WorkspacePage", () => {
         source_message_id: messageId,
       }),
     );
-    expect(screen.getByRole("tab", { name: "看板" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "卡片" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByText(`${text} edited`)).toBeTruthy();
   });
 
@@ -2117,9 +2117,9 @@ describe("WorkspacePage", () => {
       </Router>
     ));
 
-    const boardTab = await screen.findByRole("tab", { name: "看板" });
+    const boardTab = await screen.findByRole("tab", { name: "卡片" });
     fireEvent.click(boardTab);
-    const boardPanel = (await screen.findByRole("region", { name: "看板" })).closest(
+    const boardPanel = (await screen.findByRole("region", { name: "卡片" })).closest(
       '[role="tabpanel"]',
     );
 
@@ -2169,7 +2169,7 @@ describe("WorkspacePage", () => {
       </Router>
     ));
 
-    fireEvent.click(await screen.findByRole("tab", { name: "看板" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "卡片" }));
     fireEvent.click(await screen.findByRole("button", { name: "Card source" }));
 
     await screen.findByText("Archived target");
