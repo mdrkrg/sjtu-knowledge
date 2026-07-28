@@ -2,6 +2,7 @@ import "./scripts/load-env.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "@solidjs/start/config";
+import legacy from "@vitejs/plugin-legacy";
 import UnoCSS from "unocss/vite";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
@@ -10,13 +11,7 @@ export default defineConfig({
   middleware: "src/middleware/index.ts",
   server: { preset: "node" },
   vite: {
-    build: {
-      target: "safari15",
-    },
-    esbuild: {
-      target: "safari15",
-    },
-    plugins: [UnoCSS()],
+    plugins: [UnoCSS(), legacy()],
     resolve: {
       alias: {
         "@": path.resolve(directory, "src"),

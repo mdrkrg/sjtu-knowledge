@@ -1,8 +1,7 @@
 import process from "node:process";
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 
 const port = 4173;
-const chromiumExecutablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 
 export default defineConfig({
   testDir: "./tests/browser",
@@ -13,10 +12,22 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   workers: process.env.CI ? 1 : 4,
   reporter: process.env.CI ? [["html", { open: "never" }], ["list"]] : "list",
+  projects: [
+    {
+      name: "firefox",
+      use: { ...devices["Desktop Firefox"] },
+    },
+    {
+      name: "chrome",
+      use: { ...devices["Desktop Chrome"], channel: "chrome" },
+    },
+    {
+      name: "edge",
+      use: { ...devices["Desktop Edge"], channel: "msedge" },
+    },
+  ],
   use: {
     baseURL: `http://127.0.0.1:${port}`,
-    browserName: "chromium",
-    launchOptions: { executablePath: chromiumExecutablePath || undefined },
     trace: "retain-on-failure",
   },
   webServer: {

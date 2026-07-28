@@ -5,6 +5,7 @@ packages:
 allowBuilds:
   "@parcel/watcher": false
   better-sqlite3: true
+  core-js: false
   esbuild: true
 
 overrides:
@@ -18,4 +19,4 @@ overrides:
 
 minimumReleaseAgeExclude:
   - lucide-solid@1.24.0
-  - vite@8.1.4
+  - vite@6.4.3

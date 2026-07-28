@@ -8,6 +8,7 @@
     "cssgen": "panda cssgen --outfile styled-system/styles.css",
     "dev": "vinxi dev --host 0.0.0.0",
     "build": "vinxi build",
+    "browser:install": "playwright install firefox chrome msedge",
     "start": "node server.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate-database.mjs",
@@ -21,6 +22,12 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest"
   },
+  "browserslist": [
+    "last 2 Chrome versions",
+    "last 2 Edge versions",
+    "last 2 Firefox versions",
+    "not dead"
+  ],
   "dependencies": {
     "@ark-ui/solid": "5.37.1",
     "@sjtu-knowledge/weknora-sdk": "workspace:*",
@@ -45,12 +52,13 @@
     "@types/better-sqlite3": "7.6.13",
     "@types/node": "26.1.1",
     "@unocss/reset": "66.7.5",
+    "@vitejs/plugin-legacy": "6.1.1",
     "@vitest/coverage-istanbul": "4.1.10",
     "drizzle-kit": "0.31.10",
     "jsdom": "29.1.1",
     "typescript": "5.9.3",
     "unocss": "66.7.5",
-    "vite": "8.1.4",
+    "vite": "6.4.3",
     "vite-plugin-solid": "2.11.12",
     "vitest": "4.1.10"
   }
