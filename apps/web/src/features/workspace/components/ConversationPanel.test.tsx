@@ -113,6 +113,60 @@ describe("ConversationPanel", () => {
     await waitFor(() => expect(forkSession).toHaveBeenCalledWith("session-1", "user-message"));
   });
 
+  it("confirms before replacing a non-empty draft when forking a user message", async () => {
+    const forkSession = vi.fn(async () => ({ status: "success" as const, sessionId: "fork" }));
+    const currentSession = session({
+      draft: "Keep this draft",
+      messages: [
+        {
+          id: "user-message",
+          role: "user",
+          deliveryState: "complete",
+          content: [{ type: "text", text: "Revise me" }],
+        },
+        {
+          id: "assistant-message",
+          role: "assistant",
+          deliveryState: "complete",
+          content: [{ type: "text", text: "Stable answer" }],
+        },
+      ],
+    });
+    render(() => (
+      <ConversationPanel
+        controller={controller(
+          workspace({ sessions: [currentSession], activeSessionId: currentSession.id }),
+          { forkSession },
+        )}
+        composerRef={vi.fn()}
+        claimRef={vi.fn()}
+        messageRef={vi.fn()}
+        onClaim={vi.fn()}
+        onCardCreated={vi.fn()}
+      />
+    ));
+
+    fireEvent.click(screen.getByRole("button", { name: "消息操作 Revise me" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Fork Revise me" }));
+    expect(await screen.findByRole("dialog", { name: "覆盖当前输入？" })).toBeTruthy();
+    expect(screen.getByText(/所选用户消息将替换当前输入内容/)).toBeTruthy();
+    expect(forkSession).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "覆盖当前输入？" })).toBeNull(),
+    );
+    expect(forkSession).not.toHaveBeenCalled();
+    expect((screen.getByRole("textbox", { name: "消息内容" }) as HTMLTextAreaElement).value).toBe(
+      "Keep this draft",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "消息操作 Revise me" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Fork Revise me" }));
+    fireEvent.click(await screen.findByRole("button", { name: "覆盖并 Fork" }));
+    await waitFor(() => expect(forkSession).toHaveBeenCalledWith("session-1", "user-message"));
+  });
+
   it("distinguishes a completely missing citation from malformed citation tags", () => {
     const currentSession = session({
       messages: [

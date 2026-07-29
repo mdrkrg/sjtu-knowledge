@@ -21,9 +21,20 @@ export function ConversationPanel(props: ConversationPanelProps) {
   let messageScroller: HTMLDivElement | undefined;
   let composer: HTMLTextAreaElement | undefined;
   const [openMessageMenuId, setOpenMessageMenuId] = createSignal<string | null>(null);
+  const [pendingFork, setPendingFork] = createSignal<{
+    sessionId: string;
+    messageId: string;
+  } | null>(null);
   const forkFrom = async (sessionId: string, messageId: string) => {
     const result = await props.controller.forkSession(sessionId, messageId);
     if (result.status === "success") queueMicrotask(() => composer?.focus());
+  };
+  const requestFork = (sessionId: string, messageId: string, role: "user" | "assistant") => {
+    if (role === "user" && session()?.draft.trim()) {
+      setPendingFork({ sessionId, messageId });
+      return;
+    }
+    void forkFrom(sessionId, messageId);
   };
   let followedSessionId: string | undefined;
   let followLatest = true;
@@ -260,7 +271,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
                                     aria-label={`Fork ${messageText()}`}
                                     onClick={() => {
                                       setOpenMessageMenuId(null);
-                                      void forkFrom(current().id, message.id);
+                                      requestFork(current().id, message.id, message.role);
                                     }}
                                   >
                                     <GitFork size={16} aria-hidden="true" />
@@ -347,6 +358,38 @@ export function ConversationPanel(props: ConversationPanelProps) {
           </Portal>
         )}
       </Show>
+      <Dialog.Root
+        open={Boolean(pendingFork())}
+        lazyMount
+        unmountOnExit
+        onOpenChange={(details) => !details.open && setPendingFork(null)}
+      >
+        <Portal>
+          <Dialog.Backdrop class="workspace-drawer-backdrop" />
+          <Dialog.Positioner class="workspace-dialog-positioner">
+            <Dialog.Content class="workspace-dialog">
+              <Dialog.Title>覆盖当前输入？</Dialog.Title>
+              <p>Fork 后，所选用户消息将替换当前输入内容，此操作无法撤销。</p>
+              <div class="workspace-dialog-actions">
+                <Dialog.CloseTrigger type="button">取消</Dialog.CloseTrigger>
+                <Button
+                  type="button"
+                  variant="solid"
+                  class="workspace-dialog-confirm"
+                  onClick={() => {
+                    const target = pendingFork();
+                    if (!target) return;
+                    setPendingFork(null);
+                    void forkFrom(target.sessionId, target.messageId);
+                  }}
+                >
+                  覆盖并 Fork
+                </Button>
+              </div>
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
       <Dialog.Root
         open={cardEditorOpen()}
         lazyMount
