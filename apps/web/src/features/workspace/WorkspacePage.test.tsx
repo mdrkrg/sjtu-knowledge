@@ -2054,6 +2054,12 @@ describe("WorkspacePage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /删除卡片/ }));
     expect(await screen.findByRole("dialog", { name: "删除卡片" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "取消" }).className).toContain(
+      "workspace-dialog-cancel",
+    );
+    expect(screen.getByRole("button", { name: "确认" }).className).toContain(
+      "workspace-dialog-confirm-danger",
+    );
     fireEvent.click(screen.getByRole("button", { name: "确认" }));
     await waitFor(() => expect(controller.deleteCard).toHaveBeenCalledWith(cardId));
     expect(controller.openCardSource).not.toHaveBeenCalled();

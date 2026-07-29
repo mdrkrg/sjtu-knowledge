@@ -207,12 +207,19 @@ export function BoardPanel(props: {
                 <Dialog.Title>删除卡片</Dialog.Title>
                 <p>删除后无法恢复。</p>
                 <div class="workspace-dialog-actions">
-                  <button type="button" disabled={saving()} onClick={() => setDeletingId(null)}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    class="workspace-dialog-cancel"
+                    disabled={saving()}
+                    onClick={() => setDeletingId(null)}
+                  >
                     取消
-                  </button>
+                  </Button>
                   <Button
                     type="button"
                     variant="solid"
+                    class="workspace-dialog-confirm-danger"
                     loading={saving()}
                     disabled={saving()}
                     onClick={async () => {
