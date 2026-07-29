@@ -66,7 +66,11 @@ describe("ManagementDialogs", () => {
     ));
     expect(screen.getByText(/Planning session/)).toBeTruthy();
     expect(screen.getByText(/Card 仍会保留/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "取消" }).className).toContain(
+      "workspace-dialog-cancel",
+    );
     const confirm = screen.getByRole("button", { name: "永久删除" });
+    expect(confirm.className).toContain("workspace-dialog-confirm-danger");
     fireEvent.click(confirm);
     expect(await screen.findByRole("button", { name: "永久删除中" })).toHaveProperty(
       "disabled",
@@ -90,6 +94,7 @@ describe("ManagementDialogs", () => {
     ));
     fireEvent.click(screen.getByRole("button", { name: "永久删除" }));
     expect((await screen.findByRole("alert")).textContent).toBe("请先停止生成，再重试永久删除。");
+    expect(screen.getByRole("alert").className).toContain("text-red-600");
     expect(busyDelete).toHaveBeenCalledWith("session-1");
   });
 

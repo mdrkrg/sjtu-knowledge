@@ -100,6 +100,10 @@ export function ManagementDialogs(props: Props) {
     else setError(result === "empty-name" ? "请输入会话名称" : "会话名称最多 80 个字符");
   };
   const kbAction = () => props.knowledgeBaseAction;
+  const isDestructive = () =>
+    Boolean(props.fileAction) ||
+    props.sessionAction?.action === "delete" ||
+    kbAction()?.action === "delete";
   const isKnowledgeBase = () => Boolean(kbAction());
   const title = () => {
     const action = kbAction()?.action;
@@ -184,10 +188,17 @@ export function ManagementDialogs(props: Props) {
                 </p>
               )}
             </Show>
-            <Show when={error()}>{(value) => <p role="alert">{value()}</p>}</Show>
+            <Show when={error()}>
+              {(value) => (
+                <p class="text-sm text-red-600" role="alert">
+                  {value()}
+                </p>
+              )}
+            </Show>
             <div class="mt-4 flex justify-end gap-2">
               <Button
                 variant="outline"
+                class="workspace-dialog-cancel"
                 disabled={saving() || deletingFile() || deletingSession()}
                 onClick={props.close}
               >
@@ -195,6 +206,9 @@ export function ManagementDialogs(props: Props) {
               </Button>
               <Button
                 variant="solid"
+                class={
+                  isDestructive() ? "workspace-dialog-confirm-danger" : "workspace-dialog-confirm"
+                }
                 disabled={saving() || deletingFile() || deletingSession()}
                 onClick={() => void submit()}
               >

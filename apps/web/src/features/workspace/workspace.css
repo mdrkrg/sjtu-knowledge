@@ -1802,6 +1802,35 @@
   box-shadow: 0 16px 40px rgb(15 23 42 / 30%);
 }
 
+.workspace-dialog .workspace-dialog-cancel {
+  border-color: #cbd5e1;
+  background: #fff;
+  color: #475569;
+}
+
+.workspace-dialog .workspace-dialog-cancel:not(:disabled):hover {
+  background: #f8fafc;
+  color: #1e293b;
+}
+
+.workspace-dialog .workspace-dialog-confirm {
+  background: #2563eb;
+  color: #fff;
+}
+
+.workspace-dialog .workspace-dialog-confirm:not(:disabled):hover {
+  background: #1d4ed8;
+}
+
+.workspace-dialog .workspace-dialog-confirm-danger {
+  background: #dc2626;
+  color: #fff;
+}
+
+.workspace-dialog .workspace-dialog-confirm-danger:not(:disabled):hover {
+  background: #b91c1c;
+}
+
 .workspace-dialog textarea {
   min-height: 96px;
   resize: vertical;
