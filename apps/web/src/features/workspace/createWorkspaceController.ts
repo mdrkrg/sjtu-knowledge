@@ -981,7 +981,7 @@ export function createWorkspaceController(
     },
     async createCardFromSelection(content, sessionId, messageId) {
       const workspace = activeWorkspace();
-      if (!workspace || !canWrite() || !content.trim()) return null;
+      if (!workspace || !content.trim()) return null;
       const workspaceId = workspace.id;
       const generation = workspaceLoadGeneration;
       try {
@@ -1008,7 +1008,7 @@ export function createWorkspaceController(
     },
     async updateCard(cardId, content) {
       const workspace = activeWorkspace();
-      if (!workspace || !canWrite() || !content.trim()) return false;
+      if (!workspace || !content.trim()) return false;
       const workspaceId = workspace.id;
       const generation = workspaceLoadGeneration;
       if (!workspace.cards.some((card) => card.id === cardId)) return false;
@@ -1026,8 +1026,7 @@ export function createWorkspaceController(
     },
     async deleteCard(cardId) {
       const workspace = activeWorkspace();
-      if (!workspace || !canWrite() || !workspace.cards.some((card) => card.id === cardId))
-        return false;
+      if (!workspace?.cards.some((card) => card.id === cardId)) return false;
       const workspaceId = workspace.id;
       const generation = workspaceLoadGeneration;
       try {
@@ -1104,7 +1103,7 @@ export function createWorkspaceController(
     },
     async reorderCards(cardIds) {
       const workspace = activeWorkspace();
-      if (!workspace || !canWrite()) return false;
+      if (!workspace) return false;
       const cards = await client.reorderCards(workspace.id, cardIds);
       if (cards.some((card) => card.workspace_id !== workspace.id)) return false;
       setState(

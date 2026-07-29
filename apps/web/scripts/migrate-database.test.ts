@@ -49,6 +49,7 @@ describe("database migration runner", () => {
       { name: "reference-highlight-v2" },
       { name: "session-fork-lineage-v1" },
       { name: "session-management-repair-v1" },
+      { name: "user-scoped-cards-v1" },
       { name: "workspace-card-sources-v1" },
     ]);
     migrated.close();
@@ -123,6 +124,52 @@ describe("database migration runner", () => {
         .prepare("SELECT count(*) AS count FROM app_migrations WHERE name = ?")
         .get("oauth-login-v1"),
     ).toEqual({ count: 1 });
+    migrated.close();
+  });
+
+  it("backfills Card owners and removes unverifiable legacy Cards", () => {
+    databasePath = `/tmp/sjtu-card-scope-${crypto.randomUUID()}.db`;
+    migrate();
+    const legacy = new Database(databasePath);
+    legacy.exec(`
+      DROP INDEX ux_workspace_cards_user_position;
+      DROP TABLE workspace_cards;
+      CREATE TABLE workspace_cards (
+        id text PRIMARY KEY NOT NULL, workspace_id integer NOT NULL, content text NOT NULL,
+        position integer NOT NULL, created_at text NOT NULL, updated_at text NOT NULL,
+        source_session_id text, source_message_id text
+      );
+      INSERT INTO chat_sessions (
+        id, workspace_id, title, workflow_id, auto_title_pending, created_at, updated_at, user_id
+      ) VALUES
+        ('alice-session', 42, 'Alice', 'blank', 0, 'now', 'now', 'alice'),
+        ('bob-session', 42, 'Bob', 'blank', 0, 'now', 'now', 'bob'),
+        ('foreign-session', 43, 'Foreign', 'blank', 0, 'now', 'now', 'alice');
+      INSERT INTO workspace_cards VALUES
+        ('alice-card', 42, 'Alice', 7, 'now', 'now', 'alice-session', 'message-a'),
+        ('bob-card', 42, 'Bob', 7, 'now', 'now', 'bob-session', 'message-b'),
+        ('orphan-card', 42, 'Orphan', 8, 'now', 'now', NULL, NULL),
+        ('foreign-card', 42, 'Foreign', 9, 'now', 'now', 'foreign-session', 'message-c');
+    `);
+    legacy.close();
+
+    migrate();
+
+    const migrated = new Database(databasePath, { readonly: true });
+    expect(
+      migrated
+        .prepare("SELECT id, user_id, position FROM workspace_cards ORDER BY user_id, position")
+        .all(),
+    ).toEqual([
+      { id: "alice-card", user_id: "alice", position: 0 },
+      { id: "bob-card", user_id: "bob", position: 0 },
+    ]);
+    expect(
+      migrated
+        .prepare("PRAGMA table_info(workspace_cards)")
+        .all()
+        .find(({ name }) => name === "user_id"),
+    ).toMatchObject({ notnull: 1 });
     migrated.close();
   });
 });

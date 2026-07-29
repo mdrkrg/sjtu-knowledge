@@ -1,6 +1,7 @@
 import { requireCsrf } from "@/server/auth/csrf";
 import { requirePrincipal } from "@/server/auth/principal";
 import { authErrorResponse } from "@/server/auth/session";
+import { deleteUserCardsBestEffort } from "@/server/cards/cleanup";
 import {
   errorResponse,
   parseJson,
@@ -43,10 +44,12 @@ export async function DELETE({ params, request }: RouteInput): Promise<Response>
     requireCsrf(request);
     const principal = await requirePrincipal(request);
     const workspaceId = parseWorkspaceId(params.workspaceId);
+    const affectedUserId = memberId(params.userId);
     await getWorkspaceManagerForPrincipal(principal).removeWorkspaceMember(
       workspaceId,
-      memberId(params.userId),
+      affectedUserId,
     );
+    deleteUserCardsBestEffort(workspaceId, affectedUserId, "remove_member");
     return new Response(null, { status: 204 });
   } catch (error) {
     return authErrorResponse(error) ?? errorResponse(error);

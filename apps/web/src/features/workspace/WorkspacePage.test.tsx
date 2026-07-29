@@ -1921,8 +1921,8 @@ describe("WorkspacePage", () => {
     expect(screen.queryByRole("button", { name: "创建卡片" })).toBeNull();
   });
 
-  // Spec 2.2 and AC-1: a viewer cannot start card creation from a selection.
-  it("does not offer selection creation to a viewer", async () => {
+  // Personal Card creation is available to every active Workspace member.
+  it("offers selection creation to a viewer", async () => {
     vi.stubGlobal("fetch", knowledgeCardFetch({ role: "viewer" }));
     render(() => (
       <Router>
@@ -1935,7 +1935,7 @@ describe("WorkspacePage", () => {
     if (!textNode) throw new Error("Expected selectable message text");
     selectRange(textNode, textNode, "User source");
 
-    expect(screen.queryByRole("button", { name: "创建卡片" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "创建卡片" })).toBeTruthy();
   });
 
   // Spec FR-1: keyboard-created selections expose the same Card action.
@@ -2088,14 +2088,14 @@ describe("WorkspacePage", () => {
     expect(controller.openCardSource).not.toHaveBeenCalled();
   });
 
-  // Spec 2.2 and AC-1: viewers can navigate cards but cannot mutate them.
-  it("keeps card mutation controls hidden for viewers", () => {
+  // Personal Card mutation is available to viewers.
+  it("shows Card mutation controls for viewers", () => {
     const { controller } = boardController("viewer");
     render(() => <BoardPanel controller={controller} onSourceOpened={vi.fn()} />);
 
     expect(screen.getByRole("button", { name: "Card source" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /编辑卡片/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /删除卡片/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /编辑卡片/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /删除卡片/ })).toBeTruthy();
   });
 
   // Board layout regression: long cards must not hide later cards outside the panel viewport.

@@ -5,6 +5,8 @@ const fixture = vi.hoisted(() => ({
   requirePrincipal: vi.fn(),
   requireCsrf: vi.fn(),
   authErrorResponse: vi.fn(),
+  loggerError: vi.fn(),
+  deleteCardsForUser: vi.fn(),
   directory: vi.fn(),
   manager: {
     updateWorkspace: vi.fn(),
@@ -27,6 +29,15 @@ vi.mock("@/server/auth/session", () => ({ authErrorResponse: fixture.authErrorRe
 vi.mock("@/server/weknora/client", () => ({
   getWorkspaceDirectoryForPrincipal: fixture.directory,
   getWorkspaceManagerForPrincipal: () => fixture.manager,
+}));
+vi.mock("@/server/cards/service", () => ({
+  CardService: class {
+    deleteForUser = fixture.deleteCardsForUser;
+  },
+}));
+vi.mock("@/server/logging", () => ({
+  logger: { error: fixture.loggerError },
+  errorFields: (error: Error, code: string) => ({ error: { message: error.message, code } }),
 }));
 
 import { DELETE as deleteWorkspace, PUT as updateWorkspace } from "./[workspaceId]/index";
@@ -90,6 +101,8 @@ describe("workspace collaboration routes", () => {
       role: "viewer",
     });
     expect(fixture.manager.leaveWorkspace).toHaveBeenCalledWith(42);
+    expect(fixture.deleteCardsForUser).toHaveBeenCalledWith(42, fixture.principal.userId);
+    expect(fixture.deleteCardsForUser).toHaveBeenCalledAfter(fixture.manager.leaveWorkspace);
   });
 
   it("lists and revokes workspace invitations", async () => {
@@ -127,6 +140,43 @@ describe("workspace collaboration routes", () => {
     expect(removed.status).toBe(204);
     expect(fixture.manager.updateWorkspaceMemberRole).toHaveBeenCalledWith(42, "user-2", "viewer");
     expect(fixture.manager.removeWorkspaceMember).toHaveBeenCalledWith(42, "user-2");
+    expect(fixture.deleteCardsForUser).toHaveBeenCalledWith(42, "user-2");
+    expect(fixture.deleteCardsForUser).toHaveBeenCalledAfter(fixture.manager.removeWorkspaceMember);
+  });
+
+  it("keeps successful membership responses when Card cleanup fails", async () => {
+    fixture.deleteCardsForUser.mockImplementation(() => {
+      throw new Error("disk unavailable");
+    });
+
+    const left = await leaveWorkspace({
+      params: { workspaceId: "42" },
+      request: request("/api/workspaces/42/leave", "POST"),
+    });
+    const removed = await removeMember({
+      params: { workspaceId: "42", userId: "user-2" },
+      request: request("/api/workspaces/42/members/user-2", "DELETE"),
+    });
+
+    expect(left.status).toBe(200);
+    expect(removed.status).toBe(204);
+    expect(fixture.loggerError).toHaveBeenCalledTimes(2);
+    expect(fixture.loggerError).toHaveBeenCalledWith(
+      "card.membership_cleanup_failed",
+      expect.objectContaining({
+        operation: "leave_workspace",
+        workspace_id: "42",
+        user_id: fixture.principal.userId,
+      }),
+    );
+    expect(fixture.loggerError).toHaveBeenCalledWith(
+      "card.membership_cleanup_failed",
+      expect.objectContaining({
+        operation: "remove_member",
+        workspace_id: "42",
+        user_id: "user-2",
+      }),
+    );
   });
 
   it("rejects an empty member ID before calling the provider", async () => {

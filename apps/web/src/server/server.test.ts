@@ -92,12 +92,12 @@ const useDatabase = (): void => {
     CREATE UNIQUE INDEX ux_chat_session_bootstraps_session
       ON chat_session_bootstraps(session_id);
     CREATE TABLE workspace_cards (
-      id text primary key, workspace_id integer not null, content text not null,
-      position integer not null, source_session_id text, source_message_id text,
-      created_at text not null, updated_at text not null
+      id text primary key, workspace_id integer not null, user_id text not null,
+      content text not null, position integer not null, source_session_id text,
+      source_message_id text, created_at text not null, updated_at text not null
     );
-    CREATE UNIQUE INDEX ux_workspace_cards_workspace_position
-      ON workspace_cards(workspace_id, position);
+    CREATE UNIQUE INDEX ux_workspace_cards_user_position
+      ON workspace_cards(workspace_id, user_id, position);
   `);
 };
 
@@ -1196,8 +1196,8 @@ describe("server domain", () => {
     const sqlite = new Database(path);
     sqlite.pragma("foreign_keys = ON");
     const migrations = readdirSync("drizzle").filter((file) => /^\d{4}_.+\.sql$/.test(file));
-    // Spec 4.1 and AC-3: legacy cards gain nullable anchors without source foreign keys.
-    expect(migrations).toHaveLength(7);
+    // The committed chain produces required user-scoped Card ownership.
+    expect(migrations).toHaveLength(8);
     for (const migration of migrations)
       sqlite.exec(
         readFileSync(`drizzle/${migration}`, "utf8").replaceAll("--> statement-breakpoint", ""),
@@ -1249,22 +1249,23 @@ describe("server domain", () => {
     ).toEqual([
       "id",
       "workspace_id",
+      "user_id",
       "content",
       "position",
-      "created_at",
-      "updated_at",
       "source_session_id",
       "source_message_id",
+      "created_at",
+      "updated_at",
     ]);
     expect(sqlite.prepare("PRAGMA foreign_key_list(chat_messages)").all()).toMatchObject([
       { table: "chat_sessions", from: "session_id", to: "id", on_delete: "CASCADE" },
     ]);
     sqlite.exec(
-      "INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('one', 10000, 'user-1', 'One', 'blank', 0, 'now', 'now'); INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('two', 10001, 'user-2', 'Two', 'blank', 0, 'now', 'now'); INSERT INTO chat_messages (id, session_id, sequence, role, parts_json, references_json, created_at) VALUES ('message', 'one', 1, 'user', '[]', '[]', 'now'); INSERT INTO workspace_cards (id, workspace_id, content, position, created_at, updated_at, source_session_id, source_message_id) VALUES ('card-one', 10000, 'One', 0, 'now', 'now', 'one', 'message'); INSERT INTO workspace_cards (id, workspace_id, content, position, created_at, updated_at, source_session_id, source_message_id) VALUES ('card-two', 10001, 'Two', 0, 'now', 'now', NULL, NULL);",
+      "INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('one', 10000, 'user-1', 'One', 'blank', 0, 'now', 'now'); INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('two', 10001, 'user-2', 'Two', 'blank', 0, 'now', 'now'); INSERT INTO chat_messages (id, session_id, sequence, role, parts_json, references_json, created_at) VALUES ('message', 'one', 1, 'user', '[]', '[]', 'now'); INSERT INTO workspace_cards (id, workspace_id, user_id, content, position, created_at, updated_at, source_session_id, source_message_id) VALUES ('card-one', 10000, 'user-1', 'One', 0, 'now', 'now', 'one', 'message'); INSERT INTO workspace_cards (id, workspace_id, user_id, content, position, created_at, updated_at, source_session_id, source_message_id) VALUES ('card-two', 10001, 'user-2', 'Two', 0, 'now', 'now', NULL, NULL);",
     );
     expect(() =>
       sqlite.exec(
-        "INSERT INTO workspace_cards (id, workspace_id, content, position, created_at, updated_at) VALUES ('duplicate', 10000, 'Duplicate', 0, 'now', 'now')",
+        "INSERT INTO workspace_cards (id, workspace_id, user_id, content, position, created_at, updated_at) VALUES ('duplicate', 10000, 'user-1', 'Duplicate', 0, 'now', 'now')",
       ),
     ).toThrow();
     sqlite.exec("DELETE FROM chat_sessions WHERE id = 'one'");
@@ -1498,22 +1499,29 @@ describe("server domain", () => {
       "Session not found",
     );
   });
-  it("isolates cards and validates complete reorderings by external tenant ID", () => {
+  it("isolates Card collections and ordering by Workspace member", () => {
     useDatabase();
     const cards = new CardService();
-    const sessions = new SessionService();
-    const first = 10000;
-    const second = 10001;
-    const a = cards.create(first, "A");
-    const b = cards.create(first, "B");
-    const foreign = cards.create(second, "Foreign");
-    expect(cards.list(second).map((item) => item.id)).toEqual([foreign.id]);
-    expect(() => cards.reorder(first, [b.id])).toThrow("Invalid card order");
-    expect(() => cards.reorder(first, [a.id, foreign.id])).toThrow("Invalid card order");
-    expect(cards.reorder(first, [b.id, a.id]).map((item) => item.id)).toEqual([b.id, a.id]);
-    const session = sessions.create(first, "user-1", "Isolated", "blank");
-    expect(sessions.list(second, "user-1", 100).items).toEqual([]);
-    expect(sessions.get(session.id, "user-1").workspace_id).toBe(String(first));
+    const aliceFirst = cards.create(10000, "user-1", "Alice first");
+    const aliceSecond = cards.create(10000, "user-1", "Alice second");
+    const bobFirst = cards.create(10000, "user-2", "Bob first");
+    const foreign = cards.create(10001, "user-1", "Foreign");
+
+    expect(cards.list(10000, "user-1").map(({ id, position }) => ({ id, position }))).toEqual([
+      { id: aliceFirst.id, position: 0 },
+      { id: aliceSecond.id, position: 1 },
+    ]);
+    expect(cards.list(10000, "user-2").map(({ id, position }) => ({ id, position }))).toEqual([
+      { id: bobFirst.id, position: 0 },
+    ]);
+    expect(() => cards.reorder(10000, "user-1", [aliceSecond.id])).toThrow("Invalid card order");
+    expect(() => cards.reorder(10000, "user-1", [aliceFirst.id, bobFirst.id])).toThrow(
+      "Invalid card order",
+    );
+    expect(
+      cards.reorder(10000, "user-1", [aliceSecond.id, aliceFirst.id]).map((item) => item.id),
+    ).toEqual([aliceSecond.id, aliceFirst.id]);
+    expect(cards.list(10001, "user-1").map((item) => item.id)).toEqual([foreign.id]);
   });
 
   // Spec 4.1 and AC-1: anchored cards persist source IDs while legacy cards remain readable.
@@ -1529,27 +1537,17 @@ describe("server domain", () => {
       [{ type: "text", text: "selected" }],
       [],
     );
-    const anchored = cards.create(10000, "Selected text", source.id, message.id);
-    getDatabase()
-      .sqlite.prepare(
-        "INSERT INTO workspace_cards (id, workspace_id, content, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-      )
-      .run(crypto.randomUUID(), 10000, "Legacy", 1, "now", "now");
+    const anchored = cards.create(10000, "user-1", "Selected text", source.id, message.id);
 
-    expect(cards.list(10000)).toEqual([
+    expect(cards.list(10000, "user-1")).toEqual([
       expect.objectContaining({
         id: anchored.id,
         source_session_id: source.id,
         source_message_id: message.id,
       }),
-      expect.objectContaining({
-        content: "Legacy",
-        source_session_id: null,
-        source_message_id: null,
-      }),
     ]);
 
-    const updated = cards.update(10000, anchored.id, "Rewritten text");
+    const updated = cards.update(10000, "user-1", anchored.id, "Rewritten text");
     expect(updated).toMatchObject({
       content: "Rewritten text",
       source_session_id: source.id,
@@ -1586,7 +1584,7 @@ describe("server domain", () => {
       [{ type: "text", text: "other" }],
       [],
     );
-    const anchored = cards.create(10000, "Target", source.id, target.id);
+    const anchored = cards.create(10000, "user-1", "Target", source.id, target.id);
 
     expect(() =>
       sessions.requireMessageSource({
@@ -1621,16 +1619,11 @@ describe("server domain", () => {
     );
 
     expect(() => cards.source(10001, anchored.id, "user-1")).toThrow("Card not found");
-    const legacyId = crypto.randomUUID();
-    getDatabase()
-      .sqlite.prepare(
-        "INSERT INTO workspace_cards (id, workspace_id, content, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-      )
-      .run(legacyId, 10000, "Legacy", 1, "now", "now");
-    expect(() => cards.source(10000, legacyId, "user-1")).toThrow("Card source unavailable");
 
     sessions.delete(source.id, "user-1");
-    expect(cards.list(10000)).toContainEqual(expect.objectContaining({ id: anchored.id }));
+    expect(cards.list(10000, "user-1")).toContainEqual(
+      expect.objectContaining({ id: anchored.id }),
+    );
     expect(() => cards.source(10000, anchored.id, "user-1")).toThrow("Card source unavailable");
   });
 
@@ -1640,15 +1633,22 @@ describe("server domain", () => {
     const cards = new CardService();
     const sourceSessionId = crypto.randomUUID();
     const sourceMessageId = crypto.randomUUID();
-    const card = cards.create(10000, "Original", sourceSessionId, sourceMessageId);
+    const card = cards.create(10000, "user-1", "Original", sourceSessionId, sourceMessageId);
     const boundaryContent = `${"a".repeat(4999)}\u{1F600}`;
-    expect(Array.from(cards.update(10000, card.id, boundaryContent).content)).toHaveLength(5000);
-    expect(() => cards.update(10000, card.id, "   ")).toThrow("Invalid card content");
-    expect(() => cards.update(10000, card.id, `${"a".repeat(5000)}\u{1F600}`)).toThrow(
+    expect(
+      Array.from(cards.update(10000, "user-1", card.id, boundaryContent).content),
+    ).toHaveLength(5000);
+    expect(() => cards.update(10000, "user-1", card.id, "   ")).toThrow("Invalid card content");
+    expect(() => cards.update(10000, "user-1", card.id, `${"a".repeat(5000)}\u{1F600}`)).toThrow(
       "Invalid card content",
     );
-    expect(() => cards.update(10001, card.id, "Foreign rewrite")).toThrow("Card not found");
-    expect(cards.list(10000)[0]).toMatchObject({
+    expect(() => cards.update(10001, "user-1", card.id, "Foreign rewrite")).toThrow(
+      "Card not found",
+    );
+    expect(() => cards.update(10000, "user-2", card.id, "Foreign rewrite")).toThrow(
+      "Card not found",
+    );
+    expect(cards.list(10000, "user-1")[0]).toMatchObject({
       content: boundaryContent,
       source_session_id: sourceSessionId,
       source_message_id: sourceMessageId,
@@ -1659,13 +1659,20 @@ describe("server domain", () => {
   it("deletes cards by workspace and compacts remaining positions", () => {
     useDatabase();
     const cards = new CardService();
-    const first = cards.create(10000, "First", crypto.randomUUID(), crypto.randomUUID());
-    const second = cards.create(10000, "Second", crypto.randomUUID(), crypto.randomUUID());
-    const third = cards.create(10000, "Third", crypto.randomUUID(), crypto.randomUUID());
+    const first = cards.create(10000, "user-1", "First", crypto.randomUUID(), crypto.randomUUID());
+    const second = cards.create(
+      10000,
+      "user-1",
+      "Second",
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    );
+    const third = cards.create(10000, "user-1", "Third", crypto.randomUUID(), crypto.randomUUID());
 
-    expect(() => cards.delete(10001, second.id)).toThrow("Card not found");
-    cards.delete(10000, second.id);
-    expect(cards.list(10000).map(({ id, position }) => ({ id, position }))).toEqual([
+    expect(() => cards.delete(10001, "user-1", second.id)).toThrow("Card not found");
+    expect(() => cards.delete(10000, "user-2", second.id)).toThrow("Card not found");
+    cards.delete(10000, "user-1", second.id);
+    expect(cards.list(10000, "user-1").map(({ id, position }) => ({ id, position }))).toEqual([
       { id: first.id, position: 0 },
       { id: third.id, position: 1 },
     ]);

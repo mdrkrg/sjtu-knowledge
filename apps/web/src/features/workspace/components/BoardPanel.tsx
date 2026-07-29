@@ -40,7 +40,7 @@ export function BoardPanel(props: {
         <p class="workspace-empty">加载卡片中…</p>
       </Show>
       <Show when={workspace()?.cardStatus !== "loading" && !workspace()?.cards.length}>
-        <p class="workspace-empty">当前工作区暂无卡片</p>
+        <p class="workspace-empty">你在当前工作区暂无卡片</p>
       </Show>
       <Show when={workspace()?.cards.some((card) => card.sourceStatus === "idle")}>
         <p class="workspace-board-hint">
@@ -52,16 +52,15 @@ export function BoardPanel(props: {
         {(card, index) => (
           <article
             class="workspace-board-card"
-            draggable={props.controller.canWriteWorkspace() && workspace()?.cardStatus !== "saving"}
+            draggable={workspace()?.cardStatus !== "saving"}
             onDragStart={(event) => {
               if (!event.dataTransfer) return;
               event.dataTransfer.setData("text/plain", card.id);
               event.dataTransfer.effectAllowed = "move";
               setDraggedId(card.id);
             }}
-            onDragOver={(event) => props.controller.canWriteWorkspace() && event.preventDefault()}
+            onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => {
-              if (!props.controller.canWriteWorkspace()) return;
               event.preventDefault();
               const from = draggedId();
               const cards = workspace()?.cards ?? [];
@@ -104,50 +103,48 @@ export function BoardPanel(props: {
                 <ArrowUpRight size={16} aria-hidden="true" />
               </button>
             </Show>
-            <Show when={props.controller.canWriteWorkspace()}>
-              <div class="workspace-board-controls">
-                <button
-                  type="button"
-                  aria-label={`上移 ${card.content}`}
-                  title="上移"
-                  disabled={index() === 0 || workspace()?.cardStatus === "saving"}
-                  onClick={() => move(card.id, -1)}
-                >
-                  <ArrowUp size={15} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`下移 ${card.content}`}
-                  title="下移"
-                  disabled={
-                    index() === (workspace()?.cards.length ?? 0) - 1 ||
-                    workspace()?.cardStatus === "saving"
-                  }
-                  onClick={() => move(card.id, 1)}
-                >
-                  <ArrowDown size={15} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`编辑卡片 ${card.content}`}
-                  title="编辑卡片"
-                  onClick={() => {
-                    setEditorContent(card.content);
-                    setEditingId(card.id);
-                  }}
-                >
-                  <Pencil size={15} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`删除卡片 ${card.content}`}
-                  title="删除卡片"
-                  onClick={() => setDeletingId(card.id)}
-                >
-                  <Trash2 size={15} aria-hidden="true" />
-                </button>
-              </div>
-            </Show>
+            <div class="workspace-board-controls">
+              <button
+                type="button"
+                aria-label={`上移 ${card.content}`}
+                title="上移"
+                disabled={index() === 0 || workspace()?.cardStatus === "saving"}
+                onClick={() => move(card.id, -1)}
+              >
+                <ArrowUp size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={`下移 ${card.content}`}
+                title="下移"
+                disabled={
+                  index() === (workspace()?.cards.length ?? 0) - 1 ||
+                  workspace()?.cardStatus === "saving"
+                }
+                onClick={() => move(card.id, 1)}
+              >
+                <ArrowDown size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={`编辑卡片 ${card.content}`}
+                title="编辑卡片"
+                onClick={() => {
+                  setEditorContent(card.content);
+                  setEditingId(card.id);
+                }}
+              >
+                <Pencil size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={`删除卡片 ${card.content}`}
+                title="删除卡片"
+                onClick={() => setDeletingId(card.id)}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            </div>
           </article>
         )}
       </For>

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { WorkspaceAuthorizationError } from "@/server/weknora/errors";
 
 const fixture = vi.hoisted(() => ({
   CardNotFoundError: class CardNotFoundError extends Error {
@@ -12,7 +11,6 @@ const fixture = vi.hoisted(() => ({
   requirePrincipal: vi.fn(),
   requireCsrf: vi.fn(),
   getWorkspaceService: vi.fn(),
-  requireWriteAccess: vi.fn(),
   update: vi.fn(),
   delete: vi.fn(),
 }));
@@ -44,13 +42,12 @@ const request = (method: "PATCH" | "DELETE", body?: object): Request =>
 beforeEach(() => {
   vi.clearAllMocks();
   fixture.requirePrincipal.mockResolvedValue(fixture.principal);
-  fixture.getWorkspaceService.mockResolvedValue({ requireWriteAccess: fixture.requireWriteAccess });
-  fixture.requireWriteAccess.mockResolvedValue(undefined);
+  fixture.getWorkspaceService.mockResolvedValue({});
 });
 
 describe("workspace card item route", () => {
-  // Spec FR-2 and AC-2: PATCH changes content while keeping the card scoped to its workspace.
-  it("updates only card content after CSRF and write authorization", async () => {
+  // Personal Card mutation requires membership and CSRF, not Workspace write access.
+  it("updates only the authenticated user's Card content", async () => {
     fixture.update.mockReturnValue({ id: cardId, content: "Updated" });
 
     const response = await PATCH({
@@ -60,8 +57,7 @@ describe("workspace card item route", () => {
 
     expect(response.status).toBe(200);
     expect(fixture.requireCsrf).toHaveBeenCalledOnce();
-    expect(fixture.requireWriteAccess).toHaveBeenCalledOnce();
-    expect(fixture.update).toHaveBeenCalledWith(10001, cardId, "Updated");
+    expect(fixture.update).toHaveBeenCalledWith(10001, "user-1", cardId, "Updated");
   });
 
   // Spec FR-2 and 2.3: PATCH accepts content and no anchor or metadata fields.
@@ -96,9 +92,8 @@ describe("workspace card item route", () => {
     expect(fixture.update).not.toHaveBeenCalled();
   });
 
-  // Spec 2.2 and AC-1: update and delete stop when current write access is denied.
-  it("rejects item mutations without workspace write access", async () => {
-    fixture.requireWriteAccess.mockRejectedValue(new WorkspaceAuthorizationError());
+  it("allows viewer-equivalent members to mutate their personal Cards", async () => {
+    fixture.update.mockReturnValue({ id: cardId, content: "Updated" });
 
     const updateResponse = await PATCH({
       params: { workspaceId: "10001", cardId },
@@ -109,10 +104,8 @@ describe("workspace card item route", () => {
       request: request("DELETE"),
     });
 
-    expect(updateResponse.status).toBe(403);
-    expect(deleteResponse.status).toBe(403);
-    expect(fixture.update).not.toHaveBeenCalled();
-    expect(fixture.delete).not.toHaveBeenCalled();
+    expect(updateResponse.status).toBe(200);
+    expect(deleteResponse.status).toBe(204);
   });
 
   // Spec 4.2: item mutations scope the card ID to the path workspace ID.
@@ -139,11 +132,16 @@ describe("workspace card item route", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: { code: "CARD_NOT_FOUND" },
     });
-    expect(call).toHaveBeenCalledWith(10001, cardId, ...(method === "PATCH" ? ["Updated"] : []));
+    expect(call).toHaveBeenCalledWith(
+      10001,
+      fixture.principal.userId,
+      cardId,
+      ...(method === "PATCH" ? ["Updated"] : []),
+    );
   });
 
-  // Spec 2.2 and 4.2: DELETE is CSRF protected, write authorized, and jointly scoped.
-  it("deletes the workspace card and returns no content", async () => {
+  // DELETE is CSRF protected and jointly scoped to Workspace, user, and Card.
+  it("deletes the authenticated user's Card and returns no content", async () => {
     fixture.delete.mockReturnValue(undefined);
 
     const response = await DELETE({
@@ -154,7 +152,6 @@ describe("workspace card item route", () => {
     expect(response.status).toBe(204);
     expect(await response.text()).toBe("");
     expect(fixture.requireCsrf).toHaveBeenCalledOnce();
-    expect(fixture.requireWriteAccess).toHaveBeenCalledOnce();
-    expect(fixture.delete).toHaveBeenCalledWith(10001, cardId);
+    expect(fixture.delete).toHaveBeenCalledWith(10001, fixture.principal.userId, cardId);
   });
 });

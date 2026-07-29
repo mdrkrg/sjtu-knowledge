@@ -46,7 +46,7 @@ describe("BoardPanel", () => {
 
     expect(screen.getByRole("alert").textContent).toContain("Could not load cards");
     expect(screen.getByText("加载卡片中…")).toBeTruthy();
-    expect(screen.queryByText("当前工作区暂无卡片")).toBeNull();
+    expect(screen.queryByText("你在当前工作区暂无卡片")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(loadCards).toHaveBeenCalledOnce();
@@ -58,7 +58,7 @@ describe("BoardPanel", () => {
     ));
 
     expect(screen.getByRole("region", { name: "卡片" })).toBeTruthy();
-    expect(screen.getByText("当前工作区暂无卡片")).toBeTruthy();
+    expect(screen.getByText("你在当前工作区暂无卡片")).toBeTruthy();
   });
 
   it("explains that sourced cards link back to their original text", () => {
@@ -97,26 +97,14 @@ describe("BoardPanel", () => {
     expect(reorderCards).toHaveBeenNthCalledWith(2, ["card-1", "card-3", "card-2"]);
   });
 
-  it("disables card changes while saving and hides commands from read-only users", () => {
+  it("disables Card changes only while saving", () => {
     const savingController = controller(workspace({ cards, cardStatus: "saving" }));
-    const view = render(() => (
-      <BoardPanel controller={savingController} onSourceOpened={onSourceOpened} />
-    ));
+    render(() => <BoardPanel controller={savingController} onSourceOpened={onSourceOpened} />);
 
     expect(screen.getByRole("button", { name: "下移 First insight" })).toHaveProperty(
       "disabled",
       true,
     );
-    expect(screen.getByText("First insight").closest("article")).toHaveProperty("draggable", false);
-
-    view.unmount();
-    render(() => (
-      <BoardPanel
-        controller={controller(workspace({ cards }), { canWriteWorkspace: () => false })}
-        onSourceOpened={onSourceOpened}
-      />
-    ));
-    expect(screen.queryByRole("button", { name: /移动/ })).toBeNull();
     expect(screen.getByText("First insight").closest("article")).toHaveProperty("draggable", false);
   });
 

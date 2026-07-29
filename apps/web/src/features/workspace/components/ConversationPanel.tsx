@@ -328,7 +328,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
           </form>
         )}
       </Show>
-      <Show when={props.controller.canWriteWorkspace() && selection()}>
+      <Show when={selection()}>
         {(current) => (
           <Portal>
             <button

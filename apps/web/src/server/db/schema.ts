@@ -179,6 +179,7 @@ export const workspaceCards = sqliteTable(
   {
     id: text("id").primaryKey(),
     workspaceId: integer("workspace_id").notNull(),
+    userId: text("user_id").notNull(),
     content: text("content").notNull(),
     position: integer("position").notNull(),
     createdAt: text("created_at").notNull(),
@@ -187,6 +188,10 @@ export const workspaceCards = sqliteTable(
     sourceMessageId: text("source_message_id"),
   },
   (table) => [
-    uniqueIndex("ux_workspace_cards_workspace_position").on(table.workspaceId, table.position),
+    uniqueIndex("ux_workspace_cards_user_position").on(
+      table.workspaceId,
+      table.userId,
+      table.position,
+    ),
   ],
 );

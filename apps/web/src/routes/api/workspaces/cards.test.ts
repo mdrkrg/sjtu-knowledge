@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { WorkspaceAuthorizationError } from "@/server/weknora/errors";
 
 const fixture = vi.hoisted(() => ({
   CardSourceUnavailableError: class CardSourceUnavailableError extends Error {
@@ -12,7 +11,6 @@ const fixture = vi.hoisted(() => ({
   requirePrincipal: vi.fn(),
   requireCsrf: vi.fn(),
   getWorkspaceService: vi.fn(),
-  requireWriteAccess: vi.fn(),
   requireMessageSource: vi.fn(),
   list: vi.fn(),
   create: vi.fn(),
@@ -54,14 +52,13 @@ const request = (method = "GET", body?: object): Request =>
 beforeEach(() => {
   vi.clearAllMocks();
   fixture.requirePrincipal.mockResolvedValue(fixture.principal);
-  fixture.getWorkspaceService.mockResolvedValue({ requireWriteAccess: fixture.requireWriteAccess });
-  fixture.requireWriteAccess.mockResolvedValue(undefined);
+  fixture.getWorkspaceService.mockResolvedValue({});
   fixture.requireMessageSource.mockReturnValue(undefined);
 });
 
 describe("workspace card routes", () => {
-  // Spec FR-1, 2.2, and AC-1: create validates membership, write access, and source ownership.
-  it("authorizes anchored card creation and card collection access", async () => {
+  // Personal Cards require active membership but not Workspace write access.
+  it("authorizes personal Card creation and collection access", async () => {
     fixture.requirePrincipal.mockResolvedValue(fixture.principal);
     fixture.list.mockReturnValue([]);
     fixture.create.mockReturnValue({ id: "card" });
@@ -98,7 +95,6 @@ describe("workspace card routes", () => {
     expect(fixture.getWorkspaceService).toHaveBeenNthCalledWith(2, fixture.principal, 10001);
     expect(fixture.getWorkspaceService).toHaveBeenNthCalledWith(3, fixture.principal, 10001);
     expect(fixture.getWorkspaceService).toHaveBeenNthCalledWith(4, fixture.principal, 10001);
-    expect(fixture.requireWriteAccess).toHaveBeenCalledTimes(2);
     expect(fixture.requireMessageSource).toHaveBeenCalledWith({
       sessionId: sourceSessionId,
       messageId: sourceMessageId,
@@ -106,9 +102,17 @@ describe("workspace card routes", () => {
       workspaceId: 10001,
     });
     expect(fixture.list).toHaveBeenCalledAfter(fixture.getWorkspaceService);
-    expect(fixture.create).toHaveBeenCalledWith(10001, "Card", sourceSessionId, sourceMessageId);
+    expect(fixture.create).toHaveBeenCalledWith(
+      10001,
+      fixture.principal.userId,
+      "Card",
+      sourceSessionId,
+      sourceMessageId,
+    );
     expect(fixture.create).toHaveBeenCalledAfter(fixture.getWorkspaceService);
     expect(fixture.reorder).toHaveBeenCalledAfter(fixture.getWorkspaceService);
+    expect(fixture.list).toHaveBeenCalledWith(10001, fixture.principal.userId);
+    expect(fixture.reorder).toHaveBeenCalledWith(10001, fixture.principal.userId, []);
   });
 
   it("checks unsafe request origins and does not access cards when membership fails", async () => {
@@ -205,9 +209,10 @@ describe("workspace card routes", () => {
     expect(fixture.create).not.toHaveBeenCalled();
   });
 
-  // Spec 2.2 and 4.2: every card write requires current WeKnora write access.
-  it("rejects create and reorder when upstream write access is absent", async () => {
-    fixture.requireWriteAccess.mockRejectedValue(new WorkspaceAuthorizationError());
+  // Every active member, including viewers, can mutate personal Cards.
+  it("does not require Workspace write access for personal Card writes", async () => {
+    fixture.create.mockReturnValue({ id: "card" });
+    fixture.reorder.mockReturnValue([]);
 
     const createResponse = await POST({
       params: { workspaceId: "10001" },
@@ -222,10 +227,8 @@ describe("workspace card routes", () => {
       request: request("PUT", { card_ids: [] }),
     });
 
-    expect(createResponse.status).toBe(403);
-    expect(reorderResponse.status).toBe(403);
-    expect(fixture.create).not.toHaveBeenCalled();
-    expect(fixture.reorder).not.toHaveBeenCalled();
+    expect(createResponse.status).toBe(201);
+    expect(reorderResponse.status).toBe(200);
   });
 
   // Spec FR-1 and AC-1: invalid or cross-workspace message anchors are rejected generically.
