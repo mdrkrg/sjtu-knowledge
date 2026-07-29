@@ -1,4 +1,5 @@
 import { AuthApi } from "./auth.js";
+import { DataSourcesApi } from "./data-sources.js";
 import { HttpClient, type WeKnoraAuth, type WeKnoraClientConfig } from "./http.js";
 import { KnowledgeApi } from "./knowledge.js";
 import { KnowledgeBasesApi } from "./knowledge-bases.js";
@@ -7,6 +8,7 @@ import { SharedSpacesApi } from "./shared-spaces.js";
 import { WorkspacesApi } from "./workspaces.js";
 
 export * from "./auth.js";
+export * from "./data-sources.js";
 export * from "./http.js";
 export * from "./knowledge.js";
 export * from "./knowledge-bases.js";
@@ -22,6 +24,7 @@ export * from "./workspaces.js";
  */
 export class WeKnoraClient {
   readonly auth: AuthApi;
+  readonly dataSources: DataSourcesApi;
   readonly sharedSpaces: SharedSpacesApi;
   readonly search: SearchApi;
   readonly knowledgeBases: KnowledgeBasesApi;
@@ -34,6 +37,7 @@ export class WeKnoraClient {
     this.config = config;
     const http = new HttpClient(config);
     this.auth = new AuthApi(http);
+    this.dataSources = new DataSourcesApi(http);
     this.sharedSpaces = new SharedSpacesApi(http, config.sharedSpaceId);
     this.search = new SearchApi(http);
     this.knowledgeBases = new KnowledgeBasesApi(http);
