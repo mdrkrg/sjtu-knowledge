@@ -37,7 +37,7 @@ import { ActiveWorkspaceDeleteForbiddenError, WorkspaceAuthorizationError } from
 export type { WeKnoraApiError };
 
 export interface WeKnoraService {
-  client: Pick<WeKnoraClient, "knowledgeBases" | "knowledge" | "search">;
+  client: Pick<WeKnoraClient, "dataSources" | "knowledgeBases" | "knowledge" | "search">;
   workspaceId: number;
   authMe(): Promise<CurrentUserData>;
   requireWriteAccess(): Promise<void>;

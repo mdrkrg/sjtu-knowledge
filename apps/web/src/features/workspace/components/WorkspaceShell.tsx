@@ -8,6 +8,8 @@ import type { WorkspaceUser } from "@/shared/contracts";
 interface WorkspaceShellProps {
   header: JSX.Element;
   workspaceSwitcher: JSX.Element;
+  canvasActions?: JSX.Element;
+
   library: JSX.Element;
   conversation: JSX.Element;
   rightPanel: JSX.Element;
@@ -29,6 +31,8 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
         </div>
         {props.workspaceSwitcher}
         <div class="workspace-topbar-actions">
+          {props.canvasActions}
+
           <Show when={props.user}>
             {(user) => (
               <div class="workspace-account">

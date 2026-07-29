@@ -9,7 +9,10 @@ function json(data: unknown, init?: ResponseInit): Response {
   });
 }
 
-function mockClient(responder: (request: Request) => Response | Promise<Response>, workspaceId?: number) {
+function mockClient(
+  responder: (request: Request) => Response | Promise<Response>,
+  workspaceId?: number,
+) {
   const requests: Request[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
@@ -105,7 +108,10 @@ describe("DataSourcesApi", () => {
 
     it("AC-10: throws WeKnoraApiError on 404", async () => {
       const { client } = mockClient(() =>
-        json({ success: false, code: "not_found", error: { message: "not found" } }, { status: 404 }),
+        json(
+          { success: false, code: "not_found", error: { message: "not found" } },
+          { status: 404 },
+        ),
       );
 
       const err = await client.dataSources
@@ -253,9 +259,9 @@ describe("DataSourcesApi", () => {
     it("AC-8: throws Error for limit=0 without issuing a request", async () => {
       const { client, requests } = mockClient(() => json([]));
 
-      await expect(
-        client.dataSources.listSyncLogs("ds-1", { limit: 0 }),
-      ).rejects.toThrow("limit must be an integer between 1 and 100");
+      await expect(client.dataSources.listSyncLogs("ds-1", { limit: 0 })).rejects.toThrow(
+        "limit must be an integer between 1 and 100",
+      );
       // Fetch must not have been called
       expect(requests).toHaveLength(0);
     });
@@ -263,36 +269,36 @@ describe("DataSourcesApi", () => {
     it("AC-8: throws Error for limit=101 without issuing a request", async () => {
       const { client, requests } = mockClient(() => json([]));
 
-      await expect(
-        client.dataSources.listSyncLogs("ds-1", { limit: 101 }),
-      ).rejects.toThrow("limit must be an integer between 1 and 100");
+      await expect(client.dataSources.listSyncLogs("ds-1", { limit: 101 })).rejects.toThrow(
+        "limit must be an integer between 1 and 100",
+      );
       expect(requests).toHaveLength(0);
     });
 
     it("AC-8: throws Error for limit=1.5 without issuing a request", async () => {
       const { client, requests } = mockClient(() => json([]));
 
-      await expect(
-        client.dataSources.listSyncLogs("ds-1", { limit: 1.5 }),
-      ).rejects.toThrow("limit must be an integer between 1 and 100");
+      await expect(client.dataSources.listSyncLogs("ds-1", { limit: 1.5 })).rejects.toThrow(
+        "limit must be an integer between 1 and 100",
+      );
       expect(requests).toHaveLength(0);
     });
 
     it("AC-8: throws Error for negative offset without issuing a request", async () => {
       const { client, requests } = mockClient(() => json([]));
 
-      await expect(
-        client.dataSources.listSyncLogs("ds-1", { offset: -1 }),
-      ).rejects.toThrow("offset must be a non-negative integer");
+      await expect(client.dataSources.listSyncLogs("ds-1", { offset: -1 })).rejects.toThrow(
+        "offset must be a non-negative integer",
+      );
       expect(requests).toHaveLength(0);
     });
 
     it("AC-8: throws Error for fractional offset without issuing a request", async () => {
       const { client, requests } = mockClient(() => json([]));
 
-      await expect(
-        client.dataSources.listSyncLogs("ds-1", { offset: 0.5 }),
-      ).rejects.toThrow("offset must be a non-negative integer");
+      await expect(client.dataSources.listSyncLogs("ds-1", { offset: 0.5 })).rejects.toThrow(
+        "offset must be a non-negative integer",
+      );
       expect(requests).toHaveLength(0);
     });
 
@@ -326,7 +332,11 @@ describe("DataSourcesApi", () => {
 
   describe("getSyncLog", () => {
     it("AC-9: returns partial status without mapping to success or failed", async () => {
-      const log = makeSyncLog({ id: "log/1", status: "partial", finished_at: "2026-07-20T10:05:00Z" });
+      const log = makeSyncLog({
+        id: "log/1",
+        status: "partial",
+        finished_at: "2026-07-20T10:05:00Z",
+      });
       const { client, requests } = mockClient(() => json(log));
 
       const result = await client.dataSources.getSyncLog("log/1");
@@ -357,7 +367,10 @@ describe("DataSourcesApi", () => {
   describe("error handling", () => {
     it("AC-10: throws WeKnoraApiError on 404 for get", async () => {
       const { client } = mockClient(() =>
-        json({ success: false, code: "not_found", error: { message: "not found" } }, { status: 404 }),
+        json(
+          { success: false, code: "not_found", error: { message: "not found" } },
+          { status: 404 },
+        ),
       );
 
       const err = await client.dataSources
@@ -370,7 +383,10 @@ describe("DataSourcesApi", () => {
 
     it("AC-10: throws WeKnoraApiError on 403 for triggerSync", async () => {
       const { client } = mockClient(() =>
-        json({ success: false, code: "forbidden", error: { message: "forbidden" } }, { status: 403 }),
+        json(
+          { success: false, code: "forbidden", error: { message: "forbidden" } },
+          { status: 403 },
+        ),
       );
 
       const err = await client.dataSources
@@ -383,7 +399,10 @@ describe("DataSourcesApi", () => {
 
     it("AC-10: throws WeKnoraApiError with success:false envelope", async () => {
       const { client } = mockClient(() =>
-        json({ success: false, code: "internal_error", message: "internal error" }, { status: 500 }),
+        json(
+          { success: false, code: "internal_error", message: "internal error" },
+          { status: 500 },
+        ),
       );
 
       const err = await client.dataSources
@@ -411,10 +430,7 @@ describe("DataSourcesApi", () => {
 
   describe("workspace context", () => {
     it("AC-11: carries X-Tenant-ID header from workspace context", async () => {
-      const { client, requests } = mockClient(
-        () => json([makeDataSource()]),
-        7,
-      );
+      const { client, requests } = mockClient(() => json([makeDataSource()]), 7);
 
       await client.dataSources.list("kb-1");
 
@@ -422,9 +438,6 @@ describe("DataSourcesApi", () => {
     });
 
     it("AC-11: withWorkspace creates independent client that carries correct header", async () => {
-      const base = mockClient(() => json([makeDataSource()]), 1);
-      const scoped = base.client.withWorkspace(7);
-
       const requests: Request[] = [];
       const fetch: typeof globalThis.fetch = async (input, init) => {
         const request = new Request(input, init);
@@ -458,7 +471,7 @@ describe("DataSourcesApi", () => {
     });
 
     it("AC-12: rejects with abort error without wrapping", async () => {
-      const { client, requests } = mockClient(() => {
+      const { client } = mockClient(() => {
         throw new DOMException("The operation was aborted", "AbortError");
       });
 

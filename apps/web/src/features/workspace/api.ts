@@ -3,6 +3,8 @@ import { api, apiUrl } from "@/lib/http";
 import type {
   ApiEnvelope,
   ApiError,
+  CanvasDataSourceConfig,
+  CanvasSyncSummary,
   ChatRequest,
   CreatedWorkspaceResult,
   CreateKnowledgeBaseRequest,
@@ -51,6 +53,17 @@ export function switchWorkspace(workspaceId: string): Promise<WorkspaceRecord> {
     api
       .post("api/workspaces/switch", { json: { workspace_id: Number(workspaceId) } })
       .json<ApiEnvelope<WorkspaceRecord>>(),
+  );
+}
+export function fetchCanvasDataSourceConfig(): Promise<CanvasDataSourceConfig> {
+  return apiData(api.get("api/config/datasource").json<ApiEnvelope<CanvasDataSourceConfig>>());
+}
+
+export function syncCanvas(workspaceId: string): Promise<CanvasSyncSummary> {
+  return apiData(
+    api
+      .post(`api/workspaces/${encodeURIComponent(workspaceId)}/canvas-sync`, { timeout: false })
+      .json<ApiEnvelope<CanvasSyncSummary>>(),
   );
 }
 

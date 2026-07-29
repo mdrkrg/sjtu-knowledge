@@ -120,6 +120,18 @@ export interface KnowledgeCatalog {
   knowledgeBases: KnowledgeBaseSummary[];
   files: KnowledgeFileSummary[];
 }
+export interface CanvasSyncSummary {
+  started: number;
+  alreadyRunning: number;
+  inactive: number;
+  triggerFailed: number;
+  scanFailed: number;
+}
+export interface CanvasDataSourceConfig {
+  configured: boolean;
+  url: string | null;
+}
+
 export type CitationUnitKind = "sentence" | "structure";
 export interface RetrievalResultMembership {
   resultId: string;

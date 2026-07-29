@@ -53,7 +53,10 @@ async function main() {
   // 4. listSyncLogs
   try {
     const logs = await client.dataSources.listSyncLogs(DS_ID, { limit: 5 });
-    log("4. listSyncLogs", { count: logs.length, items: logs.map((l) => ({ id: l.id, status: l.status })) });
+    log("4. listSyncLogs", {
+      count: logs.length,
+      items: logs.map((l) => ({ id: l.id, status: l.status })),
+    });
   } catch (err) {
     console.error("4. listSyncLogs FAILED:", (err as Error).message);
   }

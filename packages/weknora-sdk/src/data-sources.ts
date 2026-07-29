@@ -4,13 +4,7 @@ import type { JsonObject } from "./types.js";
 export type DataSourceSyncMode = "incremental" | "full" | string;
 export type DataSourceStatus = "active" | "paused" | "error" | string;
 export type DataSourceConflictStrategy = "overwrite" | "skip" | string;
-export type SyncLogStatus =
-  | "running"
-  | "success"
-  | "partial"
-  | "failed"
-  | "canceled"
-  | string;
+export type SyncLogStatus = "running" | "success" | "partial" | "failed" | "canceled" | string;
 
 export interface DataSourceConfig {
   type: string;

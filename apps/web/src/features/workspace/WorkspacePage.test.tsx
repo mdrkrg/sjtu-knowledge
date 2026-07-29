@@ -93,6 +93,9 @@ function mockFetch() {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const url = new URL(request.url, "http://localhost");
     if (url.pathname === "/api/workspaces") return json(bootstrap);
+    if (url.pathname === "/api/config/datasource")
+      return json({ configured: true, url: "https://weknora.example/datasources" });
+
     if (url.pathname === "/api/workspaces/switch") {
       const body = JSON.parse(await request.clone().text()) as { workspace_id: number };
       return json(
@@ -385,9 +388,73 @@ describe("WorkspacePage", () => {
       </Router>
     ));
     await screen.findByText("alice@example.com");
-    expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull();
+    expect(screen.getByRole("button", { name: "同步 Canvas" })).toBeTruthy();
     expect(workspaceSwitcher().textContent).toContain("Alpha");
     expect(workspaceSwitcher().textContent).toContain("所有者");
+  });
+  it("opens configuration safely and reports a Canvas synchronization summary", async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/config/datasource")
+        return json({ configured: true, url: "https://weknora.example/datasources" });
+      if (url.pathname === "/api/workspaces/1/canvas-sync")
+        return json({
+          started: 2,
+          alreadyRunning: 1,
+          inactive: 1,
+          triggerFailed: 0,
+          scanFailed: 0,
+        });
+      return mockFetch()(input, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("alice@example.com");
+
+    fireEvent.click(screen.getByRole("button", { name: "同步 Canvas" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("menuitem", { name: "配置数据源" }).hasAttribute("data-disabled"),
+      ).toBe(false),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "配置数据源" }));
+    expect(open).toHaveBeenCalledWith(
+      "https://weknora.example/datasources",
+      "_blank",
+      "noopener,noreferrer",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "同步 Canvas" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "立即同步" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toContain(
+        "已启动 2 项；1 项正在同步；1 项非活动",
+      ),
+    );
+  });
+
+  it("hides Canvas synchronization from viewers after switching Workspace", async () => {
+    vi.stubGlobal("fetch", mockFetch());
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("alice@example.com");
+
+    fireEvent.click(screen.getByRole("combobox", { name: "工作区" }));
+    const betaOptions = await screen.findAllByText("Beta");
+    expect(betaOptions).toHaveLength(2);
+    fireEvent.click(betaOptions[1] as HTMLElement);
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull());
   });
 
   it("keeps files and sessions in separate tabs with knowledge-base folders", async () => {

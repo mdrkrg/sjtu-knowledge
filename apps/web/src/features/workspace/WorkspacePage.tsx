@@ -2,9 +2,13 @@ import { Dialog } from "@ark-ui/solid";
 import type { RouteSectionProps } from "@solidjs/router";
 import { Library, PanelRight } from "lucide-solid";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createStore } from "solid-js/store";
 import { Portal } from "solid-js/web";
+
 import { Button } from "@/components/ui";
 import type { AccountActions } from "@/features/auth/AuthGate";
+import { CanvasSyncMenu, type CanvasSyncState } from "./components/CanvasSyncMenu";
+
 import { ConversationPanel } from "./components/ConversationPanel";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { ManagementDialogs } from "./components/ManagementDialogs";
@@ -47,6 +51,10 @@ export function WorkspacePage(
     id?: string;
   } | null>(null);
   const [fileAction, setFileAction] = createSignal<FileAsset | null>(null);
+  const [canvasSyncByWorkspace, setCanvasSyncByWorkspace] = createStore<
+    Record<string, CanvasSyncState>
+  >({});
+
   createEffect(() => {
     const action = knowledgeBaseAction();
     if (action && action.workspaceId !== controller.state.activeWorkspaceId)
@@ -228,6 +236,17 @@ export function WorkspacePage(
         conversation={conversation}
         user={controller.state.user}
         accountActions={props.accountActions ?? emptyAccountActions}
+        canvasActions={
+          <Show when={controller.canWriteWorkspace() && controller.state.activeWorkspaceId}>
+            {(workspaceId) => (
+              <CanvasSyncMenu
+                workspaceId={workspaceId()}
+                state={canvasSyncByWorkspace[workspaceId()]}
+                onStateChange={(id, state) => setCanvasSyncByWorkspace(id, state)}
+              />
+            )}
+          </Show>
+        }
         rightPanel={rightPanel()}
         workspaceSwitcher={
           <WorkspaceSwitcher
