@@ -1,6 +1,7 @@
 import { Menu } from "@ark-ui/solid";
 import { ChevronDown, ExternalLink, RefreshCw } from "lucide-solid";
-import { createResource, createSignal, Show } from "solid-js";
+import { createResource, Show } from "solid-js";
+import { Portal } from "solid-js/web";
 import type { CanvasSyncSummary } from "@/shared/contracts";
 import * as backend from "../api";
 
@@ -27,8 +28,7 @@ function summaryMessage(summary: CanvasSyncSummary): string {
 }
 
 export function CanvasSyncMenu(props: CanvasSyncMenuProps) {
-  const [menuOpen, setMenuOpen] = createSignal(false);
-  const [config] = createResource(menuOpen, async () => {
+  const [config] = createResource(async () => {
     try {
       return await backend.fetchCanvasDataSourceConfig();
     } catch {
@@ -66,40 +66,39 @@ export function CanvasSyncMenu(props: CanvasSyncMenuProps) {
 
   return (
     <div class="workspace-canvas-sync">
-      <Menu.Root
-        positioning={{ placement: "bottom-end", gutter: 8 }}
-        onOpenChange={(details) => setMenuOpen(details.open)}
-      >
+      <Menu.Root positioning={{ placement: "bottom-end", gutter: 8 }} lazyMount unmountOnExit>
         <Menu.Trigger class="workspace-canvas-trigger" aria-label="同步 Canvas">
           <RefreshCw size={16} aria-hidden="true" />
           <span>同步 Canvas</span>
           <ChevronDown size={14} aria-hidden="true" />
         </Menu.Trigger>
-        <Menu.Positioner class="workspace-account-positioner">
-          <Menu.Content class="workspace-account-menu workspace-canvas-menu">
-            <Menu.Item
-              value="configure"
-              class="workspace-canvas-item"
-              disabled={!config()?.configured}
-              onClick={openConfiguration}
-            >
-              <ExternalLink size={16} aria-hidden="true" />
-              配置数据源
-            </Menu.Item>
-            <Show when={!config.loading && !config()?.configured}>
-              <p class="workspace-canvas-hint">管理员尚未配置数据源页面入口</p>
-            </Show>
-            <Menu.Item
-              value="sync"
-              class="workspace-canvas-item"
-              disabled={props.state?.status === "starting"}
-              onClick={() => void start()}
-            >
-              <RefreshCw size={16} aria-hidden="true" />
-              {props.state?.status === "starting" ? "正在启动" : "立即同步"}
-            </Menu.Item>
-          </Menu.Content>
-        </Menu.Positioner>
+        <Portal>
+          <Menu.Positioner class="workspace-account-positioner">
+            <Menu.Content class="workspace-account-menu workspace-canvas-menu">
+              <Menu.Item
+                value="configure"
+                class="workspace-canvas-item"
+                disabled={!config()?.configured}
+                onClick={openConfiguration}
+              >
+                <ExternalLink size={16} aria-hidden="true" />
+                配置数据源
+              </Menu.Item>
+              <Show when={!config.loading && !config()?.configured}>
+                <p class="workspace-canvas-hint">管理员尚未配置数据源页面入口</p>
+              </Show>
+              <Menu.Item
+                value="sync"
+                class="workspace-canvas-item"
+                disabled={props.state?.status === "starting"}
+                onClick={() => void start()}
+              >
+                <RefreshCw size={16} aria-hidden="true" />
+                {props.state?.status === "starting" ? "正在启动" : "立即同步"}
+              </Menu.Item>
+            </Menu.Content>
+          </Menu.Positioner>
+        </Portal>
       </Menu.Root>
       <Show when={message()}>
         {(value) => (
