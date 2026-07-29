@@ -38,6 +38,10 @@ export function ManagementDialogs(props: Props) {
     if (!props.fileAction) return;
     setError("");
   });
+  createEffect(() => {
+    props.sessionAction;
+    setError("");
+  });
   const saving = () => props.controller.activeWorkspace()?.knowledgeBaseMutationStatus === "saving";
   const sessionTitle = () =>
     props.controller

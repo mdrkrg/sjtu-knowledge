@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FileAsset } from "../model";
 import { ManagementDialogs } from "./ManagementDialogs";
@@ -90,6 +91,28 @@ describe("ManagementDialogs", () => {
     fireEvent.click(screen.getByRole("button", { name: "永久删除" }));
     expect((await screen.findByRole("alert")).textContent).toBe("请先停止生成，再重试永久删除。");
     expect(busyDelete).toHaveBeenCalledWith("session-1");
+  });
+
+  it("clears a deletion error before opening another session action", async () => {
+    const [sessionAction, setSessionAction] = createSignal<{
+      action: "delete";
+      id: string;
+    } | null>({ action: "delete", id: "session-1" });
+    const deleteSession = vi.fn(async () => ({ status: "busy" as const }));
+    render(() => (
+      <ManagementDialogs
+        controller={controller(workspace({ sessions: [session()] }), { deleteSession })}
+        sessionAction={sessionAction()}
+        close={() => setSessionAction(null)}
+      />
+    ));
+
+    fireEvent.click(screen.getByRole("button", { name: "永久删除" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("请先停止生成，再重试永久删除。");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    setSessionAction({ action: "delete", id: "session-2" });
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it.each([

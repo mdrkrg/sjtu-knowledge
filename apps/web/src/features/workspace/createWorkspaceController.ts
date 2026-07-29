@@ -937,13 +937,6 @@ export function createWorkspaceController(
             : error instanceof WorkspaceRequestError && error.code === "SESSION_NOT_FOUND"
               ? "not-found"
               : "failure";
-        if (isCurrentLoad(workspaceId, generation))
-          setState(
-            "workspaces",
-            index(workspaceId),
-            "sessionError",
-            status === "busy" ? "请先停止生成，再重试永久删除。" : "删除会话失败。",
-          );
         return { status };
       }
       if (!isCurrentLoad(workspaceId, generation)) return { status: "failure" };

@@ -1505,6 +1505,7 @@ describe("workspace controller", () => {
     });
     await expect(controller.deleteSession("session")).resolves.toEqual({ status });
     expect(controller.activeSession()?.id).toBe("session");
+    expect(controller.activeWorkspace()?.sessionError).toBeNull();
   });
 
   it("returns not-found when renaming fails", async () => {
