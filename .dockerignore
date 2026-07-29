@@ -1,0 +1,17 @@
+.git
+.github
+.omp
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+**/.output
+**/.vinxi
+**/dist
+**/coverage
+**/data
+**/test-results
+**/playwright-report
