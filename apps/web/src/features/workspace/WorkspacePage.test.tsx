@@ -1590,14 +1590,14 @@ describe("WorkspacePage", () => {
     clientHeight.mockRestore();
   });
 
-  it("creates one blank session directly from the conversation header", async () => {
-    const requests: unknown[] = [];
+  it("opens one temporary conversation and persists it on first send", async () => {
+    const requests: string[] = [];
     const fetchMock = mockFetch();
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(String(input), init);
       const url = new URL(request.url, "http://localhost");
       if (url.pathname === "/api/sessions" && request.method === "POST") {
-        requests.push(JSON.parse(await request.clone().text()));
+        requests.push("create");
         return json({
           id: "new-session",
           workspace_id: "1",
@@ -1608,6 +1608,12 @@ describe("WorkspacePage", () => {
           messages: { items: [], next_cursor: null },
           created_at: "",
           updated_at: "",
+        });
+      }
+      if (url.pathname.endsWith("/messages") && request.method === "POST") {
+        requests.push("send");
+        return new Response(new ReadableStream({ start: (controller) => controller.close() }), {
+          headers: { "Content-Type": "text/event-stream" },
         });
       }
       return mockFetch()(request);
@@ -1623,9 +1629,11 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(create.hasAttribute("disabled")).toBe(false));
     fireEvent.click(create);
     fireEvent.click(create);
-    await waitFor(() =>
-      expect(requests).toEqual([{ workspace_id: "1", title: "新对话", workflow_id: "blank" }]),
-    );
+    expect(requests).toEqual([]);
+    const composer = await screen.findByRole("textbox", { name: "消息内容" });
+    fireEvent.input(composer, { target: { value: "First question" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(requests).toContain("create"));
     expect(await screen.findByRole("heading", { name: "新对话" })).toBeTruthy();
   });
 

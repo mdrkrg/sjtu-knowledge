@@ -134,6 +134,9 @@ export interface Workspace {
   sessions: Session[];
   nextSessionCursor: string | null;
   activeSessionId: SessionId | null;
+  temporarySessionActive: boolean;
+  temporaryDraft: string;
+  deletingSessionIds: SessionId[];
   sessionStatus: "loading" | "idle" | "error";
   sessionError: string | null;
   cards: WorkspaceCard[];

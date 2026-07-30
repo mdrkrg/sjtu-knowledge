@@ -424,7 +424,7 @@ export function LibraryPanel(props: Props) {
                     class="workspace-session-card-main"
                     type="button"
                     aria-current={item.id === workspace()?.activeSessionId ? "page" : undefined}
-                    disabled={workspace()?.sessionStatus === "loading"}
+                    disabled={props.controller.isSessionDeleting(item.id)}
                     onClick={() => void props.controller.selectSession(item.id)}
                   >
                     <strong>{item.title}</strong>

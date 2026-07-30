@@ -363,29 +363,14 @@ describe("workspace controller", () => {
     expect(controller.state.workspaceError).toBe("denied");
   });
 
-  it("creates and activates a blank session when a writable workspace has none", async () => {
-    const requests: Array<{
-      workspace_id: string;
-      title?: string;
-      workflow_id?: "blank" | "quiz" | "cheatsheet" | "crash-course";
-    }> = [];
+  it("opens an empty workspace in a temporary conversation without persisting it", async () => {
+    const bootstrapSession = vi.fn();
+    const createSession = vi.fn();
     const controller = createWorkspaceController(
       undefined,
       client({
-        bootstrapSession: async (workspaceId) => {
-          requests.push({ workspace_id: workspaceId, title: "新对话", workflow_id: "blank" });
-          return {
-            id: "blank-10001",
-            workspace_id: workspaceId,
-            title: "新对话",
-            workflow_id: "blank",
-            message_count: 0,
-            active_turn: null,
-            messages: { items: [], next_cursor: null },
-            created_at: "2026-01-01T00:00:00Z",
-            updated_at: "2026-01-01T00:00:00Z",
-          };
-        },
+        bootstrapSession,
+        createSession,
         fetchWorkspaceBootstrap: async () => ({
           user: {
             id: "u",
@@ -402,21 +387,23 @@ describe("workspace controller", () => {
         }),
       }),
     );
+
     await controller.initializeSessions();
-    expect(requests).toEqual([{ workspace_id: "10001", title: "新对话", workflow_id: "blank" }]);
+
+    expect(bootstrapSession).not.toHaveBeenCalled();
+    expect(createSession).not.toHaveBeenCalled();
     expect(controller.activeWorkspace()).toMatchObject({
       sessionStatus: "idle",
-      activeSessionId: "blank-10001",
+      activeSessionId: null,
+      temporarySessionActive: true,
+      temporaryDraft: "",
+      sessions: [],
     });
-    expect(controller.activeSession()).toMatchObject({
-      id: "blank-10001",
-      title: "新对话",
-      messages: [],
-    });
+    expect(controller.activeSession()).toBeUndefined();
   });
 
-  it("bootstraps a personal session for a viewer with workspace membership", async () => {
-    let bootstrapCalls = 0;
+  it("opens a temporary conversation for a viewer with workspace membership", async () => {
+    const bootstrapSession = vi.fn();
     const controller = createWorkspaceController(
       undefined,
       client({
@@ -434,21 +421,16 @@ describe("workspace controller", () => {
           tenantRequired: false,
           canCreateWorkspace: false,
         }),
-        bootstrapSession: async (workspaceId) => {
-          bootstrapCalls += 1;
-          return {
-            ...sessionDetail(),
-            id: "viewer-session",
-            workspace_id: workspaceId,
-            title: "新对话",
-          };
-        },
+        bootstrapSession,
       }),
     );
+
     await controller.initializeSessions();
-    expect(bootstrapCalls).toBe(1);
+
+    expect(bootstrapSession).not.toHaveBeenCalled();
     expect(controller.activeWorkspace()).toMatchObject({
-      activeSessionId: "viewer-session",
+      activeSessionId: null,
+      temporarySessionActive: true,
       sessionStatus: "idle",
     });
     expect(controller.canUseSessions()).toBe(true);
@@ -532,6 +514,31 @@ describe("workspace controller", () => {
     await expect(controller.refreshWorkspaceDirectory()).resolves.toBe(true);
     expect(controller.state.activeWorkspaceId).toBeNull();
     expect(controller.state.workspaces).toEqual([]);
+  });
+
+  it("reuses one temporary draft across persisted session navigation", async () => {
+    const createSession = vi.fn();
+    const controller = await loadedController({ createSession });
+
+    expect(controller.activateTemporarySession()).toBe(true);
+    controller.setDraft("unfinished question");
+    expect(controller.activeWorkspace()).toMatchObject({
+      activeSessionId: null,
+      temporarySessionActive: true,
+      temporaryDraft: "unfinished question",
+    });
+
+    await expect(controller.selectSession("session")).resolves.toBe(true);
+    expect(controller.activeSession()?.id).toBe("session");
+    expect(controller.activeWorkspace()?.temporaryDraft).toBe("unfinished question");
+
+    expect(controller.activateTemporarySession()).toBe(true);
+    expect(controller.activeWorkspace()).toMatchObject({
+      activeSessionId: null,
+      temporarySessionActive: true,
+      temporaryDraft: "unfinished question",
+    });
+    expect(createSession).not.toHaveBeenCalled();
   });
 
   it("activates a newly created session in its active workspace", async () => {
@@ -746,6 +753,42 @@ describe("workspace controller", () => {
       "session",
     ]);
     expect(controller.activeSession()?.id).toBe("session");
+  });
+
+  it("creates one persisted session before sending a temporary draft", async () => {
+    const events: string[] = [];
+    const createSession = vi.fn(async (request) => {
+      events.push("create");
+      return {
+        ...sessionDetail(),
+        id: "first-real-session",
+        workspace_id: request.workspace_id,
+        title: request.title ?? "新对话",
+        workflow_id: request.workflow_id ?? "blank",
+      };
+    });
+    const streamChat = vi.fn(async (sessionId, request) => {
+      events.push("send");
+      expect(sessionId).toBe("first-real-session");
+      expect(request.message).toBe("First question");
+    });
+    const controller = await loadedController({ createSession, streamChat });
+    controller.activateTemporarySession();
+    controller.setDraft(" First question ");
+
+    await expect(controller.sendMessage()).resolves.toBe(false);
+
+    expect(events).toEqual(["create", "send"]);
+    expect(createSession).toHaveBeenCalledOnce();
+    expect(controller.activeWorkspace()).toMatchObject({
+      activeSessionId: "first-real-session",
+      temporarySessionActive: false,
+      temporaryDraft: "",
+    });
+    expect(controller.activeWorkspace()?.sessions.map((session) => session.id)).toEqual([
+      "session",
+      "first-real-session",
+    ]);
   });
 
   it("updates the active session from accepted stream events", async () => {
@@ -1450,13 +1493,12 @@ describe("workspace controller", () => {
       },
     ]);
   });
-  it("validates, renames, and deletes sessions through the controller boundary", async () => {
+  it("validates and renames sessions through the controller boundary", async () => {
     const renameSession = vi.fn(async (_id: string, title: string) => ({
       ...sessionDetail(),
       title,
     }));
-    const deleteSession = vi.fn(async () => undefined);
-    const controller = await loadedController({ renameSession, deleteSession });
+    const controller = await loadedController({ renameSession });
 
     await expect(controller.renameSession("session", " ")).resolves.toBe("empty-name");
     await expect(controller.renameSession("session", "x".repeat(81))).resolves.toBe(
@@ -1466,12 +1508,55 @@ describe("workspace controller", () => {
     expect(renameSession).toHaveBeenCalledWith("session", "Renamed");
     expect(controller.activeSession()?.title).toBe("Renamed");
     await expect(controller.deleteSession("missing")).resolves.toEqual({ status: "not-found" });
-    await expect(controller.deleteSession("session")).resolves.toEqual({
-      status: "success",
-      sessionId: "created-A",
-    });
+  });
+
+  it("deletes the current session into a fresh temporary conversation", async () => {
+    const createSession = vi.fn();
+    const deleteSession = vi.fn(async () => undefined);
+    const controller = await loadedController({ deleteSession, createSession });
+    controller.activateTemporarySession();
+    controller.setDraft("discard me");
+    await controller.selectSession("session");
+
+    await expect(controller.deleteSession("session")).resolves.toEqual({ status: "success" });
+
     expect(deleteSession).toHaveBeenCalledWith("session");
-    expect(controller.activeSession()).toMatchObject({ id: "created-A", messages: [], draft: "" });
+    expect(createSession).not.toHaveBeenCalled();
+    expect(controller.activeWorkspace()).toMatchObject({
+      activeSessionId: null,
+      temporarySessionActive: true,
+      temporaryDraft: "",
+      sessions: [],
+    });
+  });
+
+  it("respects newer navigation while deletion is pending", async () => {
+    let resolveDelete: (() => void) | undefined;
+    const controller = await loadedController({
+      deleteSession: () =>
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        }),
+      listSessions: async () => ({
+        items: [
+          { ...sessionDetail(), id: "session" },
+          { ...sessionDetail(), id: "other", title: "Other" },
+        ],
+        next_cursor: null,
+      }),
+      fetchSession: async (id) => ({ ...sessionDetail(), id, title: "Other" }),
+    });
+
+    const deletion = controller.deleteSession("session");
+    expect(controller.isSessionDeleting("session")).toBe(true);
+    await expect(controller.selectSession("session")).resolves.toBe(false);
+    await expect(controller.selectSession("other")).resolves.toBe(true);
+    resolveDelete?.();
+    await expect(deletion).resolves.toEqual({ status: "success" });
+
+    expect(controller.activeSession()?.id).toBe("other");
+    expect(controller.activeWorkspace()?.temporarySessionActive).toBe(false);
+    expect(controller.isSessionDeleting("session")).toBe(false);
   });
 
   it("preserves current navigation when deleting another session", async () => {

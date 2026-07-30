@@ -169,12 +169,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
           </div>
           <Show when={props.controller.canUseSessions()}>
             <Button
-              class="workspace-new-session-button"
-              loading={workspace()?.sessionStatus === "loading"}
-              loadingText="创建中"
               disabled={!workspace() || workspace()?.sessionStatus === "loading"}
               aria-label="新建会话"
-              onClick={() => void props.controller.createSession("blank")}
+              onClick={() => props.controller.activateTemporarySession()}
             >
               <Plus size={16} aria-hidden="true" />
               新建会话
@@ -302,50 +299,52 @@ export function ConversationPanel(props: ConversationPanelProps) {
           )}
         </Show>
       </div>
-      <Show when={props.controller.canUseSessions() && session()}>
-        {(current) => (
-          <form class="border-t border-slate-200 p-3" onSubmit={send}>
-            <div class="flex items-end gap-3">
-              <textarea
-                ref={(element) => {
-                  composer = element;
-                  props.composerRef(element);
-                }}
-                rows="3"
-                class="workspace-input min-h-20 flex-1 resize-none"
-                aria-label="消息内容"
-                value={current().draft}
-                placeholder="输入消息"
-                onInput={(event) => props.controller.setDraft(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    void props.controller.sendMessage();
-                  }
-                }}
-              />
-              <Button
-                variant="solid"
-                type="submit"
-                class="workspace-send-button"
-                aria-label={current().responseStatus === "responding" ? "回复中" : "发送"}
-                title={current().responseStatus === "responding" ? "回复中" : "发送"}
-                disabled={
-                  !current().draft.trim() ||
-                  current().responseStatus === "responding" ||
-                  workspace()?.sessionStatus === "loading"
+      <Show
+        when={
+          props.controller.canUseSessions() && (session() || workspace()?.temporarySessionActive)
+        }
+      >
+        <form class="border-t border-slate-200 p-3" onSubmit={send}>
+          <div class="flex items-end gap-3">
+            <textarea
+              ref={(element) => {
+                composer = element;
+                props.composerRef(element);
+              }}
+              rows="3"
+              class="workspace-input min-h-20 flex-1 resize-none"
+              aria-label="消息内容"
+              value={session()?.draft ?? workspace()?.temporaryDraft ?? ""}
+              placeholder="输入消息"
+              onInput={(event) => props.controller.setDraft(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  void props.controller.sendMessage();
                 }
+              }}
+            />
+            <Button
+              variant="solid"
+              type="submit"
+              class="workspace-send-button"
+              aria-label={session()?.responseStatus === "responding" ? "回复中" : "发送"}
+              title={session()?.responseStatus === "responding" ? "回复中" : "发送"}
+              disabled={
+                !(session()?.draft ?? workspace()?.temporaryDraft ?? "").trim() ||
+                session()?.responseStatus === "responding" ||
+                workspace()?.sessionStatus === "loading"
+              }
+            >
+              <Show
+                when={session()?.responseStatus === "responding"}
+                fallback={<Send size={16} aria-hidden="true" />}
               >
-                <Show
-                  when={current().responseStatus === "responding"}
-                  fallback={<Send size={16} aria-hidden="true" />}
-                >
-                  <LoaderCircle class="workspace-send-spinner" size={16} aria-hidden="true" />
-                </Show>
-              </Button>
-            </div>
-          </form>
-        )}
+                <LoaderCircle class="workspace-send-spinner" size={16} aria-hidden="true" />
+              </Show>
+            </Button>
+          </div>
+        </form>
       </Show>
       <Show when={selection()}>
         {(current) => (

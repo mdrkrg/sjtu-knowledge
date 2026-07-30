@@ -117,6 +117,8 @@ export interface WorkspaceController {
   setFileRetrievalSelection(fileIds: readonly FileId[], selected: boolean): boolean;
   loadCards(workspaceId?: WorkspaceId): Promise<boolean>;
   selectSession(id: SessionId): Promise<boolean>;
+  activateTemporarySession(): boolean;
+  isSessionDeleting(id: SessionId): boolean;
   createSession(workflowId: WorkflowId): Promise<SessionId | null>;
   forkSession(id: SessionId, messageId: string): Promise<SessionMutationResult>;
   renameSession(
