@@ -1,0 +1,107 @@
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+stages:
+  - verify
+  - build
+  - publish
+
+.node-job:
+  image: node:26-bookworm-slim
+  variables:
+    PNPM_STORE_DIR: .pnpm-store
+  cache:
+    key:
+      files:
+        - pnpm-lock.yaml
+    paths:
+      - .pnpm-store/
+  before_script:
+    - npm install --global pnpm@11.17.0
+    - pnpm config set store-dir "$PNPM_STORE_DIR"
+    - pnpm install --frozen-lockfile
+
+quality:
+  extends: .node-job
+  stage: verify
+  script:
+    - pnpm audit --prod --audit-level high
+    - pnpm --filter @sjtu-knowledge/weknora-sdk exec biome check .
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run typecheck
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    - pnpm --filter @sjtu-knowledge/web run codegen
+    - pnpm --filter @sjtu-knowledge/web run cssgen
+    - pnpm --filter @sjtu-knowledge/web exec biome check .
+    - pnpm --filter @sjtu-knowledge/web run typecheck
+
+unit-tests:
+  extends: .node-job
+  stage: verify
+  script:
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage
+    - pnpm --filter @sjtu-knowledge/web run test:coverage
+  coverage: '/All files[^|]*\|[^|]*\s+([\d.]+)/'
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - apps/web/coverage/
+      - packages/weknora-sdk/coverage/
+
+browser-tests:
+  extends: .node-job
+  stage: verify
+  before_script:
+    - !reference [.node-job, before_script]
+    - pnpm --filter @sjtu-knowledge/web exec playwright install --with-deps firefox chrome msedge
+  script:
+    - pnpm --filter @sjtu-knowledge/web run test:browser
+  artifacts:
+    when: on_failure
+    expire_in: 1 week
+    paths:
+      - apps/web/playwright-report/
+      - apps/web/test-results/
+
+build:
+  extends: .node-job
+  stage: build
+  script:
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    - pnpm --filter @sjtu-knowledge/web run codegen
+    - pnpm --filter @sjtu-knowledge/web run cssgen
+    - pnpm --filter @sjtu-knowledge/web run build
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - apps/web/.output/
+      - packages/weknora-sdk/dist/
+
+publish-image:
+  stage: publish
+  image: docker:28.5.2-cli
+  services:
+    - name: docker:28.5.2-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login --username "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker build --pull --tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+    - |
+      if [ -n "$CI_COMMIT_TAG" ]; then
+        docker tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG"
+        docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG"
+      else
+        docker tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE:latest"
+        docker push "$CI_REGISTRY_IMAGE:latest"
+      fi
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
