@@ -135,6 +135,8 @@ async function mockRootApi(
       });
     } else if (path === `/api/workspaces/${workspace.id}/cards`) {
       body = success([]);
+    } else if (path === "/api/config/datasource") {
+      body = success({ configured: true, url: "https://weknora.example/datasources" });
     } else {
       throw new Error(`Unexpected browser smoke request: ${method} ${path}`);
     }
@@ -324,4 +326,88 @@ test("message Fork menu stays above following conversation bubbles", async ({ pa
       }),
     )
     .toBe(true);
+});
+
+test("assistant TeX and Mermaid render safely without responsive overflow", async ({ page }) => {
+  const markdown = [
+    "Inline $E=mc^2$.",
+    "",
+    "$$\\int_0^1 x^2 dx$$",
+    "",
+    "```mermaid",
+    "flowchart LR",
+    "A[开始] --> B[完成]",
+    "```",
+  ].join("\n");
+  const messages = [
+    {
+      id: "rich-assistant",
+      sequence: 1,
+      role: "assistant" as const,
+      parts: [{ type: "text" as const, text: markdown }],
+      references: [] as [],
+      citation_status: "complete" as const,
+      created_at: "2026-01-01T00:00:00Z",
+      turn_id: null,
+      turn_status: null,
+    },
+  ];
+  await mockRootApi(page, true, messages);
+
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 1280, height: 720 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    const bubble = page.locator('[data-message-id="rich-assistant"]');
+    await expect(bubble.locator(".katex")).toHaveCount(2);
+    await expect(bubble.locator(".katex-display")).toHaveCount(1);
+    const diagram = bubble.locator(".workspace-mermaid svg");
+    await expect(diagram).toBeVisible();
+    await expect(diagram).toContainText("开始");
+    await expect(diagram).toContainText("完成");
+    await expect(bubble.locator(".workspace-special-error")).toHaveCount(0);
+    await expectNoPageOverflow(page);
+    const widths = await Promise.all([
+      diagram.evaluate((element) => element.getBoundingClientRect().width),
+      bubble.evaluate((element) => element.getBoundingClientRect().width),
+    ]);
+    expect(widths[0]).toBeLessThanOrEqual(widths[1]);
+  }
+});
+
+test("invalid and hostile rich Markdown keeps safe copyable source", async ({ page }) => {
+  const markdown = [
+    "$$\\notacommand{$$",
+    "",
+    "```mermaid",
+    'flowchart LR\nA["<script>bad()</script><span onclick=bad()>label</span>"] -->',
+    "```",
+  ].join("\n");
+  const messages = [
+    {
+      id: "invalid-rich-assistant",
+      sequence: 1,
+      role: "assistant" as const,
+      parts: [{ type: "text" as const, text: markdown }],
+      references: [] as [],
+      citation_status: "complete" as const,
+      created_at: "2026-01-01T00:00:00Z",
+      turn_id: null,
+      turn_status: null,
+    },
+  ];
+  await mockRootApi(page, true, messages);
+  await page.goto("/");
+
+  const bubble = page.locator('[data-message-id="invalid-rich-assistant"]');
+  await expect(
+    bubble.locator('.workspace-special-error[role="status"]', { hasText: "公式渲染失败" }),
+  ).toBeVisible();
+  await expect(
+    bubble.locator('.workspace-special-error[role="status"]', { hasText: "图表渲染失败" }),
+  ).toBeVisible();
+  await expect(bubble.locator("code.workspace-special-source")).toHaveCount(2);
+  await expect(bubble.locator("script, foreignObject, [onclick], [onload]")).toHaveCount(0);
 });

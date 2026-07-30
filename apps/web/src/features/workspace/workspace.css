@@ -1376,55 +1376,55 @@
   margin-top: 10px;
 }
 
-.workspace-assistant-markdown h1,
-.workspace-assistant-markdown h2,
-.workspace-assistant-markdown h3,
-.workspace-assistant-markdown h4,
-.workspace-assistant-markdown h5,
-.workspace-assistant-markdown h6 {
+.workspace-markdown h1,
+.workspace-markdown h2,
+.workspace-markdown h3,
+.workspace-markdown h4,
+.workspace-markdown h5,
+.workspace-markdown h6 {
   font-weight: 700;
   line-height: 1.35;
 }
 
-.workspace-assistant-markdown h1 {
+.workspace-markdown h1 {
   font-size: 20px;
 }
 
-.workspace-assistant-markdown h2 {
+.workspace-markdown h2 {
   font-size: 18px;
 }
 
-.workspace-assistant-markdown h3,
-.workspace-assistant-markdown h4,
-.workspace-assistant-markdown h5,
-.workspace-assistant-markdown h6 {
+.workspace-markdown h3,
+.workspace-markdown h4,
+.workspace-markdown h5,
+.workspace-markdown h6 {
   font-size: 16px;
 }
 
-.workspace-assistant-markdown ul,
-.workspace-assistant-markdown ol {
+.workspace-markdown ul,
+.workspace-markdown ol {
   padding-left: 22px;
 }
 
-.workspace-assistant-markdown ul {
+.workspace-markdown ul {
   list-style: disc;
 }
 
-.workspace-assistant-markdown ol {
+.workspace-markdown ol {
   list-style: decimal;
 }
 
-.workspace-assistant-markdown li + li {
+.workspace-markdown li + li {
   margin-top: 4px;
 }
 
-.workspace-assistant-markdown blockquote {
+.workspace-markdown blockquote {
   border-left: 3px solid #94a3b8;
   color: #475569;
   padding-left: 10px;
 }
 
-.workspace-assistant-markdown code {
+.workspace-markdown code {
   border-radius: 4px;
   background: #e2e8f0;
   padding: 1px 4px;
@@ -1432,46 +1432,92 @@
   font-size: 0.9em;
 }
 
-.workspace-assistant-markdown pre,
-.workspace-assistant-markdown table {
+.workspace-markdown pre,
+.workspace-markdown table {
   max-width: 100%;
   overflow-x: auto;
 }
 
-.workspace-assistant-markdown pre {
+.workspace-markdown pre {
   border-radius: 6px;
   background: #0f172a;
   color: #f8fafc;
   padding: 10px;
 }
 
-.workspace-assistant-markdown pre code {
+.workspace-markdown pre code {
   background: transparent;
   color: inherit;
   padding: 0;
 }
 
-.workspace-assistant-markdown table {
+.workspace-markdown table {
   display: block;
   border-collapse: collapse;
 }
 
-.workspace-assistant-markdown th,
-.workspace-assistant-markdown td {
+.workspace-markdown th,
+.workspace-markdown td {
   border: 1px solid var(--workspace-line-strong);
   padding: 4px 8px;
   text-align: left;
 }
 
-.workspace-assistant-markdown a {
+.workspace-markdown a {
   color: #1d4ed8;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.workspace-assistant-markdown img {
+.workspace-markdown img {
   max-width: 100%;
   height: auto;
+}
+
+.workspace-math-block,
+.workspace-mermaid {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.workspace-math-block {
+  padding: 6px 2px;
+}
+
+.workspace-mermaid svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+}
+
+.workspace-mermaid text {
+  fill: #1f2937;
+}
+
+.workspace-mermaid path,
+.workspace-mermaid line,
+.workspace-mermaid polyline,
+.workspace-mermaid polygon {
+  stroke: #64748b;
+}
+
+.workspace-mermaid rect,
+.workspace-mermaid circle,
+.workspace-mermaid ellipse,
+.workspace-mermaid polygon {
+  fill: #f8fafc;
+}
+
+.workspace-special-source {
+  white-space: pre-wrap;
+}
+
+.workspace-special-error {
+  margin-left: 6px;
+  color: #b91c1c;
+  font-size: 12px;
 }
 
 .workspace-response-spinner {
@@ -1551,6 +1597,15 @@
   transition:
     background-color var(--workspace-motion) ease,
     color var(--workspace-motion) ease;
+}
+
+.workspace-math.workspace-evidence-highlight,
+.workspace-mermaid.workspace-evidence-highlight {
+  background: #fef3c7;
+  color: inherit;
+  padding: 0;
+  outline: 2px solid #f59e0b;
+  outline-offset: 2px;
 }
 .workspace-evidence-unlocatable {
   margin-top: 8px;

@@ -41,15 +41,15 @@
 
 - FR-1: 界面 **MUST** 只对 `role = "assistant"` 的消息启用 Markdown 渲染；用户消息中的 Markdown 标记 **MUST** 原样作为文本显示。
 - FR-2: 渲染器 **MUST** 按消息内 `MessagePart[]` 的既有顺序构造单一 Markdown 源文，并在一次解析中渲染整条消息；不得分别解析每个 part。
-- FR-3: AI 回复 **MUST** 支持项目现有 `marked` 默认 GFM 能力中的段落、ATX 标题、强调、加粗、删除线、无序与有序列表、任务列表、引用块、行内代码、围栏代码块、水平线、链接和表格。
+- FR-3: AI 回复与文档 Markdown 预览 **MUST** 支持项目现有 `marked` 默认 GFM 能力，并统一支持同一行的非空 `$…$`、单行或独占分隔行的 `$$…$$`，以及 info string 精确为 `mermaid` 的完整 fenced code block。代码 span、其他 fence、转义美元和货币文本不得误解析。
 - FR-4: 空字符串或仅含空白的终态 AI 回复 **MUST NOT** 产生空 Markdown 内容节点；现有服务端 `empty_answer` 错误语义保持不变。
-- FR-5: 流式文本 **MUST** 按当前已收到的完整前缀进行 Markdown 渲染。未闭合的强调、链接、代码围栏或表格允许在后续 `delta` 或终态响应到达后重新排版，但不得显示解析异常、原始 HTML 节点或损坏消息列表。
+- FR-5: 流式文本 **MUST** 按当前已收到的完整前缀进行 Markdown 渲染。未闭合的强调、链接、代码围栏、表格、TeX 或 Mermaid fence 必须安全显示为普通 Markdown/源码；后续 `delta` 或终态响应闭合后允许重新排版，但不得显示解析异常、原始 HTML 节点或损坏消息列表。
 - FR-6: 收到 `complete` 时，界面 **MUST** 使用事件中的终态 `ChatResponse.parts` 替换临时累计文本并重新渲染；不得把临时 `delta` 文本与终态文本二次拼接。
 - FR-7: 渲染后的 Markdown **MUST** 具有聊天气泡内的可读样式：相邻顶层块的垂直间距必须为 8–16 CSS px，首个和末个块的外侧 margin 必须为 0；列表保留标记且左缩进至少 20 CSS px；行内代码与代码块可区分；代码块可横向滚动；表格在窄气泡中不得撑破气泡；长普通文本和链接可换行。
 
 ### 3.2 安全与链接策略
 
-- FR-8: Markdown 产生的 HTML **MUST** 在写入 DOM 前经过 `DOMPurify` 净化。模型输出中的原始 HTML **MUST NOT** 直接成为活动 DOM；`script`、事件处理属性、`style`、`iframe`、`object`、`embed`、表单控件和可执行 SVG **MUST** 被移除或显示为无害文本。
+- FR-8: 不可信 Markdown 产生的 HTML **MUST** 在写入 DOM 前经过现有 `DOMPurify` 配置净化，且原始 HTML、SVG 与 `style` 禁令不得放宽。TeX 与 Mermaid 只能先产生含完整源码的固定安全占位，再异步增强。KaTeX 必须使用 `trust: false`、`strict: "error"`、有限展开和尺寸；Mermaid 必须使用 strict security、禁用 HTML label、文本和边上限，返回 SVG 还必须独立净化并仅接受同 SVG `#fragment` 引用。模型输出中的 `script`、事件处理属性、`style`、`foreignObject`、`iframe`、`object`、`embed`、表单控件和可执行 SVG **MUST** 被移除或显示为无害文本。
 - FR-9: 链接 **MUST** 只允许 `http:`、`https:`、`mailto:` 和以单个 `/` 开头的同源绝对路径；`javascript:`、`data:`、`file:`、协议相对 URL（`//host`）及无法解析的 URL **MUST NOT** 成为可点击链接。新窗口打开的链接必须带 `rel="noopener noreferrer"`。
 - FR-10: AI Markdown 图片 **MUST** 复用现有文档图片限制：只有当前同源 `/api/documents/` 图片代理 URL 可以加载；外部、数据 URI、blob、本地文件和加载失败的图片必须从回复 DOM 移除，且不得发起对应资源请求。
 
@@ -75,6 +75,7 @@
 
 - NFR-SEC-1: 任何模型文本均 **MUST NOT** 创建脚本执行、内联事件、自动提交表单、顶层导航、非允许协议请求或任意 Solid 事件处理器。
 - NFR-SEC-2: 引用锚点标识 **MUST** 由客户端为当前消息生成或从结构化 Citation Point 派生，不得接受模型提供的 DOM ID、CSS class、事件属性或引用序号作为可信挂接信息。
+- NFR-SEC-3: TeX/Mermaid 增强前 **MUST** 验证安全源码节点仍是稳定占位的唯一直接 Text 子节点且内容未改变；引用按钮或证据标记进入源码后必须拒绝第三方渲染，以结构化可信 UI 优先。
 - NFR-PERF-1: 同一 AI 消息的一次可见内容修订 **MUST** 最多调用一次 Markdown 解析和一次净化；不得按 `MessagePart`、Citation Point 或 Markdown token 重复解析完整消息。
 - NFR-PERF-2: 同一浏览器动画帧内到达的多个 `delta` **SHOULD** 合并为最多一次 Markdown DOM 提交；`complete` 终态不得因该合并延迟到下一次网络事件。
 - NFR-A11Y-1: 加载状态不得只靠动画或颜色表达；在关闭 CSS 动画时，`role="status"` 文本和 `aria-busy` 仍必须准确表示未完成状态。
@@ -82,6 +83,7 @@
 - NFR-A11Y-3: Markdown 正文与背景、链接与背景、行内代码与背景的文字对比度 **MUST** 至少为 4.5:1；引用按钮必须保留现有键盘焦点和可访问名称。
 - NFR-COMP-1: 本功能 **MUST NOT** 修改 `ChatRequest`、SSE 事件名及数据、`AnswerPart`、`SourceReference`、数据库表或持久化 JSON。客户端新增的流式字段不得序列化到 API 或数据库。
 - NFR-REL-1: 单条消息 Markdown 渲染失败 **MUST NOT** 阻止会话其余消息显示；失败消息必须降级为安全纯文本，并继续正确清除加载态。
+- NFR-REL-2: 每次渲染必须返回可幂等取消的 session。异步增强写入前必须验证 session 未取消、root generation 仍最新且占位仍连接；单个公式或图表失败只保留可复制源码并追加固定“公式渲染失败”或“图表渲染失败”状态，不得阻断同消息其他占位。
 - NFR-TEST-1: 测试不得断言 `innerHTML` 全量快照；必须断言可见语义、元素角色、安全属性、引用交互和状态转换。
 
 ## API Contracts（API 与内部契约）
@@ -193,6 +195,8 @@ document.anchors.length === message.content
 - EC-11: `prefers-reduced-motion` 在流式阶段变化时，加载图标必须响应媒体查询切换旋转/静态状态，不影响其可访问状态。
 - EC-12: Markdown 解析器或净化器对单条消息抛错时，该消息显示安全纯文本；若它是临时回复，加载图标继续由 delivery state 控制，终态到达或失败后正常清除。
 - EC-13: 历史消息没有客户端 `deliveryState` 字段时必须映射为 `complete`，不得显示加载图标。
+- EC-14: 公式或图表源码包含结构化 citation/evidence sentinel 时，占位可见源码必须保留完整 sentinel 以供 DOM 定位；传给第三方解析器的表达式删除完整受信 sentinel。引用按钮或 evidence mark 随后改变源码子树时，该占位安全降级且可信 UI 保持可用。
+- EC-15: 异步 KaTeX/Mermaid 尚未完成时，同一 root 收到新 source 或组件销毁，旧结果必须丢弃；增强改变消息高度时，仅仍跟随当前 Session 底部的消息列表补滚动。
 
 ## Acceptance Criteria（验收标准）
 
@@ -215,6 +219,10 @@ Given SSE 依次发送 `"**bo"`、`"ld**"` 两个 delta，随后 `complete.parts
 ### AC-5: 恶意 Markdown 被净化 (FR-8, FR-9, FR-10, NFR-SEC-1, NFR-SEC-2, EC-6, EC-7)
 
 Given AI 文本含脚本、事件属性、表单控件、伪造 button/cite、`javascript:` 链接、协议相对链接、外部图片及允许的 HTTPS 链接，When 渲染完成，Then 没有脚本执行、事件属性、表单控件、伪引用按钮或外部图片，And 危险链接不可点击，And HTTPS 链接仍可访问且新窗口行为满足 `noopener noreferrer`。
+
+### AC-5a: TeX 与 Mermaid 安全增强
+
+Given 助手消息或文档预览含有效行内/块级 TeX 和 Mermaid flowchart，When 安全基础 DOM 完成引用与证据装饰后增强，Then 公式产生 KaTeX HTML/MathML，图表产生二次净化后的单一 SVG，And 窄屏不产生页面横向溢出；Given 无效语法、超限图表或被引用/证据改变的源码节点，Then 对应完整源码仍可复制且只出现一个固定失败状态，And 同条消息其他内容继续增强。
 
 ### AC-6: 选择正文不包含 UI 元数据 (FR-14)
 
@@ -268,7 +276,7 @@ Given 功能实现后的聊天请求、SSE 流和终态消息，When 对照现�
 
 - OS-1: 不为用户消息启用 Markdown；用户富文本编辑需要独立规格。
 - OS-2: 不增加 Markdown 编辑器、预览切换、语法工具栏或原始源码视图。
-- OS-3: 不支持模型原始 HTML、Mermaid、数学公式、语法高亮插件、复制代码按钮或自定义 Markdown 扩展。
+- OS-3: 不支持模型原始 HTML、语法高亮插件、复制代码按钮、`\\(…\\)`/`\\[…\\]` TeX 方言或除指定 TeX/Mermaid 外的自定义 Markdown 扩展。
 - OS-4: 不新增“停止生成”、重试、重新生成、消息编辑或 token 级打字光标。
 - OS-5: 不修改模型 prompt 来强制 Markdown，也不改变服务端引用解析、SSE 事件或数据库结构。
 - OS-6: 不允许任意外部图片；如需远程图片代理与内容安全策略，另行设计。
@@ -276,7 +284,7 @@ Given 功能实现后的聊天请求、SSE 流和终态消息，When 对照现�
 
 ## 10. 实现与验证约束
 
-规格批准后按现有 SolidStart、Vitest、`marked`、`DOMPurify` 和 Workspace CSS 约定实现，不新增 Markdown 依赖。聊天渲染应从文档证据定位职责中拆出可复用的“解析与净化”内核，避免让聊天组件承担 EvidenceSpan 定位，也避免复制第二套安全策略。
+规格批准后按现有 SolidStart、Vitest、`marked`、`DOMPurify` 和 Workspace CSS 约定实现，并精确锁定 `katex@0.18.1` 与 `mermaid@11.16.0`；不得引入直接输出 KaTeX HTML 的 marked 扩展。聊天与文档预览必须复用单一“安全基础 DOM + 可取消可信增强” seam，EvidenceSpan 定位与引用按钮在基础 DOM 上完成后才能增强，避免复制第二套安全策略或在 SolidStart SSR 模块求值时初始化 Mermaid。
 
 实现测试至少覆盖：
 

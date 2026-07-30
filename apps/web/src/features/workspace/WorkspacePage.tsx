@@ -21,6 +21,7 @@ import { WorkspaceShell } from "./components/WorkspaceShell";
 import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
 import { createWorkspaceController } from "./createWorkspaceController";
 import type { FileAsset } from "./model";
+import "katex/dist/katex.min.css";
 import "./workspace.css";
 
 const emptyAccountActions: AccountActions = {

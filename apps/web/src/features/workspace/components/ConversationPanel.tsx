@@ -38,6 +38,13 @@ export function ConversationPanel(props: ConversationPanelProps) {
   };
   let followedSessionId: string | undefined;
   let followLatest = true;
+  const scrollAfterEnhancement = (sessionId: string) => {
+    queueMicrotask(() => {
+      if (followLatest && session()?.id === sessionId && messageScroller) {
+        messageScroller.scrollTop = messageScroller.scrollHeight;
+      }
+    });
+  };
   createEffect(() => {
     const current = session();
     const lastMessage = current?.messages.at(-1);
@@ -238,6 +245,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
                                   props.claimRef(`${message.id}:${key}`, element)
                                 }
                                 onClaim={(citation) => props.onClaim(message.id, citation)}
+                                onEnhanced={() => scrollAfterEnhancement(current().id)}
                               />
                               <Show when={message.citationStatus === "degraded"}>
                                 <p class="mt-2 text-xs text-amber-700" role="status">

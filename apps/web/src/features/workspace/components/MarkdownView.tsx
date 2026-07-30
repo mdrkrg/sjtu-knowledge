@@ -1,7 +1,7 @@
 import { marked } from "marked";
-import { createEffect, onCleanup, onMount } from "solid-js";
+import { createEffect, onCleanup } from "solid-js";
 import type { EvidenceSpan } from "@/shared/contracts";
-import { renderSafeMarkdown, safeMarkdownHtml } from "./safeMarkdown";
+import { type MarkdownRenderSession, renderSafeMarkdown, safeMarkdownHtml } from "./safeMarkdown";
 
 export type EvidenceLocationStatus =
   | "idle"
@@ -20,13 +20,12 @@ interface LocationScopes {
 }
 
 const chooseSentinels = (source: string): [string, string] | undefined => {
-  const sentinels: string[] = [];
-  for (let code = 0xe000; code <= 0xf8ff && sentinels.length < 2; code += 1) {
-    const candidate = String.fromCharCode(code);
-    if (!source.includes(candidate)) sentinels.push(candidate);
+  for (let sequence = 0; sequence < Number.MAX_SAFE_INTEGER; sequence += 1) {
+    const start = `\uE000workspace-evidence-start-${sequence}\uE001`;
+    const end = `\uE000workspace-evidence-end-${sequence}\uE001`;
+    if (!source.includes(start) && !source.includes(end)) return [start, end];
   }
-  const [start, end] = sentinels;
-  return start && end ? [start, end] : undefined;
+  return undefined;
 };
 
 const locateBoundary = (
@@ -158,6 +157,61 @@ const markerOffsets = (
   return { start, end: rawEnd - startSentinel.length };
 };
 
+const wrapRange = (range: Range, span: number): HTMLElement | undefined => {
+  if (range.collapsed) return undefined;
+  const fragment = range.extractContents();
+  if (!(fragment.textContent ?? "").length) return undefined;
+  const mark = document.createElement("mark");
+  mark.className = "workspace-evidence-highlight";
+  mark.dataset.evidenceSpan = String(span);
+  mark.append(fragment);
+  range.insertNode(mark);
+  return mark;
+};
+
+const highlightRangeWithoutSplittingSpecials = (
+  root: HTMLElement,
+  range: Range,
+  span: number,
+): HTMLElement[] => {
+  const specials = [...root.querySelectorAll<HTMLElement>(".workspace-math, .workspace-mermaid")]
+    .filter((node) => range.intersectsNode(node))
+    .sort((left, right) =>
+      left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+    );
+  if (!specials.length) {
+    const mark = wrapRange(range, span);
+    return mark ? [mark] : [];
+  }
+
+  const ordinaryRanges: Range[] = [];
+  let startNode: Node = range.startContainer;
+  let startOffset = range.startOffset;
+  for (const special of specials) {
+    if (!special.contains(startNode)) {
+      const before = document.createRange();
+      before.setStart(startNode, startOffset);
+      before.setEndBefore(special);
+      if (!before.collapsed) ordinaryRanges.push(before);
+    }
+    special.classList.add("workspace-evidence-highlight");
+    startNode = special.parentNode ?? root;
+    startOffset = [...startNode.childNodes].indexOf(special) + 1;
+  }
+  const last = specials.at(-1);
+  if (last && !last.contains(range.endContainer)) {
+    const after = document.createRange();
+    after.setStart(startNode, startOffset);
+    after.setEnd(range.endContainer, range.endOffset);
+    if (!after.collapsed) ordinaryRanges.push(after);
+  }
+  const marked = ordinaryRanges
+    .reverse()
+    .map((ordinary) => wrapRange(ordinary, span))
+    .filter((value): value is HTMLElement => value !== undefined);
+  return [...specials, ...marked];
+};
+
 export function MarkdownView(props: {
   markdown: string;
   evidence?: EvidenceSpan | readonly EvidenceSpan[];
@@ -166,6 +220,7 @@ export function MarkdownView(props: {
   onEvidenceStatus?(key: string, status: EvidenceLocationStatus): void;
 }) {
   let element: HTMLDivElement | undefined;
+  let renderSession: MarkdownRenderSession | undefined;
   let registeredEvidenceKey: string | undefined;
   const clear = () => {
     if (registeredEvidenceKey) {
@@ -182,15 +237,21 @@ export function MarkdownView(props: {
     props.onEvidenceStatus?.(props.evidenceKey ?? "", status);
   const render = () => {
     if (!element) return;
+    renderSession?.cancel();
     clear();
-    renderSafeMarkdown(element, props.markdown);
+    const session = renderSafeMarkdown(element, props.markdown);
+    renderSession = session;
+    const enhance = () => void session.enhance();
 
     const evidence = props.evidence
       ? Array.isArray(props.evidence)
         ? props.evidence
         : [props.evidence]
       : [];
-    if (!evidence.length || !props.evidenceKey) return;
+    if (!evidence.length || !props.evidenceKey) {
+      enhance();
+      return;
+    }
     if (
       evidence.some(
         (range) =>
@@ -201,6 +262,7 @@ export function MarkdownView(props: {
       )
     ) {
       reportFailure("source-mismatch");
+      enhance();
       return;
     }
 
@@ -211,12 +273,14 @@ export function MarkdownView(props: {
       const sentinels = chooseSentinels(props.markdown);
       if (!sentinels) {
         reportFailure("rendering-failed");
+        enhance();
         return;
       }
       const [startSentinel, endSentinel] = sentinels;
       const safeRange = evidenceSafeRange(props.markdown, rangeValue);
       if (safeRange.start >= safeRange.end) {
         reportFailure("rendering-failed");
+        enhance();
         return;
       }
       const markedSource = `${props.markdown.slice(0, safeRange.start)}${startSentinel}${props.markdown.slice(safeRange.start, safeRange.end)}${endSentinel}${props.markdown.slice(safeRange.end)}`;
@@ -231,12 +295,14 @@ export function MarkdownView(props: {
       const offsets = markerOffsets(scopes.shadow, scopes.actual, startSentinel, endSentinel);
       if (!offsets) {
         reportFailure("rendering-failed");
+        enhance();
         return;
       }
       const start = locateBoundary(scopes.actual, offsets.start, "start");
       const end = locateBoundary(scopes.actual, offsets.end, "end");
       if (!start || !end) {
         reportFailure("rendering-failed");
+        enhance();
         return;
       }
 
@@ -253,28 +319,35 @@ export function MarkdownView(props: {
         range.setStart(start.node, start.offset);
         range.setEnd(end.node, end.offset);
         if (range.collapsed) throw new Error("Empty evidence range");
-        const fragment = range.extractContents();
-        const mark = document.createElement("mark");
-        mark.className = "workspace-evidence-highlight";
-        mark.dataset.evidenceSpan = String(evidence.length - index);
-        mark.append(fragment);
-        range.insertNode(mark);
-        highlighted.push(mark);
+        const rangeHighlights = highlightRangeWithoutSplittingSpecials(
+          scopes.actual,
+          range,
+          evidence.length - index,
+        );
+        if (!rangeHighlights.length) throw new Error("Empty evidence range");
+        highlighted.push(...rangeHighlights);
       } catch {
         reportFailure("rendering-failed");
+        enhance();
         return;
       }
     }
-    const first = highlighted.at(-1);
+    const first = highlighted.sort((left, right) =>
+      left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+    )[0];
     if (!first) {
       reportFailure("rendering-failed");
+      enhance();
       return;
     }
     registerEvidence(props.evidenceKey, first);
     props.onEvidenceStatus?.(props.evidenceKey, "highlighted");
+    enhance();
   };
-  onMount(render);
   createEffect(render);
-  onCleanup(clear);
+  onCleanup(() => {
+    renderSession?.cancel();
+    clear();
+  });
   return <div ref={element} class="workspace-markdown" />;
 }

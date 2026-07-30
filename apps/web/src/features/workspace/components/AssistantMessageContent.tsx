@@ -1,7 +1,7 @@
 import { LoaderCircle } from "lucide-solid";
 import { createEffect, onCleanup } from "solid-js";
 import type { ChatMessage, CitationPoint } from "../model";
-import { renderSafeMarkdown } from "./safeMarkdown";
+import { type MarkdownRenderSession, renderSafeMarkdown } from "./safeMarkdown";
 
 interface CitationAnchor {
   marker: string;
@@ -75,22 +75,29 @@ export function AssistantMessageContent(props: {
   activeCitationKey?: string;
   claimRef(key: string, element: HTMLButtonElement | undefined): void;
   onClaim(citation: CitationPoint): void;
+  onEnhanced?(): void;
 }) {
   let markdownRoot: HTMLDivElement | undefined;
   let registeredKeys: string[] = [];
+  let renderSession: MarkdownRenderSession | undefined;
   const clearRefs = () => {
     for (const key of registeredKeys) props.claimRef(key, undefined);
     registeredKeys = [];
   };
   createEffect(() => {
     if (!markdownRoot) return;
+    renderSession?.cancel();
     clearRefs();
     const documentValue = markdownDocument(props.message);
-    renderSafeMarkdown(markdownRoot, documentValue.source);
+    const session = renderSafeMarkdown(markdownRoot, documentValue.source);
+    renderSession = session;
     for (const anchor of documentValue.anchors) {
       const button = replaceAnchor(markdownRoot, anchor, props.claimRef, props.onClaim);
       if (button) registeredKeys.push(anchor.citation.key);
     }
+    void session.enhance().then(() => {
+      if (renderSession === session) props.onEnhanced?.();
+    });
   });
   createEffect(() => {
     const activeCitationKey = props.activeCitationKey;
@@ -101,7 +108,10 @@ export function AssistantMessageContent(props: {
       button.setAttribute("aria-pressed", String(active));
     }
   });
-  onCleanup(clearRefs);
+  onCleanup(() => {
+    renderSession?.cancel();
+    clearRefs();
+  });
   const streaming = () => props.message.deliveryState === "streaming";
   return (
     <div class="workspace-assistant-content" aria-busy={streaming() ? "true" : undefined}>

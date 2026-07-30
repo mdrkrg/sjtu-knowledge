@@ -154,4 +154,40 @@ describe("MarkdownView evidence positioning", () => {
 
     await waitFor(() => expect(statuses.at(-1)).toBe("source-mismatch"));
   });
+
+  it("promotes formula evidence to the stable container before enhancement", async () => {
+    const markdown = "Before $E=mc^2$ after.";
+    const text = "E=mc^2";
+    const result = renderEvidence(markdown, markdown.indexOf(text), text);
+
+    await waitFor(() => expect(result.statuses.at(-1)).toBe("highlighted"));
+    await waitFor(() =>
+      expect(result.container.querySelector(".workspace-math .katex")).not.toBeNull(),
+    );
+
+    const formula = result.container.querySelector<HTMLElement>(".workspace-math");
+    expect(formula?.classList.contains("workspace-evidence-highlight")).toBe(true);
+    expect(formula?.isConnected).toBe(true);
+    expect(formula?.querySelector("mark.workspace-evidence-highlight")).toBeNull();
+    expect(result.evidenceRef).toHaveBeenLastCalledWith("message:reference", formula);
+  });
+
+  it("splits ordinary highlights around a formula without splitting its container", async () => {
+    const markdown = "Before $E=mc^2$ after.";
+    const result = renderEvidence(markdown, 0, markdown);
+
+    await waitFor(() => expect(result.statuses.at(-1)).toBe("highlighted"));
+    await waitFor(() =>
+      expect(result.container.querySelector(".workspace-math .katex")).not.toBeNull(),
+    );
+
+    const formula = result.container.querySelector<HTMLElement>(".workspace-math");
+    const marks = result.container.querySelectorAll("mark.workspace-evidence-highlight");
+    expect(formula?.classList.contains("workspace-evidence-highlight")).toBe(true);
+    expect(formula?.querySelector("mark")).toBeNull();
+    expect(marks).toHaveLength(2);
+    expect(marks[0]?.textContent).toContain("Before");
+    expect(marks[1]?.textContent).toContain("after");
+    expect(result.evidenceRef).toHaveBeenLastCalledWith("message:reference", marks[0]);
+  });
 });
