@@ -63,8 +63,12 @@ const trustedSentinelPattern =
 const trustedSentinel = new RegExp(trustedSentinelPattern, "gu");
 const leadingSentinels = `(?:${trustedSentinelPattern})*`;
 const trailingSentinels = `(?:${trustedSentinelPattern})*`;
-const inlineMath = new RegExp(
+const inlineDollarMath = new RegExp(
   `^(${leadingSentinels})\\$([^\\n$]|\\\\\\$)+?\\$(${trailingSentinels})(?=$|[\\s.,!?;:，。！？；：])`,
+  "u",
+);
+const inlineTexMath = new RegExp(
+  `^(${leadingSentinels})\\\\\\(([^\\n]|\\\\[^)])+?\\\\\\)(${trailingSentinels})(?=$|[\\s.,!?;:，。！？；：])`,
   "u",
 );
 
@@ -101,17 +105,21 @@ markdown.use({
     {
       name: "workspaceMathBlock",
       level: "block",
-      start: (source) => source.search(/^ {0,3}\$\$/mu),
+      start: (source) => source.search(/^ {0,3}(?:\$\$|\\\[)/mu),
       tokenizer(source): SpecialToken | undefined {
-        const single = new RegExp(
-          `^ {0,3}\\$\\$([^\\n]+?)\\$\\$[ \\t]*${trailingSentinels}(?:\\n|$)`,
-          "u",
-        ).exec(source);
-        const multiline = new RegExp(
-          `^ {0,3}\\$\\$[ \\t]*\\n([\\s\\S]*?)\\n {0,3}\\$\\$[ \\t]*${trailingSentinels}(?:\\n|$)`,
-          "u",
-        ).exec(source);
-        const match = single ?? multiline;
+        const patterns = [
+          new RegExp(`^ {0,3}\\$\\$([^\\n]+?)\\$\\$[ \\t]*${trailingSentinels}(?:\\n|$)`, "u"),
+          new RegExp(
+            `^ {0,3}\\$\\$[ \\t]*\\n([\\s\\S]*?)\\n {0,3}\\$\\$[ \\t]*${trailingSentinels}(?:\\n|$)`,
+            "u",
+          ),
+          new RegExp(`^ {0,3}\\\\\\[([^\\n]+?)\\\\\\][ \\t]*${trailingSentinels}(?:\\n|$)`, "u"),
+          new RegExp(
+            `^ {0,3}\\\\\\[[ \\t]*\\n([\\s\\S]*?)\\n {0,3}\\\\\\][ \\t]*${trailingSentinels}(?:\\n|$)`,
+            "u",
+          ),
+        ];
+        const match = patterns.map((pattern) => pattern.exec(source)).find(Boolean);
         const expression = match?.[1];
         if (!match?.[0] || !expression?.trim()) return undefined;
         return {
@@ -130,14 +138,18 @@ markdown.use({
       level: "inline",
       start: (source) =>
         source.search(
-          /(?:\uE000workspace-(?:evidence-(?:start|end)-\d+|citation-\d+-\d+)\uE001)*\$/u,
+          /(?:\uE000workspace-(?:evidence-(?:start|end)-\d+|citation-\d+-\d+)\uE001)*(?:\$|\\\()/u,
         ),
       tokenizer(source): SpecialToken | undefined {
-        const match = inlineMath.exec(source);
+        const match = inlineDollarMath.exec(source) ?? inlineTexMath.exec(source);
         if (!match?.[0]) return undefined;
-        const opening = match[1]?.length ?? 0;
-        const closing = match[3]?.length ?? 0;
-        const expression = match[0].slice(opening + 1, match[0].length - closing - 1);
+        const openingSentinelsLength = match[1]?.length ?? 0;
+        const closingSentinelsLength = match[3]?.length ?? 0;
+        const delimiterLength = match[0].startsWith("\\(", openingSentinelsLength) ? 2 : 1;
+        const expression = match[0].slice(
+          openingSentinelsLength + delimiterLength,
+          match[0].length - closingSentinelsLength - delimiterLength,
+        );
         if (!expression || /^\s|\s$/u.test(expression)) return undefined;
         return {
           type: "workspaceMathInline",
@@ -269,12 +281,14 @@ export const renderSafeMarkdown = (root: HTMLElement, source: string): MarkdownR
           };
         }
         const displayMode = element.classList.contains("workspace-math-block");
+        const withoutSentinels = raw.replace(trustedSentinel, "");
         const expression = displayMode
-          ? raw
-              .replace(/^ {0,3}\$\$[ \t]*(?:\n)?/u, "")
-              .replace(trustedSentinel, "")
-              .replace(/(?:\n)? {0,3}\$\$[ \t]*\n*$/u, "")
-          : raw.replace(trustedSentinel, "").slice(1, -1);
+          ? withoutSentinels
+              .replace(/^ {0,3}(?:\$\$|\\\[)[ \t]*(?:\n)?/u, "")
+              .replace(/(?:\n)? {0,3}(?:\$\$|\\\])[ \t]*\n*$/u, "")
+          : withoutSentinels.startsWith("\\(")
+            ? withoutSentinels.slice(2, -2)
+            : withoutSentinels.slice(1, -1);
         return {
           element,
           source: sourceNode,

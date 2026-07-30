@@ -40,6 +40,11 @@ describe("safe Markdown special syntax", () => {
     "Inline $E=mc^2$.",
     "$$E=mc^2$$",
     "$$\nE=mc^2\n$$",
+    String.raw`Inline \(E=mc^2\).`,
+    String.raw`\[E=mc^2\]`,
+    String.raw`\[
+E=mc^2
+\]`,
     "```mermaid\nflowchart LR\nA --> B\n```",
   ])("creates a safe source-preserving placeholder for %s", (source) => {
     const root = document.createElement("div");
@@ -47,8 +52,9 @@ describe("safe Markdown special syntax", () => {
 
     const placeholder = root.querySelector(".workspace-math, .workspace-mermaid");
     expect(placeholder).not.toBeNull();
+    const expectedSource = source.startsWith("Inline ") ? source.slice(7, -1) : source;
     expect(placeholder?.querySelector(":scope > code.workspace-special-source")?.textContent).toBe(
-      source.includes("Inline") ? "$E=mc^2$" : source,
+      expectedSource,
     );
     expect(root.querySelector("svg, style, script")).toBeNull();
   });
@@ -111,6 +117,28 @@ describe("safe Markdown enhancement", () => {
       "\\int_0^1 x^2 dx",
       expect.any(HTMLElement),
       expect.objectContaining({ displayMode: true }),
+    );
+    expect(root.querySelector(".workspace-special-error")).toBeNull();
+  });
+
+  it.each([
+    { source: String.raw`Inline \(E=mc^2\).`, expression: "E=mc^2", displayMode: false },
+    {
+      source: String.raw`\[\int_0^1 x^2 dx\]`,
+      expression: String.raw`\int_0^1 x^2 dx`,
+      displayMode: true,
+    },
+  ])("enhances $source with TeX delimiters", async ({ source, expression, displayMode }) => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const session = renderSafeMarkdown(root, source);
+
+    await session.enhance();
+
+    expect(katexRender).toHaveBeenCalledWith(
+      expression,
+      expect.any(HTMLElement),
+      expect.objectContaining({ displayMode }),
     );
     expect(root.querySelector(".workspace-special-error")).toBeNull();
   });
