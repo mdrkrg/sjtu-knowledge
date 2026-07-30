@@ -265,7 +265,7 @@ export function LibraryPanel(props: Props) {
             </div>
             <Show when={props.controller.canWriteWorkspace()}>
               <button
-                class="workspace-new-session-button"
+                class="workspace-new-session-button workspace-create-knowledge-base-button"
                 type="button"
                 disabled={workspace()?.knowledgeBaseMutationStatus === "saving"}
                 onClick={() => props.onKnowledgeBaseManage("create")}

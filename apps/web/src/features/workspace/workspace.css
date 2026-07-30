@@ -999,6 +999,10 @@
     transform var(--workspace-motion) ease;
 }
 
+.workspace-create-knowledge-base-button {
+  min-height: var(--workspace-touch-target);
+}
+
 .workspace-new-session-button:not(:disabled):active {
   transform: none;
 }
@@ -1744,6 +1748,8 @@
   --workspace-text: #172033;
   --workspace-muted: #667085;
   --workspace-blue: #2563eb;
+  --workspace-control-height: 36px;
+  --workspace-touch-target: 44px;
 }
 
 .workspace-management-dialog-positioner {

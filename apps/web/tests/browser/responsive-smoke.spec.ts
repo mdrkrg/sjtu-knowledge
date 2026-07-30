@@ -240,6 +240,7 @@ test("phone library drawer preserves file action styles", async ({ page }) => {
   await expect(createKnowledgeBase).toHaveCSS("background-color", "rgb(37, 99, 235)");
   await expect(clearSelection).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect(createKnowledgeBase).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(createKnowledgeBase).toHaveCSS("min-height", "44px");
 });
 
 test("low-height password login remains keyboard reachable and preserves input", async ({
