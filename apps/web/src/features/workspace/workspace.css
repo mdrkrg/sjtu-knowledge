@@ -722,7 +722,7 @@
 
 .workspace-file-search,
 .workspace-upload-button,
-.workspace-page .workspace-file-selection-button {
+.workspace-file-selection-button {
   height: var(--workspace-control-height);
 }
 
@@ -732,12 +732,12 @@
 }
 
 .workspace-upload-button,
-.workspace-page .workspace-file-selection-button {
+.workspace-file-selection-button {
   flex: none;
   font-size: 12px;
 }
 
-.workspace-page .workspace-file-selection-button:disabled {
+.workspace-file-selection-button:disabled {
   cursor: not-allowed;
   background: #94a3b8;
 }
@@ -980,7 +980,7 @@
   color: #fff;
 }
 
-.workspace-page .workspace-new-session-button {
+.workspace-new-session-button {
   display: inline-flex;
   height: var(--workspace-control-height);
   flex: none;
@@ -999,11 +999,11 @@
     transform var(--workspace-motion) ease;
 }
 
-.workspace-page .workspace-new-session-button:not(:disabled):active {
+.workspace-new-session-button:not(:disabled):active {
   transform: none;
 }
 
-.workspace-page .workspace-new-session-button:disabled {
+.workspace-new-session-button:disabled {
   cursor: not-allowed;
   opacity: 0.64;
 }
@@ -2025,7 +2025,7 @@
     background: #1d4ed8;
   }
 
-  .workspace-page .workspace-new-session-button:not(:disabled):hover {
+  .workspace-new-session-button:not(:disabled):hover {
     background: #1d4ed8;
     box-shadow: 0 4px 10px rgb(30 64 175 / 24%);
     transform: translateY(-1px);
@@ -2066,7 +2066,7 @@
   .workspace-mobile-nav .button,
   .workspace-account-trigger,
   .workspace-account-logout,
-  .workspace-page .workspace-new-session-button,
+  .workspace-new-session-button,
   .workspace-send-button,
   .workspace-icon-button,
   .workspace-close,
@@ -2193,7 +2193,7 @@
     display: none;
   }
 
-  .workspace-page .workspace-new-session-button {
+  .workspace-new-session-button {
     min-height: var(--workspace-touch-target);
   }
 

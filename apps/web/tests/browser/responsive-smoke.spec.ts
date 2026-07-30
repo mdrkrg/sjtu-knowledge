@@ -86,6 +86,8 @@ async function mockRootApi(
     } else if (path === "/api/auth/logout") {
       body = null;
       status = 204;
+    } else if (path === "/api/config/datasource") {
+      body = success({ configured: true, url: "https://weknora.example/datasources" });
     } else if (path === "/api/workspaces") {
       body = success({
         user,
@@ -219,6 +221,25 @@ test("phone drawer is bounded, traps focus, closes with Escape, and restores foc
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(trigger).toBeFocused();
+});
+
+test("phone library drawer preserves file action styles", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => {
+    localStorage.setItem("sjtu-knowledge:retrieval:user-1:1", JSON.stringify({ "doc-1": true }));
+  });
+  await mockRootApi(page);
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "资料与会话" }).click();
+  const drawer = page.getByRole("dialog", { name: "资料与会话" });
+  const clearSelection = drawer.getByRole("button", { name: "取消全选文件" });
+  const createKnowledgeBase = drawer.getByRole("button", { name: "新建知识库" });
+
+  await expect(clearSelection).toHaveCSS("background-color", "rgb(37, 99, 235)");
+  await expect(createKnowledgeBase).toHaveCSS("background-color", "rgb(37, 99, 235)");
+  await expect(clearSelection).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(createKnowledgeBase).toHaveCSS("color", "rgb(255, 255, 255)");
 });
 
 test("low-height password login remains keyboard reachable and preserves input", async ({
