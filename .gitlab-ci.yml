@@ -13,12 +13,14 @@ stages:
   image: node:26-bookworm-slim
   variables:
     PNPM_STORE_DIR: .pnpm-store
+    PLAYWRIGHT_BROWSERS_PATH: "$CI_PROJECT_DIR/.playwright-browsers"
   cache:
     key:
       files:
         - pnpm-lock.yaml
     paths:
       - .pnpm-store/
+      - .playwright-browsers/
   before_script:
     - apt-get update -qq && apt-get install -y -qq python3 build-essential
     - npm install --global pnpm@11.17.0
@@ -57,7 +59,7 @@ browser-tests:
   stage: verify
   before_script:
     - !reference [.node-job, before_script]
-    - pnpm --filter @sjtu-knowledge/web exec playwright install --with-deps firefox chrome msedge
+    - DEBUG=pw:install pnpm --filter @sjtu-knowledge/web exec playwright install --with-deps firefox chrome msedge
   script:
     - pnpm --filter @sjtu-knowledge/web run test:browser
   artifacts:
