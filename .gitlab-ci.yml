@@ -45,6 +45,7 @@ unit-tests:
   stage: verify
   script:
     - pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
     - pnpm --filter @sjtu-knowledge/web run test:coverage
   coverage: '/All files[^|]*\|[^|]*\s+([\d.]+)/'
   artifacts:
