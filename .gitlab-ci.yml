@@ -63,6 +63,7 @@ browser-tests:
     - !reference [.node-job, before_script]
     - DEBUG=pw:install pnpm --filter @sjtu-knowledge/web exec playwright install --with-deps firefox chrome msedge
   script:
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
     - pnpm --filter @sjtu-knowledge/web run test:browser
   artifacts:
     when: on_failure
