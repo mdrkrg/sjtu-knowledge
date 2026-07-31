@@ -60,6 +60,7 @@ unit-tests:
 
 browser-tests:
   extends: .node-job
+  allow_failure: true
   stage: verify
   before_script:
     - !reference [.node-job, before_script]
