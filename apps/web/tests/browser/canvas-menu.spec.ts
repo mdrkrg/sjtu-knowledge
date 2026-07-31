@@ -94,7 +94,7 @@ test("Canvas menu stays open while configuration loads and closes outside", asyn
   await expect(page.getByRole("menuitem", { name: "配置数据源" })).toBeEnabled();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
 
-  await page.locator(".workspace-brand").click();
+  await page.mouse.click(50, 500);
   await expect(page.getByRole("menuitem", { name: "立即同步" })).toBeHidden();
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
 });

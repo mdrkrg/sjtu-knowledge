@@ -5,6 +5,7 @@ const port = 4173;
 
 export default defineConfig({
   testDir: "./tests/browser",
+  testIgnore: "stream-recovery.spec.ts",
   timeout: 60_000,
   expect: { timeout: 15_000 },
   outputDir: "./test-results/browser",

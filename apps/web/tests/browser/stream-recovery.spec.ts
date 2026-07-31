@@ -93,7 +93,7 @@ test("APP-E2E-005 recovers after disconnecting before and during streamed output
   await page.goto("/");
   await page.getByRole("textbox", { name: "邮箱" }).fill("stream-recovery@example.test");
   await page.getByLabel("密码").fill("stream-recovery-password");
-  await page.getByRole("button", { name: "登录" }).click();
+  await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "消息内容" })).toBeVisible();
 
   let sessionId: string | undefined;
