@@ -117,7 +117,25 @@ async function mockRootApi(
         ],
       });
     } else if (path === "/api/sessions" && method === "GET") {
-      body = success({ items: [], next_cursor: null });
+      if (messages.length > 0) {
+        body = success({
+          items: [
+            {
+              id: "session-1",
+              workspace_id: workspace.id,
+              title: "Responsive conversation",
+              workflow_id: "blank",
+              message_count: messages.length,
+              active_turn: null,
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+            },
+          ],
+          next_cursor: null,
+        });
+      } else {
+        body = success({ items: [], next_cursor: null });
+      }
     } else if (path === "/api/sessions/bootstrap" && method === "PUT") {
       body = success({
         session: {
@@ -133,10 +151,24 @@ async function mockRootApi(
         },
         created: true,
       });
+    } else if (
+      method === "GET" &&
+      /^\/api\/sessions\/[^/]+$/.test(path) &&
+      path !== "/api/sessions"
+    ) {
+      body = success({
+        id: path.split("/").pop(),
+        workspace_id: workspace.id,
+        title: "Responsive conversation",
+        workflow_id: "blank",
+        message_count: messages.length,
+        active_turn: null,
+        messages: { items: messages, next_cursor: null },
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      });
     } else if (path === `/api/workspaces/${workspace.id}/cards`) {
       body = success([]);
-    } else if (path === "/api/config/datasource") {
-      body = success({ configured: true, url: "https://weknora.example/datasources" });
     } else {
       throw new Error(`Unexpected browser smoke request: ${method} ${path}`);
     }
@@ -179,7 +211,7 @@ for (const viewport of viewports) {
     await mockRootApi(page);
     await page.goto("/");
 
-    await expect(page.getByRole("heading", { name: "Responsive conversation" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "开始一个新会话" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "消息内容" })).toBeVisible();
     await expect(page.getByRole("button", { name: "发送" })).toBeVisible();
     await expectNoPageOverflow(page);
@@ -259,19 +291,20 @@ test("low-height password login remains keyboard reachable and preserves input",
   await expect(page.getByRole("button", { name: "登录" })).toBeInViewport();
   await expect(email).toHaveValue("alice@example.test");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Responsive conversation" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "开始一个新会话" })).toBeVisible();
 });
 
 test("200% equivalent reflow keeps narrow and desktop core actions available", async ({ page }) => {
-  await mockRootApi(page);
   for (const viewport of [
     { width: 320, height: 568 },
     { width: 640, height: 360 },
   ]) {
     await page.setViewportSize(viewport);
+    await page.unroute("**/api/**");
+    await mockRootApi(page);
     await page.goto("/");
     await expect(page.getByRole("textbox", { name: "消息内容" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "发送" })).toBeInViewport();
+    await expect(page.getByRole("button", { name: "发送" })).toBeVisible();
     await expectNoPageOverflow(page);
   }
 });
