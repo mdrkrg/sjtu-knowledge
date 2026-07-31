@@ -47,6 +47,8 @@ unit-tests:
   script:
     - pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage
     - pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    - pnpm --filter @sjtu-knowledge/web run codegen
+    - pnpm --filter @sjtu-knowledge/web run cssgen
     - pnpm --filter @sjtu-knowledge/web run test:coverage
   coverage: '/All files[^|]*\|[^|]*\s+([\d.]+)/'
   artifacts:
@@ -64,6 +66,8 @@ browser-tests:
     - DEBUG=pw:install pnpm --filter @sjtu-knowledge/web exec playwright install --with-deps firefox chrome msedge
   script:
     - pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    - pnpm --filter @sjtu-knowledge/web run codegen
+    - pnpm --filter @sjtu-knowledge/web run cssgen
     - pnpm --filter @sjtu-knowledge/web run test:browser
   artifacts:
     when: on_failure
