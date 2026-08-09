@@ -2,6 +2,7 @@ import { WeKnoraApiError } from "@sjtu-knowledge/weknora-sdk";
 import { TimeoutError } from "ky";
 import { describe, expect, it } from "vitest";
 import {
+  chatRequestSchema,
   createKnowledgeBaseSchema,
   createSessionSchema,
   errorResponse,
@@ -69,6 +70,29 @@ describe("knowledge base validation", () => {
     expect(createKnowledgeBaseSchema.safeParse({ name: "x", extra: true }).success).toBe(false);
     expect(updateKnowledgeBaseSchema.safeParse({ type: "faq" }).success).toBe(false);
     expect(updateKnowledgeBaseSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("chat retrieval scope validation", () => {
+  it.each([
+    { message: "question", tag_ids: ["tag-a"] },
+    { message: "question", knowledge_base_ids: ["kb-a"], tag_ids: ["tag-a"] },
+  ])("rejects non-empty bare tag IDs without one explicit knowledge base", (input) => {
+    expect(chatRequestSchema.safeParse(input).success).toBe(false);
+  });
+
+  it("accepts empty tag IDs and compatible scoped combinations", () => {
+    expect(chatRequestSchema.safeParse({ message: "question", tag_ids: [] }).success).toBe(true);
+    expect(
+      chatRequestSchema.safeParse({
+        message: "question",
+        knowledge_base_id: "kb-a",
+        knowledge_base_ids: ["kb-a"],
+        knowledge_ids: ["knowledge-a"],
+        tag_ids: ["tag-a"],
+        mentioned_items: [{ id: "tag-b", type: "tag", kb_id: "kb-a" }],
+      }).success,
+    ).toBe(true);
   });
 });
 

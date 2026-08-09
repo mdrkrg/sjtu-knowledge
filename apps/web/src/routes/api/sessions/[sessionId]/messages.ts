@@ -142,7 +142,11 @@ export async function POST({
       userId: principal.userId,
       turnId: turn.turnId,
       message: input.message,
+      knowledgeBaseId: input.knowledge_base_id,
+      knowledgeBaseIds: input.knowledge_base_ids,
       knowledgeIds: input.knowledge_ids,
+      tagIds: input.tag_ids,
+      mentionedItems: input.mentioned_items,
       signal: abortController.signal,
     });
     let first: IteratorResult<ChatEvent>;

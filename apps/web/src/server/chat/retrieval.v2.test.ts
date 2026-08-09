@@ -130,6 +130,55 @@ describe("citation unit projection", () => {
       { resultId: "result-1", rank: 1, score: 1, text: "Gamma." },
     ]);
   });
+  it("keeps explicit zero-range segments as uncitable context without source lookup", async () => {
+    const getArtifact = async () => {
+      throw new Error("zero-range segments must not load source artifacts");
+    };
+    const result = {
+      id: "result-generated",
+      knowledge_id: "knowledge-1",
+      content: "Generated projection.",
+      score: 0.8,
+      match_type: "unknown",
+      sub_chunk_id: [],
+      content_segments: [
+        {
+          text: "Generated evidence without a trustworthy source range.",
+          chunk_id: "chunk-generated",
+          knowledge_id: "knowledge-1",
+          source_start: 0,
+          source_end: 0,
+          chunk_type: "summary",
+        },
+      ],
+    };
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledge: {
+          getArtifact,
+          getChunk: async () => ({ id: "chunk-generated", knowledge_id: "knowledge-1" }),
+        },
+      },
+    };
+
+    const context = await buildRetrievalContext(
+      [result as never],
+      new Set(["knowledge-1"]),
+      service as never,
+    );
+
+    expect(context.units).toEqual([]);
+    expect(context.results[0]?.unitIds).toEqual([]);
+    expect(context.uncitableContexts).toEqual([
+      {
+        resultId: "result-generated",
+        rank: 1,
+        score: 0.8,
+        text: "Generated evidence without a trustworthy source range.",
+      },
+    ]);
+  });
 
   it("treats pruned result content and parent source segments as independent projections", async () => {
     const firstSegment = [

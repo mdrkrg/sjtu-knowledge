@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import type { Chunk, ContentSegment, KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
+import type {
+  Chunk,
+  ContentSegment,
+  KnowledgeRetrieveHistoryMessage,
+  KnowledgeRetrieveResult,
+  KnowledgeRetrieveTagMention,
+} from "@sjtu-knowledge/weknora-sdk";
 import { isTimeoutError } from "ky";
 import type {
   CitationSpan,
@@ -506,6 +512,17 @@ export async function buildRetrievalContext(
     }
     let supportedUnitCount = 0;
     for (const [segmentIndex, segment] of segments.entries()) {
+      if (segment.source_start === 0 && segment.source_end === 0) {
+        if (segment.text) {
+          uncitableContexts.push({
+            resultId: result.id,
+            rank,
+            score: result.score,
+            text: segment.text,
+          });
+        }
+        continue;
+      }
       const units = projectCitationUnits(segment.text);
       supportedUnitCount += units.length;
       projections.push({ result, rank, segment, segmentIndex, units });
@@ -593,12 +610,23 @@ export async function buildRetrievalContext(
   return { units, results, uncitableContexts, snapshots, invalidChunkCount };
 }
 
+export interface RetrievalScope {
+  knowledgeBaseId?: string;
+  knowledgeBaseIds?: readonly string[];
+  knowledgeIds?: readonly string[];
+  tagIds?: readonly string[];
+  mentionedItems?: readonly KnowledgeRetrieveTagMention[];
+}
+
 export async function retrieve(
   query: string,
   service: WeKnoraService,
-  requestedKnowledgeIds?: readonly string[],
+  scope: RetrievalScope = {},
   signal?: AbortSignal,
+  history?: readonly KnowledgeRetrieveHistoryMessage[],
 ): Promise<RetrievalContext> {
+  if (scope.tagIds?.length && scope.knowledgeBaseId === undefined)
+    throw new InvalidKnowledgeScopeError();
   const startedAt = performance.now();
   let attemptCount = 0;
   try {
@@ -608,22 +636,60 @@ export async function retrieve(
     );
     const availableIds = [...new Set(files.map((file) => file.id))];
     const available = new Set(availableIds);
-    const knowledgeIds =
-      requestedKnowledgeIds === undefined ? availableIds : [...new Set(requestedKnowledgeIds)];
-    if (knowledgeIds.some((id) => !available.has(id))) throw new InvalidKnowledgeScopeError();
-    if (!knowledgeIds.length) return withoutRetrieval(query);
-    const selected = new Set(knowledgeIds);
-    const baseIds = [
-      ...new Set(files.filter((file) => selected.has(file.id)).map((file) => file.knowledgeBaseId)),
+    const requestedKnowledgeIds = [...new Set(scope.knowledgeIds ?? [])];
+    if (requestedKnowledgeIds.some((id) => !available.has(id)))
+      throw new InvalidKnowledgeScopeError();
+    const requestedBaseIds = [
+      ...new Set([
+        ...(scope.knowledgeBaseId ? [scope.knowledgeBaseId] : []),
+        ...(scope.knowledgeBaseIds ?? []),
+        ...(scope.mentionedItems ?? []).map((item) => item.kb_id),
+        ...files
+          .filter((file) => requestedKnowledgeIds.includes(file.id))
+          .map((file) => file.knowledgeBaseId),
+      ]),
     ];
     const bases = new Map(catalog.knowledgeBases.map((base) => [base.id, base]));
-    const modelIds = new Set(baseIds.map((id) => bases.get(id)?.summary_model_id?.trim() || ""));
+    if (requestedBaseIds.some((id) => !bases.has(id))) throw new InvalidKnowledgeScopeError();
+    const hasExplicitScope =
+      scope.knowledgeBaseId !== undefined ||
+      scope.knowledgeBaseIds !== undefined ||
+      scope.knowledgeIds !== undefined ||
+      scope.tagIds !== undefined ||
+      scope.mentionedItems !== undefined;
+    const selectedIds = hasExplicitScope
+      ? files
+          .filter(
+            (file) =>
+              requestedKnowledgeIds.includes(file.id) ||
+              requestedBaseIds.includes(file.knowledgeBaseId),
+          )
+          .map((file) => file.id)
+      : availableIds;
+    if (!selectedIds.length) return withoutRetrieval(query);
+    const selected = new Set(selectedIds);
+    const modelBaseIds = [
+      ...new Set(files.filter((file) => selected.has(file.id)).map((file) => file.knowledgeBaseId)),
+    ];
+    const modelIds = new Set(
+      modelBaseIds.map((id) => bases.get(id)?.summary_model_id?.trim() || ""),
+    );
     if (modelIds.size !== 1 || modelIds.has("")) throw new RetrievalConfigurationError();
     const timeoutMs = retrievalTimeoutMs();
     attemptCount = 1;
     const response = await service.client.search
       .retrieve(
-        { query, knowledge_ids: knowledgeIds, chat_model_id: [...modelIds][0] },
+        {
+          query,
+          ...(scope.knowledgeBaseId ? { knowledge_base_id: scope.knowledgeBaseId } : {}),
+          ...(scope.knowledgeBaseIds ? { knowledge_base_ids: [...scope.knowledgeBaseIds] } : {}),
+          ...(scope.knowledgeIds ? { knowledge_ids: requestedKnowledgeIds } : {}),
+          ...(scope.tagIds ? { tag_ids: [...scope.tagIds] } : {}),
+          ...(scope.mentionedItems ? { mentioned_items: [...scope.mentionedItems] } : {}),
+          ...(!hasExplicitScope ? { knowledge_ids: availableIds } : {}),
+          chat_model_id: [...modelIds][0],
+          ...(history?.length ? { history: [...history] } : {}),
+        },
         { ...(signal ? { signal } : {}), timeout: timeoutMs },
       )
       .catch((error: unknown) => {

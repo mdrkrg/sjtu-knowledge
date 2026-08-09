@@ -92,28 +92,35 @@ export type KnowledgeRetrieveMatchType =
   | "data_analysis"
   | "unknown";
 
-/** Enhanced retrieval request; at least one knowledge, knowledge-base, or scoped tag is required. */
+/**
+ * Enhanced retrieval request; at least one knowledge, knowledge-base, or scoped tag is required.
+ * Bare `tag_ids` are valid only with exactly one explicit `knowledge_base_id`; use
+ * `mentioned_items` to bind tags across knowledge bases. Scope validation remains server-side.
+ */
 export interface KnowledgeRetrieveInput {
   query: string;
   knowledge_base_id?: string;
   knowledge_base_ids?: string[];
   knowledge_ids?: string[];
+  /** Bare tag IDs require exactly one explicit `knowledge_base_id`. */
   tag_ids?: string[];
   mentioned_items?: KnowledgeRetrieveTagMention[];
   enable_query_understand?: boolean;
   enable_query_expansion?: boolean;
   chat_model_id?: string;
   rerank_model_id?: string;
-  /** Up to 100 messages. The system role is not accepted. */
+  /** Up to 100 user/assistant messages; the server injects complete recent rounds only. */
   history?: KnowledgeRetrieveHistoryMessage[];
 }
 
 /**
- * One exact, contiguous source-backed portion of an enhanced retrieval result.
+ * One source portion of an enhanced retrieval result.
  *
- * `source_start` and `source_end` are left-closed, right-open Unicode code-point (Go rune)
- * offsets into the source Markdown artifact. Segment text is unpruned evidence. Result content is
- * an independent chat projection and need not equal the concatenated segment texts.
+ * Non-zero `source_start` and `source_end` are left-closed, right-open Unicode code-point (Go
+ * rune) offsets into the source Markdown artifact and must exact-slice to `text`. `[0, 0)` marks
+ * non-empty generated or range-untrusted text that must not be used for source slicing. Synthetic
+ * separators can exist between segments, so segment lengths do not define offsets within result
+ * `content`.
  */
 export interface ContentSegment {
   text: string;

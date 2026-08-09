@@ -332,9 +332,20 @@ export interface SessionSummary {
 export interface SessionDetail extends SessionSummary {
   messages: CursorPage<ChatMessage>;
 }
+export interface ChatTagMention {
+  id: string;
+  type: "tag";
+  kb_id: string;
+  name?: string;
+  kb_name?: string;
+}
 export interface ChatRequest {
   message: string;
+  knowledge_base_id?: string;
+  knowledge_base_ids?: string[];
   knowledge_ids?: string[];
+  tag_ids?: string[];
+  mentioned_items?: ChatTagMention[];
 }
 export interface StreamHandlers {
   start(data: { turn_id: string; message_id: string }): void;

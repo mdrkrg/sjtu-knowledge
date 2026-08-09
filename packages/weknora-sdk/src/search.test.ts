@@ -78,7 +78,6 @@ describe("SearchApi.retrieve", () => {
     const input = {
       query: "why does login fail?",
       knowledge_base_id: "kb-1",
-      knowledge_base_ids: ["kb-1", "kb-2"],
       knowledge_ids: ["knowledge-1"],
       tag_ids: ["tag-1"],
       mentioned_items: [
@@ -86,7 +85,7 @@ describe("SearchApi.retrieve", () => {
           id: "tag-2",
           name: "Troubleshooting",
           type: "tag" as const,
-          kb_id: "kb-2",
+          kb_id: "kb-1",
           kb_name: "Operations",
         },
       ],

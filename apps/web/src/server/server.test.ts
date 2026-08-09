@@ -805,12 +805,77 @@ describe("server domain", () => {
       client: { search: { retrieve: retrieveMock } },
     };
 
-    await retrieve("question", service as never, ["knowledge-b", "knowledge-a", "knowledge-b"]);
+    await retrieve("question", service as never, {
+      knowledgeIds: ["knowledge-b", "knowledge-a", "knowledge-b"],
+    });
 
     expect(retrieveMock).toHaveBeenCalledWith(
       {
         query: "question",
         knowledge_ids: ["knowledge-b", "knowledge-a"],
+        chat_model_id: "model-1",
+      },
+      { timeout: 130_000 },
+    );
+  });
+  it.each([
+    { tagIds: ["tag-a"] },
+    { knowledgeBaseIds: ["kb-a", "kb-b"], tagIds: ["tag-a"] },
+  ])("rejects bare tag IDs without one explicit knowledge base", async (scope) => {
+    const retrieveMock = vi.fn();
+    await expect(
+      retrieve(
+        "question",
+        {
+          listKnowledgeCatalog: vi.fn(),
+          client: { search: { retrieve: retrieveMock } },
+        } as never,
+        scope,
+      ),
+    ).rejects.toBeInstanceOf(Error);
+    expect(retrieveMock).not.toHaveBeenCalled();
+  });
+
+  it("accepts non-empty tag IDs with one explicit knowledge base", async () => {
+    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
+    const service = {
+      listKnowledgeCatalog: vi
+        .fn()
+        .mockResolvedValue(readyCatalog([{ id: "knowledge-a", knowledgeBaseId: "kb-a" }])),
+      client: { search: { retrieve: retrieveMock } },
+    };
+    await retrieve("question", service as never, {
+      knowledgeBaseId: "kb-a",
+      tagIds: ["tag-a"],
+    });
+    expect(retrieveMock).toHaveBeenCalled();
+  });
+  it("forwards cross-base tags as explicitly bound mentions", async () => {
+    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
+    const service = {
+      listKnowledgeCatalog: vi.fn().mockResolvedValue(
+        readyCatalog([
+          { id: "knowledge-a", knowledgeBaseId: "kb-a" },
+          { id: "knowledge-b", knowledgeBaseId: "kb-b" },
+        ]),
+      ),
+      client: { search: { retrieve: retrieveMock } },
+    };
+    const mentionedItems = [
+      { id: "tag-a", type: "tag" as const, kb_id: "kb-a" },
+      { id: "tag-b", type: "tag" as const, kb_id: "kb-b" },
+    ];
+
+    await retrieve("question", service as never, {
+      knowledgeBaseIds: ["kb-a", "kb-b"],
+      mentionedItems,
+    });
+
+    expect(retrieveMock).toHaveBeenCalledWith(
+      {
+        query: "question",
+        knowledge_base_ids: ["kb-a", "kb-b"],
+        mentioned_items: mentionedItems,
         chat_model_id: "model-1",
       },
       { timeout: 130_000 },
@@ -826,7 +891,7 @@ describe("server domain", () => {
     };
 
     await expect(
-      retrieve("question", service as never, ["knowledge-a", "knowledge-b"]),
+      retrieve("question", service as never, { knowledgeIds: ["knowledge-a", "knowledge-b"] }),
     ).rejects.toThrow("Invalid knowledge scope");
     expect(retrieveMock).not.toHaveBeenCalled();
   });
@@ -896,6 +961,36 @@ describe("server domain", () => {
     expect(retrieveMock).toHaveBeenCalledWith(
       { query: "question", knowledge_ids: ["knowledge-1"], chat_model_id: "model-1" },
       { timeout: 150_000 },
+    );
+  });
+  it("forwards prior conversation history for query understanding", async () => {
+    const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
+    const history = [
+      { role: "user" as const, content: "Where is the login page?" },
+      { role: "assistant" as const, content: "It is under Account." },
+    ];
+
+    await retrieve(
+      "How do I fix it?",
+      {
+        listKnowledgeCatalog: vi
+          .fn()
+          .mockResolvedValue(readyCatalog([{ id: "knowledge-1", knowledgeBaseId: "kb-1" }])),
+        client: { search: { retrieve: retrieveMock } },
+      } as never,
+      undefined,
+      undefined,
+      history,
+    );
+
+    expect(retrieveMock).toHaveBeenCalledWith(
+      {
+        query: "How do I fix it?",
+        knowledge_ids: ["knowledge-1"],
+        chat_model_id: "model-1",
+        history,
+      },
+      { timeout: 130_000 },
     );
   });
   it("maps SDK timeouts to a typed retrieval timeout", async () => {

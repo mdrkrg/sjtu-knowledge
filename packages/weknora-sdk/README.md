@@ -241,11 +241,13 @@ const retrieval = await client.search.retrieve({
 console.log(retrieval.rewrite_query, retrieval.intent, retrieval.results);
 ```
 
-必须至少提供一个 `knowledge_base_id`、`knowledge_base_ids`、`knowledge_ids`，或包含有效 `id` 和 `kb_id` 的 Tag mention。裸 `tag_ids` 不能单独构成检索范围；`history` 最多 100 条且 role 只能是 `user` 或 `assistant`。
+必须至少提供一个 `knowledge_base_id`、`knowledge_base_ids`、`knowledge_ids`，或包含有效 `id` 和 `kb_id` 的 Tag mention。裸 `tag_ids` 仅在同时指定恰好一个显式 `knowledge_base_id` 时合法；跨 KB Tag 过滤必须使用 `mentioned_items` 显式绑定 Tag 与 KB。范围组合由服务端校验，非法组合以 400 返回。`history` 最多 100 条且 role 只能是 `user` 或 `assistant`；服务端只注入完整的 query/answer 对，丢弃未配对消息，并按其 `MaxRounds` 配置保留最近轮次。
 
-`enable_query_understand` 和 `enable_query_expansion` 未传时均由服务端按 `true` 处理。无需检索的意图（例如 `greeting`）会正常返回改写信息和空 `results`。
+`enable_query_understand` 和 `enable_query_expansion` 未传时均由服务端按 `true` 处理。查询理解失败或输出不可解析时，`rewrite_query` 回退为原始 `query`；未知意图回退为 `kb_search`。无需检索的已知意图（例如 `greeting`）会正常返回改写信息和空 `results`。全局禁用 rewrite 时，服务端在解析 `chat_model_id` 前跳过整个查询理解阶段。
 
 `chat_model_id` 和 `rerank_model_id` 均为可选。省略 `rerank_model_id` 时，服务端先使用 Tenant RetrievalConfig 中配置的 `rerank_model_id`，再自动探测首个可用的 Rerank 模型。
+
+结果顺序由服务端确定：`score` 降序、`knowledge_id` 升序、`chunk_type` 升序、`chunk_index` 升序、`id` 升序。无可用 rerank 模型或 rerank API 调用失败时，服务端以未 rerank 结果继续并执行 Top K 兜底；指定的 `rerank_model_id` 无法匹配时返回 403，模型加载失败时返回 500。
 
 服务端完整管线的超时上限为 120 秒，而 SDK 默认请求超时为 30 秒。需要容纳慢模型或
 大范围检索时，应像上例一样只为该请求提供超过服务端上限的 `timeout`，无需延长其他

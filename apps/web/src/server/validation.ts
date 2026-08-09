@@ -62,6 +62,16 @@ export const createCardSchema = z
   .strict();
 export const updateCardSchema = z.object({ content: cardContentSchema }).strict();
 export const reorderCardsSchema = z.object({ card_ids: z.array(z.string().uuid()) }).strict();
+const chatTagMentionSchema = z
+  .object({
+    id: z.string().trim().min(1),
+    type: z.literal("tag"),
+    kb_id: z.string().trim().min(1),
+    name: z.string().optional(),
+    kb_name: z.string().optional(),
+  })
+  .strict();
+const scopeIdsSchema = z.array(z.string().trim().min(1));
 export const chatRequestSchema = z
   .object({
     message: z
@@ -70,9 +80,17 @@ export const chatRequestSchema = z
       .refine((value) => Array.from(value).length >= 1 && Array.from(value).length <= 20_000, {
         message: "Message must contain 1-20,000 Unicode code points",
       }),
-    knowledge_ids: z.array(z.string().trim().min(1)).optional(),
+    knowledge_base_id: z.string().trim().min(1).optional(),
+    knowledge_base_ids: scopeIdsSchema.optional(),
+    knowledge_ids: scopeIdsSchema.optional(),
+    tag_ids: scopeIdsSchema.optional(),
+    mentioned_items: z.array(chatTagMentionSchema).optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => !value.tag_ids?.length || value.knowledge_base_id !== undefined, {
+    message: "Non-empty tag_ids require exactly one explicit knowledge_base_id",
+    path: ["tag_ids"],
+  });
 export const idempotencyKeySchema = z.string().uuid();
 export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
 export const uuidSchema = z.string().uuid();

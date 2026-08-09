@@ -240,6 +240,39 @@ describe("session message SSE route", () => {
       expect.objectContaining({ message: "Empty", knowledgeIds: [] }),
     );
   });
+  it("forwards document and scoped tag filters", async () => {
+    fixture.streamAnswer.mockImplementation(async function* () {
+      yield {
+        name: "complete",
+        data: {
+          turn_id: "00000000-0000-4000-8000-000000000003",
+          id: "message-scope",
+          role: "assistant",
+          parts: [{ type: "text", text: "ok" }],
+          references: [],
+        },
+      };
+    });
+
+    await (
+      await POST({
+        params: { sessionId },
+        request: request("http://localhost", {
+          message: "Scoped tags",
+          knowledge_base_ids: ["kb-a", "kb-b"],
+          mentioned_items: [{ id: "tag-a", type: "tag", kb_id: "kb-a" }],
+        }),
+      })
+    ).text();
+
+    expect(fixture.streamAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "Scoped tags",
+        knowledgeBaseIds: ["kb-a", "kb-b"],
+        mentionedItems: [{ id: "tag-a", type: "tag", kb_id: "kb-a" }],
+      }),
+    );
+  });
 
   it.each([
     null,

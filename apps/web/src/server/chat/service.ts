@@ -1,4 +1,7 @@
-import type { KnowledgeRetrieveHistoryMessage } from "@sjtu-knowledge/weknora-sdk";
+import type {
+  KnowledgeRetrieveHistoryMessage,
+  KnowledgeRetrieveTagMention,
+} from "@sjtu-knowledge/weknora-sdk";
 import type {
   AnswerPart,
   ChatMessage,
@@ -66,7 +69,11 @@ export interface ChatStreamRequest {
   userId: string;
   turnId: string;
   message: string;
+  knowledgeBaseId?: string;
+  knowledgeBaseIds?: readonly string[];
   knowledgeIds?: readonly string[];
+  tagIds?: readonly string[];
+  mentionedItems?: readonly KnowledgeRetrieveTagMention[];
   signal?: AbortSignal;
 }
 
@@ -284,10 +291,17 @@ export class ChatService {
           content: item.parts.map((part) => part.text).join(""),
         }));
       historyMessageCount = history.length;
+      const retrievalScope = {
+        knowledgeBaseId: request.knowledgeBaseId,
+        knowledgeBaseIds: request.knowledgeBaseIds,
+        knowledgeIds: request.knowledgeIds,
+        tagIds: request.tagIds,
+        mentionedItems: request.mentionedItems,
+      };
       const retrieval =
         request.knowledgeIds?.length === 0
           ? withoutRetrieval(message)
-          : await retrieve(message, this.service, request.knowledgeIds, signal);
+          : await retrieve(message, this.service, retrievalScope, signal, history);
       throwIfStopped();
       failureStage = "generation";
       const filter = new CitationStreamFilter();
