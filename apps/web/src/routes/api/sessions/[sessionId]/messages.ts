@@ -109,7 +109,7 @@ export async function POST({
     const principal = await requirePrincipal(request);
     const sessionId = parseUuid(params.sessionId);
     const sessions = new SessionService();
-    const scope = sessions.scope(sessionId, principal.userId);
+    const scope = await sessions.scope(sessionId, principal.userId);
     const workspaceId = parseWorkspaceId(scope.workspace_id);
     const workspaceService = await getPrincipalWorkspaceService(principal, workspaceId);
     const key = request.headers.get("Idempotency-Key");
@@ -126,7 +126,13 @@ export async function POST({
         { status: 400 },
       );
     const input = await parseJson(request, chatRequestSchema);
-    const turn = sessions.beginTurn(sessionId, principal.userId, workspaceId, key, input.message);
+    const turn = await sessions.beginTurn(
+      sessionId,
+      principal.userId,
+      workspaceId,
+      key,
+      input.message,
+    );
     if (turn.replay && turn.status !== "completed") return repeatedTurnResponse(turn.status);
 
     const abortController = new AbortController();

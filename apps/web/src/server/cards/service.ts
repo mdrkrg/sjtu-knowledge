@@ -27,50 +27,45 @@ const contentValue = (content: string): string => {
 };
 
 export class CardService {
-  list(workspaceId: number, userId: string): WorkspaceCard[] {
+  async list(workspaceId: number, userId: string): Promise<WorkspaceCard[]> {
     const { db } = getDatabase();
-    return db
+    const rows = await db
       .select()
       .from(workspaceCards)
       .where(and(eq(workspaceCards.workspaceId, workspaceId), eq(workspaceCards.userId, userId)))
-      .orderBy(asc(workspaceCards.position))
-      .all()
-      .map(card);
+      .orderBy(asc(workspaceCards.position));
+    return rows.map(card);
   }
 
-  create(
+  async create(
     workspaceId: number,
     userId: string,
     content: string,
     sourceSessionId: string | null = null,
     sourceMessageId: string | null = null,
-  ): WorkspaceCard {
+  ): Promise<WorkspaceCard> {
     const value = contentValue(content);
     const { db } = getDatabase();
-    return db.transaction(() => {
-      const position =
-        (db
-          .select({ position: sql<number>`coalesce(max(${workspaceCards.position}), -1)` })
-          .from(workspaceCards)
-          .where(
-            and(eq(workspaceCards.workspaceId, workspaceId), eq(workspaceCards.userId, userId)),
-          )
-          .get()?.position ?? -1) + 1;
+    return await db.transaction(async (tx) => {
+      const last = await tx
+        .select({ position: sql<number>`coalesce(max(${workspaceCards.position}), -1)` })
+        .from(workspaceCards)
+        .where(and(eq(workspaceCards.workspaceId, workspaceId), eq(workspaceCards.userId, userId)))
+        .then((rows) => rows[0]);
+      const position = (last?.position ?? -1) + 1;
       const id = crypto.randomUUID();
       const timestamp = now();
-      db.insert(workspaceCards)
-        .values({
-          id,
-          workspaceId,
-          userId,
-          content: value,
-          position,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-          sourceSessionId,
-          sourceMessageId,
-        })
-        .run();
+      await tx.insert(workspaceCards).values({
+        id,
+        workspaceId,
+        userId,
+        content: value,
+        position,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        sourceSessionId,
+        sourceMessageId,
+      });
       return card({
         id,
         workspaceId,
@@ -85,7 +80,12 @@ export class CardService {
     });
   }
 
-  update(workspaceId: number, userId: string, id: string, content: string): WorkspaceCard {
+  async update(
+    workspaceId: number,
+    userId: string,
+    id: string,
+    content: string,
+  ): Promise<WorkspaceCard> {
     const value = contentValue(content);
     const { db } = getDatabase();
     const scope = and(
@@ -93,25 +93,33 @@ export class CardService {
       eq(workspaceCards.userId, userId),
       eq(workspaceCards.id, id),
     );
-    const existing = db.select().from(workspaceCards).where(scope).get();
+    const existing = await db
+      .select()
+      .from(workspaceCards)
+      .where(scope)
+      .then((rows) => rows[0]);
     if (!existing) throw new CardNotFoundError();
     const updatedAt = now();
-    db.update(workspaceCards).set({ content: value, updatedAt }).where(scope).run();
+    await db.update(workspaceCards).set({ content: value, updatedAt }).where(scope);
     return card({ ...existing, content: value, updatedAt });
   }
 
-  delete(workspaceId: number, userId: string, id: string): void {
+  async delete(workspaceId: number, userId: string, id: string): Promise<void> {
     const { db } = getDatabase();
-    db.transaction(() => {
+    await db.transaction(async (tx) => {
       const scope = and(
         eq(workspaceCards.workspaceId, workspaceId),
         eq(workspaceCards.userId, userId),
         eq(workspaceCards.id, id),
       );
-      const existing = db.select().from(workspaceCards).where(scope).get();
+      const existing = await tx
+        .select()
+        .from(workspaceCards)
+        .where(scope)
+        .then((rows) => rows[0]);
       if (!existing) throw new CardNotFoundError();
-      db.delete(workspaceCards).where(scope).run();
-      const later = db
+      await tx.delete(workspaceCards).where(scope);
+      const later = await tx
         .select()
         .from(workspaceCards)
         .where(
@@ -121,35 +129,36 @@ export class CardService {
             gt(workspaceCards.position, existing.position),
           ),
         )
-        .orderBy(asc(workspaceCards.position))
-        .all();
-      for (const row of later)
-        db.update(workspaceCards)
+        .orderBy(asc(workspaceCards.position));
+      for (const row of later) {
+        await tx
+          .update(workspaceCards)
           .set({ position: -(row.position + 1) })
-          .where(eq(workspaceCards.id, row.id))
-          .run();
-      for (const [offset, row] of later.entries())
-        db.update(workspaceCards)
+          .where(eq(workspaceCards.id, row.id));
+      }
+      for (const [offset, row] of later.entries()) {
+        await tx
+          .update(workspaceCards)
           .set({ position: existing.position + offset })
-          .where(eq(workspaceCards.id, row.id))
-          .run();
+          .where(eq(workspaceCards.id, row.id));
+      }
     });
   }
 
-  deleteForUser(workspaceId: number, userId: string): void {
+  async deleteForUser(workspaceId: number, userId: string): Promise<void> {
     const { db } = getDatabase();
-    db.delete(workspaceCards)
-      .where(and(eq(workspaceCards.workspaceId, workspaceId), eq(workspaceCards.userId, userId)))
-      .run();
+    await db
+      .delete(workspaceCards)
+      .where(and(eq(workspaceCards.workspaceId, workspaceId), eq(workspaceCards.userId, userId)));
   }
 
-  source(
+  async source(
     workspaceId: number,
     id: string,
     userId: string,
-  ): { session: SessionDetail; target_message_id: string } {
+  ): Promise<{ session: SessionDetail; target_message_id: string }> {
     const { db } = getDatabase();
-    const existing = db
+    const existing = await db
       .select()
       .from(workspaceCards)
       .where(
@@ -159,11 +168,11 @@ export class CardService {
           eq(workspaceCards.id, id),
         ),
       )
-      .get();
+      .then((rows) => rows[0]);
     if (!existing) throw new CardNotFoundError();
     if (!existing.sourceSessionId || !existing.sourceMessageId)
       throw new CardSourceUnavailableError();
-    const session = new SessionService().sourceWindow({
+    const session = await new SessionService().sourceWindow({
       sessionId: existing.sourceSessionId,
       messageId: existing.sourceMessageId,
       userId,
@@ -172,19 +181,18 @@ export class CardService {
     return { session, target_message_id: existing.sourceMessageId };
   }
 
-  reorder(workspaceId: number, userId: string, cardIds: string[]): WorkspaceCard[] {
+  async reorder(workspaceId: number, userId: string, cardIds: string[]): Promise<WorkspaceCard[]> {
     const { db } = getDatabase();
-    return db.transaction(() => {
+    return await db.transaction(async (tx) => {
       const collection = and(
         eq(workspaceCards.workspaceId, workspaceId),
         eq(workspaceCards.userId, userId),
       );
-      const rows = db
+      const rows = await tx
         .select()
         .from(workspaceCards)
         .where(collection)
-        .orderBy(asc(workspaceCards.position))
-        .all();
+        .orderBy(asc(workspaceCards.position));
       const currentIds = new Set(rows.map((item) => item.id));
       if (
         cardIds.length !== rows.length ||
@@ -193,23 +201,24 @@ export class CardService {
       )
         throw new Error("Invalid card order");
       const timestamp = now();
-      for (const [index, id] of cardIds.entries())
-        db.update(workspaceCards)
+      for (const [index, id] of cardIds.entries()) {
+        await tx
+          .update(workspaceCards)
           .set({ position: -(index + 1), updatedAt: timestamp })
-          .where(and(collection, eq(workspaceCards.id, id)))
-          .run();
-      for (const [index, id] of cardIds.entries())
-        db.update(workspaceCards)
+          .where(and(collection, eq(workspaceCards.id, id)));
+      }
+      for (const [index, id] of cardIds.entries()) {
+        await tx
+          .update(workspaceCards)
           .set({ position: index, updatedAt: timestamp })
-          .where(and(collection, eq(workspaceCards.id, id)))
-          .run();
-      return db
+          .where(and(collection, eq(workspaceCards.id, id)));
+      }
+      const reordered = await tx
         .select()
         .from(workspaceCards)
         .where(collection)
-        .orderBy(asc(workspaceCards.position))
-        .all()
-        .map(card);
+        .orderBy(asc(workspaceCards.position));
+      return reordered.map(card);
     });
   }
 }

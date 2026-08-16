@@ -132,16 +132,16 @@ export class ChatService {
     return value ? Array.from(value).slice(0, 20).join("") : null;
   }
 
-  private findTurnMessages(
+  private async findTurnMessages(
     sessionId: string,
     userId: string,
     messageIds: readonly string[],
-  ): Map<string, ChatMessage> {
+  ): Promise<Map<string, ChatMessage>> {
     const wanted = new Set(messageIds);
     const found = new Map<string, ChatMessage>();
     let beforeSequence: number | undefined;
     while (wanted.size > 0) {
-      const page = this.sessions.messages(sessionId, userId, 200, beforeSequence);
+      const page = await this.sessions.messages(sessionId, userId, 200, beforeSequence);
       for (const item of page) {
         if (!wanted.delete(item.id)) continue;
         found.set(item.id, item);
@@ -161,7 +161,7 @@ export class ChatService {
   ): AsyncGenerator<ChatEvent> {
     if (!turn.assistantMessageId)
       throw new Error(`Completed turn has no assistant message: ${turn.id}`);
-    const messages = this.findTurnMessages(sessionId, userId, [
+    const messages = await this.findTurnMessages(sessionId, userId, [
       turn.userMessageId,
       turn.assistantMessageId,
     ]);
@@ -223,11 +223,11 @@ export class ChatService {
 
   private async *streamAnswerWithLogging(request: ChatStreamRequest): AsyncGenerator<ChatEvent> {
     const { sessionId, userId, turnId, signal } = request;
-    const scope = this.sessions.scope(sessionId, userId);
+    const scope = await this.sessions.scope(sessionId, userId);
     const workspaceId = Number(scope.workspace_id);
     if (!Number.isSafeInteger(workspaceId) || workspaceId <= 0)
       throw new Error(`Workspace not found: ${scope.workspace_id}`);
-    const turn = this.sessions.getTurn(sessionId, userId, turnId);
+    const turn = await this.sessions.getTurn(sessionId, userId, turnId);
 
     if (turn.status === "completed") {
       yield* this.replayCompletedTurn(sessionId, userId, turn);
@@ -260,7 +260,7 @@ export class ChatService {
       if (!this.service)
         throw new AnswerConfigurationError("Request-scoped WeKnora service is required");
       if (workspaceMismatch) throw new Error(`Workspace not found: ${scope.workspace_id}`);
-      const recentMessages = this.sessions.messages(sessionId, userId, 21);
+      const recentMessages = await this.sessions.messages(sessionId, userId, 21);
       const userMessage = recentMessages.find((item) => item.id === turn.userMessageId);
       if (userMessage?.role !== "user") throw new Error(`Turn user message missing: ${turn.id}`);
       const persistedMessage = userMessage.parts.map((part) => part.text).join("");
@@ -268,12 +268,12 @@ export class ChatService {
         throw new Error(`Turn message does not match persisted user message: ${turn.id}`);
       message = persistedMessage;
 
-      this.sessions.markTurnStreaming(turnId);
+      await this.sessions.markTurnStreaming(turnId);
       streaming = true;
-      this.sessions.heartbeatTurn(turnId);
-      heartbeatTimer = setInterval(() => {
+      await this.sessions.heartbeatTurn(turnId);
+      heartbeatTimer = setInterval(async () => {
         try {
-          this.sessions.heartbeatTurn(turnId);
+          await this.sessions.heartbeatTurn(turnId);
         } catch (error) {
           heartbeatFailure ??= error;
         }
@@ -340,7 +340,7 @@ export class ChatService {
       );
       throwIfStopped();
       failureStage = "persistence";
-      const assistant = this.sessions.completeTurn(
+      const assistant = await this.sessions.completeTurn(
         turnId,
         parts,
         references,
@@ -379,7 +379,7 @@ export class ChatService {
             missing_citation_count: publicDiagnostics.missingCitationCount,
           },
         };
-      if (this.sessions.isAutoTitlePending(sessionId, userId)) {
+      if (await this.sessions.isAutoTitlePending(sessionId, userId)) {
         try {
           failureStage = "title_generation";
           const visibleAnswer = parts.map((part) => part.text).join("");
@@ -390,7 +390,7 @@ export class ChatService {
           throwIfStopped();
           const title = this.normalizeTitle(generated);
           if (title) {
-            const updated = this.sessions.setGeneratedTitle(sessionId, userId, title);
+            const updated = await this.sessions.setGeneratedTitle(sessionId, userId, title);
             if (updated) yield { name: "title", data: { turn_id: turnId, title: updated.title } };
           }
         } catch (error) {
@@ -432,7 +432,7 @@ export class ChatService {
       yield { name: "complete", data: { turn_id: turnId, ...response } };
     } catch (error) {
       if (isAbortError(error, signal)) {
-        this.sessions.terminateTurn(turnId, "cancelled");
+        await this.sessions.terminateTurn(turnId, "cancelled");
         terminalPersisted = true;
         logger.info("message.generation.cancelled", {
           workspace_id: String(workspaceId),
@@ -466,7 +466,7 @@ export class ChatService {
                     ? "configuration_error"
                     : "provider_error";
       const retryable = code !== "configuration_error";
-      this.sessions.terminateTurn(turnId, "failed", code);
+      await this.sessions.terminateTurn(turnId, "failed", code);
       terminalPersisted = true;
       logger.error("message.generation.failed", {
         workspace_id: String(workspaceId),
@@ -509,7 +509,7 @@ export class ChatService {
     } finally {
       clearInterval(heartbeatTimer);
       if (streaming && !terminalPersisted) {
-        this.sessions.terminateTurn(turnId, "cancelled");
+        await this.sessions.terminateTurn(turnId, "cancelled");
         if (!terminalLogged)
           logger.info("message.generation.cancelled", {
             workspace_id: String(workspaceId),

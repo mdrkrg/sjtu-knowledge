@@ -32,7 +32,7 @@ export async function POST({ request }: { request: Request }): Promise<Response>
     const accessToken = await upstream.tokenProvider.getAccessToken();
     const refreshToken = await upstream.tokenProvider.getRefreshToken?.();
     if (!accessToken || !refreshToken) throw new Error("Invalid credentials");
-    const created = createAppSession({
+    const created = await createAppSession({
       userId: upstream.currentUser.user.id,
       accessToken,
       refreshToken,

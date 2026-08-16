@@ -39,7 +39,7 @@ export async function GET({
     const workspaceId = parseWorkspaceId(params.workspaceId);
     const cardId = parseUuid(params.cardId);
     await getPrincipalWorkspaceService(principal, workspaceId);
-    const source = new CardService().source(workspaceId, cardId, principal.userId);
+    const source = await new CardService().source(workspaceId, cardId, principal.userId);
     return Response.json({ success: true, data: source });
   } catch (error) {
     return authErrorResponse(error) ?? sourceErrorResponse(error) ?? errorResponse(error);

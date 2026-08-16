@@ -12,6 +12,11 @@ export const APP_SESSION_COOKIE_DEVELOPMENT = "sjtu_session";
 
 export type AuthSessionErrorCode = "AUTH_REQUIRED" | "AUTH_EXPIRED" | "CSRF_REJECTED";
 
+const isoTimestamp = (value: string): string => {
+  const normalized = value.replace(" ", "T").replace(/\+00$/, "Z");
+  return new Date(normalized).toISOString();
+};
+
 const authMessages: Record<AuthSessionErrorCode, string> = {
   AUTH_REQUIRED: "Authentication required",
   AUTH_EXPIRED: "Authentication expired",
@@ -100,10 +105,10 @@ export function clearAppSessionCookie(): string {
   return `${sessionCookieName()}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
 }
 
-export function createAppSession(
+export async function createAppSession(
   input: CreateAppSessionInput,
   now = new Date(),
-): CreatedAppSession {
+): Promise<CreatedAppSession> {
   if (!input.userId || !input.accessToken || !input.refreshToken)
     throw new Error("Invalid app session input");
   const token = generateSessionToken();
@@ -126,31 +131,36 @@ export function createAppSession(
     refreshLeaseUntil: null,
     revokedAt: null,
   };
-  getDatabase().db.insert(appAuthSessions).values(session).run();
+  await getDatabase().db.insert(appAuthSessions).values(session).returning();
   return { token, session };
 }
 
-function revokeById(sessionId: string, timestamp: string): void {
-  getDatabase()
+async function revokeById(sessionId: string, timestamp: string): Promise<void> {
+  await getDatabase()
     .db.update(appAuthSessions)
     .set({ revokedAt: timestamp, accessTokenCiphertext: "", refreshTokenCiphertext: "" })
-    .where(and(eq(appAuthSessions.id, sessionId), isNull(appAuthSessions.revokedAt)))
-    .run();
+    .where(and(eq(appAuthSessions.id, sessionId), isNull(appAuthSessions.revokedAt)));
 }
 
-export function resolveAppSession(request: Request, now = new Date()): ResolvedAppSession {
+export async function resolveAppSession(
+  request: Request,
+  now = new Date(),
+): Promise<ResolvedAppSession> {
   const token = readAppSessionToken(request);
   if (!token) throw new AuthSessionError("AUTH_REQUIRED");
   const { db } = getDatabase();
-  const row = db
+  const row = await db
     .select()
     .from(appAuthSessions)
     .where(eq(appAuthSessions.tokenHash, hashSessionToken(token)))
-    .get();
+    .then((rows) => rows[0]);
   if (!row || row.revokedAt) throw new AuthSessionError("AUTH_REQUIRED");
   const nowMs = now.getTime();
-  if (Date.parse(row.idleExpiresAt) <= nowMs || Date.parse(row.absoluteExpiresAt) <= nowMs) {
-    revokeById(row.id, now.toISOString());
+  if (
+    Date.parse(row.idleExpiresAt.replace(" ", "T").replace(/\+00$/, "Z")) <= nowMs ||
+    Date.parse(row.absoluteExpiresAt.replace(" ", "T").replace(/\+00$/, "Z")) <= nowMs
+  ) {
+    await revokeById(row.id, now.toISOString());
     throw new AuthSessionError("AUTH_EXPIRED");
   }
   let accessToken: string;
@@ -159,17 +169,20 @@ export function resolveAppSession(request: Request, now = new Date()): ResolvedA
     accessToken = decryptToken(row.accessTokenCiphertext);
     refreshToken = decryptToken(row.refreshTokenCiphertext);
   } catch {
-    revokeById(row.id, now.toISOString());
+    await revokeById(row.id, now.toISOString());
     throw new AuthSessionError("AUTH_REQUIRED");
   }
   const idleExpiresAt = new Date(
-    Math.min(nowMs + APP_SESSION_IDLE_MS, Date.parse(row.absoluteExpiresAt)),
+    Math.min(
+      nowMs + APP_SESSION_IDLE_MS,
+      Date.parse(row.absoluteExpiresAt.replace(" ", "T").replace(/\+00$/, "Z")),
+    ),
   ).toISOString();
   const timestamp = now.toISOString();
-  db.update(appAuthSessions)
+  await db
+    .update(appAuthSessions)
     .set({ lastSeenAt: timestamp, idleExpiresAt })
-    .where(and(eq(appAuthSessions.id, row.id), isNull(appAuthSessions.revokedAt)))
-    .run();
+    .where(and(eq(appAuthSessions.id, row.id), isNull(appAuthSessions.revokedAt)));
   return {
     sessionId: row.id,
     userId: row.userId,
@@ -177,19 +190,19 @@ export function resolveAppSession(request: Request, now = new Date()): ResolvedA
     refreshToken,
     tokenVersion: row.tokenVersion,
     expiresAt: idleExpiresAt,
-    absoluteExpiresAt: row.absoluteExpiresAt,
+    absoluteExpiresAt: isoTimestamp(row.absoluteExpiresAt),
   };
 }
 
-export function revokeAppSession(request: Request, now = new Date()): void {
+export async function revokeAppSession(request: Request, now = new Date()): Promise<void> {
   const token = readAppSessionToken(request);
   if (!token) return;
-  const row = getDatabase()
+  const row = await getDatabase()
     .db.select({ id: appAuthSessions.id })
     .from(appAuthSessions)
     .where(eq(appAuthSessions.tokenHash, hashSessionToken(token)))
-    .get();
-  if (row) revokeById(row.id, now.toISOString());
+    .then((rows) => rows[0]);
+  if (row) await revokeById(row.id, now.toISOString());
 }
 
 export class AppSessionTokenProvider implements TokenProvider {
@@ -215,7 +228,7 @@ export class AppSessionTokenProvider implements TokenProvider {
     if (!accessToken || !refreshToken) throw new AuthSessionError("AUTH_EXPIRED");
     const database = getDatabase();
     const nextVersion = this.tokenVersion + 1;
-    const result = database.db
+    const result = await database.db
       .update(appAuthSessions)
       .set({
         accessTokenCiphertext: encryptToken(accessToken),
@@ -229,13 +242,13 @@ export class AppSessionTokenProvider implements TokenProvider {
           isNull(appAuthSessions.revokedAt),
         ),
       )
-      .run();
-    if (result.changes !== 1) {
-      const current = database.db
+      .returning();
+    if (result.length !== 1) {
+      const current = await database.db
         .select()
         .from(appAuthSessions)
         .where(eq(appAuthSessions.id, this.session.sessionId))
-        .get();
+        .then((rows) => rows[0]);
       if (!current || current.revokedAt || current.tokenVersion <= this.tokenVersion)
         throw new AuthSessionError("AUTH_EXPIRED");
       try {
@@ -255,7 +268,7 @@ export class AppSessionTokenProvider implements TokenProvider {
   async clear(): Promise<void> {
     this.accessToken = null;
     this.refreshToken = null;
-    revokeById(this.session.sessionId, new Date().toISOString());
+    await revokeById(this.session.sessionId, new Date().toISOString());
   }
 }
 

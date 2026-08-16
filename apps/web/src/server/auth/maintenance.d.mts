@@ -1,4 +1,4 @@
-import type Database from "better-sqlite3";
+import type { DatabaseConnection } from "../db/client";
 
 export const AUTH_MAINTENANCE_BATCH_SIZE: number;
 export const AUTH_MAINTENANCE_MAX_BATCHES: number;
@@ -22,7 +22,7 @@ export interface AuthMaintenanceTimer {
 }
 
 export interface AuthMaintenanceSchedulerOptions {
-  sqlite: Database.Database;
+  database: DatabaseConnection;
   log: AuthMaintenanceLogger;
   now?: () => Date;
   schedule?: (callback: () => void, delay: number) => AuthMaintenanceTimer;
@@ -30,11 +30,14 @@ export interface AuthMaintenanceSchedulerOptions {
 }
 
 export interface AuthMaintenanceScheduler {
-  initial: AuthMaintenanceResult | undefined;
+  initial: Promise<AuthMaintenanceResult | undefined>;
   stop(): void;
 }
 
-export function runAuthMaintenance(sqlite: Database.Database, now?: Date): AuthMaintenanceResult;
+export function runAuthMaintenance(
+  database: DatabaseConnection,
+  now?: Date,
+): Promise<AuthMaintenanceResult>;
 export function startAuthMaintenanceScheduler(
   options: AuthMaintenanceSchedulerOptions,
 ): AuthMaintenanceScheduler;

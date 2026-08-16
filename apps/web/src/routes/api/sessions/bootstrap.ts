@@ -21,7 +21,7 @@ export async function PUT({ request }: { request: Request }): Promise<Response> 
     const workspaceId = parseWorkspaceId(input.workspace_id);
     return await runWithLogContext({ workspace_id: String(workspaceId) }, async () => {
       await getPrincipalWorkspaceService(principal, workspaceId);
-      const result = new SessionService().bootstrap(workspaceId, principal.userId);
+      const result = await new SessionService().bootstrap(workspaceId, principal.userId);
       logger.info("session.bootstrapped", {
         session_id: result.session.id,
         created: result.created,

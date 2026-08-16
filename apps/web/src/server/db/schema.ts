@@ -1,13 +1,16 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   integer,
+  jsonb,
+  pgTable,
   real,
-  sqliteTable,
   text,
+  timestamp,
   uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+} from "drizzle-orm/pg-core";
 import type {
   AnswerPart,
   CitationDiagnostics,
@@ -15,7 +18,9 @@ import type {
   SourceReference,
 } from "@/shared/contracts";
 
-export const appAuthSessions = sqliteTable(
+const timestampColumn = (name: string) => timestamp(name, { withTimezone: true, mode: "string" });
+
+export const appAuthSessions = pgTable(
   "app_auth_sessions",
   {
     id: text("id").primaryKey(),
@@ -24,12 +29,12 @@ export const appAuthSessions = sqliteTable(
     accessTokenCiphertext: text("access_token_ciphertext").notNull(),
     refreshTokenCiphertext: text("refresh_token_ciphertext").notNull(),
     tokenVersion: integer("token_version").notNull().default(1),
-    createdAt: text("created_at").notNull(),
-    lastSeenAt: text("last_seen_at").notNull(),
-    idleExpiresAt: text("idle_expires_at").notNull(),
-    absoluteExpiresAt: text("absolute_expires_at").notNull(),
-    refreshLeaseUntil: text("refresh_lease_until"),
-    revokedAt: text("revoked_at"),
+    createdAt: timestampColumn("created_at").notNull(),
+    lastSeenAt: timestampColumn("last_seen_at").notNull(),
+    idleExpiresAt: timestampColumn("idle_expires_at").notNull(),
+    absoluteExpiresAt: timestampColumn("absolute_expires_at").notNull(),
+    refreshLeaseUntil: timestampColumn("refresh_lease_until"),
+    revokedAt: timestampColumn("revoked_at"),
   },
   (table) => [
     uniqueIndex("ux_app_auth_sessions_token_hash").on(table.tokenHash),
@@ -41,16 +46,16 @@ export const appAuthSessions = sqliteTable(
   ],
 );
 
-export const appOAuthTransactions = sqliteTable(
+export const appOAuthTransactions = pgTable(
   "app_oauth_transactions",
   {
     id: text("id").primaryKey(),
     tokenHash: text("token_hash").notNull(),
     stateHash: text("state_hash").notNull(),
     nonceCiphertext: text("nonce_ciphertext").notNull(),
-    createdAt: text("created_at").notNull(),
-    expiresAt: text("expires_at").notNull(),
-    consumedAt: text("consumed_at"),
+    createdAt: timestampColumn("created_at").notNull(),
+    expiresAt: timestampColumn("expires_at").notNull(),
+    consumedAt: timestampColumn("consumed_at"),
   },
   (table) => [
     uniqueIndex("ux_app_oauth_transactions_token_hash").on(table.tokenHash),
@@ -58,7 +63,7 @@ export const appOAuthTransactions = sqliteTable(
   ],
 );
 
-export const chatSessions = sqliteTable(
+export const chatSessions = pgTable(
   "chat_sessions",
   {
     id: text("id").primaryKey(),
@@ -66,11 +71,11 @@ export const chatSessions = sqliteTable(
     userId: text("user_id").notNull(),
     title: text("title").notNull(),
     workflowId: text("workflow_id").notNull(),
-    autoTitlePending: integer("auto_title_pending", { mode: "boolean" }).notNull().default(false),
+    autoTitlePending: boolean("auto_title_pending").notNull().default(false),
     sourceSessionId: text("source_session_id"),
     sourceMessageId: text("source_message_id"),
-    createdAt: text("created_at").notNull(),
-    updatedAt: text("updated_at").notNull(),
+    createdAt: timestampColumn("created_at").notNull(),
+    updatedAt: timestampColumn("updated_at").notNull(),
   },
   (table) => [
     index("ix_chat_sessions_owner_workspace_updated").on(
@@ -82,7 +87,7 @@ export const chatSessions = sqliteTable(
   ],
 );
 
-export const chatMessages = sqliteTable(
+export const chatMessages = pgTable(
   "chat_messages",
   {
     id: text("id").primaryKey(),
@@ -92,13 +97,11 @@ export const chatMessages = sqliteTable(
     sequence: integer("sequence").notNull(),
     turnId: text("turn_id"),
     role: text("role").notNull(),
-    partsJson: text("parts_json", { mode: "json" }).$type<AnswerPart[]>().notNull(),
-    referencesJson: text("references_json", { mode: "json" }).$type<SourceReference[]>().notNull(),
+    partsJson: jsonb("parts_json").$type<AnswerPart[]>().notNull(),
+    referencesJson: jsonb("references_json").$type<SourceReference[]>().notNull(),
     citationStatus: text("citation_status").$type<CitationIntegrityStatus>(),
-    citationDiagnosticsJson: text("citation_diagnostics_json", {
-      mode: "json",
-    }).$type<CitationDiagnostics>(),
-    createdAt: text("created_at").notNull(),
+    citationDiagnosticsJson: jsonb("citation_diagnostics_json").$type<CitationDiagnostics>(),
+    createdAt: timestampColumn("created_at").notNull(),
   },
   (table) => [
     uniqueIndex("ux_chat_messages_session_sequence").on(table.sessionId, table.sequence),
@@ -110,7 +113,7 @@ export const chatMessages = sqliteTable(
   ],
 );
 
-export const chatRetrievalSnapshots = sqliteTable(
+export const chatRetrievalSnapshots = pgTable(
   "chat_retrieval_snapshots",
   {
     assistantMessageId: text("assistant_message_id")
@@ -121,11 +124,9 @@ export const chatRetrievalSnapshots = sqliteTable(
     knowledgeId: text("knowledge_id").notNull(),
     score: real("score").notNull(),
     matchType: text("match_type").notNull(),
-    subChunkIdsJson: text("sub_chunk_ids_json", { mode: "json" }).$type<string[]>().notNull(),
+    subChunkIdsJson: jsonb("sub_chunk_ids_json").$type<string[]>().notNull(),
     content: text("content").notNull(),
-    unitFingerprintsJson: text("unit_fingerprints_json", { mode: "json" })
-      .$type<string[]>()
-      .notNull(),
+    unitFingerprintsJson: jsonb("unit_fingerprints_json").$type<string[]>().notNull(),
   },
   (table) => [
     uniqueIndex("ux_chat_retrieval_snapshots_message_rank").on(
@@ -135,7 +136,7 @@ export const chatRetrievalSnapshots = sqliteTable(
   ],
 );
 
-export const chatTurns = sqliteTable(
+export const chatTurns = pgTable(
   "chat_turns",
   {
     id: text("id").primaryKey(),
@@ -147,9 +148,9 @@ export const chatTurns = sqliteTable(
     userMessageId: text("user_message_id").notNull(),
     assistantMessageId: text("assistant_message_id"),
     errorCode: text("error_code"),
-    createdAt: text("created_at").notNull(),
-    updatedAt: text("updated_at").notNull(),
-    heartbeatAt: text("heartbeat_at").notNull(),
+    createdAt: timestampColumn("created_at").notNull(),
+    updatedAt: timestampColumn("updated_at").notNull(),
+    heartbeatAt: timestampColumn("heartbeat_at").notNull(),
   },
   (table) => [
     uniqueIndex("ux_chat_turns_session_idempotency").on(table.sessionId, table.idempotencyKey),
@@ -159,7 +160,7 @@ export const chatTurns = sqliteTable(
   ],
 );
 
-export const chatSessionBootstraps = sqliteTable(
+export const chatSessionBootstraps = pgTable(
   "chat_session_bootstraps",
   {
     workspaceId: integer("workspace_id").notNull(),
@@ -174,7 +175,7 @@ export const chatSessionBootstraps = sqliteTable(
   ],
 );
 
-export const workspaceCards = sqliteTable(
+export const workspaceCards = pgTable(
   "workspace_cards",
   {
     id: text("id").primaryKey(),
@@ -182,8 +183,8 @@ export const workspaceCards = sqliteTable(
     userId: text("user_id").notNull(),
     content: text("content").notNull(),
     position: integer("position").notNull(),
-    createdAt: text("created_at").notNull(),
-    updatedAt: text("updated_at").notNull(),
+    createdAt: timestampColumn("created_at").notNull(),
+    updatedAt: timestampColumn("updated_at").notNull(),
     sourceSessionId: text("source_session_id"),
     sourceMessageId: text("source_message_id"),
   },

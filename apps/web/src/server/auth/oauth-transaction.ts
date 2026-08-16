@@ -57,16 +57,16 @@ export function clearOAuthTransactionCookie(): string {
   return `${oauthTransactionCookieName()}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
 }
 
-export function createOAuthTransaction(
+export async function createOAuthTransaction(
   state: string,
   nonce: string,
   now = new Date(),
-): { token: string } {
+): Promise<{ token: string }> {
   if (!state || !nonce) throw new Error("Invalid OAuth transaction input");
   const token = generateSessionToken();
   const createdAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + OAUTH_TRANSACTION_TTL_MS).toISOString();
-  getDatabase()
+  await getDatabase()
     .db.insert(appOAuthTransactions)
     .values({
       id: crypto.randomUUID(),
@@ -77,26 +77,26 @@ export function createOAuthTransaction(
       expiresAt,
       consumedAt: null,
     })
-    .run();
+    .returning();
   return { token };
 }
 
-export function consumeOAuthTransaction(
+export async function consumeOAuthTransaction(
   request: Request,
   state: string,
   now = new Date(),
-): OAuthTransaction {
+): Promise<OAuthTransaction> {
   const token = readCookie(request, oauthTransactionCookieName());
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new OAuthTransactionError("missing");
   if (!state) throw new OAuthTransactionError("invalid");
 
   const database = getDatabase();
   const tokenHash = hashSessionToken(token);
-  const row = database.db
+  const row = await database.db
     .select()
     .from(appOAuthTransactions)
     .where(eq(appOAuthTransactions.tokenHash, tokenHash))
-    .get();
+    .then((rows) => rows[0]);
   if (!row) throw new OAuthTransactionError("invalid");
   if (row.consumedAt) throw new OAuthTransactionError("consumed");
   if (Date.parse(row.expiresAt) <= now.getTime()) throw new OAuthTransactionError("expired");
@@ -104,7 +104,7 @@ export function consumeOAuthTransaction(
     throw new OAuthTransactionError("invalid");
 
   const consumedAt = now.toISOString();
-  const result = database.db
+  const result = await database.db
     .update(appOAuthTransactions)
     .set({ consumedAt })
     .where(
@@ -114,8 +114,8 @@ export function consumeOAuthTransaction(
         gt(appOAuthTransactions.expiresAt, consumedAt),
       ),
     )
-    .run();
-  if (result.changes !== 1) throw new OAuthTransactionError("consumed");
+    .returning();
+  if (result.length !== 1) throw new OAuthTransactionError("consumed");
 
   try {
     return { id: row.id, state, nonce: decryptToken(row.nonceCiphertext) };
@@ -124,9 +124,10 @@ export function consumeOAuthTransaction(
   }
 }
 
-export function cleanupExpiredOAuthTransactions(now = new Date()): number {
-  return getDatabase()
+export async function cleanupExpiredOAuthTransactions(now = new Date()): Promise<number> {
+  const deleted = await getDatabase()
     .db.delete(appOAuthTransactions)
     .where(lte(appOAuthTransactions.expiresAt, now.toISOString()))
-    .run().changes;
+    .returning({ id: appOAuthTransactions.id });
+  return deleted.length;
 }

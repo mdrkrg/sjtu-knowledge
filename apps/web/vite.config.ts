@@ -12,6 +12,7 @@ export default defineConfig({
     },
   },
   test: {
+    fileParallelism: false,
     testTimeout: process.env.CI ? 30_000 : 5_000,
     environment: "jsdom",
     exclude: ["tests/browser/**", "node_modules/**", "dist/**"],

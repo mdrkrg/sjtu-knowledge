@@ -41,7 +41,12 @@ export async function PATCH({
       async () => {
         const startedAt = performance.now();
         await getPrincipalWorkspaceService(principal, workspaceId);
-        const card = new CardService().update(workspaceId, principal.userId, cardId, input.content);
+        const card = await new CardService().update(
+          workspaceId,
+          principal.userId,
+          cardId,
+          input.content,
+        );
         logger.info("card.updated", {
           content_chars: Array.from(input.content).length,
           duration_ms: performance.now() - startedAt,
@@ -71,7 +76,7 @@ export async function DELETE({
       async () => {
         const startedAt = performance.now();
         await getPrincipalWorkspaceService(principal, workspaceId);
-        new CardService().delete(workspaceId, principal.userId, cardId);
+        await new CardService().delete(workspaceId, principal.userId, cardId);
         logger.info("card.deleted", { duration_ms: performance.now() - startedAt });
         return new Response(null, { status: 204 });
       },

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import Database from "better-sqlite3";
+import { Pool } from "pg";
 import { listener } from "./.output/server/index.mjs";
 import { startAuthMaintenanceScheduler } from "./src/server/auth/maintenance.mjs";
 
@@ -21,70 +21,18 @@ const writeLog = (level, event, fields = {}) => {
 };
 const validLogLevels = ["debug", "info", "warn", "error", "fatal"];
 const configuredLogLevel = process.env.LOG_LEVEL ?? "info";
-if (!validLogLevels.includes(configuredLogLevel)) {
-  writeLog("fatal", "service.startup_failed", {
-    failure_stage: "configuration",
-    error: { type: "ConfigurationError", code: "invalid_log_level" },
-  });
+if (!validLogLevels.includes(configuredLogLevel))
   throw new Error(`Invalid LOG_LEVEL: ${configuredLogLevel}`);
-}
 const publicOrigin = process.env.APP_PUBLIC_ORIGIN;
-if (!publicOrigin || new URL(publicOrigin).origin !== publicOrigin) {
+if (!publicOrigin || new URL(publicOrigin).origin !== publicOrigin)
   throw new Error("APP_PUBLIC_ORIGIN must be an exact URL origin");
-}
 const encryptionKey = process.env.APP_SESSION_ENCRYPTION_KEY;
-if (!encryptionKey || Buffer.from(encryptionKey, "base64").byteLength !== 32) {
+if (!encryptionKey || Buffer.from(encryptionKey, "base64").byteLength !== 32)
   throw new Error("APP_SESSION_ENCRYPTION_KEY must be a 32-byte base64 value");
-}
-const startupDatabase = new Database(process.env.DATABASE_PATH ?? "./data/sjtu-knowledge.db", {
-  fileMustExist: true,
-});
-let authMaintenance;
-try {
-  const requiredTables = new Set([
-    "app_auth_sessions",
-    "app_oauth_transactions",
-    "chat_sessions",
-    "chat_messages",
-    "chat_turns",
-    "chat_session_bootstraps",
-  ]);
-  for (const { name } of startupDatabase
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
-    .all()) {
-    requiredTables.delete(name);
-  }
-  const owner = startupDatabase
-    .prepare("PRAGMA table_info(chat_sessions)")
-    .all()
-    .find(({ name }) => name === "user_id");
-  const indexes = new Set(
-    startupDatabase
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
-      .all()
-      .map(({ name }) => name),
-  );
-  if (
-    requiredTables.size > 0 ||
-    !owner ||
-    owner.notnull !== 1 ||
-    !indexes.has("ux_chat_messages_session_sequence") ||
-    !indexes.has("ux_chat_turns_active_session") ||
-    !indexes.has("ux_app_oauth_transactions_token_hash") ||
-    !indexes.has("ix_app_oauth_transactions_expires_at") ||
-    !indexes.has("ix_app_auth_sessions_idle_expires_at") ||
-    !indexes.has("ix_app_auth_sessions_revoked_at")
-  ) {
-    throw new Error("Required database migrations are missing");
-  }
-  authMaintenance = startAuthMaintenanceScheduler({
-    sqlite: startupDatabase,
-    log: writeLog,
-  });
-} catch (error) {
-  startupDatabase.close();
-  throw error;
-}
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) throw new Error("DATABASE_URL is required");
+const pool = new Pool({ connectionString: databaseUrl });
+const authMaintenance = startAuthMaintenanceScheduler({ database: { pool }, log: writeLog });
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const publicDirectory = path.join(directory, ".output", "public");
@@ -126,9 +74,9 @@ server.on("error", (error) => {
 server.listen(port, "0.0.0.0", () => {
   writeLog("info", "service.started", { port });
 });
-const stop = () => {
+const stop = async () => {
   authMaintenance?.stop();
-  startupDatabase.close();
+  await pool.end();
   server.close();
 };
 process.once("SIGTERM", stop);

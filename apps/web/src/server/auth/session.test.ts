@@ -1,4 +1,3 @@
-import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeDatabase, getDatabase } from "../db/client";
 import { decryptToken, encryptToken, generateSessionToken, hashSessionToken } from "./crypto";
@@ -13,40 +12,42 @@ import {
   resolveAppSession,
 } from "./session";
 
-let databasePath = "";
+const fallbackDatabaseUrl = "postgresql://postgres:postgres@localhost:5433/sjtu_knowledge_test";
 const encryptionKey = Buffer.alloc(32, 7).toString("base64");
 
-beforeEach(() => {
-  databasePath = `/tmp/sjtu-auth-${crypto.randomUUID()}.db`;
-  process.env.DATABASE_PATH = databasePath;
+const environmentKeys = [
+  "DATABASE_URL",
+  "APP_SESSION_ENCRYPTION_KEY",
+  "APP_PUBLIC_ORIGIN",
+  "NODE_ENV",
+] as const;
+
+let previousEnvironment: Partial<Record<(typeof environmentKeys)[number], string | undefined>>;
+
+beforeEach(async () => {
+  previousEnvironment = Object.fromEntries(environmentKeys.map((key) => [key, process.env[key]]));
+
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? fallbackDatabaseUrl;
   process.env.APP_SESSION_ENCRYPTION_KEY = encryptionKey;
   process.env.APP_PUBLIC_ORIGIN = "http://localhost:3000";
   process.env.NODE_ENV = "test";
-  getDatabase().sqlite.exec(`
-    CREATE TABLE app_auth_sessions (
-      id text PRIMARY KEY,
-      token_hash text NOT NULL UNIQUE,
-      user_id text NOT NULL,
-      access_token_ciphertext text NOT NULL,
-      refresh_token_ciphertext text NOT NULL,
-      token_version integer NOT NULL DEFAULT 1,
-      created_at text NOT NULL,
-      last_seen_at text NOT NULL,
-      idle_expires_at text NOT NULL,
-      absolute_expires_at text NOT NULL,
-      refresh_lease_until text,
-      revoked_at text
-    );
-  `);
+
+  await getDatabase().pool.query("TRUNCATE TABLE app_auth_sessions");
 });
 
-afterEach(() => {
-  closeDatabase();
-  rmSync(databasePath, { force: true });
-  delete process.env.DATABASE_PATH;
-  delete process.env.APP_SESSION_ENCRYPTION_KEY;
-  delete process.env.APP_PUBLIC_ORIGIN;
-  delete process.env.NODE_ENV;
+afterEach(async () => {
+  try {
+    await closeDatabase();
+  } finally {
+    for (const key of environmentKeys) {
+      const value = previousEnvironment[key];
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  }
 });
 
 describe("app auth crypto", () => {
@@ -72,16 +73,14 @@ describe("app auth crypto", () => {
 });
 
 describe("app sessions", () => {
-  it("stores only the token hash and encrypted upstream credentials", () => {
+  it("stores only the token hash and encrypted upstream credentials", async () => {
     const now = new Date("2026-01-01T00:00:00.000Z");
-    const created = createAppSession(
+    const created = await createAppSession(
       { userId: "user-1", accessToken: "access-secret", refreshToken: "refresh-secret" },
       now,
     );
-    const row = getDatabase().sqlite.prepare("SELECT * FROM app_auth_sessions").get() as Record<
-      string,
-      string
-    >;
+    const result = await getDatabase().pool.query("SELECT * FROM app_auth_sessions");
+    const row = result.rows[0] as Record<string, string>;
 
     expect(row.token_hash).toBe(hashSessionToken(created.token));
     expect(JSON.stringify(row)).not.toContain(created.token);
@@ -91,15 +90,15 @@ describe("app sessions", () => {
     expect(created.session.absoluteExpiresAt).toBe("2026-01-31T00:00:00.000Z");
   });
 
-  it("resolves and rolls a valid idle expiry without extending the absolute expiry", () => {
-    const created = createAppSession(
+  it("resolves and rolls a valid idle expiry without extending the absolute expiry", async () => {
+    const created = await createAppSession(
       { userId: "user-1", accessToken: "access", refreshToken: "refresh" },
       new Date("2026-01-01T00:00:00.000Z"),
     );
     const request = new Request("http://localhost:3000/api/auth/session", {
       headers: { cookie: `other=value; sjtu_session=${created.token}` },
     });
-    const resolved = resolveAppSession(request, new Date("2026-01-07T00:00:00.000Z"));
+    const resolved = await resolveAppSession(request, new Date("2026-01-07T00:00:00.000Z"));
 
     expect(resolved).toMatchObject({
       userId: "user-1",
@@ -110,8 +109,8 @@ describe("app sessions", () => {
     });
   });
 
-  it("revokes expired sessions and removes stored upstream credentials", () => {
-    const created = createAppSession(
+  it("revokes expired sessions and removes stored upstream credentials", async () => {
+    const created = await createAppSession(
       { userId: "user-1", accessToken: "access", refreshToken: "refresh" },
       new Date("2026-01-01T00:00:00.000Z"),
     );
@@ -119,16 +118,24 @@ describe("app sessions", () => {
       headers: { cookie: `sjtu_session=${created.token}` },
     });
 
-    expect(() => resolveAppSession(request, new Date("2026-01-08T00:00:00.000Z"))).toThrowError(
-      new AuthSessionError("AUTH_EXPIRED"),
+    await expect(
+      resolveAppSession(request, new Date("2026-01-08T00:00:00.000Z")),
+    ).rejects.toThrowError(new AuthSessionError("AUTH_EXPIRED"));
+
+    const result = await getDatabase().pool.query(
+      "SELECT revoked_at, access_token_ciphertext, refresh_token_ciphertext FROM app_auth_sessions",
     );
-    expect(
-      getDatabase()
-        .sqlite.prepare(
-          "SELECT revoked_at, access_token_ciphertext, refresh_token_ciphertext FROM app_auth_sessions",
-        )
-        .get(),
-    ).toEqual({
+    const row = result.rows[0] as {
+      revoked_at: string | Date;
+      access_token_ciphertext: string;
+      refresh_token_ciphertext: string;
+    };
+
+    expect({
+      revoked_at: row.revoked_at instanceof Date ? row.revoked_at.toISOString() : row.revoked_at,
+      access_token_ciphertext: row.access_token_ciphertext,
+      refresh_token_ciphertext: row.refresh_token_ciphertext,
+    }).toEqual({
       revoked_at: "2026-01-08T00:00:00.000Z",
       access_token_ciphertext: "",
       refresh_token_ciphertext: "",
@@ -136,7 +143,7 @@ describe("app sessions", () => {
   });
 
   it("adopts tokens persisted by a concurrent refresh without revoking the session", async () => {
-    const created = createAppSession({
+    const created = await createAppSession({
       userId: "user-1",
       accessToken: "stale-access",
       refreshToken: "stale-refresh",
@@ -144,15 +151,15 @@ describe("app sessions", () => {
     const request = new Request("http://localhost:3000/api/auth/session", {
       headers: { cookie: `sjtu_session=${created.token}` },
     });
-    const first = new AppSessionTokenProvider(resolveAppSession(request));
-    const second = new AppSessionTokenProvider(resolveAppSession(request));
+    const first = new AppSessionTokenProvider(await resolveAppSession(request));
+    const second = new AppSessionTokenProvider(await resolveAppSession(request));
 
     await first.setTokens("fresh-access", "fresh-refresh");
     await second.setTokens("superseded-access", "superseded-refresh");
 
-    expect(await second.getAccessToken()).toBe("fresh-access");
-    expect(await second.getRefreshToken()).toBe("fresh-refresh");
-    expect(resolveAppSession(request).accessToken).toBe("fresh-access");
+    await expect(second.getAccessToken()).resolves.toBe("fresh-access");
+    await expect(second.getRefreshToken()).resolves.toBe("fresh-refresh");
+    expect((await resolveAppSession(request)).accessToken).toBe("fresh-access");
   });
 
   it("emits host-only hardened cookie attributes", () => {
@@ -166,7 +173,7 @@ describe("app sessions", () => {
   });
 
   it("adapts a resolved app session into a request principal", async () => {
-    const created = createAppSession({
+    const created = await createAppSession({
       userId: "user-1",
       accessToken: "access-secret",
       refreshToken: "refresh-secret",

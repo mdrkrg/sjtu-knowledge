@@ -8,7 +8,7 @@ export async function authorizeSession(
   sessionId: string,
 ): Promise<SessionDetail> {
   const principal = await requirePrincipal(request);
-  const detail = new SessionService().get(sessionId, principal.userId);
+  const detail = await new SessionService().get(sessionId, principal.userId);
   await getPrincipalWorkspaceService(principal, parseWorkspaceId(detail.workspace_id));
   return detail;
 }

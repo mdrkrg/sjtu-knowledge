@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync, rmSync } from "node:fs";
-import Database from "better-sqlite3";
+import { execFile as execFileCallback } from "node:child_process";
+import { promisify } from "node:util";
 import { TimeoutError } from "ky";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeBaseSummary } from "@/shared/contracts";
@@ -15,90 +15,44 @@ import {
 import { SessionService } from "./sessions/service";
 import { createRequestWeKnoraSession, createService } from "./weknora/client";
 
-const sqliteIndexNames = (rows: unknown[]): string[] =>
-  rows.flatMap((row) =>
-    row && typeof row === "object" && "name" in row && typeof row.name === "string"
-      ? [row.name]
-      : [],
-  );
+const execFile = promisify(execFileCallback);
+const DATABASE_URL =
+  process.env.TEST_DATABASE_URL ??
+  "postgresql://postgres:postgres@localhost:5433/sjtu_knowledge_test";
 
-let path = "";
-afterEach(() => {
+process.env.DATABASE_URL = DATABASE_URL;
+
+const applicationTables = [
+  "chat_retrieval_snapshots",
+  "chat_turns",
+  "chat_messages",
+  "chat_session_bootstraps",
+  "workspace_cards",
+  "chat_sessions",
+  "app_oauth_transactions",
+  "app_auth_sessions",
+] as const;
+
+const cleanupDatabase = async (): Promise<void> => {
+  process.env.DATABASE_URL = DATABASE_URL;
+  const { pool } = getDatabase();
+
+  for (const table of applicationTables) await pool.query(`DELETE FROM ${table}`);
+};
+
+afterEach(async () => {
+  await cleanupDatabase();
   closeDatabase();
-  if (path) rmSync(path, { force: true });
   delete process.env.WEKNORA_BASE_URL;
   delete process.env.WEKNORA_EMAIL;
   delete process.env.WEKNORA_PASSWORD;
   delete process.env.WEKNORA_RETRIEVAL_TIMEOUT_MS;
   resetDocumentArtifactCacheForTests();
 });
-const useDatabase = (): void => {
-  path = `/tmp/sjtu-${crypto.randomUUID()}.db`;
-  process.env.DATABASE_PATH = path;
-  const { sqlite } = getDatabase();
-  sqlite.exec(`
-    CREATE TABLE app_auth_sessions (
-      id text primary key, token_hash text not null, user_id text not null,
-      access_token_ciphertext text not null, refresh_token_ciphertext text not null,
-      token_version integer not null default 1, created_at text not null,
-      last_seen_at text not null, idle_expires_at text not null,
-      absolute_expires_at text not null, refresh_lease_until text, revoked_at text
-    );
-    CREATE UNIQUE INDEX ux_app_auth_sessions_token_hash ON app_auth_sessions(token_hash);
-    CREATE INDEX ix_app_auth_sessions_user_expiry ON app_auth_sessions(user_id, idle_expires_at);
-    CREATE TABLE chat_sessions (
-      id text primary key, workspace_id integer not null, user_id text not null,
-      title text not null, workflow_id text not null,
-      auto_title_pending integer not null default false,
-      source_session_id text, source_message_id text,
-      created_at text not null, updated_at text not null
-    );
-    CREATE INDEX ix_chat_sessions_owner_workspace_updated
-      ON chat_sessions(user_id, workspace_id, updated_at, id);
-    CREATE TABLE chat_messages (
-      id text primary key, session_id text not null references chat_sessions(id) on delete cascade,
-      sequence integer not null, turn_id text, role text not null,
-      parts_json text not null, references_json text not null, citation_status text,
-      citation_diagnostics_json text, created_at text not null
-    );
-    CREATE UNIQUE INDEX ux_chat_messages_session_sequence
-      ON chat_messages(session_id, sequence);
-    CREATE INDEX ix_chat_messages_session_sequence ON chat_messages(session_id, sequence);
-    CREATE TABLE chat_retrieval_snapshots (
-      assistant_message_id text not null references chat_messages(id) on delete cascade,
-      rank integer not null, result_id text not null, knowledge_id text not null,
-      score real not null, match_type text not null, sub_chunk_ids_json text not null,
-      content text not null, unit_fingerprints_json text not null
-    );
-    CREATE UNIQUE INDEX ux_chat_retrieval_snapshots_message_rank
-      ON chat_retrieval_snapshots(assistant_message_id, rank);
-    CREATE TABLE chat_turns (
-      id text primary key, session_id text not null references chat_sessions(id) on delete cascade,
-      idempotency_key text not null, status text not null, user_message_id text not null,
-      assistant_message_id text, error_code text, created_at text not null,
-      updated_at text not null, heartbeat_at text not null
-    );
-    CREATE UNIQUE INDEX ux_chat_turns_session_idempotency
-      ON chat_turns(session_id, idempotency_key);
-    CREATE UNIQUE INDEX ux_chat_turns_user_message ON chat_turns(user_message_id);
-    CREATE UNIQUE INDEX ux_chat_turns_assistant_message ON chat_turns(assistant_message_id);
-    CREATE INDEX ix_chat_turns_session_updated ON chat_turns(session_id, updated_at);
-    CREATE TABLE chat_session_bootstraps (
-      workspace_id integer not null, user_id text not null,
-      session_id text not null references chat_sessions(id) on delete cascade
-    );
-    CREATE UNIQUE INDEX ux_chat_session_bootstraps_scope
-      ON chat_session_bootstraps(workspace_id, user_id);
-    CREATE UNIQUE INDEX ux_chat_session_bootstraps_session
-      ON chat_session_bootstraps(session_id);
-    CREATE TABLE workspace_cards (
-      id text primary key, workspace_id integer not null, user_id text not null,
-      content text not null, position integer not null, source_session_id text,
-      source_message_id text, created_at text not null, updated_at text not null
-    );
-    CREATE UNIQUE INDEX ux_workspace_cards_user_position
-      ON workspace_cards(workspace_id, user_id, position);
-  `);
+
+const useDatabase = async (): Promise<void> => {
+  process.env.DATABASE_URL = DATABASE_URL;
+  await cleanupDatabase();
 };
 
 const retrieveEnvelope = (results: unknown[] = []) => ({
@@ -106,6 +60,7 @@ const retrieveEnvelope = (results: unknown[] = []) => ({
   intent: "kb_search" as const,
   results,
 });
+
 const readyCatalog = (
   files: Array<{ id: string; knowledgeBaseId: string }>,
   knowledgeBases: KnowledgeBaseSummary[] = [
@@ -134,6 +89,7 @@ describe("server domain", () => {
       }),
     ).toThrow("WEKNORA_BASE_URL must be configured");
   });
+
   it("enumerates file knowledge records in knowledge-base and page order", async () => {
     const knowledgeBases = vi.fn().mockResolvedValue([
       { id: "kb-a", name: "Alpha", tenant_id: 1, summary_model_id: "model-1" },
@@ -188,53 +144,7 @@ describe("server domain", () => {
         page: 1,
         pageSize: 100,
       });
-    list.mockResolvedValueOnce({
-      data: [
-        {
-          id: "file-a",
-          tenant_id: 1,
-          type: "file",
-          title: "A",
-          file_name: "a.pdf",
-          file_type: "PDF",
-          file_size: 1,
-          knowledge_base_id: "kb-a",
-          parse_status: "completed",
-          enable_status: "enabled",
-          file_path: "local://a",
-        },
-        { id: "url", type: "url" },
-      ],
-      total: 101,
-      page: 1,
-      pageSize: 100,
-    });
-    list.mockResolvedValueOnce({
-      data: [{ id: "file-a", tenant_id: 1, type: "file", title: "Duplicate" }],
-      total: 101,
-      page: 2,
-      pageSize: 100,
-    });
-    list.mockResolvedValueOnce({
-      data: [
-        {
-          id: "file-b",
-          tenant_id: 1,
-          type: "file",
-          title: "",
-          file_name: "b.md",
-          file_type: "Markdown",
-          file_size: 2,
-          knowledge_base_id: "kb-b",
-          parse_status: "processing",
-          enable_status: "disabled",
-          file_path: "s3://b",
-        },
-      ],
-      total: 1,
-      page: 1,
-      pageSize: 100,
-    });
+
     const service = createService(
       { knowledgeBases: { list: knowledgeBases }, knowledge: { list } } as never,
       1,
@@ -271,6 +181,55 @@ describe("server domain", () => {
         },
       ],
     });
+    list.mockClear();
+    list
+      .mockResolvedValueOnce({
+        data: [
+          {
+            id: "file-a",
+            tenant_id: 1,
+            type: "file",
+            title: "A",
+            file_name: "a.pdf",
+            file_type: "PDF",
+            file_size: 1,
+            knowledge_base_id: "kb-a",
+            parse_status: "completed",
+            enable_status: "enabled",
+            file_path: "local://a",
+          },
+          { id: "url", type: "url" },
+        ],
+        total: 101,
+        page: 1,
+        pageSize: 100,
+      })
+      .mockResolvedValueOnce({
+        data: [{ id: "file-a", tenant_id: 1, type: "file", title: "Duplicate" }],
+        total: 101,
+        page: 2,
+        pageSize: 100,
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            id: "file-b",
+            tenant_id: 1,
+            type: "file",
+            title: "",
+            file_name: "b.md",
+            file_type: "Markdown",
+            file_size: 2,
+            knowledge_base_id: "kb-b",
+            parse_status: "processing",
+            enable_status: "disabled",
+            file_path: "s3://b",
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 100,
+      });
     await expect(service.listKnowledgeFiles()).resolves.toEqual([
       {
         id: "file-a",
@@ -297,10 +256,9 @@ describe("server domain", () => {
     expect(list).toHaveBeenNthCalledWith(1, "kb-a", { page: 1, pageSize: 100 });
     expect(list).toHaveBeenNthCalledWith(2, "kb-a", { page: 2, pageSize: 100 });
     expect(list).toHaveBeenNthCalledWith(3, "kb-b", { page: 1, pageSize: 100 });
-    expect(list).toHaveBeenNthCalledWith(4, "kb-a", { page: 1, pageSize: 100 });
-    expect(list).toHaveBeenNthCalledWith(5, "kb-a", { page: 2, pageSize: 100 });
-    expect(list).toHaveBeenNthCalledWith(6, "kb-b", { page: 1, pageSize: 100 });
+    expect(list).toHaveBeenCalledTimes(3);
   });
+
   it("returns no files for an empty knowledge-base catalog", async () => {
     const knowledgeBases = vi.fn().mockResolvedValue([]);
     const list = vi.fn();
@@ -319,6 +277,7 @@ describe("server domain", () => {
     });
     expect(list).not.toHaveBeenCalled();
   });
+
   it("rejects knowledge pagination that makes no progress", async () => {
     const list = vi.fn().mockResolvedValue({ data: [], total: 101, page: 1, pageSize: 100 });
     const service = createService(
@@ -338,6 +297,7 @@ describe("server domain", () => {
       "Weknora knowledge pagination made no progress",
     );
   });
+
   it("builds ordered artifact sections and rewrites manifest-mapped images", async () => {
     const getArtifact = vi.fn((_: string, type: string) =>
       Promise.resolve(
@@ -388,6 +348,7 @@ describe("server domain", () => {
         },
       },
     };
+
     await expect(getDocument("knowledge-1", service as never)).resolves.toEqual({
       id: "knowledge-1",
       name: "Document",
@@ -408,6 +369,7 @@ describe("server domain", () => {
     expect(getArtifact).toHaveBeenCalledWith("knowledge-1", "markdown");
     expect(getArtifact).toHaveBeenCalledWith("knowledge-1", "image_manifest");
   });
+
   it("removes invalid, unmapped, conflicting, and unusable manifest images", async () => {
     const getArtifact = vi.fn((_: string, type: string) =>
       Promise.resolve(
@@ -458,6 +420,7 @@ describe("server domain", () => {
         },
       },
     };
+
     await expect(getDocument("knowledge-1", service as never)).resolves.toMatchObject({
       sections: [
         { markdown: "Before\n\n\n\n\n\nAfter\n" },
@@ -465,6 +428,7 @@ describe("server domain", () => {
       ],
     });
   });
+
   it("removes images when the manifest is invalid or belongs to another knowledge record", async () => {
     const get = vi.fn().mockResolvedValue({
       id: "knowledge-1",
@@ -472,6 +436,7 @@ describe("server domain", () => {
       tenant_id: 1,
       knowledge_base_id: "kb-1",
     });
+
     for (const manifest of [
       { knowledge_id: "knowledge-1", content: "{" },
       { knowledge_id: "other", content: "{}" },
@@ -486,6 +451,7 @@ describe("server domain", () => {
             : manifest,
         ),
       );
+
       await expect(
         getDocument("knowledge-1", {
           workspaceId: 1,
@@ -497,6 +463,7 @@ describe("server domain", () => {
       ).resolves.toMatchObject({ sections: [{ markdown: "Text\n" }] });
     }
   });
+
   it("rejects missing, empty, and mismatched Markdown artifacts", async () => {
     const get = vi.fn().mockResolvedValue({
       id: "knowledge-1",
@@ -504,6 +471,7 @@ describe("server domain", () => {
       tenant_id: 1,
       knowledge_base_id: "kb-1",
     });
+
     for (const artifact of [
       undefined,
       { knowledge_id: "other", content: "# text" },
@@ -514,6 +482,7 @@ describe("server domain", () => {
           type === "markdown" ? artifact : { knowledge_id: "knowledge-1", content: "{}" },
         ),
       );
+
       await expect(
         getDocument("knowledge-1", {
           workspaceId: 1,
@@ -525,6 +494,7 @@ describe("server domain", () => {
       ).rejects.toThrow();
     }
   });
+
   it("reuses authorized artifact projections while reauthorizing every caller", async () => {
     const get = vi.fn().mockResolvedValue({
       id: "knowledge-1",
@@ -564,6 +534,7 @@ describe("server domain", () => {
     expect(concurrent.markdown).toBe(cached.markdown);
     expect(cached.document.name).toBe("Fresh title");
   });
+
   it("refreshes the current artifact immediately when its parse attempt advances", async () => {
     let currentAttempt = 1;
     const get = vi.fn(async () => ({
@@ -599,6 +570,7 @@ describe("server domain", () => {
     expect(previous.document.parseAttempt).toBe(1);
     expect(getArtifact).toHaveBeenCalledTimes(4);
   });
+
   it("expires artifact projections after a non-sliding sixty-second TTL", async () => {
     vi.useFakeTimers();
     const getArtifact = vi.fn((_: string, type: string) =>
@@ -632,6 +604,7 @@ describe("server domain", () => {
     expect(getArtifact).toHaveBeenCalledTimes(4);
     vi.useRealTimers();
   });
+
   it("isolates caller cancellation and retries rejected shared builds", async () => {
     let resolveMarkdown!: (value: { knowledge_id: string; content: string }) => void;
     const getArtifact = vi.fn((_: string, type: string) =>
@@ -686,6 +659,7 @@ describe("server domain", () => {
     });
     expect(getArtifact).toHaveBeenCalledTimes(6);
   });
+
   it("uses workspace-scoped keys and evicts the least recently used completed entry", async () => {
     const getArtifact = vi.fn((id: string, type: string) =>
       Promise.resolve({ knowledge_id: id, content: type === "markdown" ? `# ${id}` : "{}" }),
@@ -705,6 +679,7 @@ describe("server domain", () => {
         },
       },
     });
+
     await getDocumentArtifact("same", service(1) as never);
     await getDocumentArtifact("same", service(2) as never);
     expect(getArtifact).toHaveBeenCalledTimes(4);
@@ -719,6 +694,7 @@ describe("server domain", () => {
     await getDocumentArtifact("doc-0", service(1) as never);
     expect(getArtifact).toHaveBeenCalledTimes(68);
   });
+
   it("enforces the deterministic byte budget and skips oversized admission", async () => {
     const getArtifact = vi.fn((_: string, type: string) =>
       Promise.resolve({
@@ -741,6 +717,7 @@ describe("server domain", () => {
         },
       },
     };
+
     resetDocumentArtifactCacheForTests(64 * 1024 * 1024 + 1);
     await getDocumentArtifact("knowledge-1", service as never);
     await getDocumentArtifact("knowledge-1", service as never);
@@ -769,6 +746,7 @@ describe("server domain", () => {
     await getDocumentArtifact("knowledge-1", service as never);
     expect(getArtifact).toHaveBeenCalledTimes(4);
   });
+
   it("uses every ready knowledge across bases sharing one model", async () => {
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
     const listKnowledgeCatalog = vi.fn().mockResolvedValue(
@@ -793,6 +771,7 @@ describe("server domain", () => {
       { timeout: 130_000 },
     );
   });
+
   it("deduplicates explicit scope while preserving request order", async () => {
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
     const service = {
@@ -818,6 +797,7 @@ describe("server domain", () => {
       { timeout: 130_000 },
     );
   });
+
   it.each([
     { tagIds: ["tag-a"] },
     { knowledgeBaseIds: ["kb-a", "kb-b"], tagIds: ["tag-a"] },
@@ -844,12 +824,14 @@ describe("server domain", () => {
         .mockResolvedValue(readyCatalog([{ id: "knowledge-a", knowledgeBaseId: "kb-a" }])),
       client: { search: { retrieve: retrieveMock } },
     };
+
     await retrieve("question", service as never, {
       knowledgeBaseId: "kb-a",
       tagIds: ["tag-a"],
     });
     expect(retrieveMock).toHaveBeenCalled();
   });
+
   it("forwards cross-base tags as explicitly bound mentions", async () => {
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
     const service = {
@@ -881,6 +863,7 @@ describe("server domain", () => {
       { timeout: 130_000 },
     );
   });
+
   it("rejects unavailable explicit scope without enhanced retrieval", async () => {
     const retrieveMock = vi.fn();
     const service = {
@@ -895,6 +878,7 @@ describe("server domain", () => {
     ).rejects.toThrow("Invalid knowledge scope");
     expect(retrieveMock).not.toHaveBeenCalled();
   });
+
   it("does not invoke enhanced retrieval without enabled scope", async () => {
     const retrieveMock = vi.fn();
     await expect(
@@ -905,6 +889,7 @@ describe("server domain", () => {
     ).resolves.toEqual({ units: [], results: [], uncitableContexts: [], snapshots: [] });
     expect(retrieveMock).not.toHaveBeenCalled();
   });
+
   it.each([
     ["missing", [{ id: "kb-a", name: "A" }]],
     [
@@ -932,6 +917,7 @@ describe("server domain", () => {
     ).rejects.toThrow("Selected knowledge bases must share one configured summary model");
     expect(retrieveMock).not.toHaveBeenCalled();
   });
+
   it("unwraps empty greeting responses without inventing evidence", async () => {
     const retrieveMock = vi.fn().mockResolvedValue({
       rewrite_query: "hello",
@@ -947,6 +933,7 @@ describe("server domain", () => {
 
     expect(context).toEqual({ units: [], results: [], uncitableContexts: [], snapshots: [] });
   });
+
   it("uses a configurable retrieval timeout above the provider deadline", async () => {
     process.env.WEKNORA_RETRIEVAL_TIMEOUT_MS = "150000";
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
@@ -963,6 +950,7 @@ describe("server domain", () => {
       { timeout: 150_000 },
     );
   });
+
   it("forwards prior conversation history for query understanding", async () => {
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
     const history = [
@@ -993,6 +981,7 @@ describe("server domain", () => {
       { timeout: 130_000 },
     );
   });
+
   it("maps SDK timeouts to a typed retrieval timeout", async () => {
     process.env.WEKNORA_RETRIEVAL_TIMEOUT_MS = "45000";
     const retrieveMock = vi
@@ -1013,9 +1002,11 @@ describe("server domain", () => {
       message: "资料检索超时，请重试。",
     } satisfies Partial<RetrievalTimeoutError>);
   });
+
   it("forwards the exact abort signal to enhanced retrieval", async () => {
     const controller = new AbortController();
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
+
     await retrieve(
       "question",
       {
@@ -1033,10 +1024,11 @@ describe("server domain", () => {
       { signal: controller.signal, timeout: 130_000 },
     );
   });
+
   it("returns invalid scope before invoking the answer generator", async () => {
-    useDatabase();
+    await useDatabase();
     const sessions = new SessionService();
-    const session = sessions.create(10000, "user-1", "A", "blank");
+    const session = await sessions.create(10000, "user-1", "A", "blank");
     const generator = { stream: vi.fn() };
     const searchMock = vi.fn();
     const service = {
@@ -1044,7 +1036,7 @@ describe("server domain", () => {
       listKnowledgeCatalog: vi.fn().mockResolvedValue({ knowledgeBases: [], files: [] }),
       client: { search: { retrieve: searchMock } },
     };
-    const turn = sessions.beginTurn(session.id, "user-1", 10000, "turn-1", "question");
+    const turn = await sessions.beginTurn(session.id, "user-1", 10000, "turn-1", "question");
     const events = [];
 
     for await (const event of new ChatService(
@@ -1067,10 +1059,11 @@ describe("server domain", () => {
     expect(searchMock).not.toHaveBeenCalled();
     expect(generator.stream).not.toHaveBeenCalled();
   });
+
   it("answers without retrieval for an explicit empty scope", async () => {
-    useDatabase();
+    await useDatabase();
     const sessions = new SessionService();
-    const session = sessions.create(10000, "user-1", "A", "blank");
+    const session = await sessions.create(10000, "user-1", "A", "blank");
     const listKnowledgeCatalog = vi.fn();
     const retrieveMock = vi.fn();
     const generator = {
@@ -1078,7 +1071,7 @@ describe("server domain", () => {
         yield "General answer.";
       }),
     };
-    const turn = sessions.beginTurn(session.id, "user-1", 10000, "turn-2", "hello");
+    const turn = await sessions.beginTurn(session.id, "user-1", 10000, "turn-2", "hello");
     const events = [];
 
     for await (const event of new ChatService(
@@ -1113,10 +1106,11 @@ describe("server domain", () => {
       data: { parts: [{ type: "text", text: "General answer." }], references: [] },
     });
   });
+
   it("streams sanitized citations and persists sentence references", async () => {
-    useDatabase();
+    await useDatabase();
     const sessions = new SessionService();
-    const session = sessions.create(10000, "user-1", "A", "blank");
+    const session = await sessions.create(10000, "user-1", "A", "blank");
     const generator = {
       async *stream() {
         yield "Supported sentence.<ci";
@@ -1128,8 +1122,9 @@ describe("server domain", () => {
       listKnowledgeCatalog: vi.fn().mockResolvedValue({ knowledgeBases: [], files: [] }),
       client: { search: { retrieve: vi.fn() } },
     };
-    const turn = sessions.beginTurn(session.id, "user-1", 10000, "turn-1", "question");
+    const turn = await sessions.beginTurn(session.id, "user-1", 10000, "turn-1", "question");
     const events = [];
+
     for await (const event of new ChatService(sessions, service as never, generator).streamAnswer({
       sessionId: session.id,
       userId: "user-1",
@@ -1137,6 +1132,7 @@ describe("server domain", () => {
       message: "question",
     }))
       events.push(event);
+
     expect(
       events
         .filter((event) => event.name === "delta")
@@ -1152,11 +1148,12 @@ describe("server domain", () => {
       },
     });
   });
-  it("atomically persists citation integrity and every retrieval snapshot", () => {
-    useDatabase();
+
+  it("atomically persists citation integrity and every retrieval snapshot", async () => {
+    await useDatabase();
     const sessions = new SessionService();
-    const session = sessions.create(10000, "user-1", "Audit", "blank");
-    const turn = sessions.beginTurn(session.id, "user-1", 10000, "audit-turn", "question");
+    const session = await sessions.create(10000, "user-1", "Audit", "blank");
+    const turn = await sessions.beginTurn(session.id, "user-1", 10000, "audit-turn", "question");
     const diagnostics = {
       malformedTagCount: 0,
       unknownIdCount: 1,
@@ -1164,7 +1161,7 @@ describe("server domain", () => {
       unboundTagCount: 0,
       missingCitationCount: 0,
     };
-    const assistant = sessions.completeTurn(
+    const assistant = await sessions.completeTurn(
       turn.turnId,
       [{ type: "text", text: "answer" }],
       [],
@@ -1193,35 +1190,43 @@ describe("server domain", () => {
         },
       ],
     );
+
     expect(assistant).not.toBeNull();
     if (!assistant) throw new Error("Expected the active turn to complete");
-    const persisted = sessions.get(session.id, "user-1").messages.items.at(-1);
+
+    const persisted = (await sessions.get(session.id, "user-1")).messages.items.at(-1);
     expect(persisted).toMatchObject({
       id: assistant.id,
       citation_status: "degraded",
       citation_diagnostics: diagnostics,
     });
-    getDatabase()
-      .sqlite.prepare("UPDATE chat_messages SET citation_diagnostics_json = ? WHERE id = ?")
-      .run(
-        JSON.stringify({
-          malformedTagCount: 0,
-          unknownIdCount: 1,
-          duplicateIdCount: 0,
-          unboundTagCount: 0,
-        }),
-        assistant.id,
-      );
-    expect(sessions.get(session.id, "user-1").messages.items.at(-1)).toMatchObject({
+
+    const { pool } = getDatabase();
+    await pool.query("UPDATE chat_messages SET citation_diagnostics_json = $1 WHERE id = $2", [
+      JSON.stringify({
+        malformedTagCount: 0,
+        unknownIdCount: 1,
+        duplicateIdCount: 0,
+        unboundTagCount: 0,
+      }),
+      assistant.id,
+    ]);
+
+    expect((await sessions.get(session.id, "user-1")).messages.items.at(-1)).toMatchObject({
       citation_diagnostics: { missingCitationCount: 0 },
     });
-    expect(
-      getDatabase()
-        .sqlite.prepare(
-          "SELECT rank, result_id, knowledge_id, content FROM chat_retrieval_snapshots WHERE assistant_message_id = ? ORDER BY rank",
-        )
-        .all(assistant.id),
-    ).toEqual([
+
+    const snapshots = await pool.query<{
+      rank: number;
+      result_id: string;
+      knowledge_id: string;
+      content: string;
+    }>(
+      "SELECT rank, result_id, knowledge_id, content FROM chat_retrieval_snapshots WHERE assistant_message_id = $1 ORDER BY rank",
+      [assistant.id],
+    );
+
+    expect(snapshots.rows).toEqual([
       {
         rank: 1,
         result_id: "result-1",
@@ -1237,15 +1242,15 @@ describe("server domain", () => {
     ]);
   });
 
-  it("does not persist a late assistant after a turn is cancelled", () => {
-    useDatabase();
+  it("does not persist a late assistant after a turn is cancelled", async () => {
+    await useDatabase();
     const sessions = new SessionService();
-    const session = sessions.create(10000, "user-1", "Cancelled", "blank");
-    const turn = sessions.beginTurn(session.id, "user-1", 10000, "cancel-turn", "question");
+    const session = await sessions.create(10000, "user-1", "Cancelled", "blank");
+    const turn = await sessions.beginTurn(session.id, "user-1", 10000, "cancel-turn", "question");
 
-    expect(sessions.terminateTurn(turn.turnId, "cancelled")).toBe(true);
+    expect(await sessions.terminateTurn(turn.turnId, "cancelled")).toBe(true);
     expect(
-      sessions.completeTurn(
+      await sessions.completeTurn(
         turn.turnId,
         [{ type: "text", text: "late answer" }],
         [],
@@ -1255,7 +1260,7 @@ describe("server domain", () => {
       ),
     ).toBeNull();
 
-    const detail = sessions.get(session.id, "user-1");
+    const detail = await sessions.get(session.id, "user-1");
     expect(detail.active_turn).toBeNull();
     expect(detail.messages.items).toHaveLength(1);
     expect(detail.messages.items[0]).toMatchObject({
@@ -1264,20 +1269,20 @@ describe("server domain", () => {
     });
   });
 
-  it("reclaims stale active turns while reading session details", () => {
+  it("reclaims stale active turns while reading session details", async () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
-      useDatabase();
+      await useDatabase();
       const sessions = new SessionService();
-      const session = sessions.create(10000, "user-1", "Stale", "blank");
-      const turn = sessions.beginTurn(session.id, "user-1", 10000, "stale-turn", "question");
+      const session = await sessions.create(10000, "user-1", "Stale", "blank");
+      const turn = await sessions.beginTurn(session.id, "user-1", 10000, "stale-turn", "question");
       vi.setSystemTime(new Date("2026-01-01T00:02:01.000Z"));
 
-      const detail = sessions.get(session.id, "user-1");
+      const detail = await sessions.get(session.id, "user-1");
 
       expect(detail.active_turn).toBeNull();
-      expect(sessions.getTurn(session.id, "user-1", turn.turnId)).toMatchObject({
+      expect(await sessions.getTurn(session.id, "user-1", turn.turnId)).toMatchObject({
         status: "failed",
         errorCode: "TURN_STALE",
       });
@@ -1286,134 +1291,240 @@ describe("server domain", () => {
     }
   });
 
-  it("initializes the session-management migration schema", () => {
-    path = `/tmp/sjtu-migration-${crypto.randomUUID()}.db`;
-    const sqlite = new Database(path);
-    sqlite.pragma("foreign_keys = ON");
-    const migrations = readdirSync("drizzle").filter((file) => /^\d{4}_.+\.sql$/.test(file));
-    // The committed chain produces required user-scoped Card ownership.
-    expect(migrations).toHaveLength(8);
-    for (const migration of migrations)
-      sqlite.exec(
-        readFileSync(`drizzle/${migration}`, "utf8").replaceAll("--> statement-breakpoint", ""),
-      );
-    expect(
-      sqlite
-        .prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '__drizzle%' ORDER BY name",
-        )
-        .all(),
-    ).toEqual([
-      { name: "app_auth_sessions" },
-      { name: "app_oauth_transactions" },
-      { name: "chat_messages" },
-      { name: "chat_retrieval_snapshots" },
-      { name: "chat_session_bootstraps" },
-      { name: "chat_sessions" },
-      { name: "chat_turns" },
-      { name: "workspace_cards" },
-    ]);
-    expect(sqlite.prepare("PRAGMA foreign_key_list(chat_sessions)").all()).toEqual([]);
-    expect(sqlite.prepare("PRAGMA foreign_key_list(workspace_cards)").all()).toEqual([]);
-    expect(
-      sqlite
-        .prepare("PRAGMA table_info(chat_sessions)")
-        .all()
-        .map((column: unknown) =>
-          column && typeof column === "object" && "name" in column ? column.name : undefined,
-        ),
-    ).toEqual([
-      "id",
-      "workspace_id",
-      "title",
-      "workflow_id",
-      "auto_title_pending",
-      "created_at",
-      "updated_at",
-      "user_id",
-      "source_session_id",
-      "source_message_id",
-    ]);
-    expect(
-      sqlite
-        .prepare("PRAGMA table_info(workspace_cards)")
-        .all()
-        .map((column: unknown) =>
-          column && typeof column === "object" && "name" in column ? column.name : undefined,
-        ),
-    ).toEqual([
-      "id",
-      "workspace_id",
-      "user_id",
-      "content",
-      "position",
-      "source_session_id",
-      "source_message_id",
-      "created_at",
-      "updated_at",
-    ]);
-    expect(sqlite.prepare("PRAGMA foreign_key_list(chat_messages)").all()).toMatchObject([
-      { table: "chat_sessions", from: "session_id", to: "id", on_delete: "CASCADE" },
-    ]);
-    sqlite.exec(
-      "INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('one', 10000, 'user-1', 'One', 'blank', 0, 'now', 'now'); INSERT INTO chat_sessions (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at) VALUES ('two', 10001, 'user-2', 'Two', 'blank', 0, 'now', 'now'); INSERT INTO chat_messages (id, session_id, sequence, role, parts_json, references_json, created_at) VALUES ('message', 'one', 1, 'user', '[]', '[]', 'now'); INSERT INTO workspace_cards (id, workspace_id, user_id, content, position, created_at, updated_at, source_session_id, source_message_id) VALUES ('card-one', 10000, 'user-1', 'One', 0, 'now', 'now', 'one', 'message'); INSERT INTO workspace_cards (id, workspace_id, user_id, content, position, created_at, updated_at, source_session_id, source_message_id) VALUES ('card-two', 10001, 'user-2', 'Two', 0, 'now', 'now', NULL, NULL);",
-    );
-    expect(() =>
-      sqlite.exec(
-        "INSERT INTO workspace_cards (id, workspace_id, user_id, content, position, created_at, updated_at) VALUES ('duplicate', 10000, 'user-1', 'Duplicate', 0, 'now', 'now')",
-      ),
-    ).toThrow();
-    sqlite.exec("DELETE FROM chat_sessions WHERE id = 'one'");
-    expect(sqlite.prepare("SELECT count(*) AS count FROM chat_messages").get()).toEqual({
-      count: 0,
+  it("initializes the session-management migration schema", async () => {
+    await cleanupDatabase();
+
+    await execFile(process.execPath, ["scripts/migrate-database.mjs"], {
+      env: {
+        ...process.env,
+        DATABASE_URL,
+        TEST_DATABASE_URL: DATABASE_URL,
+      },
     });
-    expect(
-      sqlite
-        .prepare(
-          "SELECT source_session_id, source_message_id FROM workspace_cards WHERE id = 'card-one'",
-        )
-        .get(),
-    ).toEqual({ source_session_id: "one", source_message_id: "message" });
-    expect(
-      sqlite
-        .prepare("SELECT count(*) AS count FROM workspace_cards WHERE workspace_id = 10001")
-        .get(),
-    ).toEqual({ count: 1 });
-    expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-    expect(
-      sqliteIndexNames(sqlite.prepare("PRAGMA index_list(app_oauth_transactions)").all()),
-    ).toEqual(
+
+    const { pool } = getDatabase();
+
+    const tables = await pool.query<{ table_name: string }>(
+      `SELECT table_name
+       FROM information_schema.tables
+       WHERE table_schema = 'public'
+         AND table_name = ANY($1::text[])
+       ORDER BY table_name`,
+      [Array.from(applicationTables).sort()],
+    );
+
+    expect(tables.rows.map((row) => row.table_name)).toEqual([
+      "app_auth_sessions",
+      "app_oauth_transactions",
+      "chat_messages",
+      "chat_retrieval_snapshots",
+      "chat_session_bootstraps",
+      "chat_sessions",
+      "chat_turns",
+      "workspace_cards",
+    ]);
+
+    const columns = await pool.query<{
+      table_name: string;
+      column_name: string;
+      data_type: string;
+      is_nullable: string;
+    }>(
+      `SELECT table_name, column_name, data_type, is_nullable
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND table_name = ANY($1::text[])
+         AND column_name = ANY($2::text[])
+       ORDER BY table_name, ordinal_position`,
+      [
+        ["chat_sessions", "workspace_cards", "chat_messages"],
+        ["workspace_id", "user_id", "auto_title_pending", "position", "parts_json"],
+      ],
+    );
+
+    expect(columns.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          table_name: "chat_sessions",
+          column_name: "workspace_id",
+          data_type: "integer",
+          is_nullable: "NO",
+        }),
+        expect.objectContaining({
+          table_name: "chat_sessions",
+          column_name: "user_id",
+          data_type: "text",
+          is_nullable: "NO",
+        }),
+        expect.objectContaining({
+          table_name: "chat_sessions",
+          column_name: "auto_title_pending",
+          data_type: "boolean",
+          is_nullable: "NO",
+        }),
+        expect.objectContaining({
+          table_name: "workspace_cards",
+          column_name: "position",
+          data_type: "integer",
+          is_nullable: "NO",
+        }),
+        expect.objectContaining({
+          table_name: "chat_messages",
+          column_name: "parts_json",
+          is_nullable: "NO",
+        }),
+      ]),
+    );
+
+    const indexes = await pool.query<{ tablename: string; indexname: string }>(
+      `SELECT tablename, indexname
+       FROM pg_indexes
+       WHERE schemaname = 'public'
+         AND tablename = ANY($1::text[])`,
+      [["app_oauth_transactions", "app_auth_sessions", "chat_sessions", "workspace_cards"]],
+    );
+
+    expect(indexes.rows.map((row) => row.indexname)).toEqual(
       expect.arrayContaining([
         "ux_app_oauth_transactions_token_hash",
         "ix_app_oauth_transactions_expires_at",
-      ]),
-    );
-    expect(sqliteIndexNames(sqlite.prepare("PRAGMA index_list(app_auth_sessions)").all())).toEqual(
-      expect.arrayContaining([
         "ix_app_auth_sessions_idle_expires_at",
         "ix_app_auth_sessions_revoked_at",
       ]),
     );
-    const snapshot = JSON.parse(readFileSync("drizzle/meta/0000_snapshot.json", "utf8")) as {
-      tables: object;
-    };
-    const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as {
-      entries: { idx: number; tag: string }[];
-    };
-    expect(Object.keys(snapshot.tables).sort()).toEqual([
-      "chat_messages",
-      "chat_sessions",
-      "workspace_cards",
-    ]);
-    expect(journal.entries).toHaveLength(1);
-    expect(journal.entries[0]).toMatchObject({ idx: 0, tag: migrations[0]?.replace(/\.sql$/, "") });
-    sqlite.close();
+
+    const foreignKeys = await pool.query<{
+      table_name: string;
+      column_name: string;
+      foreign_table_name: string;
+      foreign_column_name: string;
+      delete_rule: string;
+    }>(
+      `SELECT
+         tc.table_name,
+         kcu.column_name,
+         ccu.table_name AS foreign_table_name,
+         ccu.column_name AS foreign_column_name,
+         rc.delete_rule
+       FROM information_schema.table_constraints AS tc
+       JOIN information_schema.key_column_usage AS kcu
+         ON tc.constraint_name = kcu.constraint_name
+        AND tc.table_schema = kcu.table_schema
+       JOIN information_schema.constraint_column_usage AS ccu
+         ON ccu.constraint_name = tc.constraint_name
+        AND ccu.table_schema = tc.table_schema
+       JOIN information_schema.referential_constraints AS rc
+         ON rc.constraint_name = tc.constraint_name
+        AND rc.constraint_schema = tc.table_schema
+       WHERE tc.constraint_type = 'FOREIGN KEY'
+         AND tc.table_schema = 'public'`,
+    );
+
+    expect(foreignKeys.rows).toEqual(
+      expect.arrayContaining([
+        {
+          table_name: "chat_messages",
+          column_name: "session_id",
+          foreign_table_name: "chat_sessions",
+          foreign_column_name: "id",
+          delete_rule: "CASCADE",
+        },
+      ]),
+    );
+
+    await pool.query(
+      `INSERT INTO chat_sessions
+         (id, workspace_id, user_id, title, workflow_id, auto_title_pending, created_at, updated_at)
+       VALUES
+         ($1, $2, $3, $4, $5, $6, $7, $7),
+         ($8, $9, $10, $11, $12, $13, $7, $7)`,
+      [
+        "one",
+        10000,
+        "user-1",
+        "One",
+        "blank",
+        false,
+        new Date(),
+        "two",
+        10001,
+        "user-2",
+        "Two",
+        "blank",
+        false,
+      ],
+    );
+    await pool.query(
+      `INSERT INTO chat_messages
+         (id, session_id, sequence, role, parts_json, references_json, created_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)`,
+      ["message", "one", 1, "user", "[]", "[]", new Date()],
+    );
+    await pool.query(
+      `INSERT INTO workspace_cards
+         (id, workspace_id, user_id, content, position, created_at, updated_at,
+          source_session_id, source_message_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8),
+              ($9, $10, $11, $12, $13, $6, $6, NULL, NULL)`,
+      [
+        "card-one",
+        10000,
+        "user-1",
+        "One",
+        0,
+        new Date(),
+        "one",
+        "message",
+        "card-two",
+        10001,
+        "user-2",
+        "Two",
+        0,
+      ],
+    );
+
+    await expect(
+      pool.query(
+        `INSERT INTO workspace_cards
+           (id, workspace_id, user_id, content, position, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $6)`,
+        ["duplicate", 10000, "user-1", "Duplicate", 0, new Date()],
+      ),
+    ).rejects.toThrow();
+
+    await pool.query("DELETE FROM chat_sessions WHERE id = $1", ["one"]);
+
+    const messageCount = await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM chat_messages",
+    );
+    expect(messageCount.rows[0]).toEqual({ count: "0" });
+
+    const preservedCard = await pool.query<{
+      source_session_id: string;
+      source_message_id: string;
+    }>(
+      `SELECT source_session_id, source_message_id
+       FROM workspace_cards
+       WHERE id = $1`,
+      ["card-one"],
+    );
+    expect(preservedCard.rows[0]).toEqual({
+      source_session_id: "one",
+      source_message_id: "message",
+    });
+
+    const remainingCardCount = await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM workspace_cards WHERE workspace_id = $1",
+      [10001],
+    );
+    expect(remainingCardCount.rows[0]).toEqual({ count: "1" });
   });
-  it("forks at assistant and user messages with independent evidence and lineage", () => {
-    useDatabase();
+
+  it("forks at assistant and user messages with independent evidence and lineage", async () => {
+    await useDatabase();
     const sessions = new SessionService();
-    const source = sessions.create(10000, "user-1", "Original", "blank");
-    const first = sessions.beginTurn(source.id, "user-1", 10000, "turn-1", "first question");
+    const source = await sessions.create(10000, "user-1", "Original", "blank");
+    const first = await sessions.beginTurn(source.id, "user-1", 10000, "turn-1", "first question");
     const diagnostics = {
       malformedTagCount: 0,
       unknownIdCount: 1,
@@ -1428,7 +1539,7 @@ describe("server domain", () => {
       section_id: "section-1",
       evidence: { start: 0, end: 8, text: "Evidence" },
     };
-    const firstAnswer = sessions.completeTurn(
+    const firstAnswer = await sessions.completeTurn(
       first.turnId,
       [{ type: "text", text: "first answer" }],
       [reference],
@@ -1447,10 +1558,12 @@ describe("server domain", () => {
         },
       ],
     );
+
     expect(firstAnswer).not.toBeNull();
     if (!firstAnswer) throw new Error("Expected the fork source turn to complete");
-    const second = sessions.beginTurn(source.id, "user-1", 10000, "turn-2", "revise me");
-    sessions.completeTurn(
+
+    const second = await sessions.beginTurn(source.id, "user-1", 10000, "turn-2", "revise me");
+    await sessions.completeTurn(
       second.turnId,
       [{ type: "text", text: "later answer" }],
       [],
@@ -1459,7 +1572,7 @@ describe("server domain", () => {
       [],
     );
 
-    const assistantFork = sessions.fork(source.id, "user-1", firstAnswer.id);
+    const assistantFork = await sessions.fork(source.id, "user-1", firstAnswer.id);
     expect(assistantFork).toMatchObject({
       workspace_id: source.workspace_id,
       workflow_id: "blank",
@@ -1471,10 +1584,7 @@ describe("server domain", () => {
       [{ type: "text", text: "first answer" }],
     ]);
     expect(assistantFork.messages.items.map((item) => item.id)).not.toEqual(
-      sessions
-        .get(source.id, "user-1")
-        .messages.items.slice(0, 2)
-        .map((item) => item.id),
+      (await sessions.get(source.id, "user-1")).messages.items.slice(0, 2).map((item) => item.id),
     );
     expect(assistantFork.messages.items.every((item) => item.turn_id === null)).toBe(true);
     expect(assistantFork.messages.items[1]).toMatchObject({
@@ -1482,107 +1592,146 @@ describe("server domain", () => {
       citation_status: "degraded",
       citation_diagnostics: diagnostics,
     });
-    const { sqlite } = getDatabase();
-    expect(
-      sqlite
-        .prepare("SELECT content FROM chat_retrieval_snapshots WHERE assistant_message_id = ?")
-        .get(assistantFork.messages.items[1]?.id),
-    ).toEqual({ content: "retrieval evidence" });
-    expect(
-      sqlite
-        .prepare(
-          "SELECT source_session_id, source_message_id, auto_title_pending FROM chat_sessions WHERE id = ?",
-        )
-        .get(assistantFork.id),
-    ).toEqual({
+
+    const { pool } = getDatabase();
+    const snapshot = await pool.query<{ content: string }>(
+      "SELECT content FROM chat_retrieval_snapshots WHERE assistant_message_id = $1",
+      [assistantFork.messages.items[1]?.id],
+    );
+    expect(snapshot.rows[0]).toEqual({ content: "retrieval evidence" });
+
+    const forkSession = await pool.query<{
+      source_session_id: string;
+      source_message_id: string;
+      auto_title_pending: boolean;
+    }>(
+      `SELECT source_session_id, source_message_id, auto_title_pending
+       FROM chat_sessions
+       WHERE id = $1`,
+      [assistantFork.id],
+    );
+    expect(forkSession.rows[0]).toEqual({
       source_session_id: source.id,
       source_message_id: firstAnswer.id,
-      auto_title_pending: 1,
+      auto_title_pending: true,
     });
-    expect(
-      sessions.setGeneratedTitle(assistantFork.id, "user-1", "Generated branch title"),
-    ).toMatchObject({ title: "Generated branch title" });
-    expect(sessions.isAutoTitlePending(assistantFork.id, "user-1")).toBe(false);
-    const manuallyRenamedFork = sessions.fork(source.id, "user-1", firstAnswer.id);
-    sessions.rename(manuallyRenamedFork.id, "user-1", "Manual branch title");
-    expect(
-      sessions.setGeneratedTitle(manuallyRenamedFork.id, "user-1", "Generated title"),
-    ).toBeNull();
-    expect(sessions.get(manuallyRenamedFork.id, "user-1").title).toBe("Manual branch title");
 
-    const userFork = sessions.fork(source.id, "user-1", second.userMessage.id);
+    expect(
+      await sessions.setGeneratedTitle(assistantFork.id, "user-1", "Generated branch title"),
+    ).toMatchObject({ title: "Generated branch title" });
+    expect(await sessions.isAutoTitlePending(assistantFork.id, "user-1")).toBe(false);
+
+    const manuallyRenamedFork = await sessions.fork(source.id, "user-1", firstAnswer.id);
+    await sessions.rename(manuallyRenamedFork.id, "user-1", "Manual branch title");
+    expect(
+      await sessions.setGeneratedTitle(manuallyRenamedFork.id, "user-1", "Generated title"),
+    ).toBeNull();
+    expect((await sessions.get(manuallyRenamedFork.id, "user-1")).title).toBe(
+      "Manual branch title",
+    );
+
+    const userFork = await sessions.fork(source.id, "user-1", second.userMessage.id);
     expect(userFork.messages.items.map((item) => item.parts)).toEqual(
       assistantFork.messages.items.map((item) => item.parts),
     );
-    const nested = sessions.fork(assistantFork.id, "user-1", assistantFork.messages.items[1]!.id);
-    sessions.delete(source.id, "user-1");
-    expect(sessions.get(assistantFork.id, "user-1").message_count).toBe(2);
-    expect(
-      sqlite
-        .prepare("SELECT source_session_id, source_message_id FROM chat_sessions WHERE id = ?")
-        .get(nested.id),
-    ).toEqual({
+    const nested = await sessions.fork(
+      assistantFork.id,
+      "user-1",
+      assistantFork.messages.items[1]!.id,
+    );
+    await sessions.delete(source.id, "user-1");
+    expect((await sessions.get(assistantFork.id, "user-1")).message_count).toBe(2);
+
+    const nestedSession = await pool.query<{
+      source_session_id: string;
+      source_message_id: string;
+    }>(
+      `SELECT source_session_id, source_message_id
+       FROM chat_sessions
+       WHERE id = $1`,
+      [nested.id],
+    );
+    expect(nestedSession.rows[0]).toEqual({
       source_session_id: assistantFork.id,
       source_message_id: assistantFork.messages.items[1]?.id,
     });
   });
 
-  it("rolls back every fork row when copying evidence fails", () => {
-    useDatabase();
+  it("rolls back every fork row when copying evidence fails", async () => {
+    await useDatabase();
     const sessions = new SessionService();
-    const source = sessions.create(10000, "user-1", "Original", "blank");
-    const message = sessions.addMessage(
+    const source = await sessions.create(10000, "user-1", "Original", "blank");
+    const message = await sessions.addMessage(
       source.id,
       "user-1",
       "assistant",
       [{ type: "text", text: "answer" }],
       [],
     );
-    const { sqlite } = getDatabase();
-    sqlite.exec(
-      `CREATE TRIGGER reject_fork_copy BEFORE INSERT ON chat_messages WHEN NEW.session_id != '${source.id}' BEGIN SELECT RAISE(ABORT, 'copy failed'); END;`,
+    const { pool } = getDatabase();
+    const constraintName = `reject_fork_copy_${crypto.randomUUID().replaceAll("-", "_")}`;
+
+    await pool.query(
+      `ALTER TABLE chat_messages
+       ADD CONSTRAINT ${constraintName}
+       CHECK (session_id = '${source.id}')`,
     );
-    expect(() => sessions.fork(source.id, "user-1", message.id)).toThrow("copy failed");
-    expect(sessions.list(Number(source.workspace_id), "user-1", 100).items).toHaveLength(1);
+
+    try {
+      await expect(sessions.fork(source.id, "user-1", message.id)).rejects.toThrow();
+      expect((await sessions.list(Number(source.workspace_id), "user-1", 100)).items).toHaveLength(
+        1,
+      );
+    } finally {
+      await pool.query(`ALTER TABLE chat_messages DROP CONSTRAINT ${constraintName}`);
+    }
   });
-  it("bootstraps once, paginates sessions, renames them, and enforces ownership", () => {
-    useDatabase();
+
+  it("bootstraps once, paginates sessions, renames them, and enforces ownership", async () => {
+    await useDatabase();
     const sessions = new SessionService();
-    const first = sessions.bootstrap(10000, "user-1");
-    const repeated = sessions.bootstrap(10000, "user-1");
+    const first = await sessions.bootstrap(10000, "user-1");
+    const repeated = await sessions.bootstrap(10000, "user-1");
+
     expect(first.created).toBe(true);
     expect(repeated).toMatchObject({ created: false, session: { id: first.session.id } });
-    expect(sessions.scope(first.session.id, "user-1")).toEqual({
+    expect(await sessions.scope(first.session.id, "user-1")).toEqual({
       id: first.session.id,
       workspace_id: "10000",
     });
 
-    const renamed = sessions.rename(first.session.id, "user-1", "Renamed session");
+    const renamed = await sessions.rename(first.session.id, "user-1", "Renamed session");
     expect(renamed.title).toBe("Renamed session");
-    expect(() => sessions.get(first.session.id, "other-user")).toThrow("Session not found");
+    await expect(sessions.get(first.session.id, "other-user")).rejects.toThrow("Session not found");
 
-    sessions.create(10000, "user-1", "Second", "blank");
-    const page = sessions.list(10000, "user-1", 1);
+    await sessions.create(10000, "user-1", "Second", "blank");
+    const page = await sessions.list(10000, "user-1", 1);
     expect(page.items).toHaveLength(1);
     expect(page.next_cursor).toBeTruthy();
-    expect(sessions.list(10000, "user-1", 10, page.next_cursor ?? undefined).items).toHaveLength(1);
-    expect(() => sessions.list(10000, "user-1", 10, "invalid")).toThrow("Invalid cursor");
+    expect(
+      (await sessions.list(10000, "user-1", 10, page.next_cursor ?? undefined)).items,
+    ).toHaveLength(1);
+    await expect(sessions.list(10000, "user-1", 10, "invalid")).rejects.toThrow("Invalid cursor");
 
-    sessions.delete(first.session.id, "user-1");
-    expect(() => sessions.get(first.session.id, "user-1")).toThrow("Session not found");
+    await sessions.delete(first.session.id, "user-1");
+    await expect(sessions.get(first.session.id, "user-1")).rejects.toThrow("Session not found");
   });
 
-  it("rejects ineligible targets and active source turns", () => {
-    useDatabase();
+  it("rejects ineligible targets and active source turns", async () => {
+    await useDatabase();
     const sessions = new SessionService();
-    const source = sessions.create(10000, "user-1", "Active", "blank");
-    const turn = sessions.beginTurn(source.id, "user-1", 10000, "turn-key", "question");
-    expect(() => sessions.fork(source.id, "user-1", turn.userMessage.id)).toThrow("Session busy");
-    sessions.terminateTurn(turn.turnId, "failed", "provider_error");
-    expect(() => sessions.fork(source.id, "user-1", crypto.randomUUID())).toThrow(
+    const source = await sessions.create(10000, "user-1", "Active", "blank");
+    const turn = await sessions.beginTurn(source.id, "user-1", 10000, "turn-key", "question");
+
+    await expect(sessions.fork(source.id, "user-1", turn.userMessage.id)).rejects.toThrow(
+      "Session busy",
+    );
+    await sessions.terminateTurn(turn.turnId, "failed", "provider_error");
+    await expect(sessions.fork(source.id, "user-1", crypto.randomUUID())).rejects.toThrow(
       "Session not found",
     );
-    const failedAssistant = sessions.addMessage(
+
+    const failedAssistant = await sessions.addMessage(
       source.id,
       "user-1",
       "assistant",
@@ -1590,51 +1739,57 @@ describe("server domain", () => {
       [],
       turn.turnId,
     );
-    expect(() => sessions.fork(source.id, "user-1", failedAssistant.id)).toThrow(
+    await expect(sessions.fork(source.id, "user-1", failedAssistant.id)).rejects.toThrow(
       "Session not found",
     );
   });
-  it("isolates Card collections and ordering by Workspace member", () => {
-    useDatabase();
-    const cards = new CardService();
-    const aliceFirst = cards.create(10000, "user-1", "Alice first");
-    const aliceSecond = cards.create(10000, "user-1", "Alice second");
-    const bobFirst = cards.create(10000, "user-2", "Bob first");
-    const foreign = cards.create(10001, "user-1", "Foreign");
 
-    expect(cards.list(10000, "user-1").map(({ id, position }) => ({ id, position }))).toEqual([
+  it("isolates Card collections and ordering by Workspace member", async () => {
+    await useDatabase();
+    const cards = new CardService();
+    const aliceFirst = await cards.create(10000, "user-1", "Alice first");
+    const aliceSecond = await cards.create(10000, "user-1", "Alice second");
+    const bobFirst = await cards.create(10000, "user-2", "Bob first");
+    const foreign = await cards.create(10001, "user-1", "Foreign");
+
+    expect(
+      (await cards.list(10000, "user-1")).map(({ id, position }) => ({ id, position })),
+    ).toEqual([
       { id: aliceFirst.id, position: 0 },
       { id: aliceSecond.id, position: 1 },
     ]);
-    expect(cards.list(10000, "user-2").map(({ id, position }) => ({ id, position }))).toEqual([
-      { id: bobFirst.id, position: 0 },
-    ]);
-    expect(() => cards.reorder(10000, "user-1", [aliceSecond.id])).toThrow("Invalid card order");
-    expect(() => cards.reorder(10000, "user-1", [aliceFirst.id, bobFirst.id])).toThrow(
+    expect(
+      (await cards.list(10000, "user-2")).map(({ id, position }) => ({ id, position })),
+    ).toEqual([{ id: bobFirst.id, position: 0 }]);
+    await expect(cards.reorder(10000, "user-1", [aliceSecond.id])).rejects.toThrow(
+      "Invalid card order",
+    );
+    await expect(cards.reorder(10000, "user-1", [aliceFirst.id, bobFirst.id])).rejects.toThrow(
       "Invalid card order",
     );
     expect(
-      cards.reorder(10000, "user-1", [aliceSecond.id, aliceFirst.id]).map((item) => item.id),
+      (await cards.reorder(10000, "user-1", [aliceSecond.id, aliceFirst.id])).map(
+        (item) => item.id,
+      ),
     ).toEqual([aliceSecond.id, aliceFirst.id]);
-    expect(cards.list(10001, "user-1").map((item) => item.id)).toEqual([foreign.id]);
+    expect((await cards.list(10001, "user-1")).map((item) => item.id)).toEqual([foreign.id]);
   });
 
-  // Spec 4.1 and AC-1: anchored cards persist source IDs while legacy cards remain readable.
-  it("persists immutable card anchors and maps legacy nullable anchors", () => {
-    useDatabase();
+  it("persists immutable card anchors and maps legacy nullable anchors", async () => {
+    await useDatabase();
     const cards = new CardService();
     const sessions = new SessionService();
-    const source = sessions.create(10000, "user-1", "Source", "blank");
-    const message = sessions.addMessage(
+    const source = await sessions.create(10000, "user-1", "Source", "blank");
+    const message = await sessions.addMessage(
       source.id,
       "user-1",
       "assistant",
       [{ type: "text", text: "selected" }],
       [],
     );
-    const anchored = cards.create(10000, "user-1", "Selected text", source.id, message.id);
+    const anchored = await cards.create(10000, "user-1", "Selected text", source.id, message.id);
 
-    expect(cards.list(10000, "user-1")).toEqual([
+    expect(await cards.list(10000, "user-1")).toEqual([
       expect.objectContaining({
         id: anchored.id,
         source_session_id: source.id,
@@ -1642,7 +1797,7 @@ describe("server domain", () => {
       }),
     ]);
 
-    const updated = cards.update(10000, "user-1", anchored.id, "Rewritten text");
+    const updated = await cards.update(10000, "user-1", anchored.id, "Rewritten text");
     expect(updated).toMatchObject({
       content: "Rewritten text",
       source_session_id: source.id,
@@ -1650,124 +1805,144 @@ describe("server domain", () => {
     });
   });
 
-  // Spec FR-1 and FR-3: source validation and lookup enforce owner, workspace, and message scope.
-  it("validates anchored sources and returns a bounded window containing the target", () => {
-    useDatabase();
+  it("validates anchored sources and returns a bounded window containing the target", async () => {
+    await useDatabase();
     const cards = new CardService();
     const sessions = new SessionService();
-    const source = sessions.create(10000, "user-1", "Source", "blank");
-    const target = sessions.addMessage(
+    const source = await sessions.create(10000, "user-1", "Source", "blank");
+    const target = await sessions.addMessage(
       source.id,
       "user-1",
       "user",
       [{ type: "text", text: "target" }],
       [],
     );
+
     for (let index = 0; index < 55; index += 1)
-      sessions.addMessage(
+      await sessions.addMessage(
         source.id,
         "user-1",
         "assistant",
         [{ type: "text", text: `later ${index}` }],
         [],
       );
-    const other = sessions.create(10000, "user-1", "Other", "blank");
-    const otherMessage = sessions.addMessage(
+
+    const other = await sessions.create(10000, "user-1", "Other", "blank");
+    const otherMessage = await sessions.addMessage(
       other.id,
       "user-1",
       "user",
       [{ type: "text", text: "other" }],
       [],
     );
-    const anchored = cards.create(10000, "user-1", "Target", source.id, target.id);
+    const anchored = await cards.create(10000, "user-1", "Target", source.id, target.id);
 
-    expect(() =>
+    await expect(
       sessions.requireMessageSource({
         sessionId: source.id,
         messageId: otherMessage.id,
         userId: "user-1",
         workspaceId: 10000,
       }),
-    ).toThrow("Card source unavailable");
-    expect(() =>
+    ).rejects.toThrow("Card source unavailable");
+    await expect(
       sessions.requireMessageSource({
         sessionId: source.id,
         messageId: target.id,
         userId: "user-2",
         workspaceId: 10000,
       }),
-    ).toThrow("Card source unavailable");
-    expect(() =>
+    ).rejects.toThrow("Card source unavailable");
+    await expect(
       sessions.requireMessageSource({
         sessionId: source.id,
         messageId: target.id,
         userId: "user-1",
         workspaceId: 10001,
       }),
-    ).toThrow("Card source unavailable");
+    ).rejects.toThrow("Card source unavailable");
 
-    const result = cards.source(10000, anchored.id, "user-1");
+    const result = await cards.source(10000, anchored.id, "user-1");
     expect(result.target_message_id).toBe(target.id);
     expect(result.session.messages.items).toHaveLength(50);
     expect(result.session.messages.items.map((item: { id: string }) => item.id)).toContain(
       target.id,
     );
 
-    expect(() => cards.source(10001, anchored.id, "user-1")).toThrow("Card not found");
+    await expect(cards.source(10001, anchored.id, "user-1")).rejects.toThrow("Card not found");
 
-    sessions.delete(source.id, "user-1");
-    expect(cards.list(10000, "user-1")).toContainEqual(
+    await sessions.delete(source.id, "user-1");
+    expect(await cards.list(10000, "user-1")).toContainEqual(
       expect.objectContaining({ id: anchored.id }),
     );
-    expect(() => cards.source(10000, anchored.id, "user-1")).toThrow("Card source unavailable");
+    await expect(cards.source(10000, anchored.id, "user-1")).rejects.toThrow(
+      "Card source unavailable",
+    );
   });
 
-  // Spec FR-2 and AC-2: updates validate code points and cannot cross workspace scope.
-  it("validates card updates without changing foreign workspace cards", () => {
-    useDatabase();
+  it("validates card updates without changing foreign workspace cards", async () => {
+    await useDatabase();
     const cards = new CardService();
     const sourceSessionId = crypto.randomUUID();
     const sourceMessageId = crypto.randomUUID();
-    const card = cards.create(10000, "user-1", "Original", sourceSessionId, sourceMessageId);
+    const card = await cards.create(10000, "user-1", "Original", sourceSessionId, sourceMessageId);
     const boundaryContent = `${"a".repeat(4999)}\u{1F600}`;
+
     expect(
-      Array.from(cards.update(10000, "user-1", card.id, boundaryContent).content),
+      Array.from((await cards.update(10000, "user-1", card.id, boundaryContent)).content),
     ).toHaveLength(5000);
-    expect(() => cards.update(10000, "user-1", card.id, "   ")).toThrow("Invalid card content");
-    expect(() => cards.update(10000, "user-1", card.id, `${"a".repeat(5000)}\u{1F600}`)).toThrow(
+    await expect(cards.update(10000, "user-1", card.id, "   ")).rejects.toThrow(
       "Invalid card content",
     );
-    expect(() => cards.update(10001, "user-1", card.id, "Foreign rewrite")).toThrow(
+    await expect(
+      cards.update(10000, "user-1", card.id, `${"a".repeat(5000)}\u{1F600}`),
+    ).rejects.toThrow("Invalid card content");
+    await expect(cards.update(10001, "user-1", card.id, "Foreign rewrite")).rejects.toThrow(
       "Card not found",
     );
-    expect(() => cards.update(10000, "user-2", card.id, "Foreign rewrite")).toThrow(
+    await expect(cards.update(10000, "user-2", card.id, "Foreign rewrite")).rejects.toThrow(
       "Card not found",
     );
-    expect(cards.list(10000, "user-1")[0]).toMatchObject({
+
+    expect((await cards.list(10000, "user-1"))[0]).toMatchObject({
       content: boundaryContent,
       source_session_id: sourceSessionId,
       source_message_id: sourceMessageId,
     });
   });
 
-  // Spec 2.2 and 4.2: deletes are scoped and compact positions for later reordering.
-  it("deletes cards by workspace and compacts remaining positions", () => {
-    useDatabase();
+  it("deletes cards by workspace and compacts remaining positions", async () => {
+    await useDatabase();
     const cards = new CardService();
-    const first = cards.create(10000, "user-1", "First", crypto.randomUUID(), crypto.randomUUID());
-    const second = cards.create(
+    const first = await cards.create(
+      10000,
+      "user-1",
+      "First",
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    );
+    const second = await cards.create(
       10000,
       "user-1",
       "Second",
       crypto.randomUUID(),
       crypto.randomUUID(),
     );
-    const third = cards.create(10000, "user-1", "Third", crypto.randomUUID(), crypto.randomUUID());
+    const third = await cards.create(
+      10000,
+      "user-1",
+      "Third",
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+    );
 
-    expect(() => cards.delete(10001, "user-1", second.id)).toThrow("Card not found");
-    expect(() => cards.delete(10000, "user-2", second.id)).toThrow("Card not found");
-    cards.delete(10000, "user-1", second.id);
-    expect(cards.list(10000, "user-1").map(({ id, position }) => ({ id, position }))).toEqual([
+    await expect(cards.delete(10001, "user-1", second.id)).rejects.toThrow("Card not found");
+    await expect(cards.delete(10000, "user-2", second.id)).rejects.toThrow("Card not found");
+    await cards.delete(10000, "user-1", second.id);
+
+    expect(
+      (await cards.list(10000, "user-1")).map(({ id, position }) => ({ id, position })),
+    ).toEqual([
       { id: first.id, position: 0 },
       { id: third.id, position: 1 },
     ]);

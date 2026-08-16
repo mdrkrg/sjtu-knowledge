@@ -19,7 +19,7 @@ export async function GET({
     await getPrincipalWorkspaceService(principal, workspaceId);
     return Response.json({
       success: true,
-      data: new CardService().list(workspaceId, principal.userId),
+      data: await new CardService().list(workspaceId, principal.userId),
     });
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Workspace not found:"))
@@ -65,13 +65,13 @@ export async function POST({
     return await runWithLogContext({ workspace_id: String(workspaceId) }, async () => {
       const startedAt = performance.now();
       await getPrincipalWorkspaceService(principal, workspaceId);
-      new SessionService().requireMessageSource({
+      await new SessionService().requireMessageSource({
         sessionId: input.source_session_id,
         messageId: input.source_message_id,
         userId: principal.userId,
         workspaceId,
       });
-      const card = new CardService().create(
+      const card = await new CardService().create(
         workspaceId,
         principal.userId,
         input.content,

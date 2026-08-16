@@ -25,7 +25,7 @@ export async function PUT({
     return await runWithLogContext({ workspace_id: String(workspaceId) }, async () => {
       const startedAt = performance.now();
       await getPrincipalWorkspaceService(principal, workspaceId);
-      const cards = new CardService().reorder(workspaceId, principal.userId, input.card_ids);
+      const cards = await new CardService().reorder(workspaceId, principal.userId, input.card_ids);
       logger.info("card.reordered", {
         card_count: input.card_ids.length,
         duration_ms: performance.now() - startedAt,

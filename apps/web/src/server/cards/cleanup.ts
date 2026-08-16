@@ -1,13 +1,13 @@
 import { errorFields, logger } from "../logging";
 import { CardService } from "./service";
 
-export function deleteUserCardsBestEffort(
+export async function deleteUserCardsBestEffort(
   workspaceId: number,
   userId: string,
   operation: "leave_workspace" | "remove_member",
-): void {
+): Promise<void> {
   try {
-    new CardService().deleteForUser(workspaceId, userId);
+    await new CardService().deleteForUser(workspaceId, userId);
   } catch (error) {
     logger.error("card.membership_cleanup_failed", {
       workspace_id: String(workspaceId),

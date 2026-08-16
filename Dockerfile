@@ -41,11 +41,9 @@ COPY --from=build --chown=node:node /workspace/apps/web/drizzle ./apps/web/drizz
 COPY --from=build --chown=node:node /workspace/apps/web/scripts ./apps/web/scripts
 COPY --from=build --chown=node:node /workspace/apps/web/src/server/auth/maintenance.mjs ./apps/web/src/server/auth/maintenance.mjs
 COPY --from=build --chown=node:node /workspace/apps/web/server.mjs ./apps/web/server.mjs
-COPY --chown=node:node docker/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN mkdir -p /app/apps/web/data && chown -R node:node /app
+RUN chown -R node:node /app
 
 USER node
 WORKDIR /app/apps/web
 EXPOSE 3000
-ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["node", "server.mjs"]

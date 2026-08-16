@@ -38,18 +38,21 @@ export async function POST({
     const input = await parseJson(request, forkSchema);
     const messageId = parseUuid(input.message_id);
     const sessions = new SessionService();
-    const scope = sessions.scope(sessionId, principal.userId);
+    const scope = await sessions.scope(sessionId, principal.userId);
     await getPrincipalWorkspaceService(principal, parseWorkspaceId(scope.workspace_id));
-    return runWithLogContext({ workspace_id: scope.workspace_id, session_id: sessionId }, () => {
-      const startedAt = performance.now();
-      const forked = sessions.fork(sessionId, principal.userId, messageId);
-      logger.info("session.forked", {
-        forked_session_id: forked.id,
-        message_count: forked.message_count,
-        duration_ms: performance.now() - startedAt,
-      });
-      return Response.json({ success: true, data: forked }, { status: 201 });
-    });
+    return runWithLogContext(
+      { workspace_id: scope.workspace_id, session_id: sessionId },
+      async () => {
+        const startedAt = performance.now();
+        const forked = await sessions.fork(sessionId, principal.userId, messageId);
+        logger.info("session.forked", {
+          forked_session_id: forked.id,
+          message_count: forked.message_count,
+          duration_ms: performance.now() - startedAt,
+        });
+        return Response.json({ success: true, data: forked }, { status: 201 });
+      },
+    );
   } catch (error) {
     return sessionErrorResponse(error);
   }

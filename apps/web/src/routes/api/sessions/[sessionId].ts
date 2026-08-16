@@ -47,7 +47,7 @@ async function authorizeOwnedSession(
   sessionId: string,
 ): Promise<{ sessions: SessionService; workspaceId: number }> {
   const sessions = new SessionService();
-  const scope = sessions.scope(sessionId, principal.userId);
+  const scope = await sessions.scope(sessionId, principal.userId);
   const workspaceId = parseWorkspaceId(scope.workspace_id);
   await getPrincipalWorkspaceService(principal, workspaceId);
   return { sessions, workspaceId };
@@ -70,7 +70,7 @@ export async function GET({
     const messageLimit =
       parsePositiveInteger(query.get("message_limit"), "message limit", 200) ?? 50;
     const beforeSequence = parsePositiveInteger(query.get("before_sequence"), "before sequence");
-    const detail = sessions.get(sessionId, principal.userId, messageLimit, beforeSequence);
+    const detail = await sessions.get(sessionId, principal.userId, messageLimit, beforeSequence);
     return Response.json({ success: true, data: detail });
   } catch (error) {
     return sessionErrorResponse(error);
@@ -90,15 +90,18 @@ export async function PATCH({
     const sessionId = parseUuid(params.sessionId);
     const { sessions, workspaceId } = await authorizeOwnedSession(principal, sessionId);
     const input = await parseJson(request, updateSessionSchema);
-    return runWithLogContext({ workspace_id: String(workspaceId), session_id: sessionId }, () => {
-      const startedAt = performance.now();
-      const session = sessions.rename(sessionId, principal.userId, input.title);
-      logger.info("session.renamed", {
-        title_chars: Array.from(input.title).length,
-        duration_ms: performance.now() - startedAt,
-      });
-      return Response.json({ success: true, data: session });
-    });
+    return await runWithLogContext(
+      { workspace_id: String(workspaceId), session_id: sessionId },
+      async () => {
+        const startedAt = performance.now();
+        const session = await sessions.rename(sessionId, principal.userId, input.title);
+        logger.info("session.renamed", {
+          title_chars: Array.from(input.title).length,
+          duration_ms: performance.now() - startedAt,
+        });
+        return Response.json({ success: true, data: session });
+      },
+    );
   } catch (error) {
     return sessionErrorResponse(error);
   }
@@ -116,7 +119,7 @@ export async function DELETE({
     const principal = await requirePrincipal(request);
     const sessionId = parseUuid(params.sessionId);
     const { sessions } = await authorizeOwnedSession(principal, sessionId);
-    sessions.delete(sessionId, principal.userId);
+    await sessions.delete(sessionId, principal.userId);
     return new Response(null, { status: 204 });
   } catch (error) {
     return sessionErrorResponse(error);

@@ -13,7 +13,7 @@ export interface RequestPrincipal {
 }
 
 export async function requirePrincipal(request: Request): Promise<RequestPrincipal> {
-  const session = resolveAppSession(request);
+  const session = await resolveAppSession(request);
   return {
     sessionId: session.sessionId,
     userId: session.userId,

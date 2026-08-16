@@ -4,7 +4,7 @@ import { authErrorResponse, clearAppSessionCookie, revokeAppSession } from "@/se
 export async function POST({ request }: { request: Request }): Promise<Response> {
   try {
     requireCsrf(request);
-    revokeAppSession(request);
+    await revokeAppSession(request);
     return new Response(null, {
       status: 204,
       headers: { "Set-Cookie": clearAppSessionCookie() },

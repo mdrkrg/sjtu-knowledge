@@ -15,7 +15,7 @@ export async function POST({ request }: { request: Request }): Promise<Response>
     }
     const redirectUri = new URL("/api/auth/oauth/callback", configuredOrigin()).href;
     const authorization = await createOAuthAuthorization(redirectUri);
-    const transaction = createOAuthTransaction(authorization.state, authorization.nonce);
+    const transaction = await createOAuthTransaction(authorization.state, authorization.nonce);
     return new Response(null, {
       status: 303,
       headers: {

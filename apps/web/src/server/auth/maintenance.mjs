@@ -3,67 +3,61 @@ export const AUTH_MAINTENANCE_MAX_BATCHES = 10;
 export const AUTH_MAINTENANCE_INTERVAL_MS = 60 * 60 * 1000;
 export const AUTH_MAINTENANCE_BACKLOG_RETRY_MS = 60 * 1000;
 
-const deleteBatch = (sqlite, table, predicate, now, index = "") =>
-  sqlite
-    .prepare(
-      `DELETE FROM ${table} WHERE id IN (
-        SELECT id FROM ${table} ${index ? `INDEXED BY ${index}` : ""} WHERE ${predicate} LIMIT ?
-      )`,
-    )
-    .run(now, AUTH_MAINTENANCE_BATCH_SIZE).changes;
+const deleteBatch = async (database, table, predicate, now) => {
+  const result = await database.pool.query(
+    `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE ${predicate} LIMIT $2)`,
+    [now, AUTH_MAINTENANCE_BATCH_SIZE],
+  );
+  return result.rowCount ?? 0;
+};
 
-const deleteBatches = (sqlite, table, candidates, now) => {
+const deleteBatches = async (database, table, predicates, now) => {
   let deleted = 0;
   let batches = 0;
-  for (const { predicate, index } of candidates) {
+  for (const predicate of predicates) {
     while (batches < AUTH_MAINTENANCE_MAX_BATCHES) {
-      const changes = deleteBatch(sqlite, table, predicate, now, index);
+      const changes = await deleteBatch(database, table, predicate, now);
       deleted += changes;
       batches += 1;
       if (changes < AUTH_MAINTENANCE_BATCH_SIZE) break;
     }
     if (batches === AUTH_MAINTENANCE_MAX_BATCHES) break;
   }
-  const backlog = candidates.some(
-    ({ predicate, index }) =>
-      sqlite
-        .prepare(
-          `SELECT 1 FROM ${table} ${index ? `INDEXED BY ${index}` : ""} WHERE ${predicate} LIMIT 1`,
-        )
-        .get(now) !== undefined,
+  const backlog = await Promise.all(
+    predicates.map(async (predicate) => {
+      const result = await database.pool.query(
+        `SELECT 1 FROM ${table} WHERE ${predicate} LIMIT 1`,
+        [now],
+      );
+      return result.rowCount !== 0;
+    }),
   );
-  return { deleted, backlog };
+  return { deleted, backlog: backlog.some(Boolean) };
 };
-export const runAuthMaintenance = (sqlite, now = new Date()) =>
-  sqlite.transaction(() => {
-    const timestamp = now.toISOString();
-    const oauth = deleteBatches(
-      sqlite,
-      "app_oauth_transactions",
-      [{ predicate: "expires_at <= ?" }],
-      timestamp,
-    );
-    const sessions = deleteBatches(
-      sqlite,
-      "app_auth_sessions",
-      [
-        { predicate: "idle_expires_at <= ?" },
-        {
-          predicate: "revoked_at IS NOT NULL AND idle_expires_at > ?",
-          index: "ix_app_auth_sessions_revoked_at",
-        },
-      ],
-      timestamp,
-    );
-    return {
-      oauthDeleted: oauth.deleted,
-      sessionDeleted: sessions.deleted,
-      backlog: oauth.backlog || sessions.backlog,
-    };
-  })();
+
+export const runAuthMaintenance = async (database, now = new Date()) => {
+  const timestamp = now.toISOString();
+  const oauth = await deleteBatches(
+    database,
+    "app_oauth_transactions",
+    ["expires_at <= $1"],
+    timestamp,
+  );
+  const sessions = await deleteBatches(
+    database,
+    "app_auth_sessions",
+    ["idle_expires_at <= $1", "revoked_at IS NOT NULL AND idle_expires_at > $1"],
+    timestamp,
+  );
+  return {
+    oauthDeleted: oauth.deleted,
+    sessionDeleted: sessions.deleted,
+    backlog: oauth.backlog || sessions.backlog,
+  };
+};
 
 export const startAuthMaintenanceScheduler = ({
-  sqlite,
+  database,
   log,
   now = () => new Date(),
   schedule = setTimeout,
@@ -76,10 +70,10 @@ export const startAuthMaintenanceScheduler = ({
     timer = schedule(execute, delay);
     timer?.unref?.();
   };
-  const execute = () => {
+  const execute = async () => {
     const startedAt = performance.now();
     try {
-      const result = runAuthMaintenance(sqlite, now());
+      const result = await runAuthMaintenance(database, now());
       log("info", "auth.maintenance.completed", {
         duration_ms: performance.now() - startedAt,
         oauth_deleted: result.oauthDeleted,

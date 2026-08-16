@@ -48,7 +48,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
   if (states.length !== 1 || !states[0]) return errorRedirect("oauth_invalid_state");
 
   try {
-    const transaction = consumeOAuthTransaction(request, states[0]);
+    const transaction = await consumeOAuthTransaction(request, states[0]);
     const codes = callbackValues(callbackUrl, "code");
     const errors = callbackValues(callbackUrl, "error");
     const descriptions = callbackValues(callbackUrl, "error_description");
@@ -94,7 +94,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
     } catch {
       return errorRedirect("oauth_login_failed");
     }
-    const created = createAppSession({
+    const created = await createAppSession({
       userId: identity.currentUser.user.id,
       accessToken: identity.accessToken,
       refreshToken: identity.refreshToken,

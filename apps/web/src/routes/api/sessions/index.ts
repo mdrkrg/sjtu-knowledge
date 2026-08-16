@@ -34,7 +34,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
     const rawCursor = query.get("cursor");
     const cursor = rawCursor === null ? undefined : rawCursor;
     await getPrincipalWorkspaceService(principal, workspaceId);
-    const page = new SessionService().list(workspaceId, principal.userId, limit, cursor);
+    const page = await new SessionService().list(workspaceId, principal.userId, limit, cursor);
     return Response.json({ success: true, data: page });
   } catch (error) {
     return handleError(error);
@@ -50,7 +50,7 @@ export async function POST({ request }: { request: Request }): Promise<Response>
     return await runWithLogContext({ workspace_id: String(workspaceId) }, async () => {
       const startedAt = performance.now();
       await getPrincipalWorkspaceService(principal, workspaceId);
-      const session = new SessionService().create(
+      const session = await new SessionService().create(
         workspaceId,
         principal.userId,
         input.title,
