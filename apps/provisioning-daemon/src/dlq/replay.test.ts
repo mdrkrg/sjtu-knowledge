@@ -1,0 +1,129 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeDeps, makeDlqEntry, makeEnrollment, makeGrant, makeToken } from "../test/fakes.ts";
+import { type DlqBackoff, runDlqReplay } from "./replay.ts";
+
+const BACKOFF: DlqBackoff = { baseBackoffMs: 60_000, maxRetries: 3 };
+
+const NOW = new Date("2026-01-01T00:00:00.000Z");
+
+function mappedGrant(): ReturnType<typeof makeGrant> {
+  return makeGrant({ status: "active", tenantId: "t1", kbId: "kb1", dsId: "ds1" });
+}
+
+describe("runDlqReplay", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("replays provisioning entries through the pipeline and removes them on success", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const deps = makeDeps();
+    deps.grants.grants = [makeGrant({ status: "error", tenantId: "t1", kbId: null, dsId: null })];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.dlq.entries = [makeDlqEntry({ operation: "create_knowledge_base", nextRetryAt: NOW })];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    // The pipeline re-run completes the course and the entry is retired.
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.grants.grants[0].kbId).toMatch(/^kb-\d+$/);
+    expect(deps.dlq.entries).toHaveLength(0);
+  });
+
+  it("backoff: failed replays retry with exponential backoff", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const deps = makeDeps();
+    deps.grants.grants = [mappedGrant()];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.dlq.entries = [
+      makeDlqEntry({ id: 7, operation: "trigger_sync", retries: 1, nextRetryAt: NOW }),
+    ];
+    deps.weknora.failures.set("triggerSync", new Error("boom"));
+
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0].retries).toBe(2);
+    expect(deps.dlq.entries[0].error).toBe("boom");
+    // Retry number 2 waits base * 2^2 = 4 minutes.
+    expect(deps.dlq.entries[0].nextRetryAt.toISOString()).toBe("2026-01-01T00:04:00.000Z");
+  });
+
+  it("does not touch entries whose retry time is still in the future", async () => {
+    const deps = makeDeps();
+    deps.dlq.entries = [makeDlqEntry({ id: 1, nextRetryAt: new Date(NOW.getTime() + 60_000) })];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0].retries).toBe(0);
+  });
+
+  it("leaves entries at the retry cap for manual handling", async () => {
+    const deps = makeDeps();
+    deps.dlq.entries = [makeDlqEntry({ id: 1, retries: BACKOFF.maxRetries, nextRetryAt: NOW })];
+    deps.weknora.failures.set("triggerSync", new Error("boom"));
+
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0].retries).toBe(BACKOFF.maxRetries);
+  });
+
+  it("replays membership entries with their own handlers", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [mappedGrant()];
+    deps.dlq.entries = [
+      makeDlqEntry({
+        operation: "add_member",
+        payload: { courseId: 101, email: "s1@sjtu.edu.cn" },
+        nextRetryAt: NOW,
+      }),
+    ];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.weknora.calls.some((call) => call.op === "addMember")).toBe(true);
+    expect(deps.enrollments.rows[0]).toMatchObject({
+      studentEmail: "s1@sjtu.edu.cn",
+      status: "active",
+      weknoraUserId: expect.stringMatching(/^user-/),
+    });
+    expect(deps.dlq.entries).toHaveLength(0);
+  });
+
+  it("replays membership removal entries", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [mappedGrant()];
+    deps.enrollments.rows = [
+      makeEnrollment({ studentEmail: "s1@sjtu.edu.cn", weknoraUserId: "u1", status: "left" }),
+    ];
+    deps.dlq.entries = [
+      makeDlqEntry({
+        operation: "remove_member",
+        payload: { courseId: 101, email: "s1@sjtu.edu.cn" },
+        nextRetryAt: NOW,
+      }),
+    ];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(
+      deps.weknora.calls.some((call) => call.op === "removeMember" && call.args[1] === "u1"),
+    ).toBe(true);
+    expect(deps.dlq.entries).toHaveLength(0);
+  });
+
+  it("marks entries with an unknown operation as failed", async () => {
+    const deps = makeDeps();
+    deps.dlq.entries = [makeDlqEntry({ operation: "nope", payload: {}, nextRetryAt: NOW })];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0].error).toContain("nope");
+    expect(deps.dlq.entries[0].retries).toBe(1);
+  });
+});
