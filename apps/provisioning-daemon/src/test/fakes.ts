@@ -1,0 +1,396 @@
+import type {
+  CanvasClient,
+  CanvasCourse,
+  CanvasEnrollment,
+  CanvasEnrollmentPage,
+} from "../canvas.ts";
+import type { DaemonDeps } from "../deps.ts";
+import type {
+  CourseTeachersRepository,
+  DlqRepository,
+  EnrollmentsRepository,
+  GrantsRepository,
+  RosterSyncLogRepository,
+  TokensRepository,
+} from "../repositories.ts";
+import type {
+  CourseTeacher,
+  DlqEntry,
+  Enrollment,
+  Grant,
+  RosterSyncLogEntry,
+  RosterSyncStatus,
+  TeacherToken,
+} from "../types.ts";
+import type { WeKnoraDataSourceInput, WeKnoraGateway, WeKnoraMember } from "../weknora.ts";
+
+let nextId = 1;
+
+export interface CallRecord {
+  op: string;
+  args: unknown[];
+}
+
+export class FakeGrantsRepository implements GrantsRepository {
+  grants: Grant[] = [];
+  private claimed = new Set<number>();
+
+  async claimPending(limit: number): Promise<Grant[]> {
+    const rows = this.grants
+      .filter((grant) => grant.status === "pending" && !this.claimed.has(grant.courseId))
+      .slice(0, limit);
+    for (const row of rows) this.claimed.add(row.courseId);
+    return rows;
+  }
+
+  async getByCourseId(courseId: number): Promise<Grant | null> {
+    return this.grants.find((grant) => grant.courseId === courseId) ?? null;
+  }
+
+  async update(grant: Grant): Promise<void> {
+    const index = this.grants.findIndex((row) => row.courseId === grant.courseId);
+    if (index >= 0) this.grants[index] = grant;
+  }
+
+  async claimActiveForSweep(limit: number): Promise<Grant[]> {
+    return this.grants.filter((grant) => grant.status === "active").slice(0, limit);
+  }
+
+  async listByPrimaryTeacher(teacherEmail: string): Promise<Grant[]> {
+    return this.grants.filter((grant) => grant.primaryTeacherEmail === teacherEmail);
+  }
+}
+
+export class FakeCourseTeachersRepository implements CourseTeachersRepository {
+  rows: CourseTeacher[] = [];
+
+  async listPendingByCourse(courseId: number): Promise<CourseTeacher[]> {
+    return this.rows.filter((row) => row.courseId === courseId && row.status === "pending");
+  }
+
+  async updateStatus(
+    courseId: number,
+    teacherEmail: string,
+    status: CourseTeacher["status"],
+  ): Promise<void> {
+    const row = this.rows.find(
+      (candidate) => candidate.courseId === courseId && candidate.teacherEmail === teacherEmail,
+    );
+    if (row) {
+      row.status = status;
+      row.updatedAt = new Date();
+    }
+  }
+}
+
+export class FakeTokensRepository implements TokensRepository {
+  tokens = new Map<string, TeacherToken>();
+
+  async get(teacherEmail: string): Promise<TeacherToken | null> {
+    return this.tokens.get(teacherEmail) ?? null;
+  }
+
+  async save(token: TeacherToken): Promise<void> {
+    this.tokens.set(token.teacherEmail, token);
+  }
+}
+
+export class FakeEnrollmentsRepository implements EnrollmentsRepository {
+  rows: Enrollment[] = [];
+
+  async listByCourse(courseId: number): Promise<Enrollment[]> {
+    return this.rows.filter((row) => row.courseId === courseId);
+  }
+
+  async upsert(enrollment: Enrollment): Promise<void> {
+    const index = this.rows.findIndex(
+      (row) => row.courseId === enrollment.courseId && row.studentEmail === enrollment.studentEmail,
+    );
+    if (index >= 0) this.rows[index] = enrollment;
+    else this.rows.push(enrollment);
+  }
+}
+
+export class FakeRosterSyncLogRepository implements RosterSyncLogRepository {
+  entries: RosterSyncLogEntry[] = [];
+
+  async append(
+    courseId: number,
+    status: RosterSyncStatus,
+    error: string | null = null,
+  ): Promise<void> {
+    this.entries.push({ id: nextId++, courseId, status, error, runAt: new Date() });
+  }
+}
+
+export class FakeDlqRepository implements DlqRepository {
+  entries: DlqEntry[] = [];
+
+  async enqueue(entry: {
+    courseId: number;
+    operation: string;
+    payload: unknown;
+    error: string;
+  }): Promise<DlqEntry> {
+    const row: DlqEntry = {
+      id: nextId++,
+      courseId: entry.courseId,
+      operation: entry.operation,
+      payload: entry.payload,
+      error: entry.error,
+      retries: 0,
+      nextRetryAt: new Date(0),
+      createdAt: new Date(0),
+    };
+    this.entries.push(row);
+    return row;
+  }
+
+  async claimDue(limit: number): Promise<DlqEntry[]> {
+    return this.entries
+      .filter((entry) => entry.nextRetryAt.getTime() <= Date.now())
+      .slice(0, limit);
+  }
+
+  async markSucceeded(id: number): Promise<void> {
+    this.entries = this.entries.filter((entry) => entry.id !== id);
+  }
+
+  async markFailed(id: number, error: string, nextRetryAt: Date): Promise<void> {
+    const row = this.entries.find((entry) => entry.id === id);
+    if (row) {
+      row.error = error;
+      row.retries += 1;
+      row.nextRetryAt = nextRetryAt;
+    }
+  }
+}
+
+export class FakeWeKnoraGateway implements WeKnoraGateway {
+  calls: CallRecord[] = [];
+  failures = new Map<string, Error>();
+  membersByTenant = new Map<string, WeKnoraMember[]>();
+  private ensured = new Map<string, string>();
+  private nextTenantId = 1;
+  private nextUserId = 1;
+  private nextKbId = 1;
+  private nextDsId = 1;
+
+  private maybeFail(op: string): void {
+    const error = this.failures.get(op);
+    if (error) throw error;
+  }
+
+  private record(op: string, args: unknown[]): void {
+    this.calls.push({ op, args });
+  }
+
+  async createTenant(name: string): Promise<{ id: string }> {
+    this.maybeFail("createTenant");
+    this.record("createTenant", [name]);
+    return { id: `tenant-${this.nextTenantId++}` };
+  }
+
+  async ensureUser(email: string, username: string): Promise<{ userId: string }> {
+    this.maybeFail("ensureUser");
+    this.record("ensureUser", [email, username]);
+    if (!this.ensured.has(email)) this.ensured.set(email, `user-${this.nextUserId++}`);
+    return { userId: this.ensured.get(email)! };
+  }
+
+  async addMember(
+    tenantId: string,
+    input: { email: string; role: "admin" | "viewer" },
+  ): Promise<{ userId: string }> {
+    this.maybeFail("addMember");
+    this.record("addMember", [tenantId, input]);
+    const userId = this.ensured.get(input.email) ?? `user-${this.nextUserId++}`;
+    const members = this.membersByTenant.get(tenantId) ?? [];
+    members.push({ userId, email: input.email, role: input.role });
+    this.membersByTenant.set(tenantId, members);
+    return { userId };
+  }
+
+  async listMembers(tenantId: string): Promise<WeKnoraMember[]> {
+    this.maybeFail("listMembers");
+    this.record("listMembers", [tenantId]);
+    return this.membersByTenant.get(tenantId) ?? [];
+  }
+
+  async removeMember(tenantId: string, userId: string): Promise<void> {
+    this.maybeFail("removeMember");
+    this.record("removeMember", [tenantId, userId]);
+  }
+
+  async createKnowledgeBase(name: string): Promise<{ id: string }> {
+    this.maybeFail("createKnowledgeBase");
+    this.record("createKnowledgeBase", [name]);
+    return { id: `kb-${this.nextKbId++}` };
+  }
+
+  async createDataSource(input: WeKnoraDataSourceInput): Promise<{ id: string }> {
+    this.maybeFail("createDataSource");
+    this.record("createDataSource", [input]);
+    return { id: `ds-${this.nextDsId++}` };
+  }
+
+  async putCredentials(dataSourceId: string, credentials: Record<string, unknown>): Promise<void> {
+    this.maybeFail("putCredentials");
+    this.record("putCredentials", [dataSourceId, credentials]);
+  }
+
+  async triggerSync(dataSourceId: string): Promise<void> {
+    this.maybeFail("triggerSync");
+    this.record("triggerSync", [dataSourceId]);
+  }
+
+  async pauseDataSource(dataSourceId: string): Promise<void> {
+    this.maybeFail("pauseDataSource");
+    this.record("pauseDataSource", [dataSourceId]);
+  }
+
+  async resumeDataSource(dataSourceId: string): Promise<void> {
+    this.maybeFail("resumeDataSource");
+    this.record("resumeDataSource", [dataSourceId]);
+  }
+}
+
+export class FakeCanvasClient implements CanvasClient {
+  calls: CallRecord[] = [];
+  courses = new Map<number, CanvasCourse>();
+  teachers = new Map<number, CanvasEnrollment[]>();
+  enrollmentPages = new Map<number, CanvasEnrollmentPage[]>();
+  /** Thrown once on the next listEnrollments call, then cleared. */
+  pullErrorOnce: Error | null = null;
+  /** Thrown on every listEnrollments call. */
+  pullError: Error | null = null;
+  refreshResult: { accessToken: string; refreshToken: string } | null = null;
+  refreshError: Error | null = null;
+
+  private record(op: string, args: unknown[]): void {
+    this.calls.push({ op, args });
+  }
+
+  async getCourse(courseId: number): Promise<CanvasCourse> {
+    this.record("getCourse", [courseId]);
+    const course = this.courses.get(courseId);
+    if (!course) throw new Error(`course ${courseId} not found`);
+    return course;
+  }
+
+  async listTeachers(courseId: number): Promise<CanvasEnrollment[]> {
+    this.record("listTeachers", [courseId]);
+    return this.teachers.get(courseId) ?? [];
+  }
+
+  async listEnrollments(courseId: number, page: string | null): Promise<CanvasEnrollmentPage> {
+    this.record("listEnrollments", [courseId, page]);
+    const error = this.pullErrorOnce ?? this.pullError;
+    if (error) {
+      this.pullErrorOnce = null;
+      throw error;
+    }
+    const pages = this.enrollmentPages.get(courseId) ?? [];
+    const index = page === null ? 0 : Number(page);
+    if (index >= pages.length) return { items: [], nextPage: null };
+    return pages[index];
+  }
+
+  async refreshToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+    this.record("refreshToken", [refreshToken]);
+    if (this.refreshError) throw this.refreshError;
+    return this.refreshResult ?? { accessToken: "new-access", refreshToken: "new-refresh" };
+  }
+}
+
+/** Deps whose fakes are the concrete types, so tests can inspect them directly. */
+export interface TestDeps extends DaemonDeps {
+  grants: FakeGrantsRepository;
+  courseTeachers: FakeCourseTeachersRepository;
+  tokens: FakeTokensRepository;
+  enrollments: FakeEnrollmentsRepository;
+  rosterLog: FakeRosterSyncLogRepository;
+  dlq: FakeDlqRepository;
+  weknora: FakeWeKnoraGateway;
+  canvas: FakeCanvasClient;
+}
+
+export function makeDeps(overrides: Partial<TestDeps> = {}): TestDeps {
+  return {
+    grants: new FakeGrantsRepository(),
+    courseTeachers: new FakeCourseTeachersRepository(),
+    tokens: new FakeTokensRepository(),
+    enrollments: new FakeEnrollmentsRepository(),
+    rosterLog: new FakeRosterSyncLogRepository(),
+    dlq: new FakeDlqRepository(),
+    weknora: new FakeWeKnoraGateway(),
+    canvas: new FakeCanvasClient(),
+    ...overrides,
+  };
+}
+
+export function makeGrant(overrides: Partial<Grant> = {}): Grant {
+  return {
+    courseId: 101,
+    primaryTeacherEmail: "teacher@sjtu.edu.cn",
+    primaryTeacherSisUserId: "1001",
+    status: "pending",
+    tenantId: null,
+    kbId: null,
+    dsId: null,
+    lastSyncError: null,
+    termId: null,
+    termName: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    ...overrides,
+  };
+}
+
+export function makeCourseTeacher(overrides: Partial<CourseTeacher> = {}): CourseTeacher {
+  return {
+    courseId: 101,
+    teacherEmail: "teacher@sjtu.edu.cn",
+    role: "primary",
+    status: "pending",
+    updatedAt: new Date(0),
+    ...overrides,
+  };
+}
+
+export function makeToken(overrides: Partial<TeacherToken> = {}): TeacherToken {
+  return {
+    teacherEmail: "teacher@sjtu.edu.cn",
+    encryptedAccessToken: "access",
+    encryptedRefreshToken: "refresh",
+    expiresAt: null,
+    lastRefreshedAt: null,
+    ...overrides,
+  };
+}
+
+export function makeEnrollment(overrides: Partial<Enrollment> = {}): Enrollment {
+  return {
+    courseId: 101,
+    studentEmail: "student@sjtu.edu.cn",
+    studentSisUserId: null,
+    weknoraUserId: null,
+    status: "active",
+    updatedAt: new Date(0),
+    ...overrides,
+  };
+}
+
+export function makeDlqEntry(overrides: Partial<DlqEntry> = {}): DlqEntry {
+  return {
+    id: nextId++,
+    courseId: 101,
+    operation: "create_knowledge_base",
+    payload: { courseId: 101 },
+    error: null,
+    retries: 0,
+    nextRetryAt: new Date(0),
+    createdAt: new Date(0),
+    ...overrides,
+  };
+}
