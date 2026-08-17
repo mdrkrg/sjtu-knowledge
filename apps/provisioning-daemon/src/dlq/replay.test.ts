@@ -128,6 +128,43 @@ describe("runDlqReplay", () => {
     expect(deps.dlq.entries).toHaveLength(0);
   });
 
+  it("retires provisioning entries for archived courses", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const deps = makeDeps();
+    deps.grants.grants = [
+      makeGrant({ status: "archived", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
+    ];
+    deps.dlq.entries = [makeDlqEntry({ operation: "create_knowledge_base", nextRetryAt: NOW })];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    // The course is gone, so the failed provisioning is moot and nothing is
+    // recreated or resumed.
+    expect(deps.dlq.entries).toHaveLength(0);
+    expect(deps.grants.grants[0].status).toBe("archived");
+    expect(deps.weknora.calls).toEqual([]);
+  });
+
+  it("defers provisioning entries while the course is reauthorized", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const deps = makeDeps();
+    deps.grants.grants = [
+      makeGrant({ status: "reauthorize", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
+    ];
+    deps.dlq.entries = [makeDlqEntry({ operation: "trigger_sync", nextRetryAt: NOW })];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    // The pipeline waits for the teacher to re-authorize; the entry is marked
+    // failed with a clear reason and retried on backoff.
+    expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0].error).toContain("reauthorized");
+    expect(deps.grants.grants[0].status).toBe("reauthorize");
+    expect(deps.weknora.calls).toEqual([]);
+  });
+
   it("marks entries with an unknown operation as failed", async () => {
     const deps = makeDeps();
     deps.dlq.entries = [makeDlqEntry({ operation: "nope", payload: {}, nextRetryAt: NOW })];
