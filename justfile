@@ -27,6 +27,8 @@ verify: sync
     pnpm --filter @sjtu-knowledge/web run typecheck
     pnpm --filter @sjtu-knowledge/web run test:coverage
     pnpm --filter @sjtu-knowledge/web run build
+    pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome check .
+    pnpm --filter @sjtu-knowledge/provisioning-daemon run typecheck
 
 verify-local: verify
     pnpm --filter @sjtu-knowledge/web run test:local
@@ -36,3 +38,5 @@ fix: sync
     pnpm --filter @sjtu-knowledge/weknora-sdk exec biome check --write
     pnpm --filter @sjtu-knowledge/web exec biome format --write
     pnpm --filter @sjtu-knowledge/weknora-sdk exec biome format --write
+    pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome check --write
+    pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome format --write
