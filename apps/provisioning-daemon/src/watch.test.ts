@@ -106,14 +106,14 @@ describe("runWatch", () => {
     const grants = new InstrumentedGrants();
     const deps = seededDeps(grants);
     const controller = new AbortController();
+    // The immediate run hangs, so every later poll tick must be skipped.
+    grants.hangNextClaim();
     const run = runWatch(deps, {
       pollIntervalMs: POLL,
       sweepIntervalHours: 6,
       signal: controller.signal,
     });
 
-    // The immediate run hangs, so every later poll tick must be skipped.
-    grants.hangNextClaim();
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(POLL * 4);
     expect(grants.claimCount).toBe(1);
