@@ -195,7 +195,7 @@ export class FakeWeKnoraGateway implements WeKnoraGateway {
     this.maybeFail("ensureUser");
     this.record("ensureUser", [email, username]);
     if (!this.ensured.has(email)) this.ensured.set(email, `user-${this.nextUserId++}`);
-    return { userId: this.ensured.get(email)! };
+    return { userId: this.ensured.get(email) ?? `user-${this.nextUserId++}` };
   }
 
   async addMember(
