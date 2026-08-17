@@ -1,0 +1,73 @@
+export type GrantStatus = "pending" | "active" | "error" | "reauthorize" | "archived";
+
+/** One course's authorization and provisioning mapping. */
+export interface Grant {
+  courseId: number;
+  primaryTeacherEmail: string;
+  primaryTeacherSisUserId: string | null;
+  status: GrantStatus;
+  tenantId: string | null;
+  kbId: string | null;
+  dsId: string | null;
+  lastSyncError: string | null;
+  termId: string | null;
+  termName: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type TeacherRole = "primary" | "admin";
+export type CourseTeacherStatus = "pending" | "active";
+
+/** One teacher's membership in a course, pending means awaiting the daemon. */
+export interface CourseTeacher {
+  courseId: number;
+  teacherEmail: string;
+  role: TeacherRole;
+  status: CourseTeacherStatus;
+  updatedAt: Date;
+}
+
+/** Encrypted Canvas credentials for one teacher. */
+export interface TeacherToken {
+  teacherEmail: string;
+  encryptedAccessToken: string;
+  encryptedRefreshToken: string;
+  expiresAt: Date | null;
+  lastRefreshedAt: Date | null;
+}
+
+export type EnrollmentStatus = "active" | "left";
+
+/** Snapshot row of one student in one course. */
+export interface Enrollment {
+  courseId: number;
+  studentEmail: string;
+  studentSisUserId: string | null;
+  weknoraUserId: string | null;
+  status: EnrollmentStatus;
+  updatedAt: Date;
+}
+
+export type RosterSyncStatus = "success" | "partial" | "failed";
+
+/** One roster refresh / health check outcome for a course. */
+export interface RosterSyncLogEntry {
+  id: number;
+  courseId: number;
+  status: RosterSyncStatus;
+  error: string | null;
+  runAt: Date;
+}
+
+/** One pending retry of a failed WeKnora side effect. */
+export interface DlqEntry {
+  id: number;
+  courseId: number;
+  operation: string;
+  payload: unknown;
+  error: string | null;
+  retries: number;
+  nextRetryAt: Date;
+  createdAt: Date;
+}
