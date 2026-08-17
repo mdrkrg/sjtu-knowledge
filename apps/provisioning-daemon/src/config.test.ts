@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { ConfigError, loadConfig } from "./config.ts";
+
+function requiredEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return {
+    DATABASE_URL: "postgres://localhost/sjtu",
+    CANVAS_BASE_URL: "https://canvas.test",
+    CANVAS_CLIENT_ID: "client-id",
+    CANVAS_CLIENT_SECRET: "client-secret",
+    WEKNORA_BASE_URL: "https://weknora.test",
+    WEKNORA_PLATFORM_API_KEY: "platform-key",
+    OPS_SESSION_ENCRYPTION_KEY: "ops-key",
+    ...overrides,
+  };
+}
+
+describe("loadConfig", () => {
+  it("applies documented defaults for every optional interval", () => {
+    const config = loadConfig(requiredEnv());
+    expect(config).toMatchObject({
+      logLevel: "info",
+      provisionPollIntervalMs: 30_000,
+      rosterSweepIntervalHours: 6,
+      dlqBaseBackoffMs: 300_000,
+      dlqMaxRetries: 10,
+    });
+  });
+
+  it("parses explicit overrides for intervals and log level", () => {
+    const config = loadConfig(
+      requiredEnv({
+        LOG_LEVEL: "debug",
+        PROVISION_POLL_INTERVAL_MS: "15000",
+        ROSTER_SWEEP_INTERVAL_HOURS: "2",
+        DLQ_BASE_BACKOFF_MS: "60000",
+        DLQ_MAX_RETRIES: "3",
+      }),
+    );
+    expect(config).toMatchObject({
+      logLevel: "debug",
+      provisionPollIntervalMs: 15_000,
+      rosterSweepIntervalHours: 2,
+      dlqBaseBackoffMs: 60_000,
+      dlqMaxRetries: 3,
+    });
+  });
+
+  it("rejects a missing required credential with the variable name", () => {
+    for (const name of [
+      "DATABASE_URL",
+      "CANVAS_BASE_URL",
+      "CANVAS_CLIENT_ID",
+      "CANVAS_CLIENT_SECRET",
+      "WEKNORA_BASE_URL",
+      "WEKNORA_PLATFORM_API_KEY",
+    ]) {
+      const env = requiredEnv();
+      delete env[name];
+      expect(() => loadConfig(env)).toThrow(
+        new ConfigError(`missing required environment variable: ${name}`),
+      );
+    }
+  });
+
+  it("rejects an interval that is not a positive integer", () => {
+    for (const name of [
+      "PROVISION_POLL_INTERVAL_MS",
+      "ROSTER_SWEEP_INTERVAL_HOURS",
+      "DLQ_BASE_BACKOFF_MS",
+      "DLQ_MAX_RETRIES",
+    ]) {
+      expect(() => loadConfig(requiredEnv({ [name]: "soon" }))).toThrow(
+        new ConfigError(`${name} must be a positive integer, got soon`),
+      );
+    }
+  });
+
+  it("rejects an unknown log level", () => {
+    expect(() => loadConfig(requiredEnv({ LOG_LEVEL: "verbose" }))).toThrow(
+      new ConfigError("LOG_LEVEL must be one of debug, info, warn, error, got verbose"),
+    );
+  });
+
+  it("prefers the vault key and falls back to the session key", () => {
+    const fallback = loadConfig(requiredEnv());
+    expect(fallback.vaultEncryptionKey).toBe("ops-key");
+    const explicit = loadConfig(requiredEnv({ VAULT_ENCRYPTION_KEY: "vault-key" }));
+    expect(explicit.vaultEncryptionKey).toBe("vault-key");
+  });
+
+  it("rejects a configuration with no encryption key at all", () => {
+    const env = requiredEnv();
+    delete env.OPS_SESSION_ENCRYPTION_KEY;
+    expect(() => loadConfig(env)).toThrow(ConfigError);
+  });
+});

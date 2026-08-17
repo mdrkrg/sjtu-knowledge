@@ -1,0 +1,85 @@
+export type LogLevel = "debug" | "info" | "warn" | "error";
+
+export interface DaemonConfig {
+  databaseUrl: string;
+  logLevel: LogLevel;
+  canvasBaseUrl: string;
+  canvasClientId: string;
+  canvasClientSecret: string;
+  weknoraBaseUrl: string;
+  weknoraPlatformApiKey: string;
+  vaultEncryptionKey: string;
+  provisionPollIntervalMs: number;
+  rosterSweepIntervalHours: number;
+  dlqBaseBackoffMs: number;
+  dlqMaxRetries: number;
+}
+
+const DEFAULTS = {
+  logLevel: "info",
+  provisionPollIntervalMs: 30_000,
+  rosterSweepIntervalHours: 6,
+  dlqBaseBackoffMs: 300_000,
+  dlqMaxRetries: 10,
+} as const;
+
+const LOG_LEVELS = new Set<string>(["debug", "info", "warn", "error"]);
+
+/** Thrown when the environment is missing or malformed configuration. */
+export class ConfigError extends Error {}
+
+function requireVar(env: NodeJS.ProcessEnv, name: string): string {
+  const value = env[name];
+  if (value === undefined || value === "") {
+    throw new ConfigError(`missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
+function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new ConfigError(`${name} must be a positive integer, got ${raw}`);
+  }
+  return value;
+}
+
+/**
+ * Load the daemon configuration from environment variables. Required values
+ * are the database, Canvas OAuth, and WeKnora platform credentials; every
+ * interval has a documented default.
+ */
+export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
+  const vaultEncryptionKey = env.VAULT_ENCRYPTION_KEY ?? env.OPS_SESSION_ENCRYPTION_KEY;
+  if (vaultEncryptionKey === undefined || vaultEncryptionKey === "") {
+    throw new ConfigError("VAULT_ENCRYPTION_KEY or OPS_SESSION_ENCRYPTION_KEY is required");
+  }
+  const logLevel = env.LOG_LEVEL ?? DEFAULTS.logLevel;
+  if (!LOG_LEVELS.has(logLevel)) {
+    throw new ConfigError(`LOG_LEVEL must be one of debug, info, warn, error, got ${logLevel}`);
+  }
+  return {
+    databaseUrl: requireVar(env, "DATABASE_URL"),
+    logLevel: logLevel as LogLevel,
+    canvasBaseUrl: requireVar(env, "CANVAS_BASE_URL"),
+    canvasClientId: requireVar(env, "CANVAS_CLIENT_ID"),
+    canvasClientSecret: requireVar(env, "CANVAS_CLIENT_SECRET"),
+    weknoraBaseUrl: requireVar(env, "WEKNORA_BASE_URL"),
+    weknoraPlatformApiKey: requireVar(env, "WEKNORA_PLATFORM_API_KEY"),
+    vaultEncryptionKey,
+    provisionPollIntervalMs: positiveInt(
+      env,
+      "PROVISION_POLL_INTERVAL_MS",
+      DEFAULTS.provisionPollIntervalMs,
+    ),
+    rosterSweepIntervalHours: positiveInt(
+      env,
+      "ROSTER_SWEEP_INTERVAL_HOURS",
+      DEFAULTS.rosterSweepIntervalHours,
+    ),
+    dlqBaseBackoffMs: positiveInt(env, "DLQ_BASE_BACKOFF_MS", DEFAULTS.dlqBaseBackoffMs),
+    dlqMaxRetries: positiveInt(env, "DLQ_MAX_RETRIES", DEFAULTS.dlqMaxRetries),
+  };
+}
