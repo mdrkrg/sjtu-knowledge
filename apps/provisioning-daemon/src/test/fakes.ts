@@ -175,6 +175,7 @@ export class FakeDlqRepository implements DlqRepository {
 export class FakeWeKnoraGateway implements WeKnoraGateway {
   calls: CallRecord[] = [];
   failures = new Map<string, Error>();
+  private failNextOps = new Map<string, Error>();
   membersByTenant = new Map<string, WeKnoraMember[]>();
   syncLogs = new Map<string, WeKnoraSyncLogEntry[]>();
   private ensured = new Map<string, string>();
@@ -183,7 +184,17 @@ export class FakeWeKnoraGateway implements WeKnoraGateway {
   private nextKbId = 1;
   private nextDsId = 1;
 
+  /** Make the next invocation of op throw error, once. */
+  failNext(op: string, error: Error): void {
+    this.failNextOps.set(op, error);
+  }
+
   private maybeFail(op: string): void {
+    const next = this.failNextOps.get(op);
+    if (next !== undefined) {
+      this.failNextOps.delete(op);
+      throw next;
+    }
     const error = this.failures.get(op);
     if (error) throw error;
   }

@@ -336,6 +336,29 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries[0].status).toBe("success");
   });
 
+  it("enqueues failed member removals and reports partial", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
+    deps.enrollments.rows = [
+      makeEnrollment({ studentEmail: "s2@sjtu.edu.cn", weknoraUserId: "u2" }),
+    ];
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+    ]);
+    deps.weknora.failures.set("removeMember", new Error("boom"));
+
+    await runRosterSweep(deps);
+
+    expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "remove_member",
+      payload: { courseId: 101, email: "s2@sjtu.edu.cn" },
+      error: "boom",
+    });
+    expect(deps.rosterLog.entries[0].status).toBe("partial");
+  });
+
   it("continues sweeping the other courses when one course fails", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse({ courseId: 101 }), activeCourse({ courseId: 202 })];

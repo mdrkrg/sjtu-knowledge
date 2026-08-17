@@ -17,6 +17,19 @@ describe("runProvisionPending", () => {
     await runProvisionPending(deps);
     expect(deps.grants.grants.every((grant) => grant.status === "active")).toBe(true);
   });
+
+  it("keeps provisioning the other grants when one course fails", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [makeGrant({ courseId: 1 }), makeGrant({ courseId: 2 })];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.weknora.failNext("createKnowledgeBase", new Error("boom"));
+
+    await runProvisionPending(deps);
+
+    const byCourse = new Map(deps.grants.grants.map((grant) => [grant.courseId, grant.status]));
+    expect(byCourse.get(1)).toBe("error");
+    expect(byCourse.get(2)).toBe("active");
+  });
 });
 
 describe("provisionGrant", () => {
