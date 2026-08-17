@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CanvasApiError } from "../canvas.ts";
-import { makeDeps, makeEnrollment, makeGrant, makeToken } from "../test/fakes.ts";
+import { makeDeps, makeEnrollment, makeGrant, makeToken, type TestDeps } from "../test/fakes.ts";
 import { runRosterSweep } from "./sweep.ts";
 
 function activeCourse(
@@ -12,8 +12,14 @@ function activeCourse(
     status: "active",
     tenantId: "t1",
     kbId: "kb1",
-    dsId: "ds1",
+    dsId: `ds${overrides.courseId ?? 101}`,
   });
+}
+
+/** Seed a healthy course so the sweep proceeds past the health checks. */
+function seedCourse(deps: TestDeps, courseId: number, teacherEmail = "teacher@sjtu.edu.cn"): void {
+  deps.canvas.courses.set(courseId, { id: courseId, workflowState: "active" });
+  deps.canvas.teachers.set(courseId, [{ email: teacherEmail }]);
 }
 
 describe("runRosterSweep", () => {
@@ -27,6 +33,7 @@ describe("runRosterSweep", () => {
   it("adds new students as viewer members and records their user id", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.canvas.enrollmentPages.set(101, [
       {
         items: [{ email: "s1@sjtu.edu.cn" }, { email: "s2@sjtu.edu.cn", sisUserId: "2002" }],
@@ -42,7 +49,9 @@ describe("runRosterSweep", () => {
     expect(rows.every((row) => row.status === "active")).toBe(true);
     expect(rows.every((row) => row.weknoraUserId !== null)).toBe(true);
 
-    // Students are added to the course tenant as viewers.
+    // Students are pre-created and then added to the course tenant as viewers.
+    const ensureCalls = deps.weknora.calls.filter((call) => call.op === "ensureUser");
+    expect(ensureCalls.map((call) => call.args[0])).toEqual(["s1@sjtu.edu.cn", "s2@sjtu.edu.cn"]);
     const memberCalls = deps.weknora.calls.filter((call) => call.op === "addMember");
     expect(memberCalls).toHaveLength(2);
     expect(
@@ -57,6 +66,7 @@ describe("runRosterSweep", () => {
   it("walks every enrollment page before converging", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.canvas.enrollmentPages.set(101, [
       {
         items: Array.from({ length: 10 }, (_, i) => ({ email: `s${i}@sjtu.edu.cn` })),
@@ -81,6 +91,7 @@ describe("runRosterSweep", () => {
   it("marks departed students left and removes them from the tenant", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.enrollments.rows = [
       makeEnrollment({ studentEmail: "s1@sjtu.edu.cn", weknoraUserId: "u1" }),
       makeEnrollment({ studentEmail: "s2@sjtu.edu.cn", weknoraUserId: "u2" }),
@@ -102,6 +113,7 @@ describe("runRosterSweep", () => {
   it("falls back to a member lookup when the stored user id is missing", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.enrollments.rows = [
       makeEnrollment({ studentEmail: "s2@sjtu.edu.cn", weknoraUserId: null }),
     ];
@@ -123,6 +135,7 @@ describe("runRosterSweep", () => {
   it("matches students by sis user id when their email is missing", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.enrollments.rows = [
       makeEnrollment({ studentEmail: "s2@sjtu.edu.cn", studentSisUserId: "2002" }),
     ];
@@ -141,6 +154,7 @@ describe("runRosterSweep", () => {
   it("reports partial when a remote student has no usable identity", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.canvas.enrollmentPages.set(101, [{ items: [{}], nextPage: null }]);
 
     await runRosterSweep(deps);
@@ -194,7 +208,9 @@ describe("runRosterSweep", () => {
       activeCourse({ courseId: 202 }),
       activeCourse({ courseId: 303, teacherEmail: "other@sjtu.edu.cn" }),
     ];
-    deps.canvas.courses.set(101, { id: 101, workflowState: "active" });
+    seedCourse(deps, 101);
+    seedCourse(deps, 202);
+    seedCourse(deps, 303, "other@sjtu.edu.cn");
     deps.canvas.teachers.set(101, [{ email: "replacement@sjtu.edu.cn" }]);
 
     await runRosterSweep(deps);
@@ -208,6 +224,7 @@ describe("runRosterSweep", () => {
   it("refreshes the token and retries once after a 401", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.canvas.enrollmentPages.set(101, [
       { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
@@ -228,6 +245,7 @@ describe("runRosterSweep", () => {
   it("reauthorizes the course when the token cannot be refreshed", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.canvas.pullError = new CanvasApiError("Expired access token.", 401);
     deps.canvas.refreshError = new Error("refresh failed");
@@ -242,6 +260,7 @@ describe("runRosterSweep", () => {
   it("reauthorizes when the retry after a successful refresh is still unauthorized", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.canvas.pullError = new CanvasApiError("Expired access token.", 401);
 
@@ -254,6 +273,7 @@ describe("runRosterSweep", () => {
   it("logs a failed sweep without changing the grant on transient errors", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.canvas.pullErrorOnce = new Error("network down");
 
     await runRosterSweep(deps);
@@ -266,6 +286,7 @@ describe("runRosterSweep", () => {
   it("enqueues member operations that fail and reports partial", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
     deps.canvas.enrollmentPages.set(101, [
       { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);
@@ -285,6 +306,8 @@ describe("runRosterSweep", () => {
   it("continues sweeping the other courses when one course fails", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse({ courseId: 101 }), activeCourse({ courseId: 202 })];
+    seedCourse(deps, 101);
+    seedCourse(deps, 202);
     deps.canvas.enrollmentPages.set(101, [
       { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);

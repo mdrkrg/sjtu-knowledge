@@ -1,8 +1,9 @@
-import type {
-  CanvasClient,
-  CanvasCourse,
-  CanvasEnrollment,
-  CanvasEnrollmentPage,
+import {
+  CanvasApiError,
+  type CanvasClient,
+  type CanvasCourse,
+  type CanvasEnrollment,
+  type CanvasEnrollmentPage,
 } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
 import type {
@@ -204,7 +205,12 @@ export class FakeWeKnoraGateway implements WeKnoraGateway {
   ): Promise<{ userId: string }> {
     this.maybeFail("addMember");
     this.record("addMember", [tenantId, input]);
-    const userId = this.ensured.get(input.email) ?? `user-${this.nextUserId++}`;
+    // Members must be pre-created with ensureUser first, mirroring the real
+    // API which only accepts existing users.
+    const userId = this.ensured.get(input.email);
+    if (userId === undefined) {
+      throw new Error(`user not ensured: ${input.email}`);
+    }
     const members = this.membersByTenant.get(tenantId) ?? [];
     members.push({ userId, email: input.email, role: input.role });
     this.membersByTenant.set(tenantId, members);
@@ -274,7 +280,7 @@ export class FakeCanvasClient implements CanvasClient {
   async getCourse(courseId: number): Promise<CanvasCourse> {
     this.record("getCourse", [courseId]);
     const course = this.courses.get(courseId);
-    if (!course) throw new Error(`course ${courseId} not found`);
+    if (!course) throw new CanvasApiError(`course ${courseId} not found`, 404);
     return course;
   }
 
