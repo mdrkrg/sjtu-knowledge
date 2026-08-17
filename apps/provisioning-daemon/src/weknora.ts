@@ -7,6 +7,7 @@ export interface WeKnoraMember {
 }
 
 export interface WeKnoraDataSourceInput {
+  type: "canvas";
   knowledgeBaseId: string;
   resourceIds: string[];
   syncSchedule: string;

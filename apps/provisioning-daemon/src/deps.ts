@@ -7,6 +7,7 @@ import type {
   RosterSyncLogRepository,
   TokensRepository,
 } from "./repositories.ts";
+import type { Vault } from "./vault.ts";
 import type { WeKnoraGateway } from "./weknora.ts";
 
 /** Everything the daemon needs beyond configuration. */
@@ -17,6 +18,7 @@ export interface DaemonDeps {
   enrollments: EnrollmentsRepository;
   rosterLog: RosterSyncLogRepository;
   dlq: DlqRepository;
+  vault: Vault;
   weknora: WeKnoraGateway;
   canvas: CanvasClient;
 }

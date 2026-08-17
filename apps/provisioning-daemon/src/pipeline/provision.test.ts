@@ -82,6 +82,7 @@ describe("provisionGrant", () => {
     // The datasource covers the whole course and syncs every six hours.
     const dsCall = deps.weknora.calls.find((call) => call.op === "createDataSource");
     expect(dsCall?.args[0]).toEqual({
+      type: "canvas",
       knowledgeBaseId: grant.kbId,
       resourceIds: ["course:101"],
       syncSchedule: "0 */6 * * *",
@@ -96,6 +97,23 @@ describe("provisionGrant", () => {
 
     // Pending teacher rows become active after their membership is granted.
     expect(deps.courseTeachers.rows.every((row) => row.status === "active")).toBe(true);
+  });
+
+  it("pushes decrypted tokens to WeKnora, never the vault envelopes", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [makeGrant()];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.vault.tokens.set("access", "plain-access");
+    deps.vault.tokens.set("refresh", "plain-refresh");
+
+    await runProvisionPending(deps);
+
+    const credsCall = deps.weknora.calls.find((call) => call.op === "putCredentials");
+    expect(credsCall?.args[1]).toEqual({
+      access_token: "plain-access",
+      refresh_token: "plain-refresh",
+    });
+    expect(deps.grants.grants[0].status).toBe("active");
   });
 
   it("reuses existing resources during reauthorization recovery", async () => {
@@ -159,6 +177,23 @@ describe("provisionGrant", () => {
     expect(grant.status).toBe("error");
     expect(grant.lastSyncError).toContain("teacher@sjtu.edu.cn");
     expect(deps.dlq.entries[0].operation).toBe("load_token");
+  });
+
+  it("records the failing teacher in the membership step payload", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [makeGrant()];
+    deps.courseTeachers.rows = [
+      makeCourseTeacher({ teacherEmail: "ta@sjtu.edu.cn", role: "admin" }),
+    ];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.weknora.failures.set("addMember", new Error("boom"));
+
+    await runProvisionPending(deps);
+
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "add_teacher_member",
+      payload: { courseId: 101, teacherEmail: "ta@sjtu.edu.cn" },
+    });
   });
 
   it("resumes from completed mappings when run again", async () => {

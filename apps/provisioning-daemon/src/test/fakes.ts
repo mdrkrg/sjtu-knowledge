@@ -23,6 +23,7 @@ import type {
   RosterSyncStatus,
   TeacherToken,
 } from "../types.ts";
+import type { Vault } from "../vault.ts";
 import type {
   WeKnoraDataSourceInput,
   WeKnoraGateway,
@@ -169,6 +170,15 @@ export class FakeDlqRepository implements DlqRepository {
       row.retries += 1;
       row.nextRetryAt = nextRetryAt;
     }
+  }
+}
+
+export class FakeVault implements Vault {
+  /** Maps a stored envelope to its plaintext; unlisted envelopes pass through. */
+  tokens = new Map<string, string>();
+
+  async decrypt(envelope: string): Promise<string> {
+    return this.tokens.get(envelope) ?? envelope;
   }
 }
 
@@ -340,6 +350,7 @@ export interface TestDeps extends DaemonDeps {
   enrollments: FakeEnrollmentsRepository;
   rosterLog: FakeRosterSyncLogRepository;
   dlq: FakeDlqRepository;
+  vault: FakeVault;
   weknora: FakeWeKnoraGateway;
   canvas: FakeCanvasClient;
 }
@@ -352,6 +363,7 @@ export function makeDeps(overrides: Partial<TestDeps> = {}): TestDeps {
     enrollments: new FakeEnrollmentsRepository(),
     rosterLog: new FakeRosterSyncLogRepository(),
     dlq: new FakeDlqRepository(),
+    vault: new FakeVault(),
     weknora: new FakeWeKnoraGateway(),
     canvas: new FakeCanvasClient(),
     ...overrides,
