@@ -303,6 +303,39 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries[0].status).toBe("partial");
   });
 
+  it("reauthorizes the course when the datasource sync reports credential failure", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse(), activeCourse({ courseId: 202 })];
+    seedCourse(deps, 101);
+    seedCourse(deps, 202);
+    deps.weknora.syncLogs.set("ds101", [
+      { status: "failed", errorMessage: "invalid access token" },
+    ]);
+
+    await runRosterSweep(deps);
+
+    // A credential failure in the latest sync run marks the course and every
+    // other active course of the same teacher for reauthorization.
+    const byCourse = new Map(deps.grants.grants.map((grant) => [grant.courseId, grant.status]));
+    expect(byCourse.get(101)).toBe("reauthorize");
+    expect(byCourse.get(202)).toBe("reauthorize");
+    expect(deps.rosterLog.entries[0].status).toBe("failed");
+  });
+
+  it("ignores sync failures that are not credential related", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
+    deps.weknora.syncLogs.set("ds101", [
+      { status: "failed", errorMessage: "connector error: timeout" },
+    ]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.rosterLog.entries[0].status).toBe("success");
+  });
+
   it("continues sweeping the other courses when one course fails", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse({ courseId: 101 }), activeCourse({ courseId: 202 })];

@@ -14,6 +14,12 @@ export interface WeKnoraDataSourceInput {
   syncDeletions: boolean;
 }
 
+/** One sync run of a datasource; the error message drives failure detection. */
+export interface WeKnoraSyncLogEntry {
+  status: string;
+  errorMessage: string | null;
+}
+
 /**
  * Control-plane operations against WeKnora called with the platform API key.
  * The implementation maps HTTP semantics onto this contract, for example a
@@ -35,4 +41,6 @@ export interface WeKnoraGateway {
   triggerSync(dataSourceId: string): Promise<void>;
   pauseDataSource(dataSourceId: string): Promise<void>;
   resumeDataSource(dataSourceId: string): Promise<void>;
+  /** Newest sync runs first, up to the requested limit. */
+  listSyncLogs(dataSourceId: string, limit: number): Promise<WeKnoraSyncLogEntry[]>;
 }

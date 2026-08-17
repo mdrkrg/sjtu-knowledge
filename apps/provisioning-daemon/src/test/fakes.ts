@@ -23,7 +23,12 @@ import type {
   RosterSyncStatus,
   TeacherToken,
 } from "../types.ts";
-import type { WeKnoraDataSourceInput, WeKnoraGateway, WeKnoraMember } from "../weknora.ts";
+import type {
+  WeKnoraDataSourceInput,
+  WeKnoraGateway,
+  WeKnoraMember,
+  WeKnoraSyncLogEntry,
+} from "../weknora.ts";
 
 let nextId = 1;
 
@@ -171,6 +176,7 @@ export class FakeWeKnoraGateway implements WeKnoraGateway {
   calls: CallRecord[] = [];
   failures = new Map<string, Error>();
   membersByTenant = new Map<string, WeKnoraMember[]>();
+  syncLogs = new Map<string, WeKnoraSyncLogEntry[]>();
   private ensured = new Map<string, string>();
   private nextTenantId = 1;
   private nextUserId = 1;
@@ -258,6 +264,12 @@ export class FakeWeKnoraGateway implements WeKnoraGateway {
   async resumeDataSource(dataSourceId: string): Promise<void> {
     this.maybeFail("resumeDataSource");
     this.record("resumeDataSource", [dataSourceId]);
+  }
+
+  async listSyncLogs(dataSourceId: string, limit: number): Promise<WeKnoraSyncLogEntry[]> {
+    this.maybeFail("listSyncLogs");
+    this.record("listSyncLogs", [dataSourceId, limit]);
+    return this.syncLogs.get(dataSourceId)?.slice(0, limit) ?? [];
   }
 }
 
