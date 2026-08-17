@@ -1,0 +1,38 @@
+export type WeKnoraTenantRole = "owner" | "admin" | "contributor" | "viewer";
+
+export interface WeKnoraMember {
+  userId: string;
+  email: string;
+  role: WeKnoraTenantRole;
+}
+
+export interface WeKnoraDataSourceInput {
+  knowledgeBaseId: string;
+  resourceIds: string[];
+  syncSchedule: string;
+  syncMode: "incremental";
+  syncDeletions: boolean;
+}
+
+/**
+ * Control-plane operations against WeKnora called with the platform API key.
+ * The implementation maps HTTP semantics onto this contract, for example a
+ * duplicate user create response is folded into ensureUser resolving the
+ * existing user.
+ */
+export interface WeKnoraGateway {
+  createTenant(name: string): Promise<{ id: string }>;
+  ensureUser(email: string, username: string): Promise<{ userId: string }>;
+  addMember(
+    tenantId: string,
+    input: { email: string; role: "admin" | "viewer" },
+  ): Promise<{ userId: string }>;
+  listMembers(tenantId: string): Promise<WeKnoraMember[]>;
+  removeMember(tenantId: string, userId: string): Promise<void>;
+  createKnowledgeBase(name: string): Promise<{ id: string }>;
+  createDataSource(input: WeKnoraDataSourceInput): Promise<{ id: string }>;
+  putCredentials(dataSourceId: string, credentials: Record<string, unknown>): Promise<void>;
+  triggerSync(dataSourceId: string): Promise<void>;
+  pauseDataSource(dataSourceId: string): Promise<void>;
+  resumeDataSource(dataSourceId: string): Promise<void>;
+}
