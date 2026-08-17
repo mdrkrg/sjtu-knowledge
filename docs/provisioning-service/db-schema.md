@@ -1,0 +1,91 @@
+# 供给服务数据库结构
+
+PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + drizzle-kit），门户与 daemon 共用。时间统一存 `timestamptz`。
+
+## grants — 课程授权与供给映射
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `course_id` | bigint | 主键，Canvas 课程 id |
+| `primary_teacher_email` | text | 主教师邮箱（身份键，与 WeKnora 预建用户一致） |
+| `primary_teacher_sis_user_id` | text | 主教师学工号（参考键） |
+| `status` | text | `pending` / `active` / `error` / `reauthorize` / `archived` |
+| `tenant_id` | text | WeKnora 租户 id（供给成功后回填） |
+| `kb_id` | text | WeKnora 知识库 id |
+| `ds_id` | text | WeKnora 数据源 id |
+| `last_sync_error` | text | daemon 回写的同步 / 凭证异常原因（管理端展示用） |
+| `term_id` | text | Canvas 学期 id（管理端展示元数据） |
+| `term_name` | text | Canvas 学期名（管理端展示元数据） |
+| `created_at` / `updated_at` | timestamptz | 默认当前时间；`updated_at` 由应用层维护 |
+
+索引：`status`（开通任务轮询）、`primary_teacher_email`（重授权扇出）。
+
+## course_teachers — 课程教师成员关系（多教师）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `course_id` | bigint | 联合主键 |
+| `teacher_email` | text | 联合主键 |
+| `role` | text | `primary`（主教师）/ `admin`（补充管理员） |
+| `status` | text | `pending` / `active`（pending = 待 daemon 加成员） |
+| `updated_at` | timestamptz | |
+
+索引：`(course_id, status)`（pending 消费扫描）。主教师行与 `grants.primary_teacher_email` 对应，换主教师由运维人工调整（更新角色与 grants 主教师、凭证回写 WeKnora）。
+
+## tokens — 教师凭证（vault）
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `teacher_email` | text | 主键，与 grants 的主教师对应 |
+| `encrypted_access_token` | text | AES-GCM 加密信封（`v1.nonce.ciphertext.tag`） |
+| `encrypted_refresh_token` | text | 同上 |
+| `expires_at` | timestamptz | access token 到期（仅供参考，刷新策略以 401 为准） |
+| `last_refreshed_at` | timestamptz | 最近一次刷新时间 |
+
+约束：凭证只由门户写入（授权回调），daemon 为唯一刷新者，每次刷新后回写 WeKnora `PUT /datasource/:id/credentials`。
+
+## enrollments — 名单快照
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `course_id` | bigint | 联合主键 |
+| `student_email` | text | 联合主键，身份键（与 WeKnora 预建用户一致） |
+| `student_sis_user_id` | text | 学工号，可空参考列（read_sis 权限缺失时不影响名单功能） |
+| `weknora_user_id` | text | WeKnora 用户 id，加成员时从响应写入（退课移除成员用） |
+| `status` | text | `active` / `left` |
+| `updated_at` | timestamptz | |
+
+刷新策略：每 6h 拉取后按 email diff 收敛——新增置 `active` 并加成员（写入 `weknora_user_id`），消失置 `left` 并移除成员（按存储的 user_id 删除；缺失时先 `GET /tenants/:id/members` 按 email 补映射）。
+
+## roster_sync_log — 名单刷新与健康检查日志
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `id` | bigserial | 主键 |
+| `course_id` | bigint | |
+| `status` | text | `success` / `partial` / `failed` |
+| `error` | text | 原因（401、404、课程取消等，管理端展示用） |
+| `run_at` | timestamptz | |
+
+索引：`course_id`、`run_at`。
+
+## dlq — 失败重试队列
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `id` | bigserial | 主键 |
+| `course_id` | bigint | |
+| `operation` | text | 供给步骤名（如 `create_tenant`、`create_datasource`） |
+| `payload` | jsonb | 操作参数（重放用） |
+| `error` | text | 最近失败原因 |
+| `retries` | int | 已重试次数（默认 0，指数退避） |
+| `next_retry_at` | timestamptz | 下次回放时间 |
+| `created_at` | timestamptz | |
+
+索引：`next_retry_at`（回放扫描）、`course_id`。
+
+## 设计原则
+
+- 映射表即幂等依据：查无记录才创建，记录存在则校验修复；
+- run-once 子命令消费任务时用 `FOR UPDATE SKIP LOCKED` 声明行，多实例并发安全；
+- WeKnora 侧副作用操作失败后可从 `dlq.payload` 重放。
