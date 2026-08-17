@@ -52,6 +52,8 @@ describe("runDlqReplay", () => {
   });
 
   it("does not touch entries whose retry time is still in the future", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
     const deps = makeDeps();
     deps.dlq.entries = [makeDlqEntry({ id: 1, nextRetryAt: new Date(NOW.getTime() + 60_000) })];
 
@@ -62,9 +64,19 @@ describe("runDlqReplay", () => {
   });
 
   it("leaves entries at the retry cap for manual handling", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
     const deps = makeDeps();
-    deps.dlq.entries = [makeDlqEntry({ id: 1, retries: BACKOFF.maxRetries, nextRetryAt: NOW })];
-    deps.weknora.failures.set("triggerSync", new Error("boom"));
+    deps.grants.grants = [mappedGrant()];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.dlq.entries = [
+      makeDlqEntry({
+        id: 1,
+        operation: "trigger_sync",
+        retries: BACKOFF.maxRetries,
+        nextRetryAt: NOW,
+      }),
+    ];
 
     await runDlqReplay(deps, BACKOFF);
 
