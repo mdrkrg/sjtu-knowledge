@@ -1,0 +1,130 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HttpCanvasClient } from "./canvas-http.ts";
+
+const BASE = "https://canvas.test";
+
+function mockFetch(body: unknown, status = 200, headers: Record<string, string> = {}): void {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify(body), { status, headers })),
+  );
+}
+
+function fetchMock(): ReturnType<typeof vi.fn> {
+  return vi.mocked(globalThis.fetch);
+}
+
+function capturedRequest(): Request {
+  const [input, init] = fetchMock().mock.calls[0] as [string | URL, RequestInit | undefined];
+  return new Request(input, init);
+}
+
+function makeClient(accessToken = "teacher-token"): HttpCanvasClient {
+  return new HttpCanvasClient(BASE, "client-id", "client-secret", accessToken);
+}
+
+describe("HttpCanvasClient", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("loads a course with its term and workflow state", async () => {
+    mockFetch({ id: 101, workflow_state: "available", term: { id: 7 } });
+    const course = await makeClient().getCourse(101);
+
+    expect(course).toEqual({ id: 101, workflowState: "available" });
+    const request = capturedRequest();
+    expect(request.url).toBe(`${BASE}/api/v1/courses/101?include%5B%5D=term`);
+    expect(request.headers.get("authorization")).toBe("Bearer teacher-token");
+  });
+
+  it("maps a missing course to a CanvasApiError with status 404", async () => {
+    mockFetch({ errors: [{ message: "not found" }] }, 404);
+    await expect(makeClient().getCourse(101)).rejects.toMatchObject({
+      name: "CanvasApiError",
+      status: 404,
+    });
+  });
+
+  it("lists teachers with email includes and maps sis user ids", async () => {
+    mockFetch([
+      { email: "teacher@sjtu.edu.cn", user: { sis_user_id: "1001" } },
+      { email: "co@sjtu.edu.cn" },
+    ]);
+    const teachers = await makeClient().listTeachers(101);
+
+    expect(teachers).toEqual([
+      { email: "teacher@sjtu.edu.cn", sisUserId: "1001" },
+      { email: "co@sjtu.edu.cn" },
+    ]);
+    const request = capturedRequest();
+    expect(request.url).toContain("/api/v1/courses/101/enrollments");
+    expect(request.url).toContain("type%5B%5D=TeacherEnrollment");
+    expect(request.url).toContain("include%5B%5D=email");
+  });
+
+  it("pages enrollments through the Link header", async () => {
+    mockFetch([{ email: "s1@sjtu.edu.cn" }], 200, {
+      link: `<${BASE}/api/v1/courses/101/enrollments?page=2>; rel="next"`,
+    });
+    const client = makeClient();
+    const first = await client.listEnrollments(101, null);
+
+    expect(first.items).toEqual([{ email: "s1@sjtu.edu.cn" }]);
+    expect(first.nextPage).toBe(`${BASE}/api/v1/courses/101/enrollments?page=2`);
+    const firstRequest = capturedRequest();
+    expect(firstRequest.url).toContain("per_page=100");
+    expect(firstRequest.url).toContain("include%5B%5D=email");
+
+    mockFetch([{ email: "s2@sjtu.edu.cn" }]);
+    const second = await client.listEnrollments(101, first.nextPage);
+    expect(second.items).toEqual([{ email: "s2@sjtu.edu.cn" }]);
+    expect(second.nextPage).toBeNull();
+    expect(capturedRequest().url).toBe(`${BASE}/api/v1/courses/101/enrollments?page=2`);
+  });
+
+  it("surfaces unauthorized responses as 401 CanvasApiErrors", async () => {
+    mockFetch({ errors: [{ message: "expired" }] }, 401);
+    await expect(makeClient().listEnrollments(101, null)).rejects.toMatchObject({
+      name: "CanvasApiError",
+      status: 401,
+    });
+  });
+
+  it("refreshes the token through the OAuth token endpoint", async () => {
+    mockFetch({ access_token: "fresh-access", refresh_token: "fresh-refresh" });
+    const result = await makeClient().refreshToken("stored-refresh");
+
+    expect(result).toEqual({ accessToken: "fresh-access", refreshToken: "fresh-refresh" });
+    const request = capturedRequest();
+    expect(request.url).toBe(`${BASE}/login/oauth2/token`);
+    expect(request.method).toBe("POST");
+    const body = new URLSearchParams(await request.text());
+    expect(body.get("grant_type")).toBe("refresh_token");
+    expect(body.get("client_id")).toBe("client-id");
+    expect(body.get("client_secret")).toBe("client-secret");
+    expect(body.get("refresh_token")).toBe("stored-refresh");
+  });
+
+  it("keeps the stored refresh token when the response omits it", async () => {
+    mockFetch({ access_token: "fresh-access" });
+    const result = await makeClient().refreshToken("stored-refresh");
+    expect(result).toEqual({ accessToken: "fresh-access" });
+  });
+
+  it("rejects a failed refresh with the response status", async () => {
+    mockFetch({ error: "invalid_grant" }, 400);
+    await expect(makeClient().refreshToken("bad")).rejects.toMatchObject({
+      name: "CanvasApiError",
+      status: 400,
+    });
+  });
+
+  it("uses the swapped token on subsequent calls", async () => {
+    mockFetch({ id: 101, workflow_state: "available" });
+    const client = makeClient("old-token");
+    client.setAccessToken("new-token");
+    await client.getCourse(101);
+    expect(capturedRequest().headers.get("authorization")).toBe("Bearer new-token");
+  });
+});

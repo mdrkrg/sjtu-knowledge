@@ -327,9 +327,15 @@ export class InMemoryCanvasClient implements CanvasClient {
   private failNextOps = new Map<string, Error>();
   refreshResult: { accessToken: string; refreshToken?: string } | null = null;
   refreshError: Error | null = null;
+  accessToken: string | null = null;
 
   private record(op: string, args: unknown[]): void {
     this.calls.push({ op, args });
+  }
+
+  setAccessToken(accessToken: string): void {
+    this.record("setAccessToken", [accessToken]);
+    this.accessToken = accessToken;
   }
 
   /** Make the next invocation of op throw error, once. */

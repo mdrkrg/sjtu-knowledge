@@ -18,6 +18,7 @@ export async function refreshTeacherToken(
     // The vault envelope must be decrypted before the OAuth grant can use it.
     refreshToken = await deps.vault.decrypt(stored.encryptedRefreshToken);
     refreshed = await deps.canvas.refreshToken(refreshToken);
+    deps.canvas.setAccessToken(refreshed.accessToken);
   } catch {
     return false;
   }

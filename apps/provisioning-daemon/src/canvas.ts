@@ -40,6 +40,11 @@ export interface CanvasRefreshResult {
  * default page size, and refreshes tokens through the OAuth token endpoint.
  */
 export interface CanvasClient {
+  /**
+   * Swap the access token used for subsequent calls. Called by the token
+   * refresh flow so the retried request already carries the fresh token.
+   */
+  setAccessToken(accessToken: string): void;
   /** Throws CanvasApiError with status 404 when the course does not exist. */
   getCourse(courseId: number): Promise<CanvasCourse>;
   /** Teachers of the course, one entry per TeacherEnrollment. */
