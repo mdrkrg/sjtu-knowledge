@@ -4,6 +4,7 @@ const SUBCOMMANDS = [
   "roster-sweep",
   "dlq-replay",
   "bootstrap-canvas",
+  "grant",
 ] as const;
 
 export type CliSubcommand = (typeof SUBCOMMANDS)[number];
@@ -15,6 +16,7 @@ export interface CliDeps {
   rosterSweep: () => Promise<void>;
   dlqReplay: () => Promise<void>;
   bootstrapCanvas: (specPath: string) => Promise<void>;
+  grant: (courseId: number, teacherEmail: string) => Promise<void>;
 }
 
 /** Thrown for a missing or unknown subcommand. */
@@ -33,7 +35,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
   const [subcommand, ...args] = argv;
   if (subcommand === undefined) {
     throw new CliUsageError(
-      "usage: provisioning-daemon <watch | provision-pending | roster-sweep | dlq-replay | bootstrap-canvas <spec>>",
+      "usage: provisioning-daemon <watch | provision-pending | roster-sweep | dlq-replay | bootstrap-canvas <spec> | grant <courseId> <teacherEmail>>",
     );
   }
   if (!isSubcommand(subcommand)) {
@@ -45,6 +47,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
     "roster-sweep": () => deps.rosterSweep(),
     "dlq-replay": () => deps.dlqReplay(),
     "bootstrap-canvas": (args) => deps.bootstrapCanvas(args[0] ?? ""),
+    grant: (args) => deps.grant(Number(args[0]), args[1]),
   };
   await runner[subcommand](args);
   return 0;

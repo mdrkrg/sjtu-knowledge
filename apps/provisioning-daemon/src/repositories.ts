@@ -33,6 +33,7 @@ export interface CourseTeachersRepository {
     teacherEmail: string,
     status: CourseTeacher["status"],
   ): Promise<void>;
+  upsert(teacher: CourseTeacher): Promise<void>;
 }
 
 export interface TokensRepository {

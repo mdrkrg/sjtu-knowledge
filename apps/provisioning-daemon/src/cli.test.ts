@@ -8,6 +8,7 @@ function makeCliDeps(overrides: Partial<CliDeps> = {}): CliDeps {
     rosterSweep: vi.fn(async () => {}),
     dlqReplay: vi.fn(async () => {}),
     bootstrapCanvas: vi.fn(async () => {}),
+    grant: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -19,6 +20,7 @@ describe("runCli", () => {
     ["roster-sweep", "rosterSweep"],
     ["dlq-replay", "dlqReplay"],
     ["bootstrap-canvas", "bootstrapCanvas"],
+    ["grant", "grant"],
   ] as const)("dispatches %s to its runner", async (command, runner) => {
     const deps = makeCliDeps();
     const exitCode = await runCli([command], deps);
@@ -30,6 +32,12 @@ describe("runCli", () => {
     const deps = makeCliDeps();
     await runCli(["bootstrap-canvas", "spec.json"], deps);
     expect(deps.bootstrapCanvas).toHaveBeenCalledWith("spec.json");
+  });
+
+  it("parses the course id and teacher email for the grant runner", async () => {
+    const deps = makeCliDeps();
+    await runCli(["grant", "101", "teacher@sjtu.edu.cn"], deps);
+    expect(deps.grant).toHaveBeenCalledWith(101, "teacher@sjtu.edu.cn");
   });
 
   it("rejects with usage instructions when no subcommand is given", async () => {

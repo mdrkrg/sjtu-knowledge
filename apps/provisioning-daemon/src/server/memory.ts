@@ -69,6 +69,7 @@ export class InMemoryGrantsRepository implements GrantsRepository {
   async update(grant: Grant): Promise<void> {
     const index = this.grants.findIndex((row) => row.courseId === grant.courseId);
     if (index >= 0) this.grants[index] = grant;
+    else this.grants.push(grant);
   }
 
   async claimActiveForSweep(limit: number): Promise<Grant[]> {
@@ -99,6 +100,15 @@ export class InMemoryCourseTeachersRepository implements CourseTeachersRepositor
       row.status = status;
       row.updatedAt = new Date();
     }
+  }
+
+  async upsert(teacher: CourseTeacher): Promise<void> {
+    const index = this.rows.findIndex(
+      (candidate) =>
+        candidate.courseId === teacher.courseId && candidate.teacherEmail === teacher.teacherEmail,
+    );
+    if (index >= 0) this.rows[index] = teacher;
+    else this.rows.push(teacher);
   }
 }
 
