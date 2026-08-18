@@ -1,0 +1,329 @@
+import { resolve } from "node:path";
+import postgres, { type Sql } from "postgres";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type {
+  CourseTeacher,
+  DlqEntry,
+  Enrollment,
+  Grant,
+  RosterSyncLogEntry,
+  TeacherToken,
+} from "../types.js";
+import { runMigrations } from "./migrate.js";
+import { createPostgresRepositories, type PostgresRepositories } from "./postgres-repositories.js";
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const migrationsDir = resolve(import.meta.dirname, "../../drizzle");
+
+/**
+ * Contract tests for the postgres repositories: the behaviors the daemon
+ * relies on. Run them with TEST_DATABASE_URL pointing at a disposable
+ * database; they are skipped when no database is available.
+ */
+const dbDescribe = databaseUrl === undefined ? describe.skip : describe;
+
+function makeGrant(courseId: number, overrides: Partial<Grant> = {}): Grant {
+  return {
+    courseId,
+    primaryTeacherEmail: "teacher@example.edu",
+    primaryTeacherSisUserId: null,
+    status: "pending",
+    tenantId: null,
+    kbId: null,
+    dsId: null,
+    lastSyncError: null,
+    termId: null,
+    termName: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    ...overrides,
+  };
+}
+
+function makeTeacher(courseId: number, overrides: Partial<CourseTeacher> = {}): CourseTeacher {
+  return {
+    courseId,
+    teacherEmail: "teacher@example.edu",
+    role: "primary",
+    status: "pending",
+    updatedAt: new Date(0),
+    ...overrides,
+  };
+}
+
+function makeToken(overrides: Partial<TeacherToken> = {}): TeacherToken {
+  return {
+    teacherEmail: "teacher@example.edu",
+    encryptedAccessToken: "encrypted-access",
+    encryptedRefreshToken: "encrypted-refresh",
+    expiresAt: null,
+    lastRefreshedAt: null,
+    ...overrides,
+  };
+}
+
+function makeEnrollment(courseId: number, overrides: Partial<Enrollment> = {}): Enrollment {
+  return {
+    courseId,
+    studentEmail: "student@example.edu",
+    studentSisUserId: null,
+    weknoraUserId: null,
+    status: "active",
+    updatedAt: new Date(0),
+    ...overrides,
+  };
+}
+
+dbDescribe("postgres repositories", () => {
+  let sql: Sql;
+  let backend: PostgresRepositories;
+  let closeBackend: () => Promise<void>;
+
+  beforeAll(async () => {
+    if (databaseUrl === undefined) throw new Error("TEST_DATABASE_URL is required");
+    sql = postgres(databaseUrl, { max: 1 });
+    await runMigrations(databaseUrl, migrationsDir);
+  });
+
+  beforeEach(async () => {
+    if (databaseUrl === undefined) throw new Error("TEST_DATABASE_URL is required");
+    const created = createPostgresRepositories(databaseUrl);
+    backend = created.repositories;
+    closeBackend = created.close;
+  });
+
+  afterEach(async () => {
+    await closeBackend();
+    await sql`truncate table grants, course_teachers, tokens, enrollments, roster_sync_log, dlq restart identity cascade`;
+  });
+
+  afterAll(async () => {
+    await sql.end();
+  });
+
+  describe("grants", () => {
+    it("claims each pending row at most once per run", async () => {
+      await backend.grants.update(makeGrant(101));
+      await backend.grants.update(makeGrant(102));
+      await backend.grants.update(makeGrant(103, { status: "active" }));
+
+      const first = await backend.grants.claimPending(10);
+      const second = await backend.grants.claimPending(10);
+
+      expect(first.map((grant) => grant.courseId)).toEqual([101, 102]);
+      expect(second).toEqual([]);
+    });
+
+    it("claims no more than the requested limit", async () => {
+      await backend.grants.update(makeGrant(101));
+      await backend.grants.update(makeGrant(102));
+      await backend.grants.update(makeGrant(103));
+
+      const first = await backend.grants.claimPending(2);
+
+      expect(first.map((grant) => grant.courseId)).toEqual([101, 102]);
+      expect(await backend.grants.claimPending(10)).toHaveLength(1);
+    });
+
+    it("reclaims one row once per run through claimById", async () => {
+      await backend.grants.update(makeGrant(101));
+
+      expect((await backend.grants.claimById(101))?.courseId).toBe(101);
+      expect(await backend.grants.claimById(101)).toBeNull();
+    });
+
+    it("returns null from claimById for a missing course", async () => {
+      expect(await backend.grants.claimById(999)).toBeNull();
+    });
+
+    it("returns null from getByCourseId for a missing course", async () => {
+      expect(await backend.grants.getByCourseId(999)).toBeNull();
+    });
+
+    it("creates a row on update and overwrites it afterwards", async () => {
+      await backend.grants.update(makeGrant(101));
+      expect((await backend.grants.getByCourseId(101))?.status).toBe("pending");
+
+      await backend.grants.update(
+        makeGrant(101, { status: "active", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
+      );
+
+      const stored = await backend.grants.getByCourseId(101);
+      expect(stored?.status).toBe("active");
+      expect(stored?.tenantId).toBe("t1");
+      expect(stored?.kbId).toBe("kb1");
+      expect(stored?.dsId).toBe("ds1");
+    });
+
+    it("claims only active grants for a sweep", async () => {
+      await backend.grants.update(makeGrant(101, { status: "active" }));
+      await backend.grants.update(makeGrant(102));
+
+      expect((await backend.grants.claimActiveForSweep(10)).map((grant) => grant.courseId)).toEqual(
+        [101],
+      );
+    });
+
+    it("lists the grants of one primary teacher", async () => {
+      await backend.grants.update(makeGrant(101, { primaryTeacherEmail: "a@example.edu" }));
+      await backend.grants.update(makeGrant(102, { primaryTeacherEmail: "b@example.edu" }));
+      await backend.grants.update(makeGrant(103, { primaryTeacherEmail: "a@example.edu" }));
+
+      expect(
+        (await backend.grants.listByPrimaryTeacher("a@example.edu")).map((grant) => grant.courseId),
+      ).toEqual([101, 103]);
+    });
+  });
+
+  describe("course_teachers", () => {
+    it("upserts a row without creating duplicates", async () => {
+      await backend.courseTeachers.upsert(makeTeacher(101));
+      await backend.courseTeachers.upsert(makeTeacher(101, { status: "active" }));
+
+      const rows = await sql<
+        { teacher_email: string; status: string }[]
+      >`select teacher_email, status from course_teachers where course_id = 101`;
+      expect(rows).toEqual([{ teacher_email: "teacher@example.edu", status: "active" }]);
+    });
+
+    it("lists only pending rows of the course", async () => {
+      await backend.courseTeachers.upsert(makeTeacher(101));
+      await backend.courseTeachers.upsert(makeTeacher(101, { teacherEmail: "b@example.edu" }));
+      await backend.courseTeachers.upsert(makeTeacher(101, { status: "active" }));
+      await backend.courseTeachers.upsert(makeTeacher(102));
+
+      const rows = await backend.courseTeachers.listPendingByCourse(101);
+
+      expect(rows.map((row) => row.teacherEmail).sort()).toEqual([
+        "b@example.edu",
+        "teacher@example.edu",
+      ]);
+    });
+
+    it("updates the status of one teacher row", async () => {
+      await backend.courseTeachers.upsert(makeTeacher(101));
+
+      await backend.courseTeachers.updateStatus(101, "teacher@example.edu", "active");
+
+      expect(await backend.courseTeachers.listPendingByCourse(101)).toHaveLength(0);
+    });
+  });
+
+  describe("tokens", () => {
+    it("returns null for an unknown teacher and the row after save", async () => {
+      expect(await backend.tokens.get("teacher@example.edu")).toBeNull();
+
+      await backend.tokens.save(makeToken());
+
+      expect((await backend.tokens.get("teacher@example.edu"))?.encryptedAccessToken).toBe(
+        "encrypted-access",
+      );
+    });
+
+    it("overwrites the stored token on a second save", async () => {
+      await backend.tokens.save(makeToken());
+      await backend.tokens.save(makeToken({ encryptedAccessToken: "rotated-access" }));
+
+      expect((await backend.tokens.get("teacher@example.edu"))?.encryptedAccessToken).toBe(
+        "rotated-access",
+      );
+    });
+  });
+
+  describe("enrollments", () => {
+    it("upserts a row without creating duplicates", async () => {
+      await backend.enrollments.upsert(makeEnrollment(101));
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { status: "left", weknoraUserId: "u1" }),
+      );
+
+      const rows = await backend.enrollments.listByCourse(101);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.status).toBe("left");
+      expect(rows[0]?.weknoraUserId).toBe("u1");
+    });
+
+    it("lists only the rows of one course", async () => {
+      await backend.enrollments.upsert(makeEnrollment(101));
+      await backend.enrollments.upsert(makeEnrollment(101, { studentEmail: "b@example.edu" }));
+      await backend.enrollments.upsert(makeEnrollment(102));
+
+      const rows = await backend.enrollments.listByCourse(101);
+
+      expect(rows.map((row) => row.studentEmail).sort()).toEqual([
+        "b@example.edu",
+        "student@example.edu",
+      ]);
+    });
+  });
+
+  describe("roster_sync_log", () => {
+    it("appends entries with increasing ids", async () => {
+      await backend.rosterLog.append(101, "success");
+      await backend.rosterLog.append(101, "failed", "boom");
+
+      const rows: RosterSyncLogEntry[] = await sql`select * from roster_sync_log order by id`;
+      expect(rows.map((row) => row.status)).toEqual(["success", "failed"]);
+      expect(rows[0]?.id).toBeLessThan(rows[1]?.id ?? 0);
+      expect(rows[1]?.error).toBe("boom");
+    });
+  });
+
+  describe("dlq", () => {
+    it("enqueues a due entry and claims it back", async () => {
+      const entry = await backend.dlq.enqueue({
+        courseId: 101,
+        operation: "create_tenant",
+        payload: { courseId: 101 },
+        error: "boom",
+      });
+
+      expect(entry.retries).toBe(0);
+      const due = await backend.dlq.claimDue(10);
+      expect(due.map((row) => row.id)).toEqual([entry.id]);
+      expect(due[0]?.payload).toEqual({ courseId: 101 });
+    });
+
+    it("does not claim entries whose retry time is in the future", async () => {
+      const entry = await backend.dlq.enqueue({
+        courseId: 101,
+        operation: "create_tenant",
+        payload: { courseId: 101 },
+        error: "boom",
+      });
+      await sql`update dlq set next_retry_at = now() + interval '1 hour' where id = ${entry.id}`;
+
+      expect(await backend.dlq.claimDue(10)).toEqual([]);
+    });
+
+    it("removes the entry after it succeeds", async () => {
+      const entry = await backend.dlq.enqueue({
+        courseId: 101,
+        operation: "create_tenant",
+        payload: { courseId: 101 },
+        error: "boom",
+      });
+
+      await backend.dlq.markSucceeded(entry.id);
+
+      expect(await backend.dlq.claimDue(10)).toEqual([]);
+    });
+
+    it("bumps retries and schedules the next attempt on failure", async () => {
+      const entry = await backend.dlq.enqueue({
+        courseId: 101,
+        operation: "create_tenant",
+        payload: { courseId: 101 },
+        error: "boom",
+      });
+
+      await backend.dlq.markFailed(entry.id, "boom again", new Date(Date.now() + 60_000));
+
+      const rows: DlqEntry[] = await sql`select * from dlq`;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.retries).toBe(1);
+      expect(rows[0]?.error).toBe("boom again");
+      expect(rows[0]?.nextRetryAt.getTime()).toBeGreaterThan(Date.now());
+    });
+  });
+});
