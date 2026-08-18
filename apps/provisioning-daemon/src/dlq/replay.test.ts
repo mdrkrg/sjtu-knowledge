@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  makeCourseTeacher,
   makeDeps,
   makeDlqEntry,
   makeEnrollment,
@@ -122,6 +123,37 @@ describe("runDlqReplay", () => {
     expect(
       deps.weknora.calls.some((call) => call.op === "removeMember" && call.args[1] === "u1"),
     ).toBe(true);
+    expect(deps.dlq.entries).toHaveLength(0);
+  });
+
+  it("replays teacher member entries through the provisioning pipeline", async () => {
+    deps.courseTeachers.rows = [
+      makeCourseTeacher({
+        courseId: 101,
+        teacherEmail: "co@sjtu.edu.cn",
+        role: "admin",
+        status: "pending",
+      }),
+    ];
+    deps.dlq.entries = [
+      makeDlqEntry({
+        operation: "add_teacher_member",
+        payload: { courseId: 101, teacherEmail: "co@sjtu.edu.cn" },
+        nextRetryAt: NOW,
+      }),
+    ];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    // The entry replays through the pipeline, which pre-creates the teacher,
+    // grants the admin membership, and retires the entry.
+    expect(
+      deps.weknora.calls.some(
+        (call) =>
+          call.op === "addMember" && (call.args[1] as { email: string }).email === "co@sjtu.edu.cn",
+      ),
+    ).toBe(true);
+    expect(deps.courseTeachers.rows[0].status).toBe("active");
     expect(deps.dlq.entries).toHaveLength(0);
   });
 

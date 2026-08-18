@@ -1,4 +1,5 @@
 import type { DaemonDeps } from "../deps.ts";
+import { ensureTeacherMember } from "../roster/sweep.ts";
 import type { Grant } from "../types.ts";
 
 const SYNC_SCHEDULE = "0 */6 * * *";
@@ -35,10 +36,6 @@ async function runStep<T>(
   } catch (error) {
     throw new ProvisionStepError(stepName, error, context);
   }
-}
-
-function usernameFromEmail(email: string): string {
-  return email.split("@")[0];
 }
 
 /**
@@ -96,13 +93,7 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
   for (const teacher of pendingTeachers) {
     await runStep(
       STEP_ADD_TEACHER_MEMBER,
-      async () => {
-        await deps.weknora.ensureUser(
-          teacher.teacherEmail,
-          usernameFromEmail(teacher.teacherEmail),
-        );
-        await deps.weknora.addMember(tenantId, { email: teacher.teacherEmail, role: "admin" });
-      },
+      () => ensureTeacherMember(deps, tenantId, teacher.teacherEmail),
       { teacherEmail: teacher.teacherEmail },
     );
     await deps.courseTeachers.updateStatus(current.courseId, teacher.teacherEmail, "active");

@@ -45,6 +45,8 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   if (!(await checkCourse(deps, current))) return;
   if (!(await checkPrimaryTeacher(deps, current))) return;
 
+  const teacherErrors = await convergeCourseTeachers(deps, current);
+
   const pull = await pullRoster(deps, current);
   if (pull.kind === "reauthorized") return;
 
@@ -56,7 +58,15 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   }
 
   const outcome = await convergeRoster(deps, current, pull.items);
-  await deps.rosterLog.append(current.courseId, outcome.status, outcome.error);
+  const teachersFailed = teacherErrors.length > 0;
+  const error = teachersFailed
+    ? [...teacherErrors, outcome.error].filter((part) => part !== null).join("; ")
+    : outcome.error;
+  await deps.rosterLog.append(
+    current.courseId,
+    teachersFailed || outcome.status === "partial" ? "partial" : "success",
+    error,
+  );
 }
 
 async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
@@ -212,6 +222,50 @@ export async function ensureStudentActive(
     updatedAt: new Date(),
   });
   return member;
+}
+
+/** Pre-create the teacher and add them to the course tenant as an admin. */
+export async function ensureTeacherMember(
+  deps: DaemonDeps,
+  tenantId: string,
+  teacherEmail: string,
+): Promise<void> {
+  await deps.weknora.ensureUser(teacherEmail, usernameFromEmail(teacherEmail));
+  await deps.weknora.addMember(tenantId, { email: teacherEmail, role: "admin" });
+}
+
+function usernameFromEmail(email: string): string {
+  return email.split("@")[0];
+}
+
+/**
+ * Grant every pending teacher of an active course their admin membership.
+ * Failures are enqueued for replay through the provisioning pipeline while
+ * the teacher row stays pending; a non-empty result is a partial failure.
+ */
+async function convergeCourseTeachers(deps: DaemonDeps, grant: Grant): Promise<string[]> {
+  const pending = await deps.courseTeachers.listPendingByCourse(grant.courseId);
+  if (pending.length === 0) return [];
+  const tenantId = grant.tenantId;
+  if (tenantId === null) throw new Error("grant has no tenant mapping");
+  const errors: string[] = [];
+  for (const teacher of pending) {
+    try {
+      await ensureTeacherMember(deps, tenantId, teacher.teacherEmail);
+    } catch (error) {
+      const message = messageOf(error);
+      errors.push(message);
+      await deps.dlq.enqueue({
+        courseId: grant.courseId,
+        operation: "add_teacher_member",
+        payload: { courseId: grant.courseId, teacherEmail: teacher.teacherEmail },
+        error: message,
+      });
+      continue;
+    }
+    await deps.courseTeachers.updateStatus(grant.courseId, teacher.teacherEmail, "active");
+  }
+  return errors;
 }
 
 /** Remove the student's tenant membership and mark them left. */
