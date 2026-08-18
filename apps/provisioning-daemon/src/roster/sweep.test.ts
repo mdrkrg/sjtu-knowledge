@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { CanvasApiError } from "../canvas.ts";
-import { makeDeps, makeEnrollment, makeGrant, makeToken, type TestDeps } from "../test/fakes.ts";
+import {
+  makeCourseTeacher,
+  makeDeps,
+  makeEnrollment,
+  makeGrant,
+  makeToken,
+  type TestDeps,
+} from "../test/fakes.ts";
 import { runRosterSweep } from "./sweep.ts";
 
 let deps: TestDeps;
@@ -338,6 +345,63 @@ describe("runRosterSweep", () => {
     expect(deps.grants.grants[0].status).toBe("active");
     expect(deps.rosterLog.entries[0].status).toBe("failed");
     expect(deps.rosterLog.entries[0].error).toContain("network down");
+  });
+
+  it("adds pending teachers to the tenant as admin members", async () => {
+    seedCourse(101);
+    deps.courseTeachers.rows = [
+      makeCourseTeacher({
+        courseId: 101,
+        teacherEmail: "co@sjtu.edu.cn",
+        role: "admin",
+        status: "pending",
+      }),
+    ];
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+
+    await runRosterSweep(deps);
+
+    // The co-teacher is pre-created and granted admin membership in the
+    // course tenant, then the pending row is consumed.
+    expect(
+      deps.weknora.calls.some(
+        (call) => call.op === "ensureUser" && call.args[0] === "co@sjtu.edu.cn",
+      ),
+    ).toBe(true);
+    const memberCalls = deps.weknora.calls.filter((call) => call.op === "addMember");
+    expect(memberCalls.map((call) => call.args[1])).toContainEqual({
+      email: "co@sjtu.edu.cn",
+      role: "admin",
+    });
+    expect(deps.courseTeachers.rows[0].status).toBe("active");
+    expect(deps.rosterLog.entries[0].status).toBe("success");
+  });
+
+  it("enqueues failed teacher member additions and reports partial", async () => {
+    seedCourse(101);
+    deps.courseTeachers.rows = [
+      makeCourseTeacher({
+        courseId: 101,
+        teacherEmail: "co@sjtu.edu.cn",
+        role: "admin",
+        status: "pending",
+      }),
+    ];
+    deps.weknora.failures.set("addMember", new Error("boom"));
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+
+    await runRosterSweep(deps);
+
+    // The failed addition is enqueued for replay through the pipeline and the
+    // teacher row stays pending so the retry picks it up again.
+    expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "add_teacher_member",
+      payload: { courseId: 101, teacherEmail: "co@sjtu.edu.cn" },
+      error: "boom",
+    });
+    expect(deps.courseTeachers.rows[0].status).toBe("pending");
+    expect(deps.rosterLog.entries[0].status).toBe("partial");
   });
 
   it("enqueues member operations that fail and reports partial", async () => {
