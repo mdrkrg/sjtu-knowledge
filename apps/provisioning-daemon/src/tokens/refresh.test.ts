@@ -51,6 +51,44 @@ describe("refreshTeacherToken", () => {
     expect(deps.weknora.calls).toEqual([]);
   });
 
+  it("decrypts the stored envelope before calling the Canvas token endpoint", async () => {
+    const deps = makeDeps();
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.grants.grants = [activeCourse({ courseId: 101, dsId: "ds1" })];
+    deps.vault.tokens.set("refresh", "plain-refresh");
+    deps.canvas.refreshResult = { accessToken: "new-access", refreshToken: "new-refresh" };
+
+    expect(await refreshTeacherToken(deps, "teacher@sjtu.edu.cn")).toBe(true);
+
+    // The OAuth grant receives the plaintext refresh token, and the fresh
+    // credentials are pushed to the active datasource.
+    const refreshCall = deps.canvas.calls.find((call) => call.op === "refreshToken");
+    expect(refreshCall?.args[0]).toBe("plain-refresh");
+    expect(deps.weknora.calls.find((call) => call.op === "putCredentials")?.args[1]).toEqual({
+      access_token: "new-access",
+      refresh_token: "new-refresh",
+    });
+  });
+
+  it("keeps the stored refresh token when the response omits it", async () => {
+    const deps = makeDeps();
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.grants.grants = [activeCourse({ courseId: 101, dsId: "ds1" })];
+    deps.canvas.refreshResult = { accessToken: "new-access" };
+
+    expect(await refreshTeacherToken(deps, "teacher@sjtu.edu.cn")).toBe(true);
+
+    // Confidential clients never rotate the refresh token, so the vault and
+    // the datasource credentials keep the stored one.
+    const stored = deps.tokens.tokens.get("teacher@sjtu.edu.cn");
+    expect(stored?.encryptedAccessToken).toBe("new-access");
+    expect(stored?.encryptedRefreshToken).toBe("refresh");
+    expect(deps.weknora.calls.find((call) => call.op === "putCredentials")?.args[1]).toEqual({
+      access_token: "new-access",
+      refresh_token: "refresh",
+    });
+  });
+
   it("still stores the refreshed token when the teacher has no active courses", async () => {
     const deps = makeDeps();
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());

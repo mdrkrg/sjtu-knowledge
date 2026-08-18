@@ -303,7 +303,7 @@ export class FakeCanvasClient implements CanvasClient {
   pullErrorOnce: Error | null = null;
   /** Thrown on every listEnrollments call. */
   pullError: Error | null = null;
-  refreshResult: { accessToken: string; refreshToken: string } | null = null;
+  refreshResult: { accessToken: string; refreshToken?: string } | null = null;
   refreshError: Error | null = null;
 
   private record(op: string, args: unknown[]): void {
@@ -335,7 +335,9 @@ export class FakeCanvasClient implements CanvasClient {
     return pages[index];
   }
 
-  async refreshToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+  async refreshToken(
+    refreshToken: string,
+  ): Promise<{ accessToken: string; refreshToken?: string }> {
     this.record("refreshToken", [refreshToken]);
     if (this.refreshError) throw this.refreshError;
     return this.refreshResult ?? { accessToken: "new-access", refreshToken: "new-refresh" };

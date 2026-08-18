@@ -27,7 +27,8 @@ export interface CanvasEnrollmentPage {
 
 export interface CanvasRefreshResult {
   accessToken: string;
-  refreshToken: string;
+  /** Confidential clients do not rotate the refresh token and omit it. */
+  refreshToken?: string;
 }
 
 /**
