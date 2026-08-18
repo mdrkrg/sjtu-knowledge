@@ -22,20 +22,22 @@ export async function refreshTeacherToken(
     return false;
   }
 
-  // Confidential clients never rotate the refresh token, so the stored one
-  // stays valid when the response omits it.
-  const nextRefreshToken = refreshed.refreshToken ?? stored.encryptedRefreshToken;
+  // Confidential clients never rotate the refresh token, so the stored vault
+  // envelope stays valid when the response omits it. WeKnora always receives
+  // plaintext: the decrypted envelope from the vault, never the envelope itself.
+  const storedRefreshToken = refreshed.refreshToken ?? stored.encryptedRefreshToken;
+  const weknoraRefreshToken = refreshed.refreshToken ?? refreshToken;
 
   await deps.tokens.save({
     ...stored,
     encryptedAccessToken: refreshed.accessToken,
-    encryptedRefreshToken: nextRefreshToken,
+    encryptedRefreshToken: storedRefreshToken,
     lastRefreshedAt: new Date(),
   });
 
   const credentials = {
     access_token: refreshed.accessToken,
-    refresh_token: nextRefreshToken,
+    refresh_token: weknoraRefreshToken,
   };
   const grants = await deps.grants.listByPrimaryTeacher(teacherEmail);
   for (const grant of grants) {

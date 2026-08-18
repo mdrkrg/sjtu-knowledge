@@ -174,11 +174,18 @@ export class FakeDlqRepository implements DlqRepository {
 }
 
 export class FakeVault implements Vault {
-  /** Maps a stored envelope to its plaintext; unlisted envelopes pass through. */
+  /** Maps a stored envelope to its plaintext; bare test strings pass through. */
   tokens = new Map<string, string>();
 
   async decrypt(envelope: string): Promise<string> {
-    return this.tokens.get(envelope) ?? envelope;
+    const plaintext = this.tokens.get(envelope);
+    if (plaintext !== undefined) return plaintext;
+    // Real envelopes are v1.nonce.ciphertext.tag and must be mapped in tests;
+    // passing one through would silently mask envelope/plaintext mixups.
+    if (envelope.includes(".")) {
+      throw new Error(`no plaintext mapped for vault envelope ${envelope}`);
+    }
+    return envelope;
   }
 }
 
