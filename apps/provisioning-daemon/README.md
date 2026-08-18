@@ -1,0 +1,42 @@
+# provisioning-daemon
+
+自动化的课程开通守护进程：消费教师授权后产生的 pending grant，在 WeKnora 创建
+知识库与数据源，并从 Canvas 同步课程名单，失败操作进入 DLQ 退避重试。
+
+配置见 `.env.example`（复制为 `.env` 后由 `main.ts` 自动加载），所有命令都可运行：
+
+```sh
+pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
+```
+
+`dev` 脚本等价于运行 `cli watch`。
+
+## 命令
+
+### `watch`: 启动守护进程
+
+守护进程主循环。启动后立即执行一轮开通与一轮名单同步；之后每 30s 消费待开通的 grant（`PROVISION_POLL_INTERVAL_MS`），每 6h 同步一次全部课程名单（`ROSTER_SWEEP_INTERVAL_HOURS`）。轮次之间不重叠，单轮失败只记录日志、不影响循环，SIGINT/SIGTERM 退出。
+
+### `provision-pending`: 单次开通
+
+处理所有 pending 的 grant，每个 grant 依次创建 WeKnora tenant、知识库、数据源并写入凭据、开通成员，逐步回写进度；失败步骤连同上下文进入 DLQ。
+
+### `roster-sweep`: 单次名单同步
+
+对所有 active 的 grant 拉取 Canvas 课程名单（学生与教师），在 WeKnora 中同步成员（新学生开通、离课学生移除、离开的教师触发重授权）；调用返回 401 时自动刷新 token 并重试一次，仍失败则标记 `reauthorize`。
+
+### `dlq-replay`: 单次 DLQ 重放
+
+按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作，超过 `DLQ_MAX_RETRIES` 次后放弃并归档。
+
+### `grant <courseId> <teacherEmail>`: 交互式授权
+
+开发期替代门户的授权回调：终端打印授权链接，教师在浏览器中完成授权后把 Canvas 页面显示的授权码粘贴回终端；daemon 用授权码换取 access/refresh token，经 vault 加密后记为 pending grant。授权码一次性、十分钟内有效。
+
+### `bootstrap-canvas <spec-file.json>`: 开发夹具工具
+
+按 spec 创建/复用 Canvas 用户、课程与选课记录，需要 `CANVAS_ADMIN_TOKEN`。详见 [docs/bootstrap-canvas.md](docs/bootstrap-canvas.md)。
+
+## 存储后端
+
+`STORAGE=memory` 为内存后端（重启即失），postgres 后端尚未接入。
