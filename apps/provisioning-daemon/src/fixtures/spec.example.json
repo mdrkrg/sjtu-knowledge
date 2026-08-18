@@ -1,6 +1,12 @@
 {
   "accountId": 1,
-  "termId": 42,
+  "terms": [
+    {
+      "key": "2026-autumn",
+      "name": "2026 Autumn",
+      "sisTermId": "2026-autumn"
+    }
+  ],
   "users": [
     {
       "kind": "teacher",
@@ -22,6 +28,7 @@
     {
       "name": "Data Structures",
       "code": "cs101",
+      "term": "2026-autumn",
       "teachers": ["teacher@sjtu.edu.cn"],
       "students": ["s1@sjtu.edu.cn"]
     }

@@ -14,6 +14,20 @@ export interface CreateCourseInput {
   termId?: number;
 }
 
+export interface CreateTermInput {
+  name: string;
+  sisTermId?: string;
+  startAt?: string;
+  endAt?: string;
+}
+
+export interface CanvasTerm {
+  id: number;
+  name: string;
+  /** Null when the caller cannot view SIS information. */
+  sisTermId: string | null;
+}
+
 export type EnrollmentType = "TeacherEnrollment" | "StudentEnrollment";
 
 /**
@@ -112,6 +126,39 @@ export class CanvasAdminClient {
     });
     const course = (await response.json()) as { id: number };
     return course.id;
+  }
+
+  /** List the root account's terms, including deleted ones for re-use. */
+  async listTerms(accountId: number): Promise<CanvasTerm[]> {
+    const response = await this.send(
+      `/api/v1/accounts/${accountId}/terms?workflow_state[]=all&per_page=100`,
+    );
+    const payload = (await response.json()) as {
+      enrollment_terms: { id: number; name: string; sis_term_id?: string | null }[];
+    };
+    return payload.enrollment_terms.map((term) => ({
+      id: term.id,
+      name: term.name,
+      sisTermId: term.sis_term_id ?? null,
+    }));
+  }
+
+  /** Create an enrollment term; returns the canvas term id. */
+  async createTerm(accountId: number, input: CreateTermInput): Promise<number> {
+    const response = await this.send(`/api/v1/accounts/${accountId}/terms`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enrollment_term: {
+          name: input.name,
+          ...(input.sisTermId !== undefined ? { sis_term_id: input.sisTermId } : {}),
+          ...(input.startAt !== undefined ? { start_at: input.startAt } : {}),
+          ...(input.endAt !== undefined ? { end_at: input.endAt } : {}),
+        },
+      }),
+    });
+    const term = (await response.json()) as { id: number };
+    return term.id;
   }
 
   /** Enroll an existing user in a course as teacher or student, active. */

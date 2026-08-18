@@ -4,7 +4,7 @@ import { CanvasAdminClient } from "./canvas/admin.ts";
 
 const SPEC: BootstrapSpec = {
   accountId: 1,
-  termId: 42,
+  terms: [{ key: "2026-autumn", name: "2026 Autumn", sisTermId: "2026-autumn" }],
   users: [
     {
       kind: "teacher",
@@ -20,6 +20,7 @@ const SPEC: BootstrapSpec = {
     {
       name: "Data Structures",
       code: "cs101",
+      term: "2026-autumn",
       teachers: ["teacher@sjtu.edu.cn"],
       students: ["s1@sjtu.edu.cn"],
     },
@@ -51,8 +52,11 @@ describe("runBootstrap", () => {
   class RecordingAdmin extends CanvasAdminClient {
     users = new Map<string, number>();
     courses = new Map<string, number>();
+    terms = new Map<string, { id: number; name: string; sisTermId: string | null }>();
     createdUsers: string[] = [];
     createdCourses: string[] = [];
+    createdTerms: string[] = [];
+    courseTermIds = new Map<string, number | undefined>();
     enrollments: { courseCode: string; sisId: string; type: string }[] = [];
 
     constructor() {
@@ -65,6 +69,24 @@ describe("runBootstrap", () => {
 
     override async findCourseBySisId(sisCode: string): Promise<number | null> {
       return this.courses.get(sisCode) ?? null;
+    }
+
+    override async listTerms(
+      accountId: number,
+    ): Promise<{ id: number; name: string; sisTermId: string | null }[]> {
+      void accountId;
+      return [...this.terms.values()].map(({ id, name, sisTermId }) => ({ id, name, sisTermId }));
+    }
+
+    override async createTerm(
+      accountId: number,
+      input: { name: string; sisTermId?: string; startAt?: string; endAt?: string },
+    ): Promise<number> {
+      void accountId;
+      const id = this.terms.size + 1;
+      this.terms.set(input.name, { id, name: input.name, sisTermId: input.sisTermId ?? null });
+      this.createdTerms.push(input.name);
+      return id;
     }
 
     override async createUser(
@@ -86,6 +108,7 @@ describe("runBootstrap", () => {
       const id = this.courses.size + 1;
       this.courses.set(input.code, id);
       this.createdCourses.push(input.code);
+      this.courseTermIds.set(input.code, input.termId);
       return id;
     }
 
@@ -108,6 +131,9 @@ describe("runBootstrap", () => {
       courses: [...SPEC.courses],
     });
 
+    expect(summary.terms[0]).toMatchObject({ key: "2026-autumn", created: true });
+    expect(admin.createdTerms).toEqual(["2026 Autumn"]);
+    expect(admin.courseTermIds.get("cs101")).toBe(summary.terms[0].canvasTermId);
     expect(summary.users.map((user) => user.created)).toEqual([true, true]);
     expect(summary.courses[0]).toMatchObject({ code: "cs101", created: true });
     expect(admin.enrollments).toEqual([
@@ -116,7 +142,7 @@ describe("runBootstrap", () => {
     ]);
   });
 
-  it("reuses existing users and courses on re-runs", async () => {
+  it("reuses existing terms, users, and courses on re-runs", async () => {
     const admin = new RecordingAdmin();
     await runBootstrap(admin, { ...SPEC, users: [...SPEC.users], courses: [...SPEC.courses] });
     const summary = await runBootstrap(admin, {
@@ -125,10 +151,39 @@ describe("runBootstrap", () => {
       courses: [...SPEC.courses],
     });
 
+    expect(summary.terms[0].created).toBe(false);
     expect(summary.users.every((user) => !user.created)).toBe(true);
     expect(summary.courses[0].created).toBe(false);
     expect(admin.createdUsers).toHaveLength(2);
     expect(admin.createdCourses).toHaveLength(1);
+    expect(admin.createdTerms).toHaveLength(1);
+  });
+
+  it("reuses a term that already exists under its sis id", async () => {
+    const admin = new RecordingAdmin();
+    admin.terms.set("2026 Autumn", { id: 42, name: "2026 Autumn", sisTermId: "2026-autumn" });
+
+    const summary = await runBootstrap(admin, {
+      ...SPEC,
+      users: [...SPEC.users],
+      courses: [...SPEC.courses],
+    });
+
+    expect(summary.terms[0]).toEqual({ key: "2026-autumn", canvasTermId: 42, created: false });
+    expect(admin.createdTerms).toHaveLength(0);
+    expect(admin.courseTermIds.get("cs101")).toBe(42);
+  });
+
+  it("fails when a course references an unknown term key", async () => {
+    const admin = new RecordingAdmin();
+    await expect(
+      runBootstrap(admin, {
+        accountId: 1,
+        terms: [...(SPEC.terms ?? [])],
+        users: [...SPEC.users],
+        courses: [{ name: "X", code: "x1", term: "ghost", teachers: [], students: [] }],
+      }),
+    ).rejects.toThrow("unknown term ghost");
   });
 
   it("fails when a course references an unknown user", async () => {

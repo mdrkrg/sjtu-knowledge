@@ -10,18 +10,36 @@ export interface BootstrapUserSpec {
   password?: string;
 }
 
+export interface BootstrapTermSpec {
+  /** Stable key referenced by courses; not sent to Canvas. */
+  key: string;
+  name: string;
+  /** SIS id used as the idempotency key; matched against existing terms. */
+  sisTermId?: string;
+  startAt?: string;
+  endAt?: string;
+}
+
 export interface BootstrapCourseSpec {
   name: string;
   code: string;
+  /** Key of a term in spec.terms; courses fall back to the default term. */
+  term?: string;
   teachers: string[];
   students: string[];
 }
 
 export interface BootstrapSpec {
   accountId: number;
-  termId?: number;
+  terms?: BootstrapTermSpec[];
   users: BootstrapUserSpec[];
   courses: BootstrapCourseSpec[];
+}
+
+export interface BootstrapTermResult {
+  key: string;
+  canvasTermId: number;
+  created: boolean;
 }
 
 export interface BootstrapUserResult {
@@ -38,6 +56,7 @@ export interface BootstrapCourseResult {
 }
 
 export interface BootstrapSummary {
+  terms: BootstrapTermResult[];
   users: BootstrapUserResult[];
   courses: BootstrapCourseResult[];
 }
@@ -64,14 +83,31 @@ export async function loadBootstrapSpec(path: string): Promise<BootstrapSpec> {
 }
 
 /**
- * Create or reuse every user and course, then enroll teachers and students.
- * Users and courses are keyed by their SIS ids so re-runs converge instead
- * of duplicating fixtures.
+ * Create or reuse every term, user, and course, then enroll teachers and
+ * students. Terms are keyed by their SIS id (or name when no SIS id is
+ * given), users by their SIS ids, and courses by their SIS codes, so
+ * re-runs converge instead of duplicating fixtures.
  */
 export async function runBootstrap(
   client: CanvasAdminClient,
   spec: BootstrapSpec,
 ): Promise<BootstrapSummary> {
+  const termIdByKey = new Map<string, number>();
+  const terms: BootstrapTermResult[] = [];
+  for (const term of spec.terms ?? []) {
+    const existing = await findTermId(client, spec.accountId, term);
+    const canvasTermId =
+      existing ??
+      (await client.createTerm(spec.accountId, {
+        name: term.name,
+        sisTermId: term.sisTermId,
+        startAt: term.startAt,
+        endAt: term.endAt,
+      }));
+    termIdByKey.set(term.key, canvasTermId);
+    terms.push({ key: term.key, canvasTermId, created: existing === null });
+  }
+
   const users: BootstrapUserResult[] = [];
   for (const user of spec.users) {
     const existing = await client.findUserBySisId(user.sisId);
@@ -92,13 +128,14 @@ export async function runBootstrap(
   const userIdByEmail = new Map(users.map((user) => [user.email, user.canvasUserId]));
   const courses: BootstrapCourseResult[] = [];
   for (const course of spec.courses) {
+    const termId = resolveTermId(course.term, termIdByKey);
     const existing = await client.findCourseBySisId(course.code);
     const canvasCourseId =
       existing ??
       (await client.createCourse(spec.accountId, {
         name: course.name,
         code: course.code,
-        termId: spec.termId,
+        termId,
       }));
 
     const assignments: { email: string; type: EnrollmentType }[] = [
@@ -117,5 +154,31 @@ export async function runBootstrap(
     courses.push({ code: course.code, canvasCourseId, created: existing === null, enrollments });
   }
 
-  return { users, courses };
+  return { terms, users, courses };
+}
+
+/** Locate an existing term by SIS id, falling back to its name. */
+async function findTermId(
+  client: CanvasAdminClient,
+  accountId: number,
+  spec: BootstrapTermSpec,
+): Promise<number | null> {
+  const terms = await client.listTerms(accountId);
+  if (spec.sisTermId !== undefined) {
+    const bySis = terms.find((term) => term.sisTermId === spec.sisTermId);
+    if (bySis !== undefined) return bySis.id;
+  }
+  return terms.find((term) => term.name === spec.name)?.id ?? null;
+}
+
+function resolveTermId(
+  key: string | undefined,
+  termIdByKey: Map<string, number>,
+): number | undefined {
+  if (key === undefined) return undefined;
+  const termId = termIdByKey.get(key);
+  if (termId === undefined) {
+    throw new Error(`course references unknown term ${key}`);
+  }
+  return termId;
 }

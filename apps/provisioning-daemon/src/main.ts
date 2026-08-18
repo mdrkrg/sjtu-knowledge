@@ -52,7 +52,7 @@ async function main(): Promise<void> {
       );
       // biome-ignore lint/suspicious/noConsole: fixture summary is intentional
       console.log(
-        `bootstrapped ${summary.users.length} users and ${summary.courses.length} courses`,
+        `bootstrapped ${summary.users.length} users, ${summary.courses.length} courses, and ${summary.terms.length} terms`,
       );
     },
     grant: async (courseId, teacherEmail) => {

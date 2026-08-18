@@ -35,7 +35,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `bootstrap-canvas <spec-file.json>`: 开发夹具工具
 
-按 spec 创建/复用 Canvas 用户、课程与选课记录，需要 `CANVAS_ADMIN_TOKEN`。详见 [docs/bootstrap-canvas.md](docs/bootstrap-canvas.md)。
+按 spec 创建/复用 Canvas term、用户、课程与选课记录，需要 `CANVAS_ADMIN_TOKEN`。详见 [docs/bootstrap-canvas.md](docs/bootstrap-canvas.md)。
 
 ## 配置
 

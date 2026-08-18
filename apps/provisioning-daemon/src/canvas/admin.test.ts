@@ -112,6 +112,50 @@ describe("CanvasAdminClient", () => {
     });
   });
 
+  it("lists terms with their sis ids, including deleted ones", async () => {
+    mockFetch({
+      enrollment_terms: [
+        { id: 42, name: "2026 Autumn", sis_term_id: "2026-autumn" },
+        { id: 43, name: "Deleted Term", sis_term_id: null, workflow_state: "deleted" },
+      ],
+    });
+    const terms = await makeClient().listTerms(1);
+    expect(terms).toEqual([
+      { id: 42, name: "2026 Autumn", sisTermId: "2026-autumn" },
+      { id: 43, name: "Deleted Term", sisTermId: null },
+    ]);
+    const request = capturedRequest();
+    expect(request.url).toBe(`${BASE}/api/v1/accounts/1/terms?workflow_state[]=all&per_page=100`);
+  });
+
+  it("creates a term with its sis id and dates", async () => {
+    mockFetch({ id: 42, name: "2026 Autumn" });
+    const id = await makeClient().createTerm(1, {
+      name: "2026 Autumn",
+      sisTermId: "2026-autumn",
+      startAt: "2026-09-01T00:00:00Z",
+      endAt: "2026-12-31T00:00:00Z",
+    });
+    expect(id).toBe(42);
+    const request = capturedRequest();
+    expect(request.method).toBe("POST");
+    expect(request.url).toBe(`${BASE}/api/v1/accounts/1/terms`);
+    expect(capturedBody()).toEqual({
+      enrollment_term: {
+        name: "2026 Autumn",
+        sis_term_id: "2026-autumn",
+        start_at: "2026-09-01T00:00:00Z",
+        end_at: "2026-12-31T00:00:00Z",
+      },
+    });
+  });
+
+  it("creates a name-only term when no sis id is given", async () => {
+    mockFetch({ id: 44 });
+    await makeClient().createTerm(1, { name: "Default-ish" });
+    expect(capturedBody()).toEqual({ enrollment_term: { name: "Default-ish" } });
+  });
+
   it("enrolls a user in a course as active", async () => {
     mockFetch({ id: 99 });
     await makeClient().enroll(12, { userId: 7, type: "TeacherEnrollment" });
