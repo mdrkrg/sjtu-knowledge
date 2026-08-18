@@ -74,18 +74,21 @@ describe("refreshTeacherToken", () => {
 
   it("keeps the stored refresh token when the response omits it", async () => {
     deps.grants.grants = [activeCourse({ courseId: 101, dsId: "ds1" })];
+    // The envelope and its plaintext differ, so a mixup fails the test.
+    deps.vault.tokens.set("refresh", "plain-refresh");
     deps.canvas.refreshResult = { accessToken: "new-access" };
 
     expect(await refreshTeacherToken(deps, "teacher@sjtu.edu.cn")).toBe(true);
 
-    // Confidential clients never rotate the refresh token, so the vault and
-    // the datasource credentials keep the stored one.
+    // Confidential clients never rotate the refresh token, so the vault keeps
+    // the original envelope...
     const stored = deps.tokens.tokens.get("teacher@sjtu.edu.cn");
     expect(stored?.encryptedAccessToken).toBe("new-access");
     expect(stored?.encryptedRefreshToken).toBe("refresh");
+    // ...and the datasource receives the decrypted plaintext credentials.
     expect(deps.weknora.calls.find((call) => call.op === "putCredentials")?.args[1]).toEqual({
       access_token: "new-access",
-      refresh_token: "refresh",
+      refresh_token: "plain-refresh",
     });
   });
 
