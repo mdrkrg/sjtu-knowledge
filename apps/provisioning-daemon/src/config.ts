@@ -1,6 +1,8 @@
 export type LogLevel = "debug" | "info" | "warn" | "error";
+export type DaemonStorage = "postgres" | "memory";
 
 export interface DaemonConfig {
+  storage: DaemonStorage;
   databaseUrl: string;
   logLevel: LogLevel;
   canvasBaseUrl: string;
@@ -48,8 +50,9 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
 
 /**
  * Load the daemon configuration from environment variables. Required values
- * are the database, Canvas OAuth, and WeKnora platform credentials; every
- * interval has a documented default.
+ * are the Canvas OAuth and WeKnora platform credentials; DATABASE_URL is
+ * only required for postgres storage, and every interval has a documented
+ * default.
  */
 export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
   const vaultEncryptionKey = env.VAULT_ENCRYPTION_KEY ?? env.OPS_SESSION_ENCRYPTION_KEY;
@@ -60,8 +63,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
   if (!LOG_LEVELS.has(logLevel)) {
     throw new ConfigError(`LOG_LEVEL must be one of debug, info, warn, error, got ${logLevel}`);
   }
+  const storage = (env.STORAGE ?? "postgres") as DaemonStorage;
+  if (storage !== "postgres" && storage !== "memory") {
+    throw new ConfigError(`STORAGE must be one of postgres, memory, got ${storage}`);
+  }
   return {
-    databaseUrl: requireVar(env, "DATABASE_URL"),
+    storage,
+    databaseUrl:
+      storage === "postgres" ? requireVar(env, "DATABASE_URL") : (env.DATABASE_URL ?? ""),
     logLevel: logLevel as LogLevel,
     canvasBaseUrl: requireVar(env, "CANVAS_BASE_URL"),
     canvasClientId: requireVar(env, "CANVAS_CLIENT_ID"),

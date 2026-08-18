@@ -1,19 +1,17 @@
 import { type CliDeps, runCli } from "./cli.ts";
-import { type DaemonConfig, loadConfig } from "./config.ts";
-import type { DaemonDeps } from "./deps.ts";
+import { loadConfig } from "./config.ts";
 import { runDlqReplay } from "./dlq/replay.ts";
 import { runProvisionPending } from "./pipeline/provision.ts";
 import { runRosterSweep } from "./roster/sweep.ts";
+import { buildDeps } from "./server/backends.ts";
 import { runWatch } from "./watch.ts";
-
-/** Wire real repositories and clients from configuration once implemented. */
-function buildDeps(config: DaemonConfig): DaemonDeps {
-  void config;
-  throw new Error("daemon dependencies are not wired yet");
-}
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
+  if (config.storage === "memory") {
+    // biome-ignore lint/suspicious/noConsole: startup notice is intentional
+    console.warn("running with in-memory dev storage; state is lost on restart");
+  }
   const deps = buildDeps(config);
   const controller = new AbortController();
   process.on("SIGINT", () => controller.abort());

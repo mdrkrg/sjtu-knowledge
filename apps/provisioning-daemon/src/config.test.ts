@@ -88,6 +88,25 @@ describe("loadConfig", () => {
     expect(explicit.vaultEncryptionKey).toBe("vault-key");
   });
 
+  it("defaults to postgres storage and requires a database url", () => {
+    expect(loadConfig(requiredEnv()).storage).toBe("postgres");
+    const env = requiredEnv();
+    delete env.DATABASE_URL;
+    expect(() => loadConfig(env)).toThrow(/DATABASE_URL/);
+  });
+
+  it("runs the memory backend without a database url", () => {
+    const env = requiredEnv({ STORAGE: "memory" });
+    delete env.DATABASE_URL;
+    expect(loadConfig(env).storage).toBe("memory");
+  });
+
+  it("rejects an unknown storage backend", () => {
+    expect(() => loadConfig(requiredEnv({ STORAGE: "redis" }))).toThrow(
+      new ConfigError("STORAGE must be one of postgres, memory, got redis"),
+    );
+  });
+
   it("rejects a configuration with no encryption key at all", () => {
     const env = requiredEnv();
     delete env.OPS_SESSION_ENCRYPTION_KEY;
