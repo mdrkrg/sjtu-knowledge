@@ -26,6 +26,10 @@ importers:
         version: 0.4.8
 
   apps/provisioning-daemon:
+    dependencies:
+      '@sjtu-knowledge/weknora-sdk':
+        specifier: workspace:*
+        version: link:../../packages/weknora-sdk
     devDependencies:
       '@types/node':
         specifier: 26.1.1
