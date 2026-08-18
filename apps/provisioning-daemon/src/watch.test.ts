@@ -49,6 +49,23 @@ function seededDeps(grants: InstrumentedGrants) {
   return deps;
 }
 
+/** Start the watch loop on the seeded deps under fake timers. */
+function startWatch(): { run: Promise<void>; controller: AbortController } {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const run = runWatch(deps, {
+    pollIntervalMs: POLL,
+    sweepIntervalHours: 6,
+    signal: controller.signal,
+  });
+  return { run, controller };
+}
+
+function abortAndSettle(run: Promise<void>, controller: AbortController): Promise<void> {
+  controller.abort();
+  return run;
+}
+
 let grants: InstrumentedGrants;
 let deps: TestDeps;
 
@@ -63,13 +80,7 @@ describe("runWatch", () => {
   });
 
   it("runs provisioning and the roster sweep immediately, then on their intervals", async () => {
-    vi.useFakeTimers();
-    const controller = new AbortController();
-    const run = runWatch(deps, {
-      pollIntervalMs: POLL,
-      sweepIntervalHours: 6,
-      signal: controller.signal,
-    });
+    const { run, controller } = startWatch();
 
     // The first tick performs one provision run and one sweep immediately.
     await vi.advanceTimersByTimeAsync(0);
@@ -82,18 +93,11 @@ describe("runWatch", () => {
     await vi.advanceTimersByTimeAsync(POLL);
     expect(grants.claimCount).toBe(3);
 
-    controller.abort();
-    await run;
+    await abortAndSettle(run, controller);
   });
 
   it("sweeps again after the sweep interval has passed", async () => {
-    vi.useFakeTimers();
-    const controller = new AbortController();
-    const run = runWatch(deps, {
-      pollIntervalMs: POLL,
-      sweepIntervalHours: 6,
-      signal: controller.signal,
-    });
+    const { run, controller } = startWatch();
 
     await vi.advanceTimersByTimeAsync(0);
     expect(deps.rosterLog.entries).toHaveLength(1);
@@ -101,20 +105,13 @@ describe("runWatch", () => {
     await vi.advanceTimersByTimeAsync(SWEEP_MS);
     expect(deps.rosterLog.entries).toHaveLength(2);
 
-    controller.abort();
-    await run;
+    await abortAndSettle(run, controller);
   });
 
   it("skips a tick while the previous run is still in flight", async () => {
-    vi.useFakeTimers();
-    const controller = new AbortController();
     // The immediate run hangs, so every later poll tick must be skipped.
     grants.hangNextClaim();
-    const run = runWatch(deps, {
-      pollIntervalMs: POLL,
-      sweepIntervalHours: 6,
-      signal: controller.signal,
-    });
+    const { run, controller } = startWatch();
 
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(POLL * 4);
@@ -125,36 +122,22 @@ describe("runWatch", () => {
     await vi.advanceTimersByTimeAsync(POLL);
     expect(grants.claimCount).toBe(2);
 
-    controller.abort();
-    await run;
+    await abortAndSettle(run, controller);
   });
 
   it("keeps the loop alive when a run fails", async () => {
-    vi.useFakeTimers();
-    const controller = new AbortController();
-    const run = runWatch(deps, {
-      pollIntervalMs: POLL,
-      sweepIntervalHours: 6,
-      signal: controller.signal,
-    });
-
     grants.failNextClaimOnce();
+    const { run, controller } = startWatch();
+
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(POLL);
     expect(grants.claimCount).toBe(2);
 
-    controller.abort();
-    await run;
+    await abortAndSettle(run, controller);
   });
 
   it("stops scheduling new runs once aborted", async () => {
-    vi.useFakeTimers();
-    const controller = new AbortController();
-    const run = runWatch(deps, {
-      pollIntervalMs: POLL,
-      sweepIntervalHours: 6,
-      signal: controller.signal,
-    });
+    const { run, controller } = startWatch();
 
     await vi.advanceTimersByTimeAsync(0);
     controller.abort();
