@@ -7,6 +7,7 @@ function makeCliDeps(overrides: Partial<CliDeps> = {}): CliDeps {
     provisionPending: vi.fn(async () => {}),
     rosterSweep: vi.fn(async () => {}),
     dlqReplay: vi.fn(async () => {}),
+    bootstrapCanvas: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -17,11 +18,18 @@ describe("runCli", () => {
     ["provision-pending", "provisionPending"],
     ["roster-sweep", "rosterSweep"],
     ["dlq-replay", "dlqReplay"],
+    ["bootstrap-canvas", "bootstrapCanvas"],
   ] as const)("dispatches %s to its runner", async (command, runner) => {
     const deps = makeCliDeps();
     const exitCode = await runCli([command], deps);
     expect(exitCode).toBe(0);
     expect(deps[runner] as Mock).toHaveBeenCalledOnce();
+  });
+
+  it("passes the spec path to the bootstrap runner", async () => {
+    const deps = makeCliDeps();
+    await runCli(["bootstrap-canvas", "spec.json"], deps);
+    expect(deps.bootstrapCanvas).toHaveBeenCalledWith("spec.json");
   });
 
   it("rejects with usage instructions when no subcommand is given", async () => {

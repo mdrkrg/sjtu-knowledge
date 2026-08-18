@@ -1,3 +1,5 @@
+import { loadBootstrapSpec, runBootstrap } from "./bootstrap.ts";
+import { CanvasAdminClient } from "./canvas/admin.ts";
 import { type CliDeps, runCli } from "./cli.ts";
 import { loadConfig } from "./config.ts";
 import { runDlqReplay } from "./dlq/replay.ts";
@@ -30,6 +32,23 @@ async function main(): Promise<void> {
         baseBackoffMs: config.dlqBaseBackoffMs,
         maxRetries: config.dlqMaxRetries,
       }),
+    bootstrapCanvas: async (specPath) => {
+      if (specPath === "") {
+        throw new Error("usage: provisioning-daemon bootstrap-canvas <spec-file.json>");
+      }
+      if (config.canvasAdminToken === "") {
+        throw new Error("CANVAS_ADMIN_TOKEN is required for bootstrap-canvas");
+      }
+      const spec = await loadBootstrapSpec(specPath);
+      const summary = await runBootstrap(
+        new CanvasAdminClient(config.canvasBaseUrl, config.canvasAdminToken),
+        spec,
+      );
+      // biome-ignore lint/suspicious/noConsole: fixture summary is intentional
+      console.log(
+        `bootstrapped ${summary.users.length} users and ${summary.courses.length} courses`,
+      );
+    },
   };
   try {
     process.exitCode = await runCli(process.argv.slice(2), cliDeps);

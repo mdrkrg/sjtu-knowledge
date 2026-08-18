@@ -8,6 +8,8 @@ export interface DaemonConfig {
   canvasBaseUrl: string;
   canvasClientId: string;
   canvasClientSecret: string;
+  /** Admin access token used only by the bootstrap-canvas fixture tool. */
+  canvasAdminToken: string;
   weknoraBaseUrl: string;
   weknoraPlatformApiKey: string;
   vaultEncryptionKey: string;
@@ -75,6 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
     canvasBaseUrl: requireVar(env, "CANVAS_BASE_URL"),
     canvasClientId: requireVar(env, "CANVAS_CLIENT_ID"),
     canvasClientSecret: requireVar(env, "CANVAS_CLIENT_SECRET"),
+    canvasAdminToken: env.CANVAS_ADMIN_TOKEN ?? "",
     weknoraBaseUrl: requireVar(env, "WEKNORA_BASE_URL"),
     weknoraPlatformApiKey: requireVar(env, "WEKNORA_PLATFORM_API_KEY"),
     vaultEncryptionKey,

@@ -1,4 +1,10 @@
-const SUBCOMMANDS = ["watch", "provision-pending", "roster-sweep", "dlq-replay"] as const;
+const SUBCOMMANDS = [
+  "watch",
+  "provision-pending",
+  "roster-sweep",
+  "dlq-replay",
+  "bootstrap-canvas",
+] as const;
 
 export type CliSubcommand = (typeof SUBCOMMANDS)[number];
 
@@ -8,6 +14,7 @@ export interface CliDeps {
   provisionPending: () => Promise<void>;
   rosterSweep: () => Promise<void>;
   dlqReplay: () => Promise<void>;
+  bootstrapCanvas: (specPath: string) => Promise<void>;
 }
 
 /** Thrown for a missing or unknown subcommand. */
@@ -18,25 +25,27 @@ function isSubcommand(value: string): value is CliSubcommand {
 }
 
 /**
- * Dispatch the first argument to its runner. Returns the process exit code
- * for a successful dispatch and rejects with CliUsageError otherwise.
+ * Dispatch the first argument to its runner, passing the remaining arguments
+ * through. Returns the process exit code for a successful dispatch and
+ * rejects with CliUsageError otherwise.
  */
 export async function runCli(argv: readonly string[], deps: CliDeps): Promise<number> {
-  const [subcommand] = argv;
+  const [subcommand, ...args] = argv;
   if (subcommand === undefined) {
     throw new CliUsageError(
-      "usage: provisioning-daemon <watch | provision-pending | roster-sweep | dlq-replay>",
+      "usage: provisioning-daemon <watch | provision-pending | roster-sweep | dlq-replay | bootstrap-canvas <spec>>",
     );
   }
   if (!isSubcommand(subcommand)) {
     throw new CliUsageError(`unknown subcommand: ${subcommand}`);
   }
-  const runner: Record<CliSubcommand, () => Promise<void>> = {
-    watch: deps.watch,
-    "provision-pending": deps.provisionPending,
-    "roster-sweep": deps.rosterSweep,
-    "dlq-replay": deps.dlqReplay,
+  const runner: Record<CliSubcommand, (args: string[]) => Promise<void>> = {
+    watch: () => deps.watch(),
+    "provision-pending": () => deps.provisionPending(),
+    "roster-sweep": () => deps.rosterSweep(),
+    "dlq-replay": () => deps.dlqReplay(),
+    "bootstrap-canvas": (args) => deps.bootstrapCanvas(args[0] ?? ""),
   };
-  await runner[subcommand]();
+  await runner[subcommand](args);
   return 0;
 }

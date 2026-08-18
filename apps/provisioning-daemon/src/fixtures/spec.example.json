@@ -1,0 +1,29 @@
+{
+  "accountId": 1,
+  "termId": 42,
+  "users": [
+    {
+      "kind": "teacher",
+      "email": "teacher@sjtu.edu.cn",
+      "sisId": "T1001",
+      "name": "Teacher",
+      "loginId": "t1001",
+      "password": "this-is-a-password"
+    },
+    {
+      "kind": "student",
+      "email": "s1@sjtu.edu.cn",
+      "sisId": "S2001",
+      "name": "S One",
+      "loginId": "s2001"
+    }
+  ],
+  "courses": [
+    {
+      "name": "Data Structures",
+      "code": "cs101",
+      "teachers": ["teacher@sjtu.edu.cn"],
+      "students": ["s1@sjtu.edu.cn"]
+    }
+  ]
+}
