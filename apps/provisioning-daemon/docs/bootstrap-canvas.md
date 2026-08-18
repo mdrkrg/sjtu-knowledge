@@ -9,7 +9,8 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli bootstrap-canvas spec.json
 
 ## 幂等性
 
-- 用户按 `sisId`（`sis_user_id`）查找，已存在则复用，不重复创建。
+- 用户按 `sisId`（写入 login 的 `sis_user_id`，即 `pseudonym[sis_user_id]`；Canvas 的
+  `user` 对象不接受 `sis_user_id`）查找，已存在则复用，不重复创建。
 - 课程按 `code`（同时作为 `sis_course_id`）查找，已存在则复用。
 - 重复运行收敛到同一组夹具；新建的用户/课程在结果中以 `created` 标记。
 - 课程引用的用户邮箱必须出现在 `users` 中，否则报错。

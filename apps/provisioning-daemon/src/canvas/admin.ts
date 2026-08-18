@@ -76,10 +76,19 @@ export class CanvasAdminClient {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        user: { name: input.name, email: input.email, sis_user_id: input.sisId },
+        user: { name: input.name, skip_registration: true },
+        // Canvas reads the SIS id only from the pseudonym; the user object
+        // has no sis_user_id attribute.
         pseudonym: {
           unique_id: input.loginId,
+          sis_user_id: input.sisId,
           ...(input.password !== undefined ? { password: input.password } : {}),
+        },
+        // Without an email channel, enrollment email includes stay empty.
+        communication_channel: {
+          type: "email",
+          address: input.email,
+          skip_confirmation: true,
         },
       }),
     });

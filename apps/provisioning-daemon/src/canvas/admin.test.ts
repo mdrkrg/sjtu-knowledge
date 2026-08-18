@@ -69,9 +69,26 @@ describe("CanvasAdminClient", () => {
     expect(request.method).toBe("POST");
     expect(request.url).toBe(`${BASE}/api/v1/accounts/1/users`);
     expect(capturedBody()).toEqual({
-      user: { name: "Teacher", email: "t@sjtu.edu.cn", sis_user_id: "1001" },
-      pseudonym: { unique_id: "t1001", password: "pw" },
+      user: { name: "Teacher", skip_registration: true },
+      pseudonym: { unique_id: "t1001", sis_user_id: "1001", password: "pw" },
+      communication_channel: {
+        type: "email",
+        address: "t@sjtu.edu.cn",
+        skip_confirmation: true,
+      },
     });
+  });
+
+  it("creates a user without a password when none is given", async () => {
+    mockFetch({ id: 7 });
+    await makeClient().createUser(1, {
+      name: "Teacher",
+      email: "t@sjtu.edu.cn",
+      sisId: "1001",
+      loginId: "t1001",
+    });
+    const body = capturedBody() as Record<string, unknown>;
+    expect(body.pseudonym).toEqual({ unique_id: "t1001", sis_user_id: "1001" });
   });
 
   it("creates a course under the account with its term", async () => {
