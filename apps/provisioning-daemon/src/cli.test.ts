@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, type Mock, vi } from "vitest";
 import { type CliDeps, CliUsageError, runCli } from "./cli.ts";
 
 function makeCliDeps(overrides: Partial<CliDeps> = {}): CliDeps {
@@ -12,29 +12,16 @@ function makeCliDeps(overrides: Partial<CliDeps> = {}): CliDeps {
 }
 
 describe("runCli", () => {
-  it("dispatches watch to the watch runner", async () => {
+  it.each([
+    ["watch", "watch"],
+    ["provision-pending", "provisionPending"],
+    ["roster-sweep", "rosterSweep"],
+    ["dlq-replay", "dlqReplay"],
+  ] as const)("dispatches %s to its runner", async (command, runner) => {
     const deps = makeCliDeps();
-    const exitCode = await runCli(["watch"], deps);
+    const exitCode = await runCli([command], deps);
     expect(exitCode).toBe(0);
-    expect(deps.watch).toHaveBeenCalledOnce();
-  });
-
-  it("dispatches provision-pending to the pipeline runner", async () => {
-    const deps = makeCliDeps();
-    await runCli(["provision-pending"], deps);
-    expect(deps.provisionPending).toHaveBeenCalledOnce();
-  });
-
-  it("dispatches roster-sweep to the sweep runner", async () => {
-    const deps = makeCliDeps();
-    await runCli(["roster-sweep"], deps);
-    expect(deps.rosterSweep).toHaveBeenCalledOnce();
-  });
-
-  it("dispatches dlq-replay to the replay runner", async () => {
-    const deps = makeCliDeps();
-    await runCli(["dlq-replay"], deps);
-    expect(deps.dlqReplay).toHaveBeenCalledOnce();
+    expect(deps[runner] as Mock).toHaveBeenCalledOnce();
   });
 
   it("rejects with usage instructions when no subcommand is given", async () => {
