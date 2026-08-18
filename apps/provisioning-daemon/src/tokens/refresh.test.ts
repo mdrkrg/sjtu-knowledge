@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { makeDeps, makeGrant, makeToken, type TestDeps } from "../test/fakes.ts";
-import type { Grant } from "../types.ts";
+import { makeActiveGrant, makeDeps, makeToken, type TestDeps } from "../test/fakes.ts";
 import { refreshTeacherToken } from "./refresh.ts";
 
 let deps: TestDeps;
@@ -11,23 +10,12 @@ beforeEach(() => {
   deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
 });
 
-function activeCourse(overrides: Partial<Pick<Grant, "courseId" | "dsId" | "status">> = {}): Grant {
-  return makeGrant({
-    primaryTeacherEmail: "teacher@sjtu.edu.cn",
-    status: "active",
-    tenantId: "t1",
-    kbId: "kb1",
-    dsId: "ds1",
-    ...overrides,
-  });
-}
-
 describe("refreshTeacherToken", () => {
   it("refreshes the stored token and pushes credentials to every active course", async () => {
     deps.grants.grants = [
-      activeCourse({ courseId: 101, dsId: "ds1" }),
-      activeCourse({ courseId: 202, dsId: "ds2" }),
-      activeCourse({ courseId: 303, dsId: "ds3", status: "archived" }),
+      makeActiveGrant({ courseId: 101, dsId: "ds1" }),
+      makeActiveGrant({ courseId: 202, dsId: "ds2" }),
+      makeActiveGrant({ courseId: 303, dsId: "ds3", status: "archived" }),
     ];
 
     expect(await refreshTeacherToken(deps, "teacher@sjtu.edu.cn")).toBe(true);
@@ -56,7 +44,7 @@ describe("refreshTeacherToken", () => {
   });
 
   it("decrypts the stored envelope before calling the Canvas token endpoint", async () => {
-    deps.grants.grants = [activeCourse({ courseId: 101, dsId: "ds1" })];
+    deps.grants.grants = [makeActiveGrant({ courseId: 101, dsId: "ds1" })];
     deps.vault.tokens.set("refresh", "plain-refresh");
     deps.canvas.refreshResult = { accessToken: "new-access", refreshToken: "new-refresh" };
 
@@ -73,7 +61,7 @@ describe("refreshTeacherToken", () => {
   });
 
   it("keeps the stored refresh token when the response omits it", async () => {
-    deps.grants.grants = [activeCourse({ courseId: 101, dsId: "ds1" })];
+    deps.grants.grants = [makeActiveGrant({ courseId: 101, dsId: "ds1" })];
     // The envelope and its plaintext differ, so a mixup fails the test.
     deps.vault.tokens.set("refresh", "plain-refresh");
     deps.canvas.refreshResult = { accessToken: "new-access" };

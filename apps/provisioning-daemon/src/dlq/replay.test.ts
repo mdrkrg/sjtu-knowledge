@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  makeActiveGrant,
   makeCourseTeacher,
   makeDeps,
   makeDlqEntry,
@@ -21,13 +22,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   deps = makeDeps();
-  deps.grants.grants = [mappedGrant()];
+  deps.grants.grants = [makeActiveGrant()];
   deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
 });
-
-function mappedGrant(): ReturnType<typeof makeGrant> {
-  return makeGrant({ status: "active", tenantId: "t1", kbId: "kb1", dsId: "ds1" });
-}
 
 describe("runDlqReplay", () => {
   afterEach(() => {

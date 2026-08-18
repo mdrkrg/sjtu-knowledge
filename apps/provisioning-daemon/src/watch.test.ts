@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeGrantsRepository, makeDeps, makeGrant, type TestDeps } from "./test/fakes.ts";
+import { FakeGrantsRepository, makeActiveGrant, makeDeps, type TestDeps } from "./test/fakes.ts";
 import { runWatch } from "./watch.ts";
 
 /** Grants repo that counts claim attempts and can hang or fail on demand. */
@@ -43,7 +43,7 @@ const SWEEP_MS = 6 * 60 * 60 * 1000;
 
 function seededDeps(grants: InstrumentedGrants) {
   const deps = makeDeps({ grants });
-  deps.grants.grants = [makeGrant({ status: "active", tenantId: "t1", kbId: "kb1", dsId: "ds1" })];
+  deps.grants.grants = [makeActiveGrant()];
   deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
   deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn" }]);
   return deps;

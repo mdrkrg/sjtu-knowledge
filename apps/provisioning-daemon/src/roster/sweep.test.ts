@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { CanvasApiError } from "../canvas.ts";
 import {
+  makeActiveGrant,
   makeCourseTeacher,
   makeDeps,
   makeEnrollment,
-  makeGrant,
   makeToken,
   type TestDeps,
 } from "../test/fakes.ts";
@@ -15,21 +15,8 @@ let deps: TestDeps;
 /** A fresh environment with one active grant; courses are seeded per test. */
 beforeEach(() => {
   deps = makeDeps();
-  deps.grants.grants = [activeCourse()];
+  deps.grants.grants = [makeActiveGrant()];
 });
-
-function activeCourse(
-  overrides: { courseId?: number; teacherEmail?: string } = {},
-): ReturnType<typeof makeGrant> {
-  return makeGrant({
-    courseId: overrides.courseId ?? 101,
-    primaryTeacherEmail: overrides.teacherEmail ?? "teacher@sjtu.edu.cn",
-    status: "active",
-    tenantId: "t1",
-    kbId: "kb1",
-    dsId: `ds${overrides.courseId ?? 101}`,
-  });
-}
 
 /** Seed a healthy course so the sweep proceeds past the health checks. */
 function seedCourse(courseId: number, teacherEmail = "teacher@sjtu.edu.cn"): void {
@@ -203,9 +190,9 @@ describe("runRosterSweep", () => {
 
   it("fans reauthorization out to every course of the same teacher", async () => {
     deps.grants.grants = [
-      activeCourse({ courseId: 101 }),
-      activeCourse({ courseId: 202 }),
-      activeCourse({ courseId: 303, teacherEmail: "other@sjtu.edu.cn" }),
+      makeActiveGrant({ courseId: 101 }),
+      makeActiveGrant({ courseId: 202 }),
+      makeActiveGrant({ courseId: 303, primaryTeacherEmail: "other@sjtu.edu.cn" }),
     ];
     seedCourse(101);
     seedCourse(202);
@@ -423,7 +410,7 @@ describe("runRosterSweep", () => {
   });
 
   it("reauthorizes the course when the datasource sync reports credential failure", async () => {
-    deps.grants.grants = [activeCourse(), activeCourse({ courseId: 202 })];
+    deps.grants.grants = [makeActiveGrant(), makeActiveGrant({ courseId: 202 })];
     seedCourse(101);
     seedCourse(202);
     deps.weknora.syncLogs.set("ds101", [
@@ -474,7 +461,7 @@ describe("runRosterSweep", () => {
   });
 
   it("continues sweeping the other courses when one course fails", async () => {
-    deps.grants.grants = [activeCourse({ courseId: 101 }), activeCourse({ courseId: 202 })];
+    deps.grants.grants = [makeActiveGrant({ courseId: 101 }), makeActiveGrant({ courseId: 202 })];
     seedCourse(101);
     seedCourse(202);
     deps.canvas.enrollmentPages.set(101, [

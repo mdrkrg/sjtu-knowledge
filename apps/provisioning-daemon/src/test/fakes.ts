@@ -416,6 +416,19 @@ export function makeGrant(overrides: Partial<Grant> = {}): Grant {
   };
 }
 
+/** A fully provisioned grant: active with the course tenant mapped. */
+export function makeActiveGrant(overrides: Partial<Grant> = {}): Grant {
+  const courseId = overrides.courseId ?? 101;
+  return makeGrant({
+    courseId,
+    status: "active",
+    tenantId: "t1",
+    kbId: "kb1",
+    dsId: `ds${courseId}`,
+    ...overrides,
+  });
+}
+
 export function makeCourseTeacher(overrides: Partial<CourseTeacher> = {}): CourseTeacher {
   return {
     courseId: 101,
