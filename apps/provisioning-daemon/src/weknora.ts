@@ -15,9 +15,15 @@ export interface WeKnoraDataSourceInput {
   syncDeletions: boolean;
 }
 
-/** One sync run of a datasource; the error message drives failure detection. */
+export type WeKnoraSyncLogStatus = "running" | "success" | "partial" | "failed" | "canceled";
+
+/**
+ * One sync run of a datasource; the error message drives failure detection.
+ * WeKnora writes an empty string (not null) when a run succeeded, so an
+ * empty message must not be treated as a failure.
+ */
 export interface WeKnoraSyncLogEntry {
-  status: string;
+  status: WeKnoraSyncLogStatus;
   errorMessage: string | null;
 }
 

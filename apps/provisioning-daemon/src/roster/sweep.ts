@@ -1,13 +1,33 @@
+import { CanvasApiError, type CanvasCourse, type CanvasEnrollment } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
-import type { Grant } from "../types.ts";
+import { refreshTeacherToken } from "../tokens/refresh.ts";
+import type { Enrollment, Grant } from "../types.ts";
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function isUnauthorized(error: unknown): error is CanvasApiError {
+  return error instanceof CanvasApiError && error.status === 401;
+}
+
+function isCredentialFailure(errorMessage: string): boolean {
+  return /token|credential|401/i.test(errorMessage);
+}
 
 /**
  * Sweep every active course: run health checks, refresh the roster, and
  * converge membership. One failing course does not stop the others.
  */
 export async function runRosterSweep(deps: DaemonDeps): Promise<void> {
-  void deps;
-  throw new Error("not implemented");
+  const grants = await deps.grants.claimActiveForSweep(100);
+  for (const grant of grants) {
+    try {
+      await sweepCourse(deps, grant);
+    } catch (error) {
+      await deps.rosterLog.append(grant.courseId, "failed", messageOf(error));
+    }
+  }
 }
 
 /**
@@ -17,7 +37,255 @@ export async function runRosterSweep(deps: DaemonDeps): Promise<void> {
  * local enrollments against Canvas.
  */
 export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void> {
-  void deps;
-  void grant;
-  throw new Error("not implemented");
+  // Re-read the grant so a concurrent fan-out or archive is never
+  // overwritten by this run.
+  const current = (await deps.grants.getByCourseId(grant.courseId)) ?? grant;
+  if (current.status !== "active") return;
+
+  if (!(await checkCourse(deps, current))) return;
+  if (!(await checkPrimaryTeacher(deps, current))) return;
+
+  const pull = await pullRoster(deps, current);
+  if (pull.kind === "reauthorized") return;
+
+  // A sync failure logged before the refresh just re-pushed credentials is
+  // stale; only act on it when no refresh happened in this run.
+  if (!pull.refreshed && (await hasCredentialFailure(deps, current))) {
+    await reauthorizeWithLog(deps, current, "credentials rejected by datasource sync");
+    return;
+  }
+
+  const outcome = await convergeRoster(deps, current, pull.items);
+  await deps.rosterLog.append(current.courseId, outcome.status, outcome.error);
+}
+
+async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
+  let course: CanvasCourse;
+  try {
+    course = await deps.canvas.getCourse(grant.courseId);
+  } catch (error) {
+    if (error instanceof CanvasApiError && error.status === 404) {
+      await archiveCourse(deps, grant, "course not found");
+      return false;
+    }
+    throw error;
+  }
+  if (course.workflowState !== "available") {
+    await archiveCourse(deps, grant, `course not available: ${course.workflowState}`);
+    return false;
+  }
+  return true;
+}
+
+async function archiveCourse(deps: DaemonDeps, grant: Grant, reason: string): Promise<void> {
+  if (grant.dsId !== null) {
+    await deps.weknora.pauseDataSource(grant.dsId);
+  }
+  await deps.grants.update({
+    ...grant,
+    status: "archived",
+    lastSyncError: reason,
+    updatedAt: new Date(),
+  });
+  await deps.rosterLog.append(grant.courseId, "failed", reason);
+}
+
+async function checkPrimaryTeacher(deps: DaemonDeps, grant: Grant): Promise<boolean> {
+  const teachers = await deps.canvas.listTeachers(grant.courseId);
+  if (teachers.some((teacher) => teacher.email === grant.primaryTeacherEmail)) return true;
+  await reauthorizeWithLog(deps, grant, "primary teacher no longer enrolled");
+  return false;
+}
+
+type PullOutcome =
+  | { kind: "items"; items: CanvasEnrollment[]; refreshed: boolean }
+  | { kind: "reauthorized" };
+
+async function pullRoster(deps: DaemonDeps, grant: Grant): Promise<PullOutcome> {
+  try {
+    return { kind: "items", items: await fetchAllPages(deps, grant.courseId), refreshed: false };
+  } catch (error) {
+    if (!isUnauthorized(error)) throw error;
+    const refreshed = await refreshTeacherToken(deps, grant.primaryTeacherEmail);
+    if (!refreshed) {
+      await reauthorizeWithLog(deps, grant, "token refresh failed");
+      return { kind: "reauthorized" };
+    }
+    try {
+      return { kind: "items", items: await fetchAllPages(deps, grant.courseId), refreshed: true };
+    } catch (retryError) {
+      if (isUnauthorized(retryError)) {
+        await reauthorizeWithLog(deps, grant, "token still rejected after refresh");
+        return { kind: "reauthorized" };
+      }
+      throw retryError;
+    }
+  }
+}
+
+async function fetchAllPages(deps: DaemonDeps, courseId: number): Promise<CanvasEnrollment[]> {
+  const items: CanvasEnrollment[] = [];
+  let page: string | null = null;
+  do {
+    const result = await deps.canvas.listEnrollments(courseId, page);
+    items.push(...result.items);
+    page = result.nextPage;
+  } while (page !== null);
+  return items;
+}
+
+async function hasCredentialFailure(deps: DaemonDeps, grant: Grant): Promise<boolean> {
+  if (grant.dsId === null) return false;
+  const logs = await deps.weknora.listSyncLogs(grant.dsId, 1);
+  const latest = logs[0];
+  if (latest === undefined || latest.errorMessage === null || latest.errorMessage === "") {
+    return false;
+  }
+  return isCredentialFailure(latest.errorMessage);
+}
+
+async function reauthorizeWithLog(deps: DaemonDeps, grant: Grant, reason: string): Promise<void> {
+  await fanOutReauthorize(deps, grant.primaryTeacherEmail, reason);
+  await deps.rosterLog.append(grant.courseId, "failed", reason);
+}
+
+async function fanOutReauthorize(
+  deps: DaemonDeps,
+  teacherEmail: string,
+  reason: string,
+): Promise<void> {
+  const grants = await deps.grants.listByPrimaryTeacher(teacherEmail);
+  for (const grant of grants) {
+    if (grant.status !== "active") continue;
+    await deps.grants.update({
+      ...grant,
+      status: "reauthorize",
+      lastSyncError: reason,
+      updatedAt: new Date(),
+    });
+  }
+}
+
+/** Create the student, add them to the tenant as a viewer, and record them. */
+export async function ensureStudentActive(
+  deps: DaemonDeps,
+  grant: Grant,
+  email: string,
+  sisUserId: string | null = null,
+): Promise<{ userId: string }> {
+  const tenantId = grant.tenantId;
+  if (tenantId === null) throw new Error("grant has no tenant mapping");
+  const existing = (await deps.enrollments.listByCourse(grant.courseId)).find(
+    (row) => row.studentEmail === email,
+  );
+  const username = email.split("@")[0];
+  await deps.weknora.ensureUser(email, username);
+  const member = await deps.weknora.addMember(tenantId, { email, role: "viewer" });
+  await deps.enrollments.upsert({
+    courseId: grant.courseId,
+    studentEmail: email,
+    studentSisUserId: sisUserId ?? existing?.studentSisUserId ?? null,
+    weknoraUserId: member.userId,
+    status: "active",
+    updatedAt: new Date(),
+  });
+  return member;
+}
+
+/** Remove the student's tenant membership and mark them left. */
+export async function removeStudent(deps: DaemonDeps, grant: Grant, email: string): Promise<void> {
+  const tenantId = grant.tenantId;
+  if (tenantId === null) throw new Error("grant has no tenant mapping");
+  const row = (await deps.enrollments.listByCourse(grant.courseId)).find(
+    (candidate) => candidate.studentEmail === email,
+  );
+  let userId = row?.weknoraUserId ?? null;
+  if (userId === null) {
+    const members = await deps.weknora.listMembers(tenantId);
+    userId = members.find((member) => member.email === email)?.userId ?? null;
+  }
+  if (userId !== null) {
+    await deps.weknora.removeMember(tenantId, userId);
+  }
+  await deps.enrollments.upsert({
+    courseId: grant.courseId,
+    studentEmail: email,
+    studentSisUserId: row?.studentSisUserId ?? null,
+    weknoraUserId: row?.weknoraUserId ?? null,
+    status: "left",
+    updatedAt: new Date(),
+  });
+}
+
+function findLocalMatch(remoteItem: CanvasEnrollment, local: Enrollment[]): Enrollment | undefined {
+  if (remoteItem.email !== undefined) {
+    return local.find((row) => row.studentEmail === remoteItem.email);
+  }
+  if (remoteItem.sisUserId !== undefined) {
+    return local.find((row) => row.studentSisUserId === remoteItem.sisUserId);
+  }
+  return undefined;
+}
+
+async function convergeRoster(
+  deps: DaemonDeps,
+  grant: Grant,
+  remote: CanvasEnrollment[],
+): Promise<{ status: "success" | "partial"; error: string | null }> {
+  const activeLocal = (await deps.enrollments.listByCourse(grant.courseId)).filter(
+    (row) => row.status === "active",
+  );
+  const errors: string[] = [];
+
+  const matched = new Set<Enrollment>();
+  for (const remoteItem of remote) {
+    const match = findLocalMatch(remoteItem, activeLocal);
+    if (match) matched.add(match);
+  }
+
+  for (const remoteItem of remote) {
+    if (findLocalMatch(remoteItem, activeLocal)) continue;
+    const email = remoteItem.email;
+    if (email === undefined) {
+      errors.push(
+        remoteItem.sisUserId === undefined
+          ? "enrollment missing identity (no email or sis user id)"
+          : `enrollment with sis user id ${remoteItem.sisUserId} has no email`,
+      );
+      continue;
+    }
+    try {
+      await ensureStudentActive(deps, grant, email, remoteItem.sisUserId ?? null);
+    } catch (error) {
+      const message = messageOf(error);
+      errors.push(message);
+      await deps.dlq.enqueue({
+        courseId: grant.courseId,
+        operation: "add_member",
+        payload: { courseId: grant.courseId, email },
+        error: message,
+      });
+    }
+  }
+
+  for (const row of activeLocal) {
+    if (matched.has(row)) continue;
+    try {
+      await removeStudent(deps, grant, row.studentEmail);
+    } catch (error) {
+      const message = messageOf(error);
+      errors.push(message);
+      await deps.dlq.enqueue({
+        courseId: grant.courseId,
+        operation: "remove_member",
+        payload: { courseId: grant.courseId, email: row.studentEmail },
+        error: message,
+      });
+    }
+  }
+
+  return {
+    status: errors.length > 0 ? "partial" : "success",
+    error: errors.length > 0 ? errors.join("; ") : null,
+  };
 }

@@ -44,7 +44,7 @@ const SWEEP_MS = 6 * 60 * 60 * 1000;
 function seededDeps(grants: InstrumentedGrants) {
   const deps = makeDeps({ grants });
   deps.grants.grants = [makeGrant({ status: "active", tenantId: "t1", kbId: "kb1", dsId: "ds1" })];
-  deps.canvas.courses.set(101, { id: 101, workflowState: "active" });
+  deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
   deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn" }]);
   return deps;
 }

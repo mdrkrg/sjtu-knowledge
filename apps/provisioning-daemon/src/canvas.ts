@@ -9,9 +9,12 @@ export class CanvasApiError extends Error {
   }
 }
 
+/** Canvas course workflow states; a published, usable course is "available". */
+export type CanvasCourseWorkflowState = "unpublished" | "available" | "completed" | "deleted";
+
 export interface CanvasCourse {
   id: number;
-  workflowState: string;
+  workflowState: CanvasCourseWorkflowState;
 }
 
 export interface CanvasEnrollment {

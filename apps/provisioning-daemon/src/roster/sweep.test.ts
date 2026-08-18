@@ -18,7 +18,7 @@ function activeCourse(
 
 /** Seed a healthy course so the sweep proceeds past the health checks. */
 function seedCourse(deps: TestDeps, courseId: number, teacherEmail = "teacher@sjtu.edu.cn"): void {
-  deps.canvas.courses.set(courseId, { id: courseId, workflowState: "active" });
+  deps.canvas.courses.set(courseId, { id: courseId, workflowState: "available" });
   deps.canvas.teachers.set(courseId, [{ email: teacherEmail }]);
 }
 
@@ -102,8 +102,12 @@ describe("runRosterSweep", () => {
 
     await runRosterSweep(deps);
 
-    expect(deps.enrollments.rows.find((row) => row.studentEmail === "s1")?.status).toBe("active");
-    expect(deps.enrollments.rows.find((row) => row.studentEmail === "s2")?.status).toBe("left");
+    expect(deps.enrollments.rows.find((row) => row.studentEmail === "s1@sjtu.edu.cn")?.status).toBe(
+      "active",
+    );
+    expect(deps.enrollments.rows.find((row) => row.studentEmail === "s2@sjtu.edu.cn")?.status).toBe(
+      "left",
+    );
     expect(deps.weknora.calls.filter((call) => call.op === "removeMember")).toEqual([
       { op: "removeMember", args: ["t1", "u2"] },
     ]);
@@ -191,7 +195,7 @@ describe("runRosterSweep", () => {
   it("reauthorizes the course when the primary teacher leaves", async () => {
     const deps = makeDeps();
     deps.grants.grants = [activeCourse()];
-    deps.canvas.courses.set(101, { id: 101, workflowState: "active" });
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
     deps.canvas.teachers.set(101, [{ email: "other@sjtu.edu.cn" }]);
 
     await runRosterSweep(deps);
@@ -268,6 +272,28 @@ describe("runRosterSweep", () => {
 
     expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(1);
     expect(deps.grants.grants[0].status).toBe("reauthorize");
+  });
+
+  it("ignores a stale sync failure right after a successful refresh", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    seedCourse(deps, 101);
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+    ]);
+    deps.canvas.pullErrorOnce = new CanvasApiError("Expired access token.", 401);
+    // The sync log still reports the credential failure that triggered the
+    // refresh; fresh credentials were just pushed, so the course stays active.
+    deps.weknora.syncLogs.set("ds101", [
+      { status: "failed", errorMessage: "invalid access token" },
+    ]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.enrollments.rows).toHaveLength(1);
+    expect(deps.rosterLog.entries[0].status).toBe("success");
   });
 
   it("logs a failed sweep without changing the grant on transient errors", async () => {
