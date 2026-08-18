@@ -25,12 +25,15 @@ export async function refreshTeacherToken(
   // Confidential clients never rotate the refresh token, so the stored vault
   // envelope stays valid when the response omits it. WeKnora always receives
   // plaintext: the decrypted envelope from the vault, never the envelope itself.
-  const storedRefreshToken = refreshed.refreshToken ?? stored.encryptedRefreshToken;
+  const storedRefreshToken =
+    refreshed.refreshToken === undefined
+      ? stored.encryptedRefreshToken
+      : await deps.vault.encrypt(refreshed.refreshToken);
   const weknoraRefreshToken = refreshed.refreshToken ?? refreshToken;
 
   await deps.tokens.save({
     ...stored,
-    encryptedAccessToken: refreshed.accessToken,
+    encryptedAccessToken: await deps.vault.encrypt(refreshed.accessToken),
     encryptedRefreshToken: storedRefreshToken,
     lastRefreshedAt: new Date(),
   });
