@@ -1,4 +1,4 @@
-import { CanvasApiError, type CanvasCourse, type CanvasEnrollment } from "../canvas.ts";
+import { CanvasApiError, type CanvasEnrollment } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { refreshTeacherToken } from "../tokens/refresh.ts";
 import type { Enrollment, Grant } from "../types.ts";
@@ -60,16 +60,20 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
 }
 
 async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
-  let course: CanvasCourse;
-  try {
-    course = await deps.canvas.getCourse(grant.courseId);
-  } catch (error) {
-    if (error instanceof CanvasApiError && error.status === 404) {
-      await archiveCourse(deps, grant, "course not found");
-      return false;
+  const outcome = await retryHealthCall(deps, grant, async () => {
+    try {
+      return await deps.canvas.getCourse(grant.courseId);
+    } catch (error) {
+      if (error instanceof CanvasApiError && error.status === 404) {
+        await archiveCourse(deps, grant, "course not found");
+        return null;
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
+  if (outcome.kind === "reauthorized") return false;
+  const course = outcome.value;
+  if (course === null) return false;
   if (course.workflowState !== "available") {
     await archiveCourse(deps, grant, `course not available: ${course.workflowState}`);
     return false;
@@ -91,7 +95,11 @@ async function archiveCourse(deps: DaemonDeps, grant: Grant, reason: string): Pr
 }
 
 async function checkPrimaryTeacher(deps: DaemonDeps, grant: Grant): Promise<boolean> {
-  const teachers = await deps.canvas.listTeachers(grant.courseId);
+  const outcome = await retryHealthCall(deps, grant, () =>
+    deps.canvas.listTeachers(grant.courseId),
+  );
+  if (outcome.kind === "reauthorized") return false;
+  const teachers = outcome.value;
   if (teachers.some((teacher) => teacher.email === grant.primaryTeacherEmail)) return true;
   await reauthorizeWithLog(deps, grant, "primary teacher no longer enrolled");
   return false;
@@ -101,26 +109,40 @@ type PullOutcome =
   | { kind: "items"; items: CanvasEnrollment[]; refreshed: boolean }
   | { kind: "reauthorized" };
 
-async function pullRoster(deps: DaemonDeps, grant: Grant): Promise<PullOutcome> {
+/**
+ * Run a Canvas call with the teacher's token. A 401 refreshes the token and
+ * retries once; a failed refresh or a second 401 reauthorizes the course.
+ */
+async function retryHealthCall<T>(
+  deps: DaemonDeps,
+  grant: Grant,
+  action: () => Promise<T>,
+): Promise<{ kind: "value"; value: T; refreshed: boolean } | { kind: "reauthorized" }> {
   try {
-    return { kind: "items", items: await fetchAllPages(deps, grant.courseId), refreshed: false };
+    return { kind: "value", value: await action(), refreshed: false };
   } catch (error) {
     if (!isUnauthorized(error)) throw error;
-    const refreshed = await refreshTeacherToken(deps, grant.primaryTeacherEmail);
-    if (!refreshed) {
-      await reauthorizeWithLog(deps, grant, "token refresh failed");
+  }
+  const refreshed = await refreshTeacherToken(deps, grant.primaryTeacherEmail);
+  if (!refreshed) {
+    await reauthorizeWithLog(deps, grant, "token refresh failed");
+    return { kind: "reauthorized" };
+  }
+  try {
+    return { kind: "value", value: await action(), refreshed: true };
+  } catch (error) {
+    if (isUnauthorized(error)) {
+      await reauthorizeWithLog(deps, grant, "token still rejected after refresh");
       return { kind: "reauthorized" };
     }
-    try {
-      return { kind: "items", items: await fetchAllPages(deps, grant.courseId), refreshed: true };
-    } catch (retryError) {
-      if (isUnauthorized(retryError)) {
-        await reauthorizeWithLog(deps, grant, "token still rejected after refresh");
-        return { kind: "reauthorized" };
-      }
-      throw retryError;
-    }
+    throw error;
   }
+}
+
+async function pullRoster(deps: DaemonDeps, grant: Grant): Promise<PullOutcome> {
+  const outcome = await retryHealthCall(deps, grant, () => fetchAllPages(deps, grant.courseId));
+  if (outcome.kind === "reauthorized") return { kind: "reauthorized" };
+  return { kind: "items", items: outcome.value, refreshed: outcome.refreshed };
 }
 
 async function fetchAllPages(deps: DaemonDeps, courseId: number): Promise<CanvasEnrollment[]> {
