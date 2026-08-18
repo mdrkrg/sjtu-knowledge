@@ -76,6 +76,8 @@ TypeScript + Node，CLI 子命令：
 | `provision-pending` | run-once | 消费开通任务，执行供给管线 |
 | `roster-sweep` | run-once | 名单刷新 + 健康检查 + token 刷新回写 |
 | `dlq-replay` | run-once | 到期重试队列回放 |
+| `grant <courseId> <teacherEmail>` | 交互（dev stand-in） | 终端打印 Canvas OAuth 授权链接（OOB redirect，无需 dev key 注册），用户粘贴授权码后换取 access/refresh token，vault 加密写入 pending grant；替代门户回调的临时方案 |
+| `bootstrap-canvas <spec-file.json>` | run-once（dev） | 按 spec 幂等创建/复用 Canvas term、用户、课程与选课夹具（SIS id 幂等），需 `CANVAS_ADMIN_TOKEN` |
 
 run-once 子命令每项幂等、可用数据库锁声明任务，为将来容器编排直接调度预留。
 

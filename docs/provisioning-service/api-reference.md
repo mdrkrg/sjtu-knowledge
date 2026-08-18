@@ -40,6 +40,17 @@ token 响应结构：`access_token`（30 分钟）、`refresh_token`、`id_token
 
 文件同步由 WeKnora 数据源承担，daemon 不直接拉取文件。刷新策略：调用返回 401 → refresh → 重试一次 → 仍失败置 `reauthorize` 并回写失败原因。
 
+### 2.1 Canvas 管理侧（bootstrap 夹具工具，admin token）
+
+| 端点 | 说明 |
+|---|---|
+| `GET /users/sis_user_id:<id>` / `GET /courses/sis_course_id:<code>` | 按 SIS id 查找（幂等复用键）；404 即不存在，按 `pseudonym.sis_user_id` / 课程 `sis_source_id` 解析 |
+| `POST /accounts/:id/users` | 建用户：`user{name, skip_registration}` + `pseudonym{unique_id, sis_user_id, password?}` + `communication_channel{type: email, address, skip_confirmation}`。**SIS id 只在 `pseudonym[sis_user_id]`、邮箱只在 `communication_channel`**（`user[sis_user_id]` / `user[email]` 被强参数静默丢弃）；`skip_registration` + `skip_confirmation`（需 `manage_students`）使账号直接注册、邮箱渠道 active |
+| `POST /accounts/:id/courses` | 建课程：`course{name, course_code, sis_course_id, enrollment_term_id?}`；`sis_course_id` 需 `manage_sis`（无权限时静默丢弃）；`enrollment_term_id` 不存在 → 404 `The specified resource does not exist.` |
+| `POST /courses/:id/enrollments` | 选课：`enrollment{user_id, type: TeacherEnrollment/StudentEnrollment, enrollment_state: active}`；同 section 同类型 active 重复提交幂等复用（200 不报错），跨 section 可重复选课 |
+| `GET /accounts/:id/terms?workflow_state[]=all` | term 列表（含已删除；`sis_term_id` 字段需 SIS 权限；响应 `{enrollment_terms: [...]}`） |
+| `POST /accounts/:id/terms` | 建 term：`enrollment_term{name, sis_term_id?, start_at?, end_at?}`；`sis_term_id` 需 `manage_sis` 且唯一（重复 → 400），term 创建需 root account 管理权限；无 sis 前缀查找路由，幂等靠列表匹配 `sis_term_id` / `name` |
+
 ## 3. WeKnora（控制面）
 
 平台 API Key 调用，能力集：`system_tenants_manage`、`system_users_manage`、`manage_kbs`、`manage_datasources`、`manage_members`；租户定位靠 `X-Tenant-ID` 头（平台 key 必带，缺省 409；例外：`POST /api/v1/tenants` 与 `/system/admin/*` 不需携带）；平台成员角色有 `owner` / `admin` / `contributor` / `viewer` 四种，本方案只赋 `admin` / `viewer`（API key 赋 `owner` 会被拒 403）。
@@ -48,7 +59,7 @@ token 响应结构：`access_token`（30 分钟）、`refresh_token`、`id_token
 |---|---|
 | `POST /api/v1/tenants` | 建租户 |
 | `POST /tenants/:id/members` `{email, role}` | 加成员（用户须已存在；响应含用户 id，写入 `enrollments.weknora_user_id`） |
-| `GET /tenants/:id/members` | 成员列表（`weknora_user_id` 缺失时按 email 补映射） |
+| `GET /tenants/:id/members` | 成员列表（`weknora_user_id` 缺失时按 email 补映射；响应形状 `{members, total, page, page_size}`，**默认 20 条/页、上限 100**，取全量须翻页） |
 | `DELETE /tenants/:id/members/:user_id` | 移除成员（退课）；user_id 由加成员响应写入 `enrollments.weknora_user_id` |
 | `POST /api/v1/knowledge-bases` | 建知识库（名称参数） |
 | `POST /api/v1/datasource` `{type: canvas, knowledge_base_id, config: {resource_ids: ["course:<id>"]}, sync_mode: "incremental", sync_schedule: "0 */6 * * *", sync_deletions: true}` | 建数据源 |
@@ -57,13 +68,13 @@ token 响应结构：`access_token`（30 分钟）、`refresh_token`、`id_token
 | `POST /datasource/:id/pause` / `POST /datasource/:id/resume` | 暂停 / 恢复（课程异常处置） |
 | `GET /datasource/:id` | 数据源详情（注意 `latest_sync_log` 字段仅列表接口填充，单条 GET 不返回） |
 | `GET /datasource/:id/logs` | 同步日志（凭证失效检测用；返回裸 SyncLog 数组，错误字段为 `error_message`，成功运行写空字符串而非 null；按 `started_at` 倒序） |
-| `POST /system/admin/users/create` | 预建用户（教师 / 学生；body：`username`（必填）+ `email`（**必填**）+ 可选 `password`，缺省自动生成随机密码且仅一次性返回；`tenantless` 模式不建个人空间；**同 email 重复创建返回 400 报错**，`EnsureUser` 按此语义实现；响应为裸对象 `{user: {id, ...}, generated_password?}`，用户 id 取 `user.id`） |
+| `POST /api/v1/system/admin/users/create` | 预建用户（教师 / 学生；**在 `/api/v1` 前缀下**，需 `system_users_manage` 能力，不要求 `X-Tenant-ID`；body：`username`（必填）+ `email`（**必填**）+ 可选 `password`，缺省自动生成随机密码且仅一次性返回；`tenantless` 模式不建个人空间；**同 email 重复创建返回 400 报错**，`EnsureUser` 按此语义实现；响应为裸对象 `{user: {id, ...}, generated_password?}`，用户 id 取 `user.id`） |
 
-SDK 扩展点（`@sjtu-knowledge/weknora-sdk`）：
+SDK 扩展点（`@sjtu-knowledge/weknora-sdk`，均已实现）：
 
-- 新增 `system` 模块：`POST /system/admin/users/create`；
-- `data-sources` 模块补齐：create、`putCredentials`、pause、resume（现有仅 list/get/triggerSync/logs）；
-- 其余（租户、成员、知识库）已有覆盖，验证平台 Key 模式下可用即可。
+- `system` 模块：`POST /api/v1/system/admin/users/create`（相对路径走 `/api/v1` 前缀）；
+- `data-sources` 模块：create、`putCredentials`、pause、resume、triggerSync、`listSyncLogs`；
+- 租户作用域调用（成员、知识库、数据源）经 `client.withWorkspace(id)` 注入 `X-Tenant-ID` 头；平台 key 模式每个租户作用域调用都必须携带。
 
 **WeKnora 部署侧前提**（不属本项目配置，但预建用户方案依赖）：
 
