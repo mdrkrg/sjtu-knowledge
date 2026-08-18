@@ -1,10 +1,28 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { makeDeps, makeDlqEntry, makeEnrollment, makeGrant, makeToken } from "../test/fakes.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  makeDeps,
+  makeDlqEntry,
+  makeEnrollment,
+  makeGrant,
+  makeToken,
+  type TestDeps,
+} from "../test/fakes.ts";
 import { type DlqBackoff, runDlqReplay } from "./replay.ts";
 
 const BACKOFF: DlqBackoff = { baseBackoffMs: 60_000, maxRetries: 3 };
 
 const NOW = new Date("2026-01-01T00:00:00.000Z");
+
+let deps: TestDeps;
+
+/** A fresh environment with a mapped grant and the primary teacher's token. */
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  deps = makeDeps();
+  deps.grants.grants = [mappedGrant()];
+  deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+});
 
 function mappedGrant(): ReturnType<typeof makeGrant> {
   return makeGrant({ status: "active", tenantId: "t1", kbId: "kb1", dsId: "ds1" });
@@ -16,11 +34,7 @@ describe("runDlqReplay", () => {
   });
 
   it("replays provisioning entries through the pipeline and removes them on success", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-    const deps = makeDeps();
     deps.grants.grants = [makeGrant({ status: "error", tenantId: "t1", kbId: null, dsId: null })];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.dlq.entries = [makeDlqEntry({ operation: "create_knowledge_base", nextRetryAt: NOW })];
 
     await runDlqReplay(deps, BACKOFF);
@@ -32,11 +46,6 @@ describe("runDlqReplay", () => {
   });
 
   it("backoff: failed replays retry with exponential backoff", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-    const deps = makeDeps();
-    deps.grants.grants = [mappedGrant()];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.dlq.entries = [
       makeDlqEntry({ id: 7, operation: "trigger_sync", retries: 1, nextRetryAt: NOW }),
     ];
@@ -52,9 +61,6 @@ describe("runDlqReplay", () => {
   });
 
   it("does not touch entries whose retry time is still in the future", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-    const deps = makeDeps();
     deps.dlq.entries = [makeDlqEntry({ id: 1, nextRetryAt: new Date(NOW.getTime() + 60_000) })];
 
     await runDlqReplay(deps, BACKOFF);
@@ -64,11 +70,6 @@ describe("runDlqReplay", () => {
   });
 
   it("leaves entries at the retry cap for manual handling", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-    const deps = makeDeps();
-    deps.grants.grants = [mappedGrant()];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.dlq.entries = [
       makeDlqEntry({
         id: 1,
@@ -85,8 +86,6 @@ describe("runDlqReplay", () => {
   });
 
   it("replays membership entries with their own handlers", async () => {
-    const deps = makeDeps();
-    deps.grants.grants = [mappedGrant()];
     deps.dlq.entries = [
       makeDlqEntry({
         operation: "add_member",
@@ -107,8 +106,6 @@ describe("runDlqReplay", () => {
   });
 
   it("replays membership removal entries", async () => {
-    const deps = makeDeps();
-    deps.grants.grants = [mappedGrant()];
     deps.enrollments.rows = [
       makeEnrollment({ studentEmail: "s1@sjtu.edu.cn", weknoraUserId: "u1", status: "left" }),
     ];
@@ -129,9 +126,6 @@ describe("runDlqReplay", () => {
   });
 
   it("retires provisioning entries for archived courses", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-    const deps = makeDeps();
     deps.grants.grants = [
       makeGrant({ status: "archived", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
     ];
@@ -147,9 +141,6 @@ describe("runDlqReplay", () => {
   });
 
   it("defers provisioning entries while the course is reauthorized", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW);
-    const deps = makeDeps();
     deps.grants.grants = [
       makeGrant({ status: "reauthorize", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
     ];
@@ -166,7 +157,6 @@ describe("runDlqReplay", () => {
   });
 
   it("marks entries with an unknown operation as failed", async () => {
-    const deps = makeDeps();
     deps.dlq.entries = [makeDlqEntry({ operation: "nope", payload: {}, nextRetryAt: NOW })];
 
     await runDlqReplay(deps, BACKOFF);

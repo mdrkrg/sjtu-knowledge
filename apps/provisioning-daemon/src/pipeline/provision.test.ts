@@ -1,27 +1,32 @@
-import { describe, expect, it } from "vitest";
-import { makeCourseTeacher, makeDeps, makeGrant, makeToken } from "../test/fakes.ts";
+import { beforeEach, describe, expect, it } from "vitest";
+import { makeCourseTeacher, makeDeps, makeGrant, makeToken, type TestDeps } from "../test/fakes.ts";
 import { provisionGrant, runProvisionPending } from "./provision.ts";
+
+let deps: TestDeps;
+
+/** A fresh environment with one pending grant and the primary teacher's token. */
+beforeEach(() => {
+  deps = makeDeps();
+  deps.grants.grants = [makeGrant()];
+  deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+});
 
 describe("runProvisionPending", () => {
   it("does nothing when no grants are pending", async () => {
-    const deps = makeDeps();
+    deps.grants.grants = [];
     await runProvisionPending(deps);
     expect(deps.weknora.calls).toEqual([]);
     expect(deps.dlq.entries).toEqual([]);
   });
 
   it("processes every claimed pending grant in one run", async () => {
-    const deps = makeDeps();
     deps.grants.grants = [makeGrant({ courseId: 1 }), makeGrant({ courseId: 2 })];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     await runProvisionPending(deps);
     expect(deps.grants.grants.every((grant) => grant.status === "active")).toBe(true);
   });
 
   it("keeps provisioning the other grants when one course fails", async () => {
-    const deps = makeDeps();
     deps.grants.grants = [makeGrant({ courseId: 1 }), makeGrant({ courseId: 2 })];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.weknora.failNext("createKnowledgeBase", new Error("boom"));
 
     await runProvisionPending(deps);
@@ -34,7 +39,6 @@ describe("runProvisionPending", () => {
 
 describe("provisionGrant", () => {
   it("provisions a fresh course end to end and backfills every mapping", async () => {
-    const deps = makeDeps();
     deps.grants.grants = [
       makeGrant({
         primaryTeacherEmail: "teacher@sjtu.edu.cn",
@@ -46,7 +50,6 @@ describe("provisionGrant", () => {
       makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn", role: "primary" }),
       makeCourseTeacher({ teacherEmail: "ta@sjtu.edu.cn", role: "admin" }),
     ];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
 
     await runProvisionPending(deps);
 
@@ -100,9 +103,6 @@ describe("provisionGrant", () => {
   });
 
   it("pushes decrypted tokens to WeKnora, never the vault envelopes", async () => {
-    const deps = makeDeps();
-    deps.grants.grants = [makeGrant()];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.vault.tokens.set("access", "plain-access");
     deps.vault.tokens.set("refresh", "plain-refresh");
 
@@ -117,11 +117,9 @@ describe("provisionGrant", () => {
   });
 
   it("reuses existing resources during reauthorization recovery", async () => {
-    const deps = makeDeps();
     deps.grants.grants = [
       makeGrant({ status: "pending", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
     ];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
 
     await runProvisionPending(deps);
 
@@ -140,10 +138,7 @@ describe("provisionGrant", () => {
   });
 
   it("keeps completed mappings and enqueues the failed step to the dlq", async () => {
-    const deps = makeDeps();
-    deps.grants.grants = [makeGrant()];
     deps.courseTeachers.rows = [makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn" })];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.weknora.failures.set("createKnowledgeBase", new Error("boom"));
 
     await runProvisionPending(deps);
@@ -168,8 +163,7 @@ describe("provisionGrant", () => {
   });
 
   it("fails the grant when no teacher token is stored", async () => {
-    const deps = makeDeps();
-    deps.grants.grants = [makeGrant()];
+    deps.tokens.tokens.clear();
 
     await runProvisionPending(deps);
 
@@ -180,12 +174,9 @@ describe("provisionGrant", () => {
   });
 
   it("records the failing teacher in the membership step payload", async () => {
-    const deps = makeDeps();
-    deps.grants.grants = [makeGrant()];
     deps.courseTeachers.rows = [
       makeCourseTeacher({ teacherEmail: "ta@sjtu.edu.cn", role: "admin" }),
     ];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.weknora.failures.set("addMember", new Error("boom"));
 
     await runProvisionPending(deps);
@@ -197,10 +188,8 @@ describe("provisionGrant", () => {
   });
 
   it("resumes from completed mappings when run again", async () => {
-    const deps = makeDeps();
     const grant = makeGrant({ status: "error", tenantId: "t1", kbId: null, dsId: null });
     deps.grants.grants = [grant];
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
 
     // The retry creates only the missing knowledge base and datasource.
     await provisionGrant(deps, grant);

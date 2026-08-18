@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { FakeGrantsRepository, makeDeps, makeGrant } from "./test/fakes.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeGrantsRepository, makeDeps, makeGrant, type TestDeps } from "./test/fakes.ts";
 import { runWatch } from "./watch.ts";
 
 /** Grants repo that counts claim attempts and can hang or fail on demand. */
@@ -49,6 +49,14 @@ function seededDeps(grants: InstrumentedGrants) {
   return deps;
 }
 
+let grants: InstrumentedGrants;
+let deps: TestDeps;
+
+beforeEach(() => {
+  grants = new InstrumentedGrants();
+  deps = seededDeps(grants);
+});
+
 describe("runWatch", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -56,8 +64,6 @@ describe("runWatch", () => {
 
   it("runs provisioning and the roster sweep immediately, then on their intervals", async () => {
     vi.useFakeTimers();
-    const grants = new InstrumentedGrants();
-    const deps = seededDeps(grants);
     const controller = new AbortController();
     const run = runWatch(deps, {
       pollIntervalMs: POLL,
@@ -82,8 +88,6 @@ describe("runWatch", () => {
 
   it("sweeps again after the sweep interval has passed", async () => {
     vi.useFakeTimers();
-    const grants = new InstrumentedGrants();
-    const deps = seededDeps(grants);
     const controller = new AbortController();
     const run = runWatch(deps, {
       pollIntervalMs: POLL,
@@ -103,8 +107,6 @@ describe("runWatch", () => {
 
   it("skips a tick while the previous run is still in flight", async () => {
     vi.useFakeTimers();
-    const grants = new InstrumentedGrants();
-    const deps = seededDeps(grants);
     const controller = new AbortController();
     // The immediate run hangs, so every later poll tick must be skipped.
     grants.hangNextClaim();
@@ -129,8 +131,6 @@ describe("runWatch", () => {
 
   it("keeps the loop alive when a run fails", async () => {
     vi.useFakeTimers();
-    const grants = new InstrumentedGrants();
-    const deps = seededDeps(grants);
     const controller = new AbortController();
     const run = runWatch(deps, {
       pollIntervalMs: POLL,
@@ -149,8 +149,6 @@ describe("runWatch", () => {
 
   it("stops scheduling new runs once aborted", async () => {
     vi.useFakeTimers();
-    const grants = new InstrumentedGrants();
-    const deps = seededDeps(grants);
     const controller = new AbortController();
     const run = runWatch(deps, {
       pollIntervalMs: POLL,

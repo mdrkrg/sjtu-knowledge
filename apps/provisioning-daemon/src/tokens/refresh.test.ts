@@ -1,7 +1,15 @@
-import { describe, expect, it } from "vitest";
-import { makeDeps, makeGrant, makeToken } from "../test/fakes.ts";
+import { beforeEach, describe, expect, it } from "vitest";
+import { makeDeps, makeGrant, makeToken, type TestDeps } from "../test/fakes.ts";
 import type { Grant } from "../types.ts";
 import { refreshTeacherToken } from "./refresh.ts";
+
+let deps: TestDeps;
+
+/** A fresh environment with the primary teacher's token; no grants by default. */
+beforeEach(() => {
+  deps = makeDeps();
+  deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+});
 
 function activeCourse(overrides: Partial<Pick<Grant, "courseId" | "dsId" | "status">> = {}): Grant {
   return makeGrant({
@@ -16,8 +24,6 @@ function activeCourse(overrides: Partial<Pick<Grant, "courseId" | "dsId" | "stat
 
 describe("refreshTeacherToken", () => {
   it("refreshes the stored token and pushes credentials to every active course", async () => {
-    const deps = makeDeps();
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.grants.grants = [
       activeCourse({ courseId: 101, dsId: "ds1" }),
       activeCourse({ courseId: 202, dsId: "ds2" }),
@@ -37,14 +43,12 @@ describe("refreshTeacherToken", () => {
   });
 
   it("returns false when no token is stored", async () => {
-    const deps = makeDeps();
+    deps.tokens.tokens.clear();
     expect(await refreshTeacherToken(deps, "ghost@sjtu.edu.cn")).toBe(false);
     expect(deps.canvas.calls).toEqual([]);
   });
 
   it("returns false when the refresh call fails", async () => {
-    const deps = makeDeps();
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.canvas.refreshError = new Error("refresh failed");
 
     expect(await refreshTeacherToken(deps, "teacher@sjtu.edu.cn")).toBe(false);
@@ -52,8 +56,6 @@ describe("refreshTeacherToken", () => {
   });
 
   it("decrypts the stored envelope before calling the Canvas token endpoint", async () => {
-    const deps = makeDeps();
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.grants.grants = [activeCourse({ courseId: 101, dsId: "ds1" })];
     deps.vault.tokens.set("refresh", "plain-refresh");
     deps.canvas.refreshResult = { accessToken: "new-access", refreshToken: "new-refresh" };
@@ -71,8 +73,6 @@ describe("refreshTeacherToken", () => {
   });
 
   it("keeps the stored refresh token when the response omits it", async () => {
-    const deps = makeDeps();
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.grants.grants = [activeCourse({ courseId: 101, dsId: "ds1" })];
     deps.canvas.refreshResult = { accessToken: "new-access" };
 
@@ -90,9 +90,6 @@ describe("refreshTeacherToken", () => {
   });
 
   it("still stores the refreshed token when the teacher has no active courses", async () => {
-    const deps = makeDeps();
-    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
-
     expect(await refreshTeacherToken(deps, "teacher@sjtu.edu.cn")).toBe(true);
     expect(deps.weknora.calls.filter((call) => call.op === "putCredentials")).toHaveLength(0);
     expect(deps.tokens.tokens.get("teacher@sjtu.edu.cn")?.encryptedAccessToken).toBe("new-access");
