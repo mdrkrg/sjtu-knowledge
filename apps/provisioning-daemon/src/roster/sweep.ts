@@ -1,7 +1,7 @@
+import type { Enrollment, Grant } from "@sjtu-knowledge/provisioning-core";
 import { CanvasApiError, type CanvasEnrollment } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { refreshTeacherToken } from "../tokens/refresh.ts";
-import type { Enrollment, Grant } from "../types.ts";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

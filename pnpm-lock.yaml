@@ -27,6 +27,9 @@ importers:
 
   apps/provisioning-daemon:
     dependencies:
+      '@sjtu-knowledge/provisioning-core':
+        specifier: workspace:*
+        version: link:../../packages/provisioning-core
       '@sjtu-knowledge/weknora-sdk':
         specifier: workspace:*
         version: link:../../packages/weknora-sdk

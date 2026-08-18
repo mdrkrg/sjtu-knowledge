@@ -1,6 +1,6 @@
+import type { Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
 import { ensureTeacherMember } from "../roster/sweep.ts";
-import type { Grant } from "../types.ts";
 
 const SYNC_SCHEDULE = "0 */6 * * *";
 

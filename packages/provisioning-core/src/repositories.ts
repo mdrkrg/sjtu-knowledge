@@ -5,7 +5,7 @@ import type {
   Grant,
   RosterSyncStatus,
   TeacherToken,
-} from "./types.ts";
+} from "./types.js";
 
 /**
  * Claim methods hand out each row at most once per run. The PostgreSQL

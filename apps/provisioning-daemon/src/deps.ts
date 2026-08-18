@@ -1,4 +1,3 @@
-import type { CanvasClient } from "./canvas.ts";
 import type {
   CourseTeachersRepository,
   DlqRepository,
@@ -6,7 +5,8 @@ import type {
   GrantsRepository,
   RosterSyncLogRepository,
   TokensRepository,
-} from "./repositories.ts";
+} from "@sjtu-knowledge/provisioning-core";
+import type { CanvasClient } from "./canvas.ts";
 import type { Vault } from "./vault.ts";
 import type { WeKnoraGateway } from "./weknora.ts";
 

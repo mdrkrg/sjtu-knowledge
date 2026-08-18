@@ -1,7 +1,7 @@
+import type { DlqEntry, Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
 import { provisionGrant } from "../pipeline/provision.ts";
 import { ensureStudentActive, removeStudent } from "../roster/sweep.ts";
-import type { DlqEntry, Grant } from "../types.ts";
 
 export interface DlqBackoff {
   baseBackoffMs: number;

@@ -1,3 +1,18 @@
+import type {
+  CourseTeacher,
+  CourseTeachersRepository,
+  DlqEntry,
+  DlqRepository,
+  Enrollment,
+  EnrollmentsRepository,
+  Grant,
+  GrantsRepository,
+  RosterSyncLogEntry,
+  RosterSyncLogRepository,
+  RosterSyncStatus,
+  TeacherToken,
+  TokensRepository,
+} from "@sjtu-knowledge/provisioning-core";
 import {
   CanvasApiError,
   type CanvasClient,
@@ -5,23 +20,6 @@ import {
   type CanvasEnrollment,
   type CanvasEnrollmentPage,
 } from "../canvas.ts";
-import type {
-  CourseTeachersRepository,
-  DlqRepository,
-  EnrollmentsRepository,
-  GrantsRepository,
-  RosterSyncLogRepository,
-  TokensRepository,
-} from "../repositories.ts";
-import type {
-  CourseTeacher,
-  DlqEntry,
-  Enrollment,
-  Grant,
-  RosterSyncLogEntry,
-  RosterSyncStatus,
-  TeacherToken,
-} from "../types.ts";
 import type { Vault } from "../vault.ts";
 import type {
   WeKnoraDataSourceInput,

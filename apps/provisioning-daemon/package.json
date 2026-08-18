@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@sjtu-knowledge/provisioning-core": "workspace:*",
     "@sjtu-knowledge/weknora-sdk": "workspace:*"
   },
   "devDependencies": {

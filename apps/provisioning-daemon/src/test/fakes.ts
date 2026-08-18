@@ -1,3 +1,10 @@
+import type {
+  CourseTeacher,
+  DlqEntry,
+  Enrollment,
+  Grant,
+  TeacherToken,
+} from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
 import {
   type CallRecord,
@@ -11,7 +18,6 @@ import {
   InMemoryVault,
   InMemoryWeKnoraGateway,
 } from "../server/memory.ts";
-import type { CourseTeacher, DlqEntry, Enrollment, Grant, TeacherToken } from "../types.ts";
 
 let nextId = 1;
 
