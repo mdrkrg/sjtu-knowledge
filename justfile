@@ -29,6 +29,7 @@ verify: sync
     pnpm --filter @sjtu-knowledge/web run build
     pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome check .
     pnpm --filter @sjtu-knowledge/provisioning-daemon run typecheck
+    pnpm --filter @sjtu-knowledge/provisioning-daemon run test
 
 verify-local: verify
     pnpm --filter @sjtu-knowledge/web run test:local
