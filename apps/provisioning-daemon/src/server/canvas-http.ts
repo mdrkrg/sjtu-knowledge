@@ -129,4 +129,27 @@ export class HttpCanvasClient implements CanvasClient {
       ...(payload.refresh_token !== undefined ? { refreshToken: payload.refresh_token } : {}),
     };
   }
+
+  async exchangeCode(code: string, redirectUri: string): Promise<CanvasRefreshResult> {
+    const body = new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      code,
+      redirect_uri: redirectUri,
+    });
+    const response = await fetch(new URL("/login/oauth2/token", this.baseUrl), {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    if (!response.ok) {
+      throw new CanvasApiError(`code exchange rejected with ${response.status}`, response.status);
+    }
+    const payload = (await response.json()) as { access_token: string; refresh_token?: string };
+    return {
+      accessToken: payload.access_token,
+      ...(payload.refresh_token !== undefined ? { refreshToken: payload.refresh_token } : {}),
+    };
+  }
 }

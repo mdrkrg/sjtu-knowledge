@@ -337,6 +337,8 @@ export class InMemoryCanvasClient implements CanvasClient {
   private failNextOps = new Map<string, Error>();
   refreshResult: { accessToken: string; refreshToken?: string } | null = null;
   refreshError: Error | null = null;
+  exchangeResult: { accessToken: string; refreshToken?: string } | null = null;
+  exchangeError: Error | null = null;
   accessToken: string | null = null;
 
   private record(op: string, args: unknown[]): void {
@@ -392,5 +394,17 @@ export class InMemoryCanvasClient implements CanvasClient {
     this.record("refreshToken", [refreshToken]);
     if (this.refreshError) throw this.refreshError;
     return this.refreshResult ?? { accessToken: "new-access", refreshToken: "new-refresh" };
+  }
+
+  async exchangeCode(
+    code: string,
+    redirectUri: string,
+  ): Promise<{ accessToken: string; refreshToken?: string }> {
+    this.record("exchangeCode", [code, redirectUri]);
+    this.maybeFail("exchangeCode");
+    if (this.exchangeError) throw this.exchangeError;
+    return (
+      this.exchangeResult ?? { accessToken: "exchange-access", refreshToken: "exchange-refresh" }
+    );
   }
 }

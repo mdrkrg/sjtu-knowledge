@@ -120,6 +120,30 @@ describe("HttpCanvasClient", () => {
     });
   });
 
+  it("exchanges an authorization code for a token pair", async () => {
+    mockFetch({ access_token: "code-access", refresh_token: "code-refresh" });
+    const result = await makeClient().exchangeCode("auth-code", "urn:ietf:wg:oauth:2.0:oob");
+
+    expect(result).toEqual({ accessToken: "code-access", refreshToken: "code-refresh" });
+    const request = capturedRequest();
+    expect(request.url).toBe(`${BASE}/login/oauth2/token`);
+    expect(request.method).toBe("POST");
+    const body = new URLSearchParams(await request.text());
+    expect(body.get("grant_type")).toBe("authorization_code");
+    expect(body.get("client_id")).toBe("client-id");
+    expect(body.get("client_secret")).toBe("client-secret");
+    expect(body.get("code")).toBe("auth-code");
+    expect(body.get("redirect_uri")).toBe("urn:ietf:wg:oauth:2.0:oob");
+  });
+
+  it("rejects a failed code exchange with the response status", async () => {
+    mockFetch({ error: "invalid_grant" }, 400);
+    await expect(makeClient().exchangeCode("bad", "oob")).rejects.toMatchObject({
+      name: "CanvasApiError",
+      status: 400,
+    });
+  });
+
   it("uses the swapped token on subsequent calls", async () => {
     mockFetch({ id: 101, workflow_state: "available" });
     const client = makeClient("old-token");

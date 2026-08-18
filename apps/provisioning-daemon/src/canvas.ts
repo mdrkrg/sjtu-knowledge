@@ -52,4 +52,10 @@ export interface CanvasClient {
   /** Enrollments for one course, starting at page null. */
   listEnrollments(courseId: number, page: string | null): Promise<CanvasEnrollmentPage>;
   refreshToken(refreshToken: string): Promise<CanvasRefreshResult>;
+  /**
+   * Swap an OAuth authorization code for a token pair at the token
+   * endpoint. Unlike the refresh grant, the code exchange always carries a
+   * refresh token.
+   */
+  exchangeCode(code: string, redirectUri: string): Promise<CanvasRefreshResult>;
 }
