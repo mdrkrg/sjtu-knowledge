@@ -63,7 +63,12 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
     if (courseId === undefined) {
       throw new Error(`entry ${entry.operation} is missing course id`);
     }
-    const grant = await requireGrant(deps, courseId);
+    // Re-claim the grant row (FOR UPDATE SKIP LOCKED in Postgres) so a
+    // concurrent watch or replay never provisions the same course twice.
+    const grant = await deps.grants.claimById(courseId);
+    if (grant === null) {
+      throw new Error(`grant for course ${courseId} is missing or claimed by another run`);
+    }
     if (grant.status === "archived") {
       // The course is gone; the failed provisioning is moot.
       return;
