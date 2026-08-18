@@ -1,0 +1,101 @@
+import {
+  bigint,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
+
+export const grants = pgTable(
+  "grants",
+  {
+    courseId: bigint("course_id", { mode: "number" }).primaryKey(),
+    primaryTeacherEmail: text("primary_teacher_email").notNull(),
+    primaryTeacherSisUserId: text("primary_teacher_sis_user_id"),
+    status: text("status").notNull(),
+    tenantId: text("tenant_id"),
+    kbId: text("kb_id"),
+    dsId: text("ds_id"),
+    lastSyncError: text("last_sync_error"),
+    termId: text("term_id"),
+    termName: text("term_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("ix_grants_status").on(table.status),
+    index("ix_grants_primary_teacher_email").on(table.primaryTeacherEmail),
+  ],
+);
+
+export const courseTeachers = pgTable(
+  "course_teachers",
+  {
+    courseId: bigint("course_id", { mode: "number" }).notNull(),
+    teacherEmail: text("teacher_email").notNull(),
+    role: text("role").notNull(),
+    status: text("status").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.courseId, table.teacherEmail] }),
+    index("ix_course_teachers_course_status").on(table.courseId, table.status),
+  ],
+);
+
+export const tokens = pgTable("tokens", {
+  teacherEmail: text("teacher_email").primaryKey(),
+  encryptedAccessToken: text("encrypted_access_token").notNull(),
+  encryptedRefreshToken: text("encrypted_refresh_token").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  lastRefreshedAt: timestamp("last_refreshed_at", { withTimezone: true }),
+});
+
+export const enrollments = pgTable(
+  "enrollments",
+  {
+    courseId: bigint("course_id", { mode: "number" }).notNull(),
+    studentEmail: text("student_email").notNull(),
+    studentSisUserId: text("student_sis_user_id"),
+    weknoraUserId: text("weknora_user_id"),
+    status: text("status").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.courseId, table.studentEmail] })],
+);
+
+export const rosterSyncLog = pgTable(
+  "roster_sync_log",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    courseId: bigint("course_id", { mode: "number" }).notNull(),
+    status: text("status").notNull(),
+    error: text("error"),
+    runAt: timestamp("run_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("ix_roster_sync_log_course_id").on(table.courseId),
+    index("ix_roster_sync_log_run_at").on(table.runAt),
+  ],
+);
+
+export const dlq = pgTable(
+  "dlq",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    courseId: bigint("course_id", { mode: "number" }).notNull(),
+    operation: text("operation").notNull(),
+    payload: jsonb("payload").notNull(),
+    error: text("error"),
+    retries: integer("retries").notNull().default(0),
+    nextRetryAt: timestamp("next_retry_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("ix_dlq_next_retry_at").on(table.nextRetryAt),
+    index("ix_dlq_course_id").on(table.courseId),
+  ],
+);
