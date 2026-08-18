@@ -485,4 +485,72 @@ describe("DataSourcesApi", () => {
       expect(err).not.toBeInstanceOf(WeKnoraApiError);
     });
   });
+
+  describe("create", () => {
+    it("creates a canvas datasource bound to a knowledge base", async () => {
+      const { requests, client } = mockClient(() =>
+        json({ success: true, data: makeDataSource({ id: "ds-new" }) }),
+      );
+
+      const source = await client.dataSources.create({
+        type: "canvas",
+        knowledge_base_id: "kb-1",
+        config: { resource_ids: ["course:101"] },
+        sync_mode: "incremental",
+        sync_schedule: "0 */6 * * *",
+        sync_deletions: true,
+      });
+
+      expect(source.id).toBe("ds-new");
+      const request = requests[0]!;
+      expect(request.method).toBe("POST");
+      expect(request.url).toBe("https://weknora.test/api/v1/datasource");
+      expect(await request.json()).toEqual({
+        type: "canvas",
+        knowledge_base_id: "kb-1",
+        config: { resource_ids: ["course:101"] },
+        sync_mode: "incremental",
+        sync_schedule: "0 */6 * * *",
+        sync_deletions: true,
+      });
+    });
+  });
+
+  describe("putCredentials", () => {
+    it("replaces datasource credentials in full", async () => {
+      const { requests, client } = mockClient(() => json({ success: true, data: null }));
+
+      await client.dataSources.putCredentials("ds-1", {
+        access_token: "access",
+        refresh_token: "refresh",
+      });
+
+      const request = requests[0]!;
+      expect(request.method).toBe("PUT");
+      expect(request.url).toBe("https://weknora.test/api/v1/datasource/ds-1/credentials");
+      expect(await request.json()).toEqual({
+        credentials: { access_token: "access", refresh_token: "refresh" },
+      });
+    });
+  });
+
+  describe("pause and resume", () => {
+    it("pauses a datasource", async () => {
+      const { requests, client } = mockClient(() => json({ success: true, data: null }));
+
+      await client.dataSources.pause("ds-1");
+
+      expect(requests[0]!.method).toBe("POST");
+      expect(requests[0]!.url).toBe("https://weknora.test/api/v1/datasource/ds-1/pause");
+    });
+
+    it("resumes a datasource", async () => {
+      const { requests, client } = mockClient(() => json({ success: true, data: null }));
+
+      await client.dataSources.resume("ds-1");
+
+      expect(requests[0]!.method).toBe("POST");
+      expect(requests[0]!.url).toBe("https://weknora.test/api/v1/datasource/ds-1/resume");
+    });
+  });
 });

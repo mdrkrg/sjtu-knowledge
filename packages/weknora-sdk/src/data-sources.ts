@@ -86,6 +86,15 @@ export interface ListSyncLogsParams {
   offset?: number;
 }
 
+export interface CreateDataSourceInput {
+  type: string;
+  knowledge_base_id: string;
+  config: { resource_ids: string[] };
+  sync_mode: string;
+  sync_schedule: string;
+  sync_deletions: boolean;
+}
+
 function validateListSyncLogsParams(params?: ListSyncLogsParams): void {
   if (!params) return;
   if (params.limit !== undefined) {
@@ -127,6 +136,42 @@ export class DataSourcesApi {
    */
   get(id: string, options?: RequestOptions): Promise<DataSource> {
     return this.http.data(`datasource/${encodePath(id)}`, options);
+  }
+
+  /**
+   * Create a DataSource bound to a Knowledge Base.
+   *
+   * @see https://github.com/Tencent/WeKnora/blob/main/docs/数据源导入开发文档.md
+   */
+  create(input: CreateDataSourceInput, options?: RequestOptions): Promise<DataSource> {
+    return this.http.data("datasource", { method: "post", json: input, ...options });
+  }
+
+  /**
+   * Replace the datasource credentials in full (plaintext).
+   *
+   * @see https://github.com/Tencent/WeKnora/blob/main/docs/数据源导入开发文档.md
+   */
+  putCredentials(
+    id: string,
+    credentials: { access_token: string; refresh_token: string },
+    options?: RequestOptions,
+  ): Promise<void> {
+    return this.http.void(`datasource/${encodePath(id)}/credentials`, {
+      method: "put",
+      json: { credentials },
+      ...options,
+    });
+  }
+
+  /** Pause sync runs, keeping the datasource and its data. */
+  pause(id: string, options?: RequestOptions): Promise<void> {
+    return this.http.void(`datasource/${encodePath(id)}/pause`, { method: "post", ...options });
+  }
+
+  /** Resume sync runs after a pause. */
+  resume(id: string, options?: RequestOptions): Promise<void> {
+    return this.http.void(`datasource/${encodePath(id)}/resume`, { method: "post", ...options });
   }
 
   /**

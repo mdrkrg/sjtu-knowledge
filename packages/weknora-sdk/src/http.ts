@@ -110,6 +110,8 @@ function createHeaders(config: WeKnoraClientConfig): Headers {
  * @see https://github.com/Tencent/WeKnora/tree/main/docs/api
  */
 export class HttpClient {
+  /** Unprefixed origin; used by modules that call outside the api/v1 prefix. */
+  readonly baseUrl: string;
   private readonly ky: KyInstance;
   private readonly tokenProvider?: TokenProvider;
   private readonly workspaceId?: number;
@@ -120,6 +122,7 @@ export class HttpClient {
       (!Number.isSafeInteger(config.workspaceId) || config.workspaceId <= 0)
     )
       throw new Error("workspaceId must be a positive safe integer");
+    this.baseUrl = config.baseUrl.replace(/\/+$/, "");
     this.tokenProvider = config.tokenProvider;
     this.workspaceId = config.workspaceId;
     this.ky = ky.create({
