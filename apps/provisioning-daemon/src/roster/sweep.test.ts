@@ -219,7 +219,7 @@ describe("runRosterSweep", () => {
     deps.canvas.enrollmentPages.set(101, [
       { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);
-    deps.canvas.pullErrorOnce = new CanvasApiError("Expired access token.", 401);
+    deps.canvas.failNext("listEnrollments", new CanvasApiError("Expired access token.", 401));
 
     await runRosterSweep(deps);
 
@@ -235,7 +235,7 @@ describe("runRosterSweep", () => {
   it("reauthorizes the course when the token cannot be refreshed", async () => {
     seedCourse(101);
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
-    deps.canvas.pullError = new CanvasApiError("Expired access token.", 401);
+    deps.canvas.failures.set("listEnrollments", new CanvasApiError("Expired access token.", 401));
     deps.canvas.refreshError = new Error("refresh failed");
 
     await runRosterSweep(deps);
@@ -248,12 +248,65 @@ describe("runRosterSweep", () => {
   it("reauthorizes when the retry after a successful refresh is still unauthorized", async () => {
     seedCourse(101);
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
-    deps.canvas.pullError = new CanvasApiError("Expired access token.", 401);
+    deps.canvas.failures.set("listEnrollments", new CanvasApiError("Expired access token.", 401));
 
     await runRosterSweep(deps);
 
     expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(1);
     expect(deps.grants.grants[0].status).toBe("reauthorize");
+  });
+
+  it("refreshes and retries the course health check after a 401", async () => {
+    seedCourse(101);
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.failNext("getCourse", new CanvasApiError("Expired access token.", 401));
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+
+    await runRosterSweep(deps);
+
+    // The health check 401 triggers one refresh, then the retry converges.
+    expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(1);
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.rosterLog.entries[0].status).toBe("success");
+  });
+
+  it("reauthorizes when the course health check still rejects the refreshed token", async () => {
+    seedCourse(101);
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.failures.set("getCourse", new CanvasApiError("Expired access token.", 401));
+
+    await runRosterSweep(deps);
+
+    expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(1);
+    expect(deps.grants.grants[0].status).toBe("reauthorize");
+    expect(deps.grants.grants[0].lastSyncError).toContain("refresh");
+    expect(deps.rosterLog.entries[0].status).toBe("failed");
+  });
+
+  it("reauthorizes when the token refresh fails during a health check 401", async () => {
+    seedCourse(101);
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.failNext("getCourse", new CanvasApiError("Expired access token.", 401));
+    deps.canvas.refreshError = new Error("refresh failed");
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("reauthorize");
+    expect(deps.grants.grants[0].lastSyncError).toContain("refresh");
+    expect(deps.rosterLog.entries[0].status).toBe("failed");
+  });
+
+  it("refreshes and retries the teacher health check after a 401", async () => {
+    seedCourse(101);
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.failNext("listTeachers", new CanvasApiError("Expired access token.", 401));
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(1);
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.rosterLog.entries[0].status).toBe("success");
   });
 
   it("ignores a stale sync failure right after a successful refresh", async () => {
@@ -262,7 +315,7 @@ describe("runRosterSweep", () => {
     deps.canvas.enrollmentPages.set(101, [
       { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);
-    deps.canvas.pullErrorOnce = new CanvasApiError("Expired access token.", 401);
+    deps.canvas.failNext("listEnrollments", new CanvasApiError("Expired access token.", 401));
     // The sync log still reports the credential failure that triggered the
     // refresh; fresh credentials were just pushed, so the course stays active.
     deps.weknora.syncLogs.set("ds101", [
@@ -278,7 +331,7 @@ describe("runRosterSweep", () => {
 
   it("logs a failed sweep without changing the grant on transient errors", async () => {
     seedCourse(101);
-    deps.canvas.pullErrorOnce = new Error("network down");
+    deps.canvas.failNext("listEnrollments", new Error("network down"));
 
     await runRosterSweep(deps);
 
@@ -366,7 +419,7 @@ describe("runRosterSweep", () => {
     deps.canvas.enrollmentPages.set(202, [
       { items: [{ email: "s2@sjtu.edu.cn" }], nextPage: null },
     ]);
-    deps.canvas.pullErrorOnce = new Error("network down");
+    deps.canvas.failNext("listEnrollments", new Error("network down"));
 
     await runRosterSweep(deps);
 

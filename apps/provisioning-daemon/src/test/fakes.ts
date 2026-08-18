@@ -306,10 +306,9 @@ export class FakeCanvasClient implements CanvasClient {
   courses = new Map<number, CanvasCourse>();
   teachers = new Map<number, CanvasEnrollment[]>();
   enrollmentPages = new Map<number, CanvasEnrollmentPage[]>();
-  /** Thrown once on the next listEnrollments call, then cleared. */
-  pullErrorOnce: Error | null = null;
-  /** Thrown on every listEnrollments call. */
-  pullError: Error | null = null;
+  /** Keyed by the canvas operation name; thrown on every call. */
+  failures = new Map<string, Error>();
+  private failNextOps = new Map<string, Error>();
   refreshResult: { accessToken: string; refreshToken?: string } | null = null;
   refreshError: Error | null = null;
 
@@ -317,8 +316,24 @@ export class FakeCanvasClient implements CanvasClient {
     this.calls.push({ op, args });
   }
 
+  /** Make the next invocation of op throw error, once. */
+  failNext(op: string, error: Error): void {
+    this.failNextOps.set(op, error);
+  }
+
+  private maybeFail(op: string): void {
+    const next = this.failNextOps.get(op);
+    if (next !== undefined) {
+      this.failNextOps.delete(op);
+      throw next;
+    }
+    const error = this.failures.get(op);
+    if (error) throw error;
+  }
+
   async getCourse(courseId: number): Promise<CanvasCourse> {
     this.record("getCourse", [courseId]);
+    this.maybeFail("getCourse");
     const course = this.courses.get(courseId);
     if (!course) throw new CanvasApiError(`course ${courseId} not found`, 404);
     return course;
@@ -326,16 +341,13 @@ export class FakeCanvasClient implements CanvasClient {
 
   async listTeachers(courseId: number): Promise<CanvasEnrollment[]> {
     this.record("listTeachers", [courseId]);
+    this.maybeFail("listTeachers");
     return this.teachers.get(courseId) ?? [];
   }
 
   async listEnrollments(courseId: number, page: string | null): Promise<CanvasEnrollmentPage> {
     this.record("listEnrollments", [courseId, page]);
-    const error = this.pullErrorOnce ?? this.pullError;
-    if (error) {
-      this.pullErrorOnce = null;
-      throw error;
-    }
+    this.maybeFail("listEnrollments");
     const pages = this.enrollmentPages.get(courseId) ?? [];
     const index = page === null ? 0 : Number(page);
     if (index >= pages.length) return { items: [], nextPage: null };
