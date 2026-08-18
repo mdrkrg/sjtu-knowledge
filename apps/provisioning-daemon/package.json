@@ -8,6 +8,7 @@
   },
   "scripts": {
     "cli": "node src/main.ts",
+    "dev": "node src/main.ts watch",
     "format": "biome format --write .",
     "lint": "biome lint .",
     "test": "vitest run",

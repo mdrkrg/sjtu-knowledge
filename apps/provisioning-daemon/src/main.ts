@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { loadBootstrapSpec, runBootstrap } from "./bootstrap.ts";
 import { CanvasAdminClient } from "./canvas/admin.ts";
 import { type CliDeps, runCli } from "./cli.ts";
@@ -10,6 +11,10 @@ import { buildDeps } from "./server/backends.ts";
 import { runWatch } from "./watch.ts";
 
 async function main(): Promise<void> {
+  const envFile = process.env.ENV_FILE ?? ".env";
+  if (existsSync(envFile)) {
+    process.loadEnvFile(envFile);
+  }
   const config = loadConfig(process.env);
   if (config.storage === "memory") {
     // biome-ignore lint/suspicious/noConsole: startup notice is intentional
