@@ -14,6 +14,12 @@ import type {
  */
 export interface GrantsRepository {
   claimPending(limit: number): Promise<Grant[]>;
+  /**
+   * Re-claim one grant row for this run. Returns null when the row is missing
+   * or already claimed by another instance; the PostgreSQL implementation
+   * takes FOR UPDATE SKIP LOCKED on the single row.
+   */
+  claimById(courseId: number): Promise<Grant | null>;
   getByCourseId(courseId: number): Promise<Grant | null>;
   update(grant: Grant): Promise<void>;
   claimActiveForSweep(limit: number): Promise<Grant[]>;

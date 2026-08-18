@@ -157,6 +157,21 @@ describe("runDlqReplay", () => {
     expect(deps.dlq.entries).toHaveLength(0);
   });
 
+  it("backs off provisioning replay while the grant row is claimed elsewhere", async () => {
+    // Another daemon instance currently holds the grant row lock.
+    await deps.grants.claimById(101);
+    deps.dlq.entries = [makeDlqEntry({ operation: "create_knowledge_base", nextRetryAt: NOW })];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    // The entry is not retired: it backs off so the concurrent run can
+    // finish provisioning without the pipeline running twice.
+    expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0].error).toContain("claimed");
+    expect(deps.dlq.entries[0].retries).toBe(1);
+    expect(deps.weknora.calls).toEqual([]);
+  });
+
   it("retires provisioning entries for archived courses", async () => {
     deps.grants.grants = [
       makeGrant({ status: "archived", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),

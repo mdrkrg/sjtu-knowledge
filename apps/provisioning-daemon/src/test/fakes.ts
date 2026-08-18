@@ -54,6 +54,13 @@ export class FakeGrantsRepository implements GrantsRepository {
     return this.grants.find((grant) => grant.courseId === courseId) ?? null;
   }
 
+  async claimById(courseId: number): Promise<Grant | null> {
+    const row = this.grants.find((grant) => grant.courseId === courseId);
+    if (row === undefined || this.claimed.has(courseId)) return null;
+    this.claimed.add(courseId);
+    return row;
+  }
+
   async update(grant: Grant): Promise<void> {
     const index = this.grants.findIndex((row) => row.courseId === grant.courseId);
     if (index >= 0) this.grants[index] = grant;
