@@ -55,9 +55,10 @@ function toDlqEntry(row: DlqRow): DlqEntry {
 
 /**
  * The six daemon repositories backed by a shared PostgreSQL database. The
- * claim methods take FOR UPDATE SKIP LOCKED so concurrent daemon instances
- * never process the same course, and each instance additionally hands a row
- * out at most once per run, mirroring the in-memory dev backend.
+ * claim methods take FOR UPDATE SKIP LOCKED, which excludes simultaneous
+ * claims from concurrent daemon instances; the idempotent pipeline steps
+ * converge any claim that lands outside the lock window. Each instance also
+ * hands a row out at most once per run, mirroring the in-memory dev backend.
  */
 export interface PostgresRepositories {
   grants: GrantsRepository;

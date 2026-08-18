@@ -145,14 +145,51 @@ dbDescribe("postgres repositories", () => {
       expect((await backend.grants.getByCourseId(101))?.status).toBe("pending");
 
       await backend.grants.update(
-        makeGrant(101, { status: "active", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
+        makeGrant(101, {
+          status: "active",
+          primaryTeacherEmail: "new@example.edu",
+          primaryTeacherSisUserId: "2001",
+          tenantId: "t1",
+          kbId: "kb1",
+          dsId: "ds1",
+          lastSyncError: "credentials rejected",
+          termId: "term-1",
+          termName: "2026 Autumn",
+        }),
       );
 
       const stored = await backend.grants.getByCourseId(101);
-      expect(stored?.status).toBe("active");
-      expect(stored?.tenantId).toBe("t1");
-      expect(stored?.kbId).toBe("kb1");
-      expect(stored?.dsId).toBe("ds1");
+      expect(stored).toMatchObject({
+        courseId: 101,
+        status: "active",
+        primaryTeacherEmail: "new@example.edu",
+        primaryTeacherSisUserId: "2001",
+        tenantId: "t1",
+        kbId: "kb1",
+        dsId: "ds1",
+        lastSyncError: "credentials rejected",
+        termId: "term-1",
+        termName: "2026 Autumn",
+        createdAt: new Date(0),
+      });
+    });
+
+    it("skips rows whose claim lock is held by another instance", async () => {
+      await backend.grants.update(makeGrant(101));
+      await backend.grants.update(makeGrant(102));
+      await sql.begin(async (tx) => {
+        await tx`select course_id from grants where course_id = 101 for update`;
+        const claimed = await backend.grants.claimPending(10);
+        expect(claimed.map((grant) => grant.courseId)).toEqual([102]);
+      });
+    });
+
+    it("skips a single row whose claim lock is held by another instance", async () => {
+      await backend.grants.update(makeGrant(101));
+      await sql.begin(async (tx) => {
+        await tx`select course_id from grants where course_id = 101 for update`;
+        expect(await backend.grants.claimById(101)).toBeNull();
+      });
     });
 
     it("claims only active grants for a sweep", async () => {

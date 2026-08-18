@@ -87,5 +87,5 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 ## 设计原则
 
 - 映射表即幂等依据：查无记录才创建，记录存在则校验修复；
-- run-once 子命令消费任务时用 `FOR UPDATE SKIP LOCKED` 声明行，多实例并发安全；
+- run-once 子命令消费任务时用 `FOR UPDATE SKIP LOCKED` 声明行：同一时刻的并发 claim 互斥，锁窗口之外的重复消费交由管线幂等步骤收敛；
 - WeKnora 侧副作用操作失败后可从 `dlq.payload` 重放。

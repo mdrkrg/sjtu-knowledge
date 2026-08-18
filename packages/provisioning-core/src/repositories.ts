@@ -9,8 +9,10 @@ import type {
 
 /**
  * Claim methods hand out each row at most once per run. The PostgreSQL
- * implementation takes FOR UPDATE SKIP LOCKED so multiple daemon instances
- * never process the same course.
+ * implementation takes FOR UPDATE SKIP LOCKED, which excludes simultaneous
+ * claims from concurrent daemon instances; the idempotent pipeline steps
+ * (mapping fields already present are reused) converge any claim that lands
+ * outside the lock window.
  */
 export interface GrantsRepository {
   claimPending(limit: number): Promise<Grant[]>;

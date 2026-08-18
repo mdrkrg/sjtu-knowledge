@@ -30,7 +30,7 @@ function makeConfig(overrides: NodeJS.ProcessEnv = {}): DaemonConfig {
 }
 
 describe("buildDeps", () => {
-  it("wires the postgres repositories for postgres storage", () => {
+  it("wires the postgres repositories for postgres storage", async () => {
     const { deps, close } = buildDeps(
       makeConfig({ STORAGE: "postgres", DATABASE_URL: "postgres://x" }),
     );
@@ -45,6 +45,7 @@ describe("buildDeps", () => {
     expect(deps.weknora).toBeInstanceOf(HttpWeKnoraGateway);
     expect(deps.canvas).toBeInstanceOf(HttpCanvasClient);
     expect(typeof close).toBe("function");
+    await close();
   });
 
   it("wires the memory repositories with the real vault and HTTP clients", async () => {
