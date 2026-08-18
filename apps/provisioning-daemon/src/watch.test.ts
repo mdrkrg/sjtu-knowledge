@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeGrantsRepository, makeActiveGrant, makeDeps, type TestDeps } from "./test/fakes.ts";
+import { InMemoryGrantsRepository } from "./server/memory.ts";
+import { makeActiveGrant, makeDeps, type TestDeps } from "./test/fakes.ts";
 import { runWatch } from "./watch.ts";
 
 /** Grants repo that counts claim attempts and can hang or fail on demand. */
-class InstrumentedGrants extends FakeGrantsRepository {
+class InstrumentedGrants extends InMemoryGrantsRepository {
   claimCount = 0;
   private releaseClaim: (() => void) | null = null;
   private claimGate: Promise<void> | null = null;
