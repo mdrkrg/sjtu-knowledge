@@ -4,7 +4,7 @@ import { CanvasAdminClient } from "./canvas/admin.ts";
 import { type CliDeps, runCli } from "./cli.ts";
 import { loadConfig } from "./config.ts";
 import { runDlqReplay } from "./dlq/replay.ts";
-import { recordGrant } from "./grant.ts";
+import { runTerminalGrant } from "./oauth-login.ts";
 import { runProvisionPending } from "./pipeline/provision.ts";
 import { runRosterSweep } from "./roster/sweep.ts";
 import { buildDeps } from "./server/backends.ts";
@@ -59,15 +59,13 @@ async function main(): Promise<void> {
       if (!Number.isSafeInteger(courseId) || courseId <= 0 || teacherEmail === undefined) {
         throw new Error("usage: provisioning-daemon grant <courseId> <teacherEmail>");
       }
-      if (config.grantAccessToken === "" || config.grantRefreshToken === "") {
-        throw new Error("CANVAS_ACCESS_TOKEN and CANVAS_REFRESH_TOKEN are required for grant");
-      }
-      await recordGrant(deps, {
+      await runTerminalGrant(deps, {
+        baseUrl: config.canvasBaseUrl,
+        clientId: config.canvasClientId,
+        redirectUri: config.canvasOauthRedirectUri,
+        scopes: config.canvasOauthScopes,
         courseId,
         teacherEmail,
-        teacherSisUserId: null,
-        accessToken: config.grantAccessToken,
-        refreshToken: config.grantRefreshToken,
       });
     },
   };

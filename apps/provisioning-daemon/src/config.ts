@@ -10,9 +10,10 @@ export interface DaemonConfig {
   canvasClientSecret: string;
   /** Admin access token used only by the bootstrap-canvas fixture tool. */
   canvasAdminToken: string;
-  /** Teacher tokens consumed by the grant subcommand (dev stand-in for the portal). */
-  grantAccessToken: string;
-  grantRefreshToken: string;
+  /** OAuth redirect URI for the terminal grant flow; OOB needs no registration. */
+  canvasOauthRedirectUri: string;
+  /** Scopes requested by the terminal grant link; empty means key defaults. */
+  canvasOauthScopes: string[];
   weknoraBaseUrl: string;
   weknoraPlatformApiKey: string;
   vaultEncryptionKey: string;
@@ -28,6 +29,11 @@ const DEFAULTS = {
   rosterSweepIntervalHours: 6,
   dlqBaseBackoffMs: 300_000,
   dlqMaxRetries: 10,
+  canvasOauthRedirectUri: "urn:ietf:wg:oauth:2.0:oob",
+  canvasOauthScopes: [
+    "url:GET|/api/v1/courses/:id",
+    "url:GET|/api/v1/courses/:course_id/enrollments",
+  ],
 } as const;
 
 const LOG_LEVELS = new Set<string>(["debug", "info", "warn", "error"]);
@@ -51,6 +57,16 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
     throw new ConfigError(`${name} must be a positive integer, got ${raw}`);
   }
   return value;
+}
+
+/** Split a comma-separated env list, dropping empty entries. */
+function listFrom(env: NodeJS.ProcessEnv, name: string, fallback: readonly string[]): string[] {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return [...fallback];
+  return raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "");
 }
 
 /**
@@ -81,8 +97,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
     canvasClientId: requireVar(env, "CANVAS_CLIENT_ID"),
     canvasClientSecret: requireVar(env, "CANVAS_CLIENT_SECRET"),
     canvasAdminToken: env.CANVAS_ADMIN_TOKEN ?? "",
-    grantAccessToken: env.CANVAS_ACCESS_TOKEN ?? "",
-    grantRefreshToken: env.CANVAS_REFRESH_TOKEN ?? "",
+    canvasOauthRedirectUri: env.CANVAS_OAUTH_REDIRECT_URI ?? DEFAULTS.canvasOauthRedirectUri,
+    canvasOauthScopes: listFrom(env, "CANVAS_OAUTH_SCOPES", DEFAULTS.canvasOauthScopes),
     weknoraBaseUrl: requireVar(env, "WEKNORA_BASE_URL"),
     weknoraPlatformApiKey: requireVar(env, "WEKNORA_PLATFORM_API_KEY"),
     vaultEncryptionKey,

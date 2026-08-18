@@ -112,4 +112,35 @@ describe("loadConfig", () => {
     delete env.OPS_SESSION_ENCRYPTION_KEY;
     expect(() => loadConfig(env)).toThrow(ConfigError);
   });
+
+  it("defaults the oauth redirect uri and scopes for the terminal grant flow", () => {
+    const config = loadConfig(requiredEnv());
+    expect(config.canvasOauthRedirectUri).toBe("urn:ietf:wg:oauth:2.0:oob");
+    expect(config.canvasOauthScopes).toEqual([
+      "url:GET|/api/v1/courses/:id",
+      "url:GET|/api/v1/courses/:course_id/enrollments",
+    ]);
+  });
+
+  it("parses oauth redirect and scope overrides", () => {
+    const config = loadConfig(
+      requiredEnv({
+        CANVAS_OAUTH_REDIRECT_URI: "https://portal.sjtu.edu.cn/callback",
+        CANVAS_OAUTH_SCOPES:
+          "url:GET|/api/v1/courses/:id, ,url:GET|/api/v1/courses/:course_id/users",
+      }),
+    );
+    expect(config.canvasOauthRedirectUri).toBe("https://portal.sjtu.edu.cn/callback");
+    expect(config.canvasOauthScopes).toEqual([
+      "url:GET|/api/v1/courses/:id",
+      "url:GET|/api/v1/courses/:course_id/users",
+    ]);
+  });
+
+  it("treats an empty scope override like the default", () => {
+    expect(loadConfig(requiredEnv({ CANVAS_OAUTH_SCOPES: "" })).canvasOauthScopes).toEqual([
+      "url:GET|/api/v1/courses/:id",
+      "url:GET|/api/v1/courses/:course_id/enrollments",
+    ]);
+  });
 });
