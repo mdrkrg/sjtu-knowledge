@@ -1,0 +1,306 @@
+import { describe, expect, it } from "vitest";
+import { CanvasApiError } from "../canvas.ts";
+import { makeDeps, makeEnrollment, makeGrant, makeToken } from "../test/fakes.ts";
+import { runRosterSweep } from "./sweep.ts";
+
+function activeCourse(
+  overrides: { courseId?: number; teacherEmail?: string } = {},
+): ReturnType<typeof makeGrant> {
+  return makeGrant({
+    courseId: overrides.courseId ?? 101,
+    primaryTeacherEmail: overrides.teacherEmail ?? "teacher@sjtu.edu.cn",
+    status: "active",
+    tenantId: "t1",
+    kbId: "kb1",
+    dsId: "ds1",
+  });
+}
+
+describe("runRosterSweep", () => {
+  it("does nothing when there are no active grants", async () => {
+    const deps = makeDeps();
+    await runRosterSweep(deps);
+    expect(deps.canvas.calls).toEqual([]);
+    expect(deps.rosterLog.entries).toEqual([]);
+  });
+
+  it("adds new students as viewer members and records their user id", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.canvas.enrollmentPages.set(101, [
+      {
+        items: [{ email: "s1@sjtu.edu.cn" }, { email: "s2@sjtu.edu.cn", sisUserId: "2002" }],
+        nextPage: null,
+      },
+    ]);
+
+    await runRosterSweep(deps);
+
+    const rows = deps.enrollments.rows;
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.studentEmail)).toEqual(["s1@sjtu.edu.cn", "s2@sjtu.edu.cn"]);
+    expect(rows.every((row) => row.status === "active")).toBe(true);
+    expect(rows.every((row) => row.weknoraUserId !== null)).toBe(true);
+
+    // Students are added to the course tenant as viewers.
+    const memberCalls = deps.weknora.calls.filter((call) => call.op === "addMember");
+    expect(memberCalls).toHaveLength(2);
+    expect(
+      memberCalls.every(
+        (call) => call.args[0] === "t1" && (call.args[1] as { role: string }).role === "viewer",
+      ),
+    ).toBe(true);
+
+    expect(deps.rosterLog.entries[0].status).toBe("success");
+  });
+
+  it("walks every enrollment page before converging", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.canvas.enrollmentPages.set(101, [
+      {
+        items: Array.from({ length: 10 }, (_, i) => ({ email: `s${i}@sjtu.edu.cn` })),
+        nextPage: "1",
+      },
+      {
+        items: Array.from({ length: 10 }, (_, i) => ({ email: `s${i + 10}@sjtu.edu.cn` })),
+        nextPage: "2",
+      },
+      {
+        items: Array.from({ length: 5 }, (_, i) => ({ email: `s${i + 20}@sjtu.edu.cn` })),
+        nextPage: null,
+      },
+    ]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.canvas.calls.filter((call) => call.op === "listEnrollments")).toHaveLength(3);
+    expect(deps.enrollments.rows).toHaveLength(25);
+  });
+
+  it("marks departed students left and removes them from the tenant", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.enrollments.rows = [
+      makeEnrollment({ studentEmail: "s1@sjtu.edu.cn", weknoraUserId: "u1" }),
+      makeEnrollment({ studentEmail: "s2@sjtu.edu.cn", weknoraUserId: "u2" }),
+    ];
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+    ]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.enrollments.rows.find((row) => row.studentEmail === "s1")?.status).toBe("active");
+    expect(deps.enrollments.rows.find((row) => row.studentEmail === "s2")?.status).toBe("left");
+    expect(deps.weknora.calls.filter((call) => call.op === "removeMember")).toEqual([
+      { op: "removeMember", args: ["t1", "u2"] },
+    ]);
+    expect(deps.rosterLog.entries[0].status).toBe("success");
+  });
+
+  it("falls back to a member lookup when the stored user id is missing", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.enrollments.rows = [
+      makeEnrollment({ studentEmail: "s2@sjtu.edu.cn", weknoraUserId: null }),
+    ];
+    deps.weknora.membersByTenant.set("t1", [
+      { userId: "u9", email: "s2@sjtu.edu.cn", role: "viewer" },
+    ]);
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+    ]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.weknora.calls.some((call) => call.op === "listMembers")).toBe(true);
+    expect(
+      deps.weknora.calls.some((call) => call.op === "removeMember" && call.args[1] === "u9"),
+    ).toBe(true);
+  });
+
+  it("matches students by sis user id when their email is missing", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.enrollments.rows = [
+      makeEnrollment({ studentEmail: "s2@sjtu.edu.cn", studentSisUserId: "2002" }),
+    ];
+    deps.canvas.enrollmentPages.set(101, [{ items: [{ sisUserId: "2002" }], nextPage: null }]);
+
+    await runRosterSweep(deps);
+
+    // The remote student without an email is the same person as the local
+    // row and keeps the locally stored email.
+    expect(deps.enrollments.rows).toHaveLength(1);
+    expect(deps.enrollments.rows[0].studentEmail).toBe("s2@sjtu.edu.cn");
+    expect(deps.enrollments.rows[0].status).toBe("active");
+    expect(deps.weknora.calls.some((call) => call.op === "addMember")).toBe(false);
+  });
+
+  it("reports partial when a remote student has no usable identity", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.canvas.enrollmentPages.set(101, [{ items: [{}], nextPage: null }]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.enrollments.rows).toHaveLength(0);
+    expect(deps.rosterLog.entries[0].status).toBe("partial");
+    expect(deps.rosterLog.entries[0].error).toContain("identity");
+  });
+
+  it("archives the grant and pauses the datasource when the course is gone", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("archived");
+    expect(deps.weknora.calls.filter((call) => call.op === "pauseDataSource")).toHaveLength(1);
+    expect(deps.rosterLog.entries[0].status).toBe("failed");
+    // No roster is pulled for a course that no longer exists.
+    expect(deps.canvas.calls.some((call) => call.op === "listEnrollments")).toBe(false);
+  });
+
+  it("archives the grant when the course is no longer active", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.canvas.courses.set(101, { id: 101, workflowState: "completed" });
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("archived");
+    expect(deps.weknora.calls.some((call) => call.op === "pauseDataSource")).toBe(true);
+  });
+
+  it("reauthorizes the course when the primary teacher leaves", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.canvas.courses.set(101, { id: 101, workflowState: "active" });
+    deps.canvas.teachers.set(101, [{ email: "other@sjtu.edu.cn" }]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("reauthorize");
+    expect(deps.grants.grants[0].lastSyncError).toContain("teacher");
+    expect(deps.rosterLog.entries[0].status).toBe("failed");
+  });
+
+  it("fans reauthorization out to every course of the same teacher", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [
+      activeCourse({ courseId: 101 }),
+      activeCourse({ courseId: 202 }),
+      activeCourse({ courseId: 303, teacherEmail: "other@sjtu.edu.cn" }),
+    ];
+    deps.canvas.courses.set(101, { id: 101, workflowState: "active" });
+    deps.canvas.teachers.set(101, [{ email: "replacement@sjtu.edu.cn" }]);
+
+    await runRosterSweep(deps);
+
+    const byCourse = new Map(deps.grants.grants.map((grant) => [grant.courseId, grant.status]));
+    expect(byCourse.get(101)).toBe("reauthorize");
+    expect(byCourse.get(202)).toBe("reauthorize");
+    expect(byCourse.get(303)).toBe("active");
+  });
+
+  it("refreshes the token and retries once after a 401", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+    ]);
+    deps.canvas.pullErrorOnce = new CanvasApiError("Expired access token.", 401);
+
+    await runRosterSweep(deps);
+
+    // One refresh, the fresh token is stored and pushed to WeKnora, and the
+    // retried pull converges normally.
+    expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(1);
+    expect(deps.tokens.tokens.get("teacher@sjtu.edu.cn")?.encryptedAccessToken).toBe("new-access");
+    expect(deps.weknora.calls.some((call) => call.op === "putCredentials")).toBe(true);
+    expect(deps.enrollments.rows).toHaveLength(1);
+    expect(deps.rosterLog.entries[0].status).toBe("success");
+  });
+
+  it("reauthorizes the course when the token cannot be refreshed", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.pullError = new CanvasApiError("Expired access token.", 401);
+    deps.canvas.refreshError = new Error("refresh failed");
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("reauthorize");
+    expect(deps.grants.grants[0].lastSyncError).toContain("refresh");
+    expect(deps.rosterLog.entries[0].status).toBe("failed");
+  });
+
+  it("reauthorizes when the retry after a successful refresh is still unauthorized", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.pullError = new CanvasApiError("Expired access token.", 401);
+
+    await runRosterSweep(deps);
+
+    expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(1);
+    expect(deps.grants.grants[0].status).toBe("reauthorize");
+  });
+
+  it("logs a failed sweep without changing the grant on transient errors", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.canvas.pullErrorOnce = new Error("network down");
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.rosterLog.entries[0].status).toBe("failed");
+    expect(deps.rosterLog.entries[0].error).toContain("network down");
+  });
+
+  it("enqueues member operations that fail and reports partial", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse()];
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+    ]);
+    deps.weknora.failures.set("addMember", new Error("boom"));
+
+    await runRosterSweep(deps);
+
+    expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "add_member",
+      payload: { courseId: 101, email: "s1@sjtu.edu.cn" },
+      error: "boom",
+    });
+    expect(deps.rosterLog.entries[0].status).toBe("partial");
+  });
+
+  it("continues sweeping the other courses when one course fails", async () => {
+    const deps = makeDeps();
+    deps.grants.grants = [activeCourse({ courseId: 101 }), activeCourse({ courseId: 202 })];
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+    ]);
+    deps.canvas.enrollmentPages.set(202, [
+      { items: [{ email: "s2@sjtu.edu.cn" }], nextPage: null },
+    ]);
+    deps.canvas.pullErrorOnce = new Error("network down");
+
+    await runRosterSweep(deps);
+
+    // Course 101 lost its first pull to the transient error, course 202
+    // converged normally.
+    expect(deps.enrollments.rows.map((row) => row.studentEmail)).toEqual(["s2@sjtu.edu.cn"]);
+    expect(deps.rosterLog.entries.map((entry) => entry.status).sort()).toEqual([
+      "failed",
+      "success",
+    ]);
+  });
+});
