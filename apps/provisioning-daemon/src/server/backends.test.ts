@@ -1,3 +1,11 @@
+import {
+  PostgresCourseTeachersRepository,
+  PostgresDlqRepository,
+  PostgresEnrollmentsRepository,
+  PostgresGrantsRepository,
+  PostgresRosterSyncLogRepository,
+  PostgresTokensRepository,
+} from "@sjtu-knowledge/provisioning-core";
 import { describe, expect, it } from "vitest";
 import { type DaemonConfig, loadConfig } from "../config.ts";
 import { AesGcmVault } from "./aesgcm-vault.ts";
@@ -22,18 +30,30 @@ function makeConfig(overrides: NodeJS.ProcessEnv = {}): DaemonConfig {
 }
 
 describe("buildDeps", () => {
-  it("throws for the postgres backend until it is wired", () => {
-    expect(() =>
-      buildDeps(makeConfig({ STORAGE: "postgres", DATABASE_URL: "postgres://x" })),
-    ).toThrow("postgres storage is not wired yet");
+  it("wires the postgres repositories for postgres storage", () => {
+    const { deps, close } = buildDeps(
+      makeConfig({ STORAGE: "postgres", DATABASE_URL: "postgres://x" }),
+    );
+
+    expect(deps.grants).toBeInstanceOf(PostgresGrantsRepository);
+    expect(deps.courseTeachers).toBeInstanceOf(PostgresCourseTeachersRepository);
+    expect(deps.tokens).toBeInstanceOf(PostgresTokensRepository);
+    expect(deps.enrollments).toBeInstanceOf(PostgresEnrollmentsRepository);
+    expect(deps.rosterLog).toBeInstanceOf(PostgresRosterSyncLogRepository);
+    expect(deps.dlq).toBeInstanceOf(PostgresDlqRepository);
+    expect(deps.vault).toBeInstanceOf(AesGcmVault);
+    expect(deps.weknora).toBeInstanceOf(HttpWeKnoraGateway);
+    expect(deps.canvas).toBeInstanceOf(HttpCanvasClient);
+    expect(typeof close).toBe("function");
   });
 
-  it("wires the memory repositories with the real vault and HTTP clients", () => {
-    const deps = buildDeps(makeConfig());
+  it("wires the memory repositories with the real vault and HTTP clients", async () => {
+    const { deps, close } = buildDeps(makeConfig());
 
     expect(deps.grants).toBeInstanceOf(InMemoryGrantsRepository);
     expect(deps.vault).toBeInstanceOf(AesGcmVault);
     expect(deps.weknora).toBeInstanceOf(HttpWeKnoraGateway);
     expect(deps.canvas).toBeInstanceOf(HttpCanvasClient);
+    await close();
   });
 });

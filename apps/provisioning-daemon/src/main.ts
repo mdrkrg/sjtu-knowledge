@@ -20,7 +20,7 @@ async function main(): Promise<void> {
     // biome-ignore lint/suspicious/noConsole: startup notice is intentional
     console.warn("running with in-memory dev storage; state is lost on restart");
   }
-  const deps = buildDeps(config);
+  const { deps, close } = buildDeps(config);
   const controller = new AbortController();
   process.on("SIGINT", () => controller.abort());
   process.on("SIGTERM", () => controller.abort());
@@ -75,6 +75,8 @@ async function main(): Promise<void> {
     // biome-ignore lint/suspicious/noConsole: CLI error reporting is intentional
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
+  } finally {
+    await close();
   }
 }
 

@@ -41,7 +41,16 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### 存储后端
 
-`STORAGE=memory` 为内存后端（重启即失），postgres 后端尚未接入。
+`STORAGE=postgres`（默认）使用 `packages/provisioning-core` 的共享 PostgreSQL schema 与迁移：
+
+```sh
+# 一次性的表结构准备（复用共享包，先构建后迁移）
+pnpm --filter @sjtu-knowledge/provisioning-core run build
+DATABASE_URL=postgres://provisioning:password@localhost:5432/provisioning \
+  pnpm --filter @sjtu-knowledge/provisioning-core run db:migrate
+```
+
+`STORAGE=memory` 为内存后端（重启即失）。
 
 ### WeKnora 平台 API Key
 

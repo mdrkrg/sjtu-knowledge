@@ -6,6 +6,7 @@ setup: sync
     - mkdir apps/web/data
     pnpm --filter @sjtu-knowledge/web run db:migrate
     pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    pnpm --filter @sjtu-knowledge/provisioning-core run build
     pnpm --filter @sjtu-knowledge/web run codegen
     pnpm --filter @sjtu-knowledge/web run cssgen
 
