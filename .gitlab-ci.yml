@@ -77,6 +77,20 @@ database-tests:
     - pnpm --filter @sjtu-knowledge/weknora-sdk run build
     - pnpm --filter @sjtu-knowledge/web run test:db:ci
 
+provisioning-postgres-tests:
+  extends: .node-job
+  stage: verify
+  services:
+    - name: docker.io/library/postgres:18-alpine
+      alias: postgres
+  variables:
+    POSTGRES_DB: provisioning
+    POSTGRES_USER: provisioning
+    POSTGRES_PASSWORD: password
+    TEST_DATABASE_URL: postgres://provisioning:password@postgres:5432/provisioning
+  script:
+    - pnpm --filter @sjtu-knowledge/provisioning-core run test
+
 build:
   extends: .node-job
   stage: build
