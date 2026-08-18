@@ -1,3 +1,5 @@
+import { and, asc, eq, lte, notInArray, sql } from "drizzle-orm";
+import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type {
   CourseTeachersRepository,
@@ -9,14 +11,47 @@ import type {
 } from "../repositories.js";
 import type {
   CourseTeacher,
+  CourseTeacherStatus,
   DlqEntry,
   Enrollment,
+  EnrollmentStatus,
   Grant,
+  GrantStatus,
   RosterSyncStatus,
+  TeacherRole,
   TeacherToken,
 } from "../types.js";
+import { courseTeachers, dlq, enrollments, grants, rosterSyncLog, tokens } from "./schema.js";
 
-const NOT_IMPLEMENTED = "postgres repositories are not implemented yet";
+type GrantRow = typeof grants.$inferSelect;
+type CourseTeacherRow = typeof courseTeachers.$inferSelect;
+type TokenRow = typeof tokens.$inferSelect;
+type EnrollmentRow = typeof enrollments.$inferSelect;
+type DlqRow = typeof dlq.$inferSelect;
+
+function toGrant(row: GrantRow): Grant {
+  return { ...row, status: row.status as GrantStatus };
+}
+
+function toCourseTeacher(row: CourseTeacherRow): CourseTeacher {
+  return {
+    ...row,
+    role: row.role as TeacherRole,
+    status: row.status as CourseTeacherStatus,
+  };
+}
+
+function toToken(row: TokenRow): TeacherToken {
+  return row;
+}
+
+function toEnrollment(row: EnrollmentRow): Enrollment {
+  return { ...row, status: row.status as EnrollmentStatus };
+}
+
+function toDlqEntry(row: DlqRow): DlqEntry {
+  return row;
+}
 
 /**
  * The six daemon repositories backed by a shared PostgreSQL database. The
@@ -34,95 +69,229 @@ export interface PostgresRepositories {
 }
 
 export class PostgresGrantsRepository implements GrantsRepository {
-  claimPending(_limit: number): Promise<Grant[]> {
-    throw new Error(NOT_IMPLEMENTED);
+  private readonly claimed = new Set<number>();
+
+  constructor(private readonly db: PostgresJsDatabase) {}
+
+  async claimPending(limit: number): Promise<Grant[]> {
+    const conditions = [eq(grants.status, "pending")];
+    if (this.claimed.size > 0) {
+      conditions.push(notInArray(grants.courseId, [...this.claimed]));
+    }
+    const rows = await this.db.transaction((tx) =>
+      tx
+        .select()
+        .from(grants)
+        .where(and(...conditions))
+        .orderBy(asc(grants.courseId))
+        .limit(limit)
+        .for("update", { skipLocked: true }),
+    );
+    for (const row of rows) this.claimed.add(row.courseId);
+    return rows.map(toGrant);
   }
 
-  claimById(_courseId: number): Promise<Grant | null> {
-    throw new Error(NOT_IMPLEMENTED);
+  async claimById(courseId: number): Promise<Grant | null> {
+    if (this.claimed.has(courseId)) return null;
+    const rows = await this.db.transaction((tx) =>
+      tx
+        .select()
+        .from(grants)
+        .where(eq(grants.courseId, courseId))
+        .limit(1)
+        .for("update", { skipLocked: true }),
+    );
+    const row = rows[0];
+    if (row === undefined) return null;
+    this.claimed.add(row.courseId);
+    return toGrant(row);
   }
 
-  getByCourseId(_courseId: number): Promise<Grant | null> {
-    throw new Error(NOT_IMPLEMENTED);
+  async getByCourseId(courseId: number): Promise<Grant | null> {
+    const rows = await this.db.select().from(grants).where(eq(grants.courseId, courseId)).limit(1);
+    const row = rows[0];
+    return row === undefined ? null : toGrant(row);
   }
 
-  update(_grant: Grant): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+  async update(grant: Grant): Promise<void> {
+    await this.db
+      .insert(grants)
+      .values(grant)
+      .onConflictDoUpdate({
+        target: grants.courseId,
+        set: {
+          primaryTeacherEmail: grant.primaryTeacherEmail,
+          primaryTeacherSisUserId: grant.primaryTeacherSisUserId,
+          status: grant.status,
+          tenantId: grant.tenantId,
+          kbId: grant.kbId,
+          dsId: grant.dsId,
+          lastSyncError: grant.lastSyncError,
+          termId: grant.termId,
+          termName: grant.termName,
+          createdAt: grant.createdAt,
+          updatedAt: grant.updatedAt,
+        },
+      });
   }
 
-  claimActiveForSweep(_limit: number): Promise<Grant[]> {
-    throw new Error(NOT_IMPLEMENTED);
+  async claimActiveForSweep(limit: number): Promise<Grant[]> {
+    const rows = await this.db
+      .select()
+      .from(grants)
+      .where(eq(grants.status, "active"))
+      .orderBy(asc(grants.courseId))
+      .limit(limit);
+    return rows.map(toGrant);
   }
 
-  listByPrimaryTeacher(_teacherEmail: string): Promise<Grant[]> {
-    throw new Error(NOT_IMPLEMENTED);
+  async listByPrimaryTeacher(teacherEmail: string): Promise<Grant[]> {
+    const rows = await this.db
+      .select()
+      .from(grants)
+      .where(eq(grants.primaryTeacherEmail, teacherEmail));
+    return rows.map(toGrant);
   }
 }
 
 export class PostgresCourseTeachersRepository implements CourseTeachersRepository {
-  listPendingByCourse(_courseId: number): Promise<CourseTeacher[]> {
-    throw new Error(NOT_IMPLEMENTED);
+  constructor(private readonly db: PostgresJsDatabase) {}
+
+  async listPendingByCourse(courseId: number): Promise<CourseTeacher[]> {
+    const rows = await this.db
+      .select()
+      .from(courseTeachers)
+      .where(and(eq(courseTeachers.courseId, courseId), eq(courseTeachers.status, "pending")));
+    return rows.map(toCourseTeacher);
   }
 
-  updateStatus(
-    _courseId: number,
-    _teacherEmail: string,
-    _status: CourseTeacher["status"],
+  async updateStatus(
+    courseId: number,
+    teacherEmail: string,
+    status: CourseTeacher["status"],
   ): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+    await this.db
+      .update(courseTeachers)
+      .set({ status, updatedAt: new Date() })
+      .where(
+        and(eq(courseTeachers.courseId, courseId), eq(courseTeachers.teacherEmail, teacherEmail)),
+      );
   }
 
-  upsert(_teacher: CourseTeacher): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+  async upsert(teacher: CourseTeacher): Promise<void> {
+    await this.db
+      .insert(courseTeachers)
+      .values(teacher)
+      .onConflictDoUpdate({
+        target: [courseTeachers.courseId, courseTeachers.teacherEmail],
+        set: { role: teacher.role, status: teacher.status, updatedAt: teacher.updatedAt },
+      });
   }
 }
 
 export class PostgresTokensRepository implements TokensRepository {
-  get(_teacherEmail: string): Promise<TeacherToken | null> {
-    throw new Error(NOT_IMPLEMENTED);
+  constructor(private readonly db: PostgresJsDatabase) {}
+
+  async get(teacherEmail: string): Promise<TeacherToken | null> {
+    const rows = await this.db
+      .select()
+      .from(tokens)
+      .where(eq(tokens.teacherEmail, teacherEmail))
+      .limit(1);
+    const row = rows[0];
+    return row === undefined ? null : toToken(row);
   }
 
-  save(_token: TeacherToken): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+  async save(token: TeacherToken): Promise<void> {
+    await this.db
+      .insert(tokens)
+      .values(token)
+      .onConflictDoUpdate({
+        target: tokens.teacherEmail,
+        set: {
+          encryptedAccessToken: token.encryptedAccessToken,
+          encryptedRefreshToken: token.encryptedRefreshToken,
+          expiresAt: token.expiresAt,
+          lastRefreshedAt: token.lastRefreshedAt,
+        },
+      });
   }
 }
 
 export class PostgresEnrollmentsRepository implements EnrollmentsRepository {
-  listByCourse(_courseId: number): Promise<Enrollment[]> {
-    throw new Error(NOT_IMPLEMENTED);
+  constructor(private readonly db: PostgresJsDatabase) {}
+
+  async listByCourse(courseId: number): Promise<Enrollment[]> {
+    const rows = await this.db.select().from(enrollments).where(eq(enrollments.courseId, courseId));
+    return rows.map(toEnrollment);
   }
 
-  upsert(_enrollment: Enrollment): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+  async upsert(enrollment: Enrollment): Promise<void> {
+    await this.db
+      .insert(enrollments)
+      .values(enrollment)
+      .onConflictDoUpdate({
+        target: [enrollments.courseId, enrollments.studentEmail],
+        set: {
+          studentSisUserId: enrollment.studentSisUserId,
+          weknoraUserId: enrollment.weknoraUserId,
+          status: enrollment.status,
+          updatedAt: enrollment.updatedAt,
+        },
+      });
   }
 }
 
 export class PostgresRosterSyncLogRepository implements RosterSyncLogRepository {
-  append(_courseId: number, _status: RosterSyncStatus, _error?: string | null): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+  constructor(private readonly db: PostgresJsDatabase) {}
+
+  async append(
+    courseId: number,
+    status: RosterSyncStatus,
+    error: string | null = null,
+  ): Promise<void> {
+    await this.db.insert(rosterSyncLog).values({ courseId, status, error });
   }
 }
 
 export class PostgresDlqRepository implements DlqRepository {
-  enqueue(_entry: {
+  constructor(private readonly db: PostgresJsDatabase) {}
+
+  async enqueue(entry: {
     courseId: number;
     operation: string;
     payload: unknown;
     error: string;
   }): Promise<DlqEntry> {
-    throw new Error(NOT_IMPLEMENTED);
+    const rows = await this.db
+      .insert(dlq)
+      .values({ ...entry, nextRetryAt: new Date(), createdAt: new Date() })
+      .returning();
+    return toDlqEntry(rows[0]);
   }
 
-  claimDue(_limit: number): Promise<DlqEntry[]> {
-    throw new Error(NOT_IMPLEMENTED);
+  async claimDue(limit: number): Promise<DlqEntry[]> {
+    const rows = await this.db.transaction((tx) =>
+      tx
+        .select()
+        .from(dlq)
+        .where(lte(dlq.nextRetryAt, new Date()))
+        .orderBy(asc(dlq.id))
+        .limit(limit)
+        .for("update", { skipLocked: true }),
+    );
+    return rows.map(toDlqEntry);
   }
 
-  markSucceeded(_id: number): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+  async markSucceeded(id: number): Promise<void> {
+    await this.db.delete(dlq).where(eq(dlq.id, id));
   }
 
-  markFailed(_id: number, _error: string, _nextRetryAt: Date): Promise<void> {
-    throw new Error(NOT_IMPLEMENTED);
+  async markFailed(id: number, error: string, nextRetryAt: Date): Promise<void> {
+    await this.db
+      .update(dlq)
+      .set({ error, nextRetryAt, retries: sql`${dlq.retries} + 1` })
+      .where(eq(dlq.id, id));
   }
 }
 
@@ -135,14 +304,15 @@ export function createPostgresRepositories(databaseUrl: string): {
   close: () => Promise<void>;
 } {
   const client = postgres(databaseUrl);
+  const db = drizzle(client);
   return {
     repositories: {
-      grants: new PostgresGrantsRepository(),
-      courseTeachers: new PostgresCourseTeachersRepository(),
-      tokens: new PostgresTokensRepository(),
-      enrollments: new PostgresEnrollmentsRepository(),
-      rosterLog: new PostgresRosterSyncLogRepository(),
-      dlq: new PostgresDlqRepository(),
+      grants: new PostgresGrantsRepository(db),
+      courseTeachers: new PostgresCourseTeachersRepository(db),
+      tokens: new PostgresTokensRepository(db),
+      enrollments: new PostgresEnrollmentsRepository(db),
+      rosterLog: new PostgresRosterSyncLogRepository(db),
+      dlq: new PostgresDlqRepository(db),
     },
     close: () => client.end(),
   };

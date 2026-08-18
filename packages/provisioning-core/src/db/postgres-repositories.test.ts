@@ -189,7 +189,9 @@ dbDescribe("postgres repositories", () => {
     it("lists only pending rows of the course", async () => {
       await backend.courseTeachers.upsert(makeTeacher(101));
       await backend.courseTeachers.upsert(makeTeacher(101, { teacherEmail: "b@example.edu" }));
-      await backend.courseTeachers.upsert(makeTeacher(101, { status: "active" }));
+      await backend.courseTeachers.upsert(
+        makeTeacher(101, { teacherEmail: "c@example.edu", status: "active" }),
+      );
       await backend.courseTeachers.upsert(makeTeacher(102));
 
       const rows = await backend.courseTeachers.listPendingByCourse(101);
@@ -262,7 +264,9 @@ dbDescribe("postgres repositories", () => {
       await backend.rosterLog.append(101, "success");
       await backend.rosterLog.append(101, "failed", "boom");
 
-      const rows: RosterSyncLogEntry[] = await sql`select * from roster_sync_log order by id`;
+      const rows = await sql<
+        RosterSyncLogEntry[]
+      >`select id::int, course_id as "courseId", status, error, run_at as "runAt" from roster_sync_log order by id`;
       expect(rows.map((row) => row.status)).toEqual(["success", "failed"]);
       expect(rows[0]?.id).toBeLessThan(rows[1]?.id ?? 0);
       expect(rows[1]?.error).toBe("boom");
@@ -319,7 +323,9 @@ dbDescribe("postgres repositories", () => {
 
       await backend.dlq.markFailed(entry.id, "boom again", new Date(Date.now() + 60_000));
 
-      const rows: DlqEntry[] = await sql`select * from dlq`;
+      const rows = await sql<
+        DlqEntry[]
+      >`select id::int, course_id as "courseId", operation, payload, error, retries, next_retry_at as "nextRetryAt", created_at as "createdAt" from dlq`;
       expect(rows).toHaveLength(1);
       expect(rows[0]?.retries).toBe(1);
       expect(rows[0]?.error).toBe("boom again");

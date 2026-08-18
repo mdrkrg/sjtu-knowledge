@@ -28,7 +28,7 @@ function loadStatements(migrationsDir: string, file: string): string[] {
  * the names of the files that were applied by this run.
  */
 export async function runMigrations(databaseUrl: string, migrationsDir: string): Promise<string[]> {
-  const sql = postgres(databaseUrl, { max: 1 });
+  const sql = postgres(databaseUrl, { max: 1, onnotice: () => {} });
   try {
     await sql`create table if not exists drizzle_migrations (
       name text primary key,

@@ -1,5 +1,4 @@
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { runMigrations } from "./migrate.js";
 
 async function main(): Promise<void> {
@@ -7,7 +6,7 @@ async function main(): Promise<void> {
   if (databaseUrl === undefined || databaseUrl === "") {
     throw new Error("DATABASE_URL is required");
   }
-  const migrationsDir = resolve(fileURLToPath(import.meta.url), "../../drizzle");
+  const migrationsDir = resolve(import.meta.dirname, "../../drizzle");
   const applied = await runMigrations(databaseUrl, migrationsDir);
   process.stdout.write(
     `${JSON.stringify({ event: "database.migrations_applied", files: applied })}\n`,
