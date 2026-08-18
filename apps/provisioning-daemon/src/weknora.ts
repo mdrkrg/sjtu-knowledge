@@ -31,7 +31,8 @@ export interface WeKnoraSyncLogEntry {
  * Control-plane operations against WeKnora called with the platform API key.
  * The implementation maps HTTP semantics onto this contract, for example a
  * duplicate user create response is folded into ensureUser resolving the
- * existing user.
+ * existing user. Tenant-scoped calls carry the tenant id so the backend can
+ * resolve the workspace context.
  */
 export interface WeKnoraGateway {
   createTenant(name: string): Promise<{ id: string }>;
@@ -42,12 +43,20 @@ export interface WeKnoraGateway {
   ): Promise<{ userId: string }>;
   listMembers(tenantId: string): Promise<WeKnoraMember[]>;
   removeMember(tenantId: string, userId: string): Promise<void>;
-  createKnowledgeBase(name: string): Promise<{ id: string }>;
-  createDataSource(input: WeKnoraDataSourceInput): Promise<{ id: string }>;
-  putCredentials(dataSourceId: string, credentials: Record<string, unknown>): Promise<void>;
-  triggerSync(dataSourceId: string): Promise<void>;
-  pauseDataSource(dataSourceId: string): Promise<void>;
-  resumeDataSource(dataSourceId: string): Promise<void>;
+  createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }>;
+  createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }>;
+  putCredentials(
+    tenantId: string,
+    dataSourceId: string,
+    credentials: Record<string, unknown>,
+  ): Promise<void>;
+  triggerSync(tenantId: string, dataSourceId: string): Promise<void>;
+  pauseDataSource(tenantId: string, dataSourceId: string): Promise<void>;
+  resumeDataSource(tenantId: string, dataSourceId: string): Promise<void>;
   /** Newest sync runs first, up to the requested limit. */
-  listSyncLogs(dataSourceId: string, limit: number): Promise<WeKnoraSyncLogEntry[]>;
+  listSyncLogs(
+    tenantId: string,
+    dataSourceId: string,
+    limit: number,
+  ): Promise<WeKnoraSyncLogEntry[]>;
 }

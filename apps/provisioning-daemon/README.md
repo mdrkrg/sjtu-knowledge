@@ -37,6 +37,18 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 按 spec 创建/复用 Canvas 用户、课程与选课记录，需要 `CANVAS_ADMIN_TOKEN`。详见 [docs/bootstrap-canvas.md](docs/bootstrap-canvas.md)。
 
-## 存储后端
+## 配置
+
+### 存储后端
 
 `STORAGE=memory` 为内存后端（重启即失），postgres 后端尚未接入。
+
+### WeKnora 平台 API Key
+
+WeKnora 平台 API Key `WEKNORA_API_KEY` 需要以下能力：
+
+- `system_tenants_manage` 管理空间（平台控制面）
+- `manage_kbs` 管理知识库
+- `manage_datasources` 管理数据源
+- `manage_members` 管理成员
+- `system_users_manage` 创建用户

@@ -59,13 +59,15 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
     await this.client.tenants.removeMember(tenantId, userId);
   }
 
-  async createKnowledgeBase(name: string): Promise<{ id: string }> {
-    const kb = await this.client.knowledgeBases.create({ name });
+  async createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }> {
+    // The tenant-scoped client carries the X-Tenant-ID header the platform
+    // key requires on every non-system request.
+    const kb = await this.client.withWorkspace(Number(tenantId)).knowledgeBases.create({ name });
     return { id: kb.id };
   }
 
-  async createDataSource(input: WeKnoraDataSourceInput): Promise<{ id: string }> {
-    const ds = await this.client.dataSources.create({
+  async createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }> {
+    const ds = await this.client.withWorkspace(Number(tenantId)).dataSources.create({
       type: input.type,
       knowledge_base_id: input.knowledgeBaseId,
       config: { resource_ids: input.resourceIds },
@@ -76,27 +78,39 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
     return { id: ds.id };
   }
 
-  async putCredentials(dataSourceId: string, credentials: Record<string, unknown>): Promise<void> {
-    await this.client.dataSources.putCredentials(
-      dataSourceId,
-      credentials as { access_token: string; refresh_token: string },
-    );
+  async putCredentials(
+    tenantId: string,
+    dataSourceId: string,
+    credentials: Record<string, unknown>,
+  ): Promise<void> {
+    await this.client
+      .withWorkspace(Number(tenantId))
+      .dataSources.putCredentials(
+        dataSourceId,
+        credentials as { access_token: string; refresh_token: string },
+      );
   }
 
-  async triggerSync(dataSourceId: string): Promise<void> {
-    await this.client.dataSources.triggerSync(dataSourceId);
+  async triggerSync(tenantId: string, dataSourceId: string): Promise<void> {
+    await this.client.withWorkspace(Number(tenantId)).dataSources.triggerSync(dataSourceId);
   }
 
-  async pauseDataSource(dataSourceId: string): Promise<void> {
-    await this.client.dataSources.pause(dataSourceId);
+  async pauseDataSource(tenantId: string, dataSourceId: string): Promise<void> {
+    await this.client.withWorkspace(Number(tenantId)).dataSources.pause(dataSourceId);
   }
 
-  async resumeDataSource(dataSourceId: string): Promise<void> {
-    await this.client.dataSources.resume(dataSourceId);
+  async resumeDataSource(tenantId: string, dataSourceId: string): Promise<void> {
+    await this.client.withWorkspace(Number(tenantId)).dataSources.resume(dataSourceId);
   }
 
-  async listSyncLogs(dataSourceId: string, limit: number): Promise<WeKnoraSyncLogEntry[]> {
-    const logs = await this.client.dataSources.listSyncLogs(dataSourceId, { limit });
+  async listSyncLogs(
+    tenantId: string,
+    dataSourceId: string,
+    limit: number,
+  ): Promise<WeKnoraSyncLogEntry[]> {
+    const logs = await this.client
+      .withWorkspace(Number(tenantId))
+      .dataSources.listSyncLogs(dataSourceId, { limit });
     return logs.map((log) => ({
       status: log.status as WeKnoraSyncLogEntry["status"],
       // WeKnora writes an empty string when a run succeeded.

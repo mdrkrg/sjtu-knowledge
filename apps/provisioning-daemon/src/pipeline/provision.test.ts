@@ -84,7 +84,8 @@ describe("provisionGrant", () => {
 
     // The datasource covers the whole course and syncs every six hours.
     const dsCall = deps.weknora.calls.find((call) => call.op === "createDataSource");
-    expect(dsCall?.args[0]).toEqual({
+    expect(dsCall?.args[0]).toBe(grant.tenantId);
+    expect(dsCall?.args[1]).toEqual({
       type: "canvas",
       knowledgeBaseId: grant.kbId,
       resourceIds: ["course:101"],
@@ -95,8 +96,9 @@ describe("provisionGrant", () => {
 
     // The stored token is pushed to WeKnora as datasource credentials.
     const credsCall = deps.weknora.calls.find((call) => call.op === "putCredentials");
-    expect(credsCall?.args[0]).toBe(grant.dsId);
-    expect(credsCall?.args[1]).toEqual({ access_token: "access", refresh_token: "refresh" });
+    expect(credsCall?.args[0]).toBe(grant.tenantId);
+    expect(credsCall?.args[1]).toBe(grant.dsId);
+    expect(credsCall?.args[2]).toEqual({ access_token: "access", refresh_token: "refresh" });
 
     // Pending teacher rows become active after their membership is granted.
     expect(deps.courseTeachers.rows.every((row) => row.status === "active")).toBe(true);
@@ -109,7 +111,7 @@ describe("provisionGrant", () => {
     await runProvisionPending(deps);
 
     const credsCall = deps.weknora.calls.find((call) => call.op === "putCredentials");
-    expect(credsCall?.args[1]).toEqual({
+    expect(credsCall?.args[2]).toEqual({
       access_token: "plain-access",
       refresh_token: "plain-refresh",
     });

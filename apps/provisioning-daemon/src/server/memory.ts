@@ -288,41 +288,49 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
     this.record("removeMember", [tenantId, userId]);
   }
 
-  async createKnowledgeBase(name: string): Promise<{ id: string }> {
+  async createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }> {
     this.maybeFail("createKnowledgeBase");
-    this.record("createKnowledgeBase", [name]);
+    this.record("createKnowledgeBase", [tenantId, name]);
     return { id: `kb-${this.nextKbId++}` };
   }
 
-  async createDataSource(input: WeKnoraDataSourceInput): Promise<{ id: string }> {
+  async createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }> {
     this.maybeFail("createDataSource");
-    this.record("createDataSource", [input]);
+    this.record("createDataSource", [tenantId, input]);
     return { id: `ds-${this.nextDsId++}` };
   }
 
-  async putCredentials(dataSourceId: string, credentials: Record<string, unknown>): Promise<void> {
+  async putCredentials(
+    tenantId: string,
+    dataSourceId: string,
+    credentials: Record<string, unknown>,
+  ): Promise<void> {
     this.maybeFail("putCredentials");
-    this.record("putCredentials", [dataSourceId, credentials]);
+    this.record("putCredentials", [tenantId, dataSourceId, credentials]);
   }
 
-  async triggerSync(dataSourceId: string): Promise<void> {
+  async triggerSync(tenantId: string, dataSourceId: string): Promise<void> {
     this.maybeFail("triggerSync");
-    this.record("triggerSync", [dataSourceId]);
+    this.record("triggerSync", [tenantId, dataSourceId]);
   }
 
-  async pauseDataSource(dataSourceId: string): Promise<void> {
+  async pauseDataSource(tenantId: string, dataSourceId: string): Promise<void> {
     this.maybeFail("pauseDataSource");
-    this.record("pauseDataSource", [dataSourceId]);
+    this.record("pauseDataSource", [tenantId, dataSourceId]);
   }
 
-  async resumeDataSource(dataSourceId: string): Promise<void> {
+  async resumeDataSource(tenantId: string, dataSourceId: string): Promise<void> {
     this.maybeFail("resumeDataSource");
-    this.record("resumeDataSource", [dataSourceId]);
+    this.record("resumeDataSource", [tenantId, dataSourceId]);
   }
 
-  async listSyncLogs(dataSourceId: string, limit: number): Promise<WeKnoraSyncLogEntry[]> {
+  async listSyncLogs(
+    tenantId: string,
+    dataSourceId: string,
+    limit: number,
+  ): Promise<WeKnoraSyncLogEntry[]> {
     this.maybeFail("listSyncLogs");
-    this.record("listSyncLogs", [dataSourceId, limit]);
+    this.record("listSyncLogs", [tenantId, dataSourceId, limit]);
     return this.syncLogs.get(dataSourceId)?.slice(0, limit) ?? [];
   }
 }

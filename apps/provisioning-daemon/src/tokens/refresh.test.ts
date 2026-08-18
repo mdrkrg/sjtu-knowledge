@@ -27,7 +27,8 @@ describe("refreshTeacherToken", () => {
     expect(stored?.encryptedRefreshToken).toBe("new-refresh");
     // Credentials are pushed to active datasources only.
     const credsCalls = deps.weknora.calls.filter((call) => call.op === "putCredentials");
-    expect(credsCalls.map((call) => call.args[0]).sort()).toEqual(["ds1", "ds2"]);
+    expect(credsCalls.map((call) => call.args[1]).sort()).toEqual(["ds1", "ds2"]);
+    expect(credsCalls.every((call) => call.args[0] === "t1")).toBe(true);
   });
 
   it("returns false when no token is stored", async () => {
@@ -54,7 +55,7 @@ describe("refreshTeacherToken", () => {
     // credentials are pushed to the active datasource.
     const refreshCall = deps.canvas.calls.find((call) => call.op === "refreshToken");
     expect(refreshCall?.args[0]).toBe("plain-refresh");
-    expect(deps.weknora.calls.find((call) => call.op === "putCredentials")?.args[1]).toEqual({
+    expect(deps.weknora.calls.find((call) => call.op === "putCredentials")?.args[2]).toEqual({
       access_token: "new-access",
       refresh_token: "new-refresh",
     });
@@ -74,7 +75,7 @@ describe("refreshTeacherToken", () => {
     expect(stored?.encryptedAccessToken).toBe("new-access");
     expect(stored?.encryptedRefreshToken).toBe("refresh");
     // ...and the datasource receives the decrypted plaintext credentials.
-    expect(deps.weknora.calls.find((call) => call.op === "putCredentials")?.args[1]).toEqual({
+    expect(deps.weknora.calls.find((call) => call.op === "putCredentials")?.args[2]).toEqual({
       access_token: "new-access",
       refresh_token: "plain-refresh",
     });

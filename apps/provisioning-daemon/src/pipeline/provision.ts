@@ -102,7 +102,7 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
   let kbId = current.kbId;
   if (kbId === null) {
     const kb = await runStep(STEP_CREATE_KB, () =>
-      deps.weknora.createKnowledgeBase(`course-${current.courseId}`),
+      deps.weknora.createKnowledgeBase(tenantId, `course-${current.courseId}`),
     );
     kbId = kb.id;
     current = { ...current, kbId: kb.id, updatedAt: new Date() };
@@ -113,7 +113,7 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
   let dsId = current.dsId;
   if (dsId === null) {
     const ds = await runStep(STEP_CREATE_DS, () =>
-      deps.weknora.createDataSource({
+      deps.weknora.createDataSource(tenantId, {
         type: "canvas",
         knowledgeBaseId: kbId,
         resourceIds: [`course:${current.courseId}`],
@@ -142,14 +142,14 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
       access_token: await deps.vault.decrypt(token.encryptedAccessToken),
       refresh_token: await deps.vault.decrypt(token.encryptedRefreshToken),
     };
-    await deps.weknora.putCredentials(dsId, credentials);
+    await deps.weknora.putCredentials(tenantId, dsId, credentials);
   });
 
   if (hadDataSource) {
-    await runStep(STEP_RESUME, () => deps.weknora.resumeDataSource(dsId));
+    await runStep(STEP_RESUME, () => deps.weknora.resumeDataSource(tenantId, dsId));
   }
 
-  await runStep(STEP_TRIGGER_SYNC, () => deps.weknora.triggerSync(dsId));
+  await runStep(STEP_TRIGGER_SYNC, () => deps.weknora.triggerSync(tenantId, dsId));
 
   current = { ...current, status: "active", lastSyncError: null, updatedAt: new Date() };
   await deps.grants.update(current);

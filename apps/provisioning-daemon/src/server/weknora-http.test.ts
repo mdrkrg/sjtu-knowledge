@@ -81,7 +81,12 @@ describe("HttpWeKnoraGateway", () => {
   it("lists and removes members", async () => {
     mockFetch({
       success: true,
-      data: [{ user_id: "u-7", email: "t@sjtu.edu.cn", role: "admin" }],
+      data: {
+        members: [{ user_id: "u-7", email: "t@sjtu.edu.cn", role: "admin" }],
+        total: 1,
+        page: 1,
+        page_size: 1,
+      },
     });
     const members = await makeGateway().listMembers("9");
     expect(members).toEqual([{ userId: "u-7", email: "t@sjtu.edu.cn", role: "admin" }]);
@@ -94,19 +99,20 @@ describe("HttpWeKnoraGateway", () => {
     expect(request.headers.get("X-Tenant-ID")).toBe("9");
   });
 
-  it("creates a knowledge base", async () => {
+  it("creates a knowledge base scoped to the tenant", async () => {
     mockFetch({ success: true, data: { id: "kb-1", name: "course-101" } });
-    const kb = await makeGateway().createKnowledgeBase("course-101");
+    const kb = await makeGateway().createKnowledgeBase("9", "course-101");
     expect(kb).toEqual({ id: "kb-1" });
     const request = capturedRequest();
     expect(request.method).toBe("POST");
     expect(request.url).toBe(`${BASE}/api/v1/knowledge-bases`);
+    expect(request.headers.get("X-Tenant-ID")).toBe("9");
     expect(capturedBody()).toEqual({ name: "course-101" });
   });
 
   it("creates a canvas datasource with the documented body", async () => {
     mockFetch({ success: true, data: { id: "ds-1", name: "course-101" } });
-    const ds = await makeGateway().createDataSource({
+    const ds = await makeGateway().createDataSource("9", {
       type: "canvas",
       knowledgeBaseId: "kb-1",
       resourceIds: ["course:101"],
@@ -117,6 +123,7 @@ describe("HttpWeKnoraGateway", () => {
     expect(ds).toEqual({ id: "ds-1" });
     const request = capturedRequest();
     expect(request.url).toBe(`${BASE}/api/v1/datasource`);
+    expect(request.headers.get("X-Tenant-ID")).toBe("9");
     expect(capturedBody()).toEqual({
       type: "canvas",
       knowledge_base_id: "kb-1",
@@ -131,25 +138,27 @@ describe("HttpWeKnoraGateway", () => {
     const gateway = makeGateway();
 
     mockFetch({ success: true, data: null });
-    await gateway.putCredentials("ds-1", { access_token: "a", refresh_token: "r" });
+    await gateway.putCredentials("9", "ds-1", { access_token: "a", refresh_token: "r" });
     let request = capturedRequest();
     expect(request.method).toBe("PUT");
     expect(request.url).toBe(`${BASE}/api/v1/datasource/ds-1/credentials`);
+    expect(request.headers.get("X-Tenant-ID")).toBe("9");
     expect(capturedBody()).toEqual({
       credentials: { access_token: "a", refresh_token: "r" },
     });
 
     mockFetch({ success: true, data: { id: "log-1", status: "running" } });
-    await gateway.triggerSync("ds-1");
+    await gateway.triggerSync("9", "ds-1");
     request = capturedRequest();
     expect(request.url).toBe(`${BASE}/api/v1/datasource/ds-1/sync`);
+    expect(request.headers.get("X-Tenant-ID")).toBe("9");
 
     mockFetch({ success: true, data: null });
-    await gateway.pauseDataSource("ds-1");
+    await gateway.pauseDataSource("9", "ds-1");
     expect(capturedRequest().url).toBe(`${BASE}/api/v1/datasource/ds-1/pause`);
 
     mockFetch({ success: true, data: null });
-    await gateway.resumeDataSource("ds-1");
+    await gateway.resumeDataSource("9", "ds-1");
     expect(capturedRequest().url).toBe(`${BASE}/api/v1/datasource/ds-1/resume`);
   });
 
@@ -162,7 +171,7 @@ describe("HttpWeKnoraGateway", () => {
         { status: "running", error_message: null },
       ],
     });
-    const logs = await makeGateway().listSyncLogs("ds-1", 3);
+    const logs = await makeGateway().listSyncLogs("9", "ds-1", 3);
     expect(logs).toEqual([
       { status: "failed", errorMessage: "invalid access token" },
       { status: "success", errorMessage: null },
@@ -170,5 +179,6 @@ describe("HttpWeKnoraGateway", () => {
     ]);
     const request = capturedRequest();
     expect(request.url).toBe(`${BASE}/api/v1/datasource/ds-1/logs?limit=3`);
+    expect(request.headers.get("X-Tenant-ID")).toBe("9");
   });
 });

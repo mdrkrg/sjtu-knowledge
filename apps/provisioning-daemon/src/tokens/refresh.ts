@@ -45,8 +45,8 @@ export async function refreshTeacherToken(
   };
   const grants = await deps.grants.listByPrimaryTeacher(teacherEmail);
   for (const grant of grants) {
-    if (grant.status !== "active" || grant.dsId === null) continue;
-    await deps.weknora.putCredentials(grant.dsId, credentials);
+    if (grant.status !== "active" || grant.dsId === null || grant.tenantId === null) continue;
+    await deps.weknora.putCredentials(grant.tenantId, grant.dsId, credentials);
   }
   return true;
 }

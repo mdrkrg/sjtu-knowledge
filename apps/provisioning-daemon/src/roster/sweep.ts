@@ -92,8 +92,8 @@ async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
 }
 
 async function archiveCourse(deps: DaemonDeps, grant: Grant, reason: string): Promise<void> {
-  if (grant.dsId !== null) {
-    await deps.weknora.pauseDataSource(grant.dsId);
+  if (grant.dsId !== null && grant.tenantId !== null) {
+    await deps.weknora.pauseDataSource(grant.tenantId, grant.dsId);
   }
   await deps.grants.update({
     ...grant,
@@ -167,8 +167,8 @@ async function fetchAllPages(deps: DaemonDeps, courseId: number): Promise<Canvas
 }
 
 async function hasCredentialFailure(deps: DaemonDeps, grant: Grant): Promise<boolean> {
-  if (grant.dsId === null) return false;
-  const logs = await deps.weknora.listSyncLogs(grant.dsId, 1);
+  if (grant.dsId === null || grant.tenantId === null) return false;
+  const logs = await deps.weknora.listSyncLogs(grant.tenantId, grant.dsId, 1);
   const latest = logs[0];
   if (latest === undefined || latest.errorMessage === null || latest.errorMessage === "") {
     return false;
