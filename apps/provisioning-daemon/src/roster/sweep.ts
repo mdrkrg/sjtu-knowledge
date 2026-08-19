@@ -9,10 +9,6 @@ function isUnauthorized(error: unknown): error is CanvasApiError {
   return error instanceof CanvasApiError && error.status === 401;
 }
 
-function isCredentialFailure(errorMessage: string): boolean {
-  return /token|credential|401/i.test(errorMessage);
-}
-
 /**
  * Load the primary teacher's stored token into the canvas client so reads
  * start authenticated. Without it every run would 401 once and force an
@@ -187,6 +183,8 @@ async function fetchAllPages(deps: DaemonDeps, courseId: number): Promise<Canvas
   return items;
 }
 
+const CREDENTIAL_FAIL_MSG = /token|credential|401/i;
+
 async function hasCredentialFailure(deps: DaemonDeps, grant: Grant): Promise<boolean> {
   if (grant.dsId === null || grant.tenantId === null) return false;
   const logs = await deps.weknora.listSyncLogs(grant.tenantId, grant.dsId, 1);
@@ -194,7 +192,7 @@ async function hasCredentialFailure(deps: DaemonDeps, grant: Grant): Promise<boo
   if (latest === undefined || latest.errorMessage === null || latest.errorMessage === "") {
     return false;
   }
-  return isCredentialFailure(latest.errorMessage);
+  return latest.status === "failed" && CREDENTIAL_FAIL_MSG.test(latest.errorMessage);
 }
 
 async function reauthorizeWithLog(deps: DaemonDeps, grant: Grant, reason: string): Promise<void> {
