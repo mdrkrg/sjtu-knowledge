@@ -20,6 +20,8 @@ export interface CanvasCourse {
 export interface CanvasEnrollment {
   email?: string;
   sisUserId?: string;
+  /** Canvas enrollment type; absent when the endpoint does not return it. */
+  type?: string;
 }
 
 /** One page of an enrollments listing; nextPage is an opaque continuation token. */

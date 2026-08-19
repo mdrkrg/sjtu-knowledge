@@ -338,6 +338,9 @@ async function convergeRoster(
   }
 
   for (const remoteItem of remote) {
+    // The roster endpoint returns every enrollment type; only students get
+    // tenant membership.
+    if (remoteItem.type !== undefined && remoteItem.type !== "StudentEnrollment") continue;
     if (findLocalMatch(remoteItem, activeLocal)) continue;
     const email = remoteItem.email;
     if (email === undefined) {

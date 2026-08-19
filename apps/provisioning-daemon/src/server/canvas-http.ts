@@ -11,6 +11,7 @@ const API_PREFIX = "/api/v1";
 const PAGE_SIZE = 100;
 
 interface CanvasEnrollmentRecord {
+  type?: string;
   user?: { email?: string; sis_user_id?: string };
 }
 
@@ -29,6 +30,7 @@ function nextPageFrom(linkHeader: string | null): string | null {
 function toEnrollment(record: CanvasEnrollmentRecord): CanvasEnrollment {
   const enrollment: CanvasEnrollment = {};
   // The email include lands on the nested user object, not the record.
+  if (record.type !== undefined) enrollment.type = record.type;
   if (record.user?.email !== undefined) enrollment.email = record.user.email;
   if (record.user?.sis_user_id !== undefined) enrollment.sisUserId = record.user.sis_user_id;
   return enrollment;
