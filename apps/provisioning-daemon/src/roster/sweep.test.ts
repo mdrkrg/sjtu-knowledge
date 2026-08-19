@@ -95,6 +95,28 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries[0].status).toBe("success");
   });
 
+  it("ignores teacher enrollments when converging the roster", async () => {
+    seedCourse(101);
+    deps.canvas.enrollmentPages.set(101, [
+      {
+        items: [
+          { email: "teacher@sjtu.edu.cn", type: "TeacherEnrollment" },
+          { email: "s1@sjtu.edu.cn", type: "StudentEnrollment" },
+        ],
+        nextPage: null,
+      },
+    ]);
+
+    await runRosterSweep(deps);
+
+    const memberCalls = deps.weknora.calls.filter((call) => call.op === "addMember");
+    expect(memberCalls.map((call) => call.args[1])).toEqual([
+      { email: "s1@sjtu.edu.cn", role: "viewer" },
+    ]);
+    expect(deps.enrollments.rows.map((row) => row.studentEmail)).toEqual(["s1@sjtu.edu.cn"]);
+    expect(deps.rosterLog.entries[0].status).toBe("success");
+  });
+
   it("walks every enrollment page before converging", async () => {
     seedCourse(101);
     deps.canvas.enrollmentPages.set(101, [
