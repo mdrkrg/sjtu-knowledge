@@ -172,14 +172,21 @@ async function pullRoster(deps: DaemonDeps, grant: Grant): Promise<PullOutcome> 
   return { kind: "items", items: outcome.value, refreshed: outcome.refreshed };
 }
 
+/** Cap roster pages so a broken pagination Link header cannot loop forever. */
+const MAX_ROSTER_PAGES = 50;
+
 async function fetchAllPages(deps: DaemonDeps, courseId: number): Promise<CanvasEnrollment[]> {
   const items: CanvasEnrollment[] = [];
   let page: string | null = null;
-  do {
+  for (let pages = 0; ; pages++) {
+    if (pages >= MAX_ROSTER_PAGES) {
+      throw new Error(`roster pagination exceeded ${MAX_ROSTER_PAGES} pages`);
+    }
     const result = await deps.canvas.listEnrollments(courseId, page);
     items.push(...result.items);
     page = result.nextPage;
-  } while (page !== null);
+    if (page === null) break;
+  }
   return items;
 }
 

@@ -140,6 +140,18 @@ describe("runRosterSweep", () => {
     expect(deps.enrollments.rows).toHaveLength(25);
   });
 
+  it("fails the sweep when pagination never terminates", async () => {
+    seedCourse(101);
+    // The next-page token points back at the same page forever.
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: "0" }]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.rosterLog.entries[0].status).toBe("failed");
+    expect(deps.rosterLog.entries[0].error).toContain("pagination exceeded");
+  });
+
   it("marks departed students left and removes them from the tenant", async () => {
     seedCourse(101);
     deps.enrollments.rows = [
