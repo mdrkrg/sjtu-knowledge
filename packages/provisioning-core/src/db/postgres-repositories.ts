@@ -298,14 +298,20 @@ export class PostgresDlqRepository implements DlqRepository {
 
 /**
  * Open a connection to the database and return the six repositories plus a
- * close function that releases the connection pool.
+ * close function that releases the connection pool. An optional query logger
+ * receives every executed query; the shape matches drizzle's Logger so it is
+ * wired straight into the drizzle client.
  */
-export function createPostgresRepositories(databaseUrl: string): {
+export function createPostgresRepositories(
+  databaseUrl: string,
+  options: { logger?: { logQuery(query: string, params: unknown[]): void } } = {},
+): {
   repositories: PostgresRepositories;
   close: () => Promise<void>;
 } {
   const client = postgres(databaseUrl);
-  const db = drizzle(client);
+  const db =
+    options.logger === undefined ? drizzle(client) : drizzle(client, { logger: options.logger });
   return {
     repositories: {
       grants: new PostgresGrantsRepository(db),

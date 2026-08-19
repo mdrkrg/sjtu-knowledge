@@ -101,6 +101,19 @@ dbDescribe("postgres repositories", () => {
     await sql.end();
   });
 
+  it("reports every executed query through the drizzle logger", async () => {
+    if (databaseUrl === undefined) throw new Error("TEST_DATABASE_URL is required");
+    const queries: string[] = [];
+    const created = createPostgresRepositories(databaseUrl, {
+      logger: { logQuery: (query) => queries.push(query) },
+    });
+
+    await created.repositories.grants.getByCourseId(999);
+    await created.close();
+
+    expect(queries.some((query) => query.includes('from "grants"'))).toBe(true);
+  });
+
   describe("grants", () => {
     it("claims each pending row at most once per run", async () => {
       await backend.grants.update(makeGrant(101));

@@ -30,7 +30,9 @@ async function main(): Promise<void> {
   if (config.storage === "memory") {
     logger.warn("running with in-memory dev storage; state is lost on restart");
   }
-  const { deps, close } = buildDeps(config);
+  const { deps, close } = buildDeps(config, (query, params) =>
+    logger.debug({ event: "db.query", query, params }),
+  );
   const controller = new AbortController();
   process.on("SIGINT", () => controller.abort());
   process.on("SIGTERM", () => controller.abort());
@@ -46,7 +48,11 @@ async function main(): Promise<void> {
       console.log(`[dry-run] ${line}`);
     },
   };
-  const runDeps = dryRun ? traceDeps(deps, dryRunSink, true) : deps;
+  const realSink: TraceSink = {
+    debug: (line) => logger.debug(line),
+    info: (line) => logger.info(line),
+  };
+  const runDeps = dryRun ? traceDeps(deps, dryRunSink, true) : traceDeps(deps, realSink, false);
   const cliDeps: CliDeps = {
     watch: () =>
       runWatch(runDeps, {
@@ -84,8 +90,7 @@ async function main(): Promise<void> {
         new CanvasAdminClient(config.canvasBaseUrl, config.canvasAdminToken),
         spec,
       );
-      // biome-ignore lint/suspicious/noConsole: fixture summary is intentional
-      console.log(
+      logger.info(
         `bootstrapped ${summary.users.length} users, ${summary.courses.length} courses, and ${summary.terms.length} terms`,
       );
     },
@@ -122,7 +127,14 @@ async function main(): Promise<void> {
     if (dryRun && !(DRY_RUN_SUBCOMMANDS as readonly string[]).includes(args[1] ?? "")) {
       throw new CliUsageError(`--dry-run is only supported for ${DRY_RUN_SUBCOMMANDS.join(", ")}`);
     }
+    const subcommand = args[dryRun ? 1 : 0];
+    if (subcommand !== undefined) {
+      logger.info(`running ${subcommand}${dryRun ? " (dry-run)" : ""}`);
+    }
     process.exitCode = await runCli(args.slice(dryRun ? 1 : 0), cliDeps);
+    if (subcommand !== undefined) {
+      logger.info(`finished ${subcommand}`);
+    }
     if (dryRun) {
       // biome-ignore lint/suspicious/noConsole: dry-run summary is intentional
       console.log(`[dry-run] ${dryRunNotes} operations planned, no changes applied`);

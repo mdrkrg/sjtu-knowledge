@@ -23,11 +23,17 @@ export interface BuiltDeps {
  * Wire the daemon dependencies from configuration. STORAGE=postgres uses the
  * shared provisioning-core repositories; STORAGE=memory runs the dev backend
  * with in-memory repositories, the real vault, and the real Canvas and
- * WeKnora clients.
+ * WeKnora clients. An optional query logger receives every postgres query.
  */
-export function buildDeps(config: DaemonConfig): BuiltDeps {
+export function buildDeps(
+  config: DaemonConfig,
+  logQuery?: (query: string, params: unknown[]) => void,
+): BuiltDeps {
   if (config.storage === "postgres") {
-    const { repositories, close } = createPostgresRepositories(config.databaseUrl);
+    const { repositories, close } = createPostgresRepositories(
+      config.databaseUrl,
+      logQuery === undefined ? undefined : { logger: { logQuery } },
+    );
     return {
       deps: {
         grants: repositories.grants,
