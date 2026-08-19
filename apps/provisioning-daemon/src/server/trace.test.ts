@@ -10,7 +10,7 @@ import {
   makeGrant,
   makeToken,
 } from "../test/fakes.ts";
-import { type DryRunReporter, dryRunDeps } from "./dry-run.ts";
+import { type TraceSink, traceDeps } from "./trace.ts";
 
 const WEKNORA_WRITE_OPS = new Set([
   "createTenant",
@@ -25,20 +25,20 @@ const WEKNORA_WRITE_OPS = new Set([
   "resumeDataSource",
 ]);
 
-function collecting(): { reporter: DryRunReporter; notes: string[] } {
+function dryRunSink(): { sink: TraceSink; notes: string[] } {
   const notes: string[] = [];
-  return { reporter: { note: (line) => notes.push(line) }, notes };
+  return { sink: { debug: () => {}, info: (line) => notes.push(line) }, notes };
 }
 
-describe("dryRunDeps", () => {
+describe("traceDeps", () => {
   it("traces the provisioning steps without touching weknora or the repositories", async () => {
     const deps = makeDeps();
     await deps.grants.update(makeGrant());
     await deps.tokens.save(makeToken());
     await deps.courseTeachers.upsert(makeCourseTeacher());
-    const { reporter, notes } = collecting();
+    const { sink, notes } = dryRunSink();
 
-    await runProvisionPending(dryRunDeps(deps, reporter));
+    await runProvisionPending(traceDeps(deps, sink, true));
 
     const stored = await deps.grants.getByCourseId(101);
     expect(stored?.status).toBe("pending");
@@ -72,9 +72,9 @@ describe("dryRunDeps", () => {
     await deps.enrollments.upsert(
       makeEnrollment({ studentEmail: "old@example.edu", weknoraUserId: "u1" }),
     );
-    const { reporter, notes } = collecting();
+    const { sink, notes } = dryRunSink();
 
-    await runRosterSweep(dryRunDeps(deps, reporter));
+    await runRosterSweep(traceDeps(deps, sink, true));
 
     const rows = await deps.enrollments.listByCourse(101);
     expect(rows.map((row) => row.studentEmail)).toEqual(["old@example.edu"]);
@@ -98,12 +98,35 @@ describe("dryRunDeps", () => {
       payload: { courseId: 101 },
       error: "boom",
     });
-    const { reporter, notes } = collecting();
+    const { sink, notes } = dryRunSink();
 
-    await runDlqReplay(dryRunDeps(deps, reporter), { baseBackoffMs: 60_000, maxRetries: 10 });
+    await runDlqReplay(traceDeps(deps, sink, true), { baseBackoffMs: 60_000, maxRetries: 10 });
 
     const due = await deps.dlq.claimDue(10);
     expect(due.map((entry) => entry.operation)).toEqual(["create_tenant"]);
     expect(notes.join("\n")).toContain("dlq.markSucceeded");
+  });
+
+  it("traces every operation while executing it", async () => {
+    const deps = makeDeps();
+    await deps.grants.update(makeGrant());
+    await deps.tokens.save(makeToken());
+    const notes: string[] = [];
+    const debug: string[] = [];
+    const sink: TraceSink = {
+      debug: (line) => debug.push(line),
+      info: (line) => notes.push(line),
+    };
+
+    await runProvisionPending(traceDeps(deps, sink, false));
+
+    const stored = await deps.grants.getByCourseId(101);
+    expect(stored?.status).toBe("active");
+    expect(stored?.tenantId).toBe("tenant-1");
+    expect(deps.weknora.calls.map((call) => call.op)).toContain("createTenant");
+    expect(notes).toContain("weknora.createTenant(course-101)");
+    expect(notes).toContain("grants.update(course 101 -> active)");
+    expect(debug).toContain("grants.claimPending(100)");
+    expect(debug).toContain("tokens.get(teacher@sjtu.edu.cn)");
   });
 });

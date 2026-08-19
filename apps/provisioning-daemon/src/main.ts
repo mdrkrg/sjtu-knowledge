@@ -9,7 +9,7 @@ import { buildAuthorizeUrl, runTerminalGrant } from "./oauth-login.ts";
 import { runProvisionPending } from "./pipeline/provision.ts";
 import { runRosterSweep } from "./roster/sweep.ts";
 import { buildDeps } from "./server/backends.ts";
-import { dryRunDeps } from "./server/dry-run.ts";
+import { type TraceSink, traceDeps } from "./server/trace.ts";
 import { runWatch } from "./watch.ts";
 
 const DRY_RUN_SUBCOMMANDS = [
@@ -38,15 +38,15 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const dryRun = args[0] === "--dry-run";
   let dryRunNotes = 0;
-  const runDeps = dryRun
-    ? dryRunDeps(deps, {
-        note: (line) => {
-          dryRunNotes += 1;
-          // biome-ignore lint/suspicious/noConsole: dry-run trace is intentional
-          console.log(`[dry-run] ${line}`);
-        },
-      })
-    : deps;
+  const dryRunSink: TraceSink = {
+    debug: () => {},
+    info: (line) => {
+      dryRunNotes += 1;
+      // biome-ignore lint/suspicious/noConsole: dry-run trace is intentional
+      console.log(`[dry-run] ${line}`);
+    },
+  };
+  const runDeps = dryRun ? traceDeps(deps, dryRunSink, true) : deps;
   const cliDeps: CliDeps = {
     watch: () =>
       runWatch(runDeps, {
