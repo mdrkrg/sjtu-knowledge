@@ -164,6 +164,30 @@ describe("HttpWeKnoraGateway", () => {
     expect(capturedRequest().url).toBe(`${BASE}/api/v1/datasource/ds-1/resume`);
   });
 
+  it("keeps the credentials write pending for up to 120 seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => new Promise(() => {})),
+      );
+      const gateway = makeGateway();
+      const outcome = gateway
+        .putCredentials("9", "ds-1", { access_token: "a", refresh_token: "r" })
+        .then(
+          () => "resolved",
+          (error: unknown) => error,
+        );
+
+      await vi.advanceTimersByTimeAsync(119_000);
+      expect(await Promise.race([outcome, Promise.resolve("pending")])).toBe("pending");
+      await vi.advanceTimersByTimeAsync(1_000);
+      await expect(outcome).resolves.toMatchObject({ name: "TimeoutError" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("maps sync logs and normalizes empty error messages", async () => {
     mockFetch({
       success: true,

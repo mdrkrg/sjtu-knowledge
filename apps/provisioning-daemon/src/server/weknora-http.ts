@@ -84,11 +84,14 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
     dataSourceId: string,
     credentials: Record<string, unknown>,
   ): Promise<void> {
+    // WeKnora validates the credentials against Canvas synchronously before
+    // persisting them, so the write needs room beyond the default 30s.
     await this.client
       .withWorkspace(Number(tenantId))
       .dataSources.putCredentials(
         dataSourceId,
         credentials as { access_token: string; refresh_token: string },
+        { timeout: 120_000 },
       );
   }
 
