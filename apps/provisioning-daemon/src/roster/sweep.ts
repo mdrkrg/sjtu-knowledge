@@ -87,6 +87,9 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   );
 }
 
+/** Terminal course states that archive the grant; everything else stays live. */
+const ARCHIVED_COURSE_STATES = new Set(["completed", "deleted"]);
+
 async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
   const outcome = await retryHealthCall(deps, grant, async () => {
     try {
@@ -102,7 +105,9 @@ async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
   if (outcome.kind === "reauthorized") return false;
   const course = outcome.value;
   if (course === null) return false;
-  if (course.workflowState !== "available") {
+  // Unpublished is a transient pre-live state: provisioning, syncs, and the
+  // roster stay active so nothing is needed when the course is published.
+  if (ARCHIVED_COURSE_STATES.has(course.workflowState)) {
     await archiveCourse(deps, grant, `course not available: ${course.workflowState}`);
     return false;
   }

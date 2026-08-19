@@ -195,7 +195,7 @@ run-once 子命令每项幂等、可用数据库锁声明任务，为将来容�
 - `pending → error`：开通失败入 DLQ；重试成功 → `active`，持续失败保持 `error`；
 - `active → reauthorize`：凭证失效或主教师变更，按教师扇出（名下全部课程同时置位）；
 - `reauthorize → pending`：教师重新授权回调后统一置位；管线对已存在资源跳过（不重建租户/KB/DS），仅回写凭证、恢复数据源并触发一次同步 → `active`；
-- `active → archived`：课程取消 / 下架，daemon 自动暂停数据源并保留全部数据；
+- `active → archived`：课程删除（404）或完结（`workflow_state=completed`），daemon 自动暂停数据源并保留全部数据；`unpublished` 视为临时待发布态，供给与名单保持 active，发布后自动接续，不归档；
 - `archived → active`：人工兜底恢复。
 
 所有 WeKnora 侧副作用操作失败后可重放，映射表即幂等依据。
