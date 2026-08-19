@@ -200,13 +200,39 @@ describe("runDlqReplay", () => {
     expect(deps.weknora.calls).toEqual([]);
   });
 
-  it("marks entries with an unknown operation as failed", async () => {
+  it("parks entries with an unknown operation for manual handling", async () => {
     deps.dlq.entries = [makeDlqEntry({ operation: "nope", payload: {}, nextRetryAt: NOW })];
 
     await runDlqReplay(deps, BACKOFF);
 
     expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0].error).toContain("unreplayable");
     expect(deps.dlq.entries[0].error).toContain("nope");
+    // Parked a year out instead of backing off forever.
+    expect(deps.dlq.entries[0].nextRetryAt.getTime()).toBeGreaterThan(
+      NOW.getTime() + 300 * 24 * 60 * 60 * 1000,
+    );
+  });
+
+  it("parks membership entries with a malformed payload", async () => {
+    deps.dlq.entries = [
+      makeDlqEntry({ operation: "add_member", payload: { courseId: 101 }, nextRetryAt: NOW }),
+    ];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.dlq.entries[0].error).toContain("unreplayable");
+    expect(deps.dlq.entries[0].error).toContain("email");
+  });
+
+  it("leaves parked entries out of later replays", async () => {
+    deps.dlq.entries = [makeDlqEntry({ operation: "nope", payload: {}, nextRetryAt: NOW })];
+
+    await runDlqReplay(deps, BACKOFF);
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.dlq.entries).toHaveLength(1);
     expect(deps.dlq.entries[0].retries).toBe(1);
+    expect(deps.dlq.entries[0].error).toContain("unreplayable");
   });
 });

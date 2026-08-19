@@ -1,0 +1,23 @@
+/**
+ * Canonical dlq operation names for the provisioning pipeline. Every step
+ * that can fail and be replayed is named here once so the pipeline, the
+ * sweep, and the dlq replay agree on the same strings.
+ */
+export const PipelineStep = {
+  createTenant: "create_tenant",
+  addTeacherMember: "add_teacher_member",
+  createKnowledgeBase: "create_knowledge_base",
+  createDataSource: "create_datasource",
+  loadToken: "load_token",
+  putCredentials: "put_credentials",
+  resumeDatasource: "resume_datasource",
+  triggerSync: "trigger_sync",
+  /** Persisting a completed step's mapping to the grants table. */
+  persistTenant: "persist_tenant",
+  persistKnowledgeBase: "persist_knowledge_base",
+  persistDataSource: "persist_datasource",
+  /** Persisting a teacher row as active after their membership was granted. */
+  markTeacherActive: "mark_teacher_active",
+  /** Persisting the final pending -> active transition. */
+  persistActive: "persist_active",
+} as const;

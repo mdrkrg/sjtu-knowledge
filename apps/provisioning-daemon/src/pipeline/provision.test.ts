@@ -1,6 +1,53 @@
+import type { Grant } from "@sjtu-knowledge/provisioning-core";
 import { beforeEach, describe, expect, it } from "vitest";
+import { InMemoryCourseTeachersRepository, InMemoryGrantsRepository } from "../server/memory.ts";
 import { makeCourseTeacher, makeDeps, makeGrant, makeToken, type TestDeps } from "../test/fakes.ts";
 import { provisionGrant, runProvisionPending } from "./provision.ts";
+
+/** Grants repo that throws on a chosen update call, then recovers. */
+class FailingUpdateGrants extends InMemoryGrantsRepository {
+  private failOnUpdate = 0;
+
+  /** Fail the next update call. */
+  failNextUpdate(): void {
+    this.failOnUpdate = 1;
+  }
+
+  /** Fail the nth update call; earlier calls succeed. */
+  failNthUpdate(n: number): void {
+    this.failOnUpdate = n;
+  }
+
+  override async update(grant: Grant): Promise<void> {
+    if (this.failOnUpdate === 1) {
+      this.failOnUpdate = 0;
+      throw new Error("db unavailable");
+    }
+    if (this.failOnUpdate > 1) this.failOnUpdate -= 1;
+    return super.update(grant);
+  }
+}
+
+/** Teachers repo that throws on the next status write, once. */
+class FailingUpdateStatusTeachers extends InMemoryCourseTeachersRepository {
+  private failNext = false;
+
+  failNextUpdateStatus(): void {
+    this.failNext = true;
+  }
+
+  override async updateStatus(
+    courseId: number,
+    teacherEmail: string,
+    status: "pending" | "active",
+  ): Promise<void> {
+    if (this.failNext) {
+      this.failNext = false;
+      throw new Error("db unavailable");
+    }
+    return super.updateStatus(courseId, teacherEmail, status);
+  }
+}
 
 let deps: TestDeps;
 
@@ -204,5 +251,73 @@ describe("provisionGrant", () => {
     expect(result.dsId).toMatch(/^ds-\d+$/);
     expect(deps.weknora.calls.some((call) => call.op === "createTenant")).toBe(false);
     expect(deps.weknora.calls.filter((call) => call.op === "createKnowledgeBase")).toHaveLength(1);
+  });
+
+  it("records the tenant mapping write as a named step when it fails", async () => {
+    const grants = new FailingUpdateGrants();
+    grants.grants = [makeGrant()];
+    deps = makeDeps({ grants });
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    grants.failNextUpdate();
+
+    await runProvisionPending(deps);
+
+    // The tenant exists in WeKnora but the mapping could not be persisted;
+    // the failure is named so replay can re-run the course pipeline.
+    expect(deps.weknora.calls.some((call) => call.op === "createTenant")).toBe(true);
+    const grant = deps.grants.grants[0];
+    expect(grant.status).toBe("error");
+    expect(grant.tenantId).toBeNull();
+    expect(grant.lastSyncError).toBe("db unavailable");
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "persist_tenant",
+      payload: { courseId: 101 },
+      error: "db unavailable",
+    });
+  });
+
+  it("records a failed teacher status write as a named step", async () => {
+    const teachers = new FailingUpdateStatusTeachers();
+    teachers.rows = [makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn", role: "primary" })];
+    deps = makeDeps({ courseTeachers: teachers });
+    deps.grants.grants = [makeGrant()];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    teachers.failNextUpdateStatus();
+
+    await runProvisionPending(deps);
+
+    // The membership step succeeded but the status write failed; the course
+    // fails with the teacher context preserved for replay.
+    const grant = deps.grants.grants[0];
+    expect(grant.status).toBe("error");
+    expect(grant.tenantId).not.toBeNull();
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "mark_teacher_active",
+      payload: { courseId: 101, teacherEmail: "teacher@sjtu.edu.cn" },
+      error: "db unavailable",
+    });
+    expect(teachers.rows[0].status).toBe("pending");
+  });
+
+  it("records the final active transition as a named step when it fails", async () => {
+    const grants = new FailingUpdateGrants();
+    grants.grants = [makeGrant()];
+    deps = makeDeps({ grants });
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    // The tenant, kb, and ds mappings persist; only the last write fails.
+    grants.failNthUpdate(4);
+
+    await runProvisionPending(deps);
+
+    const grant = deps.grants.grants[0];
+    expect(grant.status).toBe("error");
+    expect(grant.tenantId).not.toBeNull();
+    expect(grant.kbId).not.toBeNull();
+    expect(grant.dsId).not.toBeNull();
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "persist_active",
+      payload: { courseId: 101 },
+      error: "db unavailable",
+    });
   });
 });
