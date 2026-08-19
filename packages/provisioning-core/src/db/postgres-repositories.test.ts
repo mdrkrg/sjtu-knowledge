@@ -336,6 +336,47 @@ dbDescribe("postgres repositories", () => {
       await sql`update course_teachers set updated_at = '2024-01-01T00:00:00Z' where course_id = 101`;
       expect(await backend.tokens.deleteInactiveOlderThan(cutoff)).toBe(1);
     });
+
+    it("keeps a token whose last grant activity is exactly at the cutoff", async () => {
+      const cutoff = new Date("2025-01-01T00:00:00Z");
+      await backend.tokens.save(makeToken({ teacherEmail: "edge@example.edu" }));
+      await backend.grants.update(
+        makeGrant(101, {
+          primaryTeacherEmail: "edge@example.edu",
+          status: "archived",
+          updatedAt: cutoff,
+        }),
+      );
+
+      expect(await backend.tokens.deleteInactiveOlderThan(cutoff)).toBe(0);
+      expect(await backend.tokens.get("edge@example.edu")).not.toBeNull();
+    });
+
+    it("keeps a token while a pending teacher role is on a live course", async () => {
+      await backend.tokens.save(makeToken({ teacherEmail: "pending@example.edu" }));
+      await backend.courseTeachers.upsert(
+        makeTeacher(101, { teacherEmail: "pending@example.edu", status: "pending" }),
+      );
+      await backend.grants.update(makeGrant(101));
+
+      expect(await backend.tokens.deleteInactiveOlderThan(new Date("2025-01-01T00:00:00Z"))).toBe(
+        0,
+      );
+      expect(await backend.tokens.get("pending@example.edu")).not.toBeNull();
+    });
+
+    it("deletes tokens of teachers without any live relation rows", async () => {
+      const cutoff = new Date("2025-01-01T00:00:00Z");
+      await backend.tokens.save(makeToken({ teacherEmail: "bare@example.edu" }));
+      // A teacher role on a course without a grant is not live involvement:
+      // the join with grants finds nothing, so it does not block deletion.
+      await backend.courseTeachers.upsert(
+        makeTeacher(999, { teacherEmail: "bare@example.edu", status: "active" }),
+      );
+
+      expect(await backend.tokens.deleteInactiveOlderThan(cutoff)).toBe(1);
+      expect(await backend.tokens.get("bare@example.edu")).toBeNull();
+    });
   });
 
   describe("enrollments", () => {
@@ -495,6 +536,20 @@ dbDescribe("postgres repositories", () => {
 
       const due = await backend.dlq.claimDue(10);
       expect(due.map((row) => row.courseId)).toEqual([102]);
+    });
+
+    it("keeps entries created exactly at the cutoff", async () => {
+      const cutoff = new Date();
+      await backend.dlq.enqueue({
+        courseId: 101,
+        operation: "create_tenant",
+        payload: { courseId: 101 },
+        error: "boom",
+      });
+      await sql`update dlq set created_at = ${cutoff} where course_id = 101`;
+
+      expect(await backend.dlq.deleteOlderThan(cutoff)).toBe(0);
+      expect(await backend.dlq.claimDue(10)).toHaveLength(1);
     });
   });
 });
