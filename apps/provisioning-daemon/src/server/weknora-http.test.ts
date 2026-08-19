@@ -114,6 +114,7 @@ describe("HttpWeKnoraGateway", () => {
     mockFetch({ success: true, data: { id: "ds-1", name: "course-101" } });
     const ds = await makeGateway().createDataSource("9", {
       type: "canvas",
+      name: "course-101",
       knowledgeBaseId: "kb-1",
       resourceIds: ["course:101"],
       syncSchedule: "0 */6 * * *",
@@ -126,6 +127,7 @@ describe("HttpWeKnoraGateway", () => {
     expect(request.headers.get("X-Tenant-ID")).toBe("9");
     expect(capturedBody()).toEqual({
       type: "canvas",
+      name: "course-101",
       knowledge_base_id: "kb-1",
       config: { resource_ids: ["course:101"] },
       sync_mode: "incremental",

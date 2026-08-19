@@ -494,6 +494,7 @@ describe("DataSourcesApi", () => {
 
       const source = await client.dataSources.create({
         type: "canvas",
+        name: "course-101",
         knowledge_base_id: "kb-1",
         config: { resource_ids: ["course:101"] },
         sync_mode: "incremental",
@@ -507,6 +508,7 @@ describe("DataSourcesApi", () => {
       expect(request.url).toBe("https://weknora.test/api/v1/datasource");
       expect(await request.json()).toEqual({
         type: "canvas",
+        name: "course-101",
         knowledge_base_id: "kb-1",
         config: { resource_ids: ["course:101"] },
         sync_mode: "incremental",

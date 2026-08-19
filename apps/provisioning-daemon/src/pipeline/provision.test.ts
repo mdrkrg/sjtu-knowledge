@@ -87,6 +87,7 @@ describe("provisionGrant", () => {
     expect(dsCall?.args[0]).toBe(grant.tenantId);
     expect(dsCall?.args[1]).toEqual({
       type: "canvas",
+      name: "course-101",
       knowledgeBaseId: grant.kbId,
       resourceIds: ["course:101"],
       syncSchedule: "0 */6 * * *",
