@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryGrantsRepository } from "./server/memory.ts";
-import { makeActiveGrant, makeDeps, type TestDeps } from "./test/fakes.ts";
+import { makeActiveGrant, makeDeps, makeToken, type TestDeps } from "./test/fakes.ts";
 import { runWatch } from "./watch.ts";
 
 /** Grants repo that counts claim attempts and can hang or fail on demand. */
@@ -45,6 +45,7 @@ const SWEEP_MS = 6 * 60 * 60 * 1000;
 function seededDeps(grants: InstrumentedGrants) {
   const deps = makeDeps({ grants });
   deps.grants.grants = [makeActiveGrant()];
+  deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
   deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
   deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn" }]);
   return deps;

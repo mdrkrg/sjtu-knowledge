@@ -64,6 +64,7 @@ describe("traceDeps", () => {
   it("predicts the sweep decisions without changing enrollments or calling weknora", async () => {
     const deps = makeDeps();
     await deps.grants.update(makeActiveGrant());
+    await deps.tokens.save(makeToken());
     deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
     deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn" }]);
     deps.canvas.enrollmentPages.set(101, [
