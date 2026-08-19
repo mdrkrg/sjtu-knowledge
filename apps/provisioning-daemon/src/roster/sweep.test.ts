@@ -16,6 +16,7 @@ let deps: TestDeps;
 beforeEach(() => {
   deps = makeDeps();
   deps.grants.grants = [makeActiveGrant()];
+  deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
 });
 
 /** Seed a healthy course so the sweep proceeds past the health checks. */
@@ -37,6 +38,30 @@ describe("runRosterSweep", () => {
     await runRosterSweep(deps);
     expect(deps.canvas.calls).toEqual([]);
     expect(deps.rosterLog.entries).toEqual([]);
+  });
+
+  it("loads the stored teacher token before the first canvas read", async () => {
+    seedCourse(101);
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+
+    await runRosterSweep(deps);
+
+    const ops = deps.canvas.calls.map((call) => call.op);
+    expect(ops.indexOf("setAccessToken")).toBeGreaterThan(-1);
+    expect(ops.indexOf("setAccessToken")).toBeLessThan(ops.indexOf("getCourse"));
+    // A still-valid stored token must not trigger an OAuth refresh.
+    expect(ops.filter((op) => op === "refreshToken")).toHaveLength(0);
+  });
+
+  it("reauthorizes when no token is stored for the primary teacher", async () => {
+    seedCourse(101);
+    deps.tokens.tokens.clear();
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("reauthorize");
+    expect(deps.grants.grants[0].lastSyncError).toContain("no token");
+    expect(deps.rosterLog.entries[0].status).toBe("failed");
   });
 
   it("adds new students as viewer members and records their user id", async () => {
