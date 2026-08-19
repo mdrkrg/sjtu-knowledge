@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryGrantsRepository } from "./server/memory.ts";
 import { makeActiveGrant, makeDeps, makeToken, type TestDeps } from "./test/fakes.ts";
@@ -146,5 +147,58 @@ describe("runWatch", () => {
     await run;
     await vi.advanceTimersByTimeAsync(POLL * 2);
     expect(grants.claimCount).toBe(1);
+  });
+
+  it("waits for an in-flight run before resolving on abort", async () => {
+    grants.hangNextClaim();
+    const { run, controller } = startWatch();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grants.claimCount).toBe(1);
+
+    controller.abort();
+    let settled = false;
+    void run.then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(POLL * 2);
+    expect(settled).toBe(false);
+
+    grants.releaseHangingClaim();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+  });
+});
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+describe("runWatch health server", () => {
+  it("serves /healthz while running and stops on abort", async () => {
+    vi.useRealTimers();
+    const port = await freePort();
+    const controller = new AbortController();
+    const run = runWatch(deps, {
+      pollIntervalMs: 60_000,
+      sweepIntervalHours: 6,
+      signal: controller.signal,
+      healthPort: port,
+    });
+
+    await vi.waitFor(async () => {
+      const res = await fetch(`http://127.0.0.1:${port}/healthz`);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("ok");
+    });
+
+    controller.abort();
+    await run;
+    await expect(fetch(`http://127.0.0.1:${port}/healthz`)).rejects.toThrow();
   });
 });

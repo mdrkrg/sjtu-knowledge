@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import type { DaemonDeps } from "./deps.ts";
 import { runProvisionPending } from "./pipeline/provision.ts";
 import { runRosterSweep } from "./roster/sweep.ts";
@@ -6,31 +7,63 @@ export interface WatchOptions {
   pollIntervalMs: number;
   sweepIntervalHours: number;
   signal: AbortSignal;
+  /** Port for the /healthz liveness endpoint; the server is skipped when omitted. */
+  healthPort?: number;
+}
+
+/** Start the liveness endpoint; rejects when the port cannot be bound. */
+async function startHealthServer(port: number): Promise<ReturnType<typeof createServer>> {
+  const server = createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/healthz") {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("ok");
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "0.0.0.0", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  return server;
 }
 
 /**
  * Long-running loop: consume pending grants on the poll interval and sweep
  * the roster on the sweep interval, starting with one immediate run of each.
  * Ticks never overlap, a failing tick does not stop the loop, and aborting
- * the signal stops scheduling new runs.
+ * the signal stops scheduling new runs and waits for in-flight runs to
+ * finish before resolving. A liveness endpoint serves /healthz while the
+ * loop is alive.
  */
 export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise<void> {
-  const { pollIntervalMs, sweepIntervalHours, signal } = options;
+  const { pollIntervalMs, sweepIntervalHours, signal, healthPort } = options;
   const sweepIntervalMs = sweepIntervalHours * 60 * 60 * 1000;
+  const healthServer = healthPort === undefined ? null : await startHealthServer(healthPort);
 
   let provisionRunning = false;
   let sweepRunning = false;
   let stopped = false;
+  const inFlight = new Set<Promise<void>>();
 
-  const runSafely = async (run: () => Promise<void>): Promise<void> => {
-    try {
-      await run();
-    } catch (error) {
-      // A failing tick must not stop the loop, but the failure has to stay
-      // visible to the operator.
-      // biome-ignore lint/suspicious/noConsole: daemon error reporting is intentional
-      console.error(error instanceof Error ? error.message : String(error));
-    }
+  const runSafely = (run: () => Promise<void>): Promise<void> => {
+    const task = (async () => {
+      try {
+        await run();
+      } catch (error) {
+        // A failing tick must not stop the loop, but the failure has to stay
+        // visible to the operator.
+        // biome-ignore lint/suspicious/noConsole: daemon error reporting is intentional
+        console.error(error instanceof Error ? error.message : String(error));
+      }
+    })();
+    inFlight.add(task);
+    void task.finally(() => inFlight.delete(task));
+    return task;
   };
 
   const pollTick = (): void => {
@@ -56,14 +89,16 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
   const sweepTimer = setInterval(sweepTick, sweepIntervalMs);
 
   return new Promise<void>((resolve) => {
-    const onAbort = (): void => {
+    const onAbort = async (): Promise<void> => {
       stopped = true;
       clearInterval(pollTimer);
       clearInterval(sweepTimer);
       signal.removeEventListener("abort", onAbort);
+      await Promise.allSettled([...inFlight]);
+      await new Promise<void>((done) => healthServer?.close(() => done()) ?? done());
       resolve();
     };
-    if (signal.aborted) onAbort();
+    if (signal.aborted) void onAbort();
     else signal.addEventListener("abort", onAbort);
   });
 }

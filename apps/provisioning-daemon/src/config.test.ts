@@ -28,6 +28,7 @@ describe("loadConfig", () => {
       rosterLogRetentionDays: 90,
       tokenRetentionDays: 90,
       dlqRetentionDays: 365,
+      healthPort: 8080,
     });
   });
 
@@ -44,6 +45,7 @@ describe("loadConfig", () => {
         ROSTER_LOG_RETENTION_DAYS: "30",
         TOKEN_RETENTION_DAYS: "180",
         DLQ_RETENTION_DAYS: "60",
+        HEALTH_PORT: "9090",
       }),
     );
     expect(config).toMatchObject({
@@ -57,6 +59,7 @@ describe("loadConfig", () => {
       rosterLogRetentionDays: 30,
       tokenRetentionDays: 180,
       dlqRetentionDays: 60,
+      healthPort: 9090,
     });
   });
 
@@ -87,6 +90,7 @@ describe("loadConfig", () => {
       "ROSTER_LOG_RETENTION_DAYS",
       "TOKEN_RETENTION_DAYS",
       "DLQ_RETENTION_DAYS",
+      "HEALTH_PORT",
     ]) {
       expect(() => loadConfig(requiredEnv({ [name]: "soon" }))).toThrow(
         new ConfigError(`${name} must be a positive integer, got soon`),

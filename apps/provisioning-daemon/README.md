@@ -15,7 +15,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `watch`: 启动守护进程
 
-守护进程主循环。启动后立即执行一轮开通与一轮名单同步；之后每 30s 消费待开通的 grant（`PROVISION_POLL_INTERVAL_MS`），每 6h 同步一次全部课程名单（`ROSTER_SWEEP_INTERVAL_HOURS`）。轮次之间不重叠，单轮失败只记录日志、不影响循环，SIGINT/SIGTERM 退出。
+守护进程主循环。启动后立即执行一轮开通与一轮名单同步；之后每 30s 消费待开通的 grant（`PROVISION_POLL_INTERVAL_MS`），每 6h 同步一次全部课程名单（`ROSTER_SWEEP_INTERVAL_HOURS`）。轮次之间不重叠，单轮失败只记录日志、不影响循环；`HEALTH_PORT`（默认 8080）上提供 `GET /healthz` 存活探针；SIGINT/SIGTERM 停止调度并等待正在执行的轮次结束后退出。
 
 ### `provision-pending`: 单次开通
 

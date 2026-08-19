@@ -55,6 +55,7 @@ async function main(): Promise<void> {
         pollIntervalMs: config.provisionPollIntervalMs,
         sweepIntervalHours: config.rosterSweepIntervalHours,
         signal: controller.signal,
+        healthPort: config.healthPort,
       }),
     provisionPending: () => runProvisionPending(runDeps),
     rosterSweep: () => runRosterSweep(runDeps),
