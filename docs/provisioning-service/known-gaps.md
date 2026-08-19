@@ -1,6 +1,6 @@
 # 已知 Gap 记录
 
-本文件记录评审中识别、经评估后暂不处理的四项 gap，避免后续重复评估。
+本文件记录评审中识别、经评估后暂不处理的六项 gap，避免后续重复评估。
 
 ## 1. DLQ `add_member` 重放不复查当前名单
 
@@ -29,3 +29,21 @@
 - 现象：并发 daemon 实例可双 claim 同一条目，`retries` 可能双算，退避节奏被打乱。
 - 原因：与文档"锁窗口之外的重复消费交由管线幂等步骤收敛"（db-schema.md）一致；`markFailed` 用原子自增，操作本身幂等，只影响退避节奏不影响正确性。DLQ 条目 id 唯一，同实例单 run 内不会重复 claim，同实例去重无对象。
 - 后续：如需严格退避节奏，可在 PG 实现加实例内 claimed 集合或将 claim 与处理放入同一事务。
+
+## 5. 运维手工链路未自动化
+
+- 位置：`grants` / `course_teachers` / `tokens` 三张表的手工调整（文档实施计划 5 节"多教师"与"课程异常"）
+- 现象：主教师切换（调整 `course_teachers` 角色与 `grants` 主教师、凭证回写 WeKnora）、`archived → active` 人工兜底恢复、DLQ park/放弃条目的人工处置（管理端只读不展示 dlq）全部依赖运维直接查库改库，无 run-once 子命令。
+- 原因：试点期异常面小、频率低，手工兜底可接受；管理端只读页与查库足以支撑。
+- 后续：试点暴露需求后再实现（如 `swap-primary-teacher <courseId> <teacherEmail>`、`dlq-list` / `dlq-purge`、`restore-grant <courseId>`），届时补契约测试与 dry-run 支持。
+
+## 6. DX 待办清单
+
+- 位置：跨 daemon 与文档
+- 现象：以下运维/开发体验缺口暂不处理：
+  - vault 密钥轮换：信封已版本化（`v1.nonce.ciphertext.tag`），但无 re-encrypt 工具或文档化流程，`VAULT_ENCRYPTION_KEY` 是单点；
+  - retention-cleanup 删除审计：PII/凭证删除不输出删除计数，合规审计缺记录（现有 trace 仅记录调用）；
+  - 契约测试本地跑法：`TEST_DATABASE_URL` 只在 CI 注入，README 未记录本地跑法（compose 已有 `provisioning-db` 可直接用）；
+  - 单课程状态 dump：grant / roster / dlq / log 全链路只读导出无子命令，排障依赖管理端页面与查库。
+- 原因：均不阻塞试点功能闭环，属于上线后打磨项。
+- 后续：上线排期排入后再逐项处理。
