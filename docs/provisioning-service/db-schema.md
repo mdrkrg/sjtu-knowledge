@@ -20,6 +20,8 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 索引：`status`（开通任务轮询）、`primary_teacher_email`（重授权扇出）。
 
+保留策略：`grants` 行永不清除——它是 WeKnora 资源（tenant/kb/ds）映射账本，删除即丢失资源回收与 `archived → active` 人工恢复的路径；archived 课程的主教师凭证由 tokens 保留策略负责回收。
+
 ## course_teachers — 课程教师成员关系（多教师）
 
 | 列 | 类型 | 说明 |
@@ -44,6 +46,8 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 约束：凭证只由门户写入（授权回调），daemon 为唯一刷新者，每次刷新后回写 WeKnora `PUT /datasource/:id/credentials`。
 
+保留策略：教师名下全部课程归档且最后一次课程事件（grants/course_teachers 的 `updated_at`）距今超过 `TOKEN_RETENTION_DAYS`（默认 90）后，由 daemon `retention-cleanup` 删除该教师凭证；任一非 archived 课程或近期课程事件都保留。
+
 ## enrollments — 名单快照
 
 | 列 | 类型 | 说明 |
@@ -57,6 +61,8 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 刷新策略：每 6h 拉取后按 email diff 收敛——新增置 `active` 并加成员（写入 `weknora_user_id`），消失置 `left` 并移除成员（按存储的 user_id 删除；缺失时先 `GET /tenants/:id/members` 按 email 补映射）。
 
+保留策略：`left` 行保留 `ENROLLMENT_LEFT_RETENTION_DAYS`（默认 365）天后由 daemon `retention-cleanup` 删除（以 `updated_at` 为起点，即退课时刻）；`active` 行永不清除。
+
 ## roster_sync_log — 名单刷新与健康检查日志
 
 | 列 | 类型 | 说明 |
@@ -68,6 +74,8 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 | `run_at` | timestamptz | |
 
 索引：`course_id`、`run_at`。
+
+保留策略：`run_at` 距今超过 `ROSTER_LOG_RETENTION_DAYS`（默认 90）后由 daemon `retention-cleanup` 删除，与异常页展示需求一致（异常页只展示保留期内日志）。
 
 ## dlq — 失败重试队列
 
@@ -85,6 +93,8 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 索引：`next_retry_at`（回放扫描）、`course_id`。
 
 不可重放条目（未知操作、payload 缺参）由 daemon 标记 `unreplayable: <原因>` 并 park：`next_retry_at` 一次性推到约一年后，届时空放一次仍失败则再次 park；`retries` 达到上限的条目保持原样待人工处理。
+
+保留策略：`created_at` 距今超过 `DLQ_RETENTION_DAYS`（默认 365）后由 daemon `retention-cleanup` 删除。与 park 语义一致：parked 条目创建约一年后即到人工处置窗口，到期由保留策略清除，人工处置窗口即保留期本身。
 
 ## 设计原则
 
