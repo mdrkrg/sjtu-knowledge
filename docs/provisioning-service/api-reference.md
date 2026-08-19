@@ -47,7 +47,7 @@ token 响应结构：`access_token`（30 分钟）、`refresh_token`、`id_token
 | `GET /users/sis_user_id:<id>` / `GET /courses/sis_course_id:<code>` | 按 SIS id 查找（幂等复用键）；404 即不存在，按 `pseudonym.sis_user_id` / 课程 `sis_source_id` 解析 |
 | `POST /accounts/:id/users` | 建用户：`user{name, skip_registration}` + `pseudonym{unique_id, sis_user_id, password?}` + `communication_channel{type: email, address, skip_confirmation}`。**SIS id 只在 `pseudonym[sis_user_id]`、邮箱只在 `communication_channel`**（`user[sis_user_id]` / `user[email]` 被强参数静默丢弃）；`skip_registration` + `skip_confirmation`（需 `manage_students`）使账号直接注册、邮箱渠道 active |
 | `POST /accounts/:id/courses` | 建课程：`course{name, course_code, sis_course_id, enrollment_term_id?}`；`sis_course_id` 需 `manage_sis`（无权限时静默丢弃）；`enrollment_term_id` 不存在 → 404 `The specified resource does not exist.`；**API 建课默认 unpublished，须再发布** |
-| `PUT /courses/:id` | 发布课程：`course{workflow_state: "available"}`（bootstrap 建课/复用后必调；不发布则 daemon 可用性健康检查会归档课程） |
+| `PUT /accounts/:id/courses` | 发布课程：`{event: "offer", course_ids: [<id>]}`（本实例不支持在课程 update 上写 `workflow_state`，只能走 batch offer；bootstrap 建课/复用后必调，不发布则 daemon 可用性健康检查会归档课程） |
 | `POST /courses/:id/enrollments` | 选课：`enrollment{user_id, type: TeacherEnrollment/StudentEnrollment, enrollment_state: active}`；同 section 同类型 active 重复提交幂等复用（200 不报错），跨 section 可重复选课 |
 | `GET /accounts/:id/terms?workflow_state[]=all` | term 列表（含已删除；`sis_term_id` 字段需 SIS 权限；响应 `{enrollment_terms: [...]}`） |
 | `POST /accounts/:id/terms` | 建 term：`enrollment_term{name, sis_term_id?, start_at?, end_at?}`；`sis_term_id` 需 `manage_sis` 且唯一（重复 → 400），term 创建需 root account 管理权限；无 sis 前缀查找路由，幂等靠列表匹配 `sis_term_id` / `name` |

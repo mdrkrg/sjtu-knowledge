@@ -140,7 +140,7 @@ export async function runBootstrap(
     // API-created courses default to unpublished; publish so the daemon's
     // availability health check passes. Idempotent for already-published
     // courses on re-runs.
-    await client.publishCourse(canvasCourseId);
+    await client.publishCourse(spec.accountId, canvasCourseId);
 
     const assignments: { email: string; type: EnrollmentType }[] = [
       ...course.teachers.map((email) => ({ email, type: "TeacherEnrollment" as const })),

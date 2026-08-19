@@ -123,7 +123,8 @@ describe("runBootstrap", () => {
       this.enrollments.push({ courseCode, sisId, type: input.type });
     }
 
-    override async publishCourse(courseId: number): Promise<void> {
+    override async publishCourse(accountId: number, courseId: number): Promise<void> {
+      void accountId;
       const courseCode = [...this.courses.entries()].find(([, id]) => id === courseId)?.[0] ?? "?";
       this.published.push(courseCode);
     }

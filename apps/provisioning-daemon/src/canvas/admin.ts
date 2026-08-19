@@ -130,13 +130,15 @@ export class CanvasAdminClient {
 
   /**
    * Publish a course so fixture courses are sweepable. Canvas API-created
-   * courses default to unpublished, which the daemon treats as not available.
+   * courses default to unpublished, and this instance only offers the
+   * batch `offer` event for publishing (the course update endpoint does not
+   * accept a workflow_state).
    */
-  async publishCourse(courseId: number): Promise<void> {
-    await this.send(`/api/v1/courses/${courseId}`, {
+  async publishCourse(accountId: number, courseId: number): Promise<void> {
+    await this.send(`/api/v1/accounts/${accountId}/courses`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ course: { workflow_state: "available" } }),
+      body: JSON.stringify({ event: "offer", course_ids: [courseId] }),
     });
   }
 

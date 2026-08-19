@@ -112,13 +112,13 @@ describe("CanvasAdminClient", () => {
     });
   });
 
-  it("publishes a course", async () => {
-    mockFetch({ id: 12 });
-    await makeClient().publishCourse(12);
+  it("publishes a course through the batch offer event", async () => {
+    mockFetch({});
+    await makeClient().publishCourse(1, 12);
     const request = capturedRequest();
     expect(request.method).toBe("PUT");
-    expect(request.url).toBe(`${BASE}/api/v1/courses/12`);
-    expect(capturedBody()).toEqual({ course: { workflow_state: "available" } });
+    expect(request.url).toBe(`${BASE}/api/v1/accounts/1/courses`);
+    expect(capturedBody()).toEqual({ event: "offer", course_ids: [12] });
   });
 
   it("lists terms with their sis ids, including deleted ones", async () => {
