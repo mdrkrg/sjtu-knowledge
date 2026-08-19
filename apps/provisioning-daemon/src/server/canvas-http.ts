@@ -9,6 +9,8 @@ import {
 
 const API_PREFIX = "/api/v1";
 const PAGE_SIZE = 100;
+/** Abort any Canvas request that stays open longer than this. */
+const REQUEST_TIMEOUT_MS = 30_000;
 
 interface CanvasEnrollmentRecord {
   type?: string;
@@ -45,12 +47,20 @@ export class HttpCanvasClient implements CanvasClient {
   private readonly baseUrl: string;
   private readonly clientId: string;
   private readonly clientSecret: string;
+  private readonly requestTimeoutMs: number;
   private accessToken: string;
 
-  constructor(baseUrl: string, clientId: string, clientSecret: string, accessToken: string) {
+  constructor(
+    baseUrl: string,
+    clientId: string,
+    clientSecret: string,
+    accessToken: string,
+    requestTimeoutMs = REQUEST_TIMEOUT_MS,
+  ) {
     this.baseUrl = baseUrl;
     this.clientId = clientId;
     this.clientSecret = clientSecret;
+    this.requestTimeoutMs = requestTimeoutMs;
     this.accessToken = accessToken;
   }
 
@@ -61,6 +71,7 @@ export class HttpCanvasClient implements CanvasClient {
   private async send(pathOrUrl: string | URL, init: RequestInit = {}): Promise<Response> {
     const response = await fetch(new URL(pathOrUrl, this.baseUrl), {
       ...init,
+      signal: init.signal ?? AbortSignal.timeout(this.requestTimeoutMs),
       headers: {
         Authorization: `Bearer ${this.accessToken}`,
         ...(init.headers ?? {}),
@@ -120,6 +131,7 @@ export class HttpCanvasClient implements CanvasClient {
     const response = await fetch(new URL("/login/oauth2/token", this.baseUrl), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      signal: AbortSignal.timeout(this.requestTimeoutMs),
       body,
     });
     if (!response.ok) {
@@ -143,6 +155,7 @@ export class HttpCanvasClient implements CanvasClient {
     const response = await fetch(new URL("/login/oauth2/token", this.baseUrl), {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      signal: AbortSignal.timeout(this.requestTimeoutMs),
       body,
     });
     if (!response.ok) {

@@ -158,4 +158,20 @@ describe("HttpCanvasClient", () => {
     await client.getCourse(101);
     expect(capturedRequest().headers.get("authorization")).toBe("Bearer new-token");
   });
+
+  it("aborts a request that stays open past the timeout", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_input: Request | string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("The operation timed out.", "TimeoutError")),
+            );
+          }),
+      ),
+    );
+    const client = new HttpCanvasClient(BASE, "client-id", "client-secret", "token", 50);
+    await expect(client.getCourse(101)).rejects.toMatchObject({ name: "TimeoutError" });
+  });
 });

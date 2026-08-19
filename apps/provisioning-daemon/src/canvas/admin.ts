@@ -1,5 +1,8 @@
 import { CanvasApiError } from "../canvas.ts";
 
+/** Abort any fixture request that stays open longer than this. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
 export interface CreateUserInput {
   name: string;
   email: string;
@@ -46,6 +49,7 @@ export class CanvasAdminClient {
   private async send(path: string, init: RequestInit = {}): Promise<Response> {
     const response = await fetch(new URL(path, this.baseUrl), {
       ...init,
+      signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: {
         Authorization: `Bearer ${this.adminToken}`,
         ...(init.headers ?? {}),
