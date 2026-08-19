@@ -231,6 +231,24 @@ describe("runRosterSweep", () => {
     expect(deps.weknora.calls.some((call) => call.op === "pauseDataSource")).toBe(true);
   });
 
+  it("keeps the course active while it is unpublished", async () => {
+    deps.canvas.courses.set(101, { id: 101, workflowState: "unpublished" });
+    deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn" }]);
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+    ]);
+
+    await runRosterSweep(deps);
+
+    // Unpublished is a transient pre-live state: the grant stays active, the
+    // datasource keeps running, and the roster still converges so nothing is
+    // needed when the course is finally published.
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.weknora.calls.some((call) => call.op === "pauseDataSource")).toBe(false);
+    expect(deps.enrollments.rows.map((row) => row.studentEmail)).toEqual(["s1@sjtu.edu.cn"]);
+    expect(deps.rosterLog.entries[0].status).toBe("success");
+  });
+
   it("reauthorizes the course when the primary teacher leaves", async () => {
     deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
     deps.canvas.teachers.set(101, [{ email: "other@sjtu.edu.cn" }]);
