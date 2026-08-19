@@ -319,6 +319,9 @@ dbDescribe("postgres repositories", () => {
       await backend.enrollments.upsert(
         makeEnrollment(101, { studentEmail: "c@example.edu", status: "active", updatedAt: old }),
       );
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentEmail: "d@example.edu", status: "left", updatedAt: cutoff }),
+      );
 
       expect(await backend.enrollments.deleteLeftOlderThan(cutoff)).toBe(1);
 
@@ -326,6 +329,7 @@ dbDescribe("postgres repositories", () => {
       expect(rows.map((row) => row.studentEmail).sort()).toEqual([
         "b@example.edu",
         "c@example.edu",
+        "d@example.edu",
       ]);
     });
   });

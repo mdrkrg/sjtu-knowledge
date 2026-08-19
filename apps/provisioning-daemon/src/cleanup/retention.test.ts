@@ -67,11 +67,15 @@ describe("runRetentionCleanup", () => {
     expect(deps.rosterLog.entries.map((entry) => entry.id)).toEqual([2]);
   });
 
-  it("keeps every row when nothing is older than the retention period", async () => {
+  it("keeps every row when nothing is strictly older than the retention period", async () => {
+    const leftBoundary = new Date(NOW.getTime() - 365 * 24 * 60 * 60 * 1000);
+    const logBoundary = new Date(NOW.getTime() - 90 * 24 * 60 * 60 * 1000);
     await deps.enrollments.upsert(
-      makeEnrollment({ studentEmail: "recent@example.edu", status: "left", updatedAt: NOW }),
+      makeEnrollment({ studentEmail: "edge@example.edu", status: "left", updatedAt: leftBoundary }),
     );
-    deps.rosterLog.entries = [{ id: 1, courseId: 101, status: "success", error: null, runAt: NOW }];
+    deps.rosterLog.entries = [
+      { id: 1, courseId: 101, status: "success", error: null, runAt: logBoundary },
+    ];
 
     await runRetentionCleanup(deps, POLICY);
 
