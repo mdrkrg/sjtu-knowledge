@@ -226,6 +226,7 @@ describe("runRosterSweep", () => {
       makeActiveGrant({ courseId: 202 }),
       makeActiveGrant({ courseId: 303, primaryTeacherEmail: "other@sjtu.edu.cn" }),
     ];
+    deps.tokens.tokens.set("other@sjtu.edu.cn", makeToken({ teacherEmail: "other@sjtu.edu.cn" }));
     seedCourse(101);
     seedCourse(202);
     seedCourse(303, "other@sjtu.edu.cn");

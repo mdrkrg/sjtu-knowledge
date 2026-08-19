@@ -16,6 +16,19 @@ function isCredentialFailure(errorMessage: string): boolean {
 }
 
 /**
+ * Load the primary teacher's stored token into the canvas client so reads
+ * start authenticated. Without it every run would 401 once and force an
+ * OAuth refresh before the first read, racing the datasource syncs that
+ * share the same refresh token.
+ */
+async function loadTeacherToken(deps: DaemonDeps, teacherEmail: string): Promise<boolean> {
+  const stored = await deps.tokens.get(teacherEmail);
+  if (stored === null) return false;
+  deps.canvas.setAccessToken(await deps.vault.decrypt(stored.encryptedAccessToken));
+  return true;
+}
+
+/**
  * Sweep every active course: run health checks, refresh the roster, and
  * converge membership. One failing course does not stop the others.
  */
@@ -41,6 +54,11 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   // overwritten by this run.
   const current = (await deps.grants.getByCourseId(grant.courseId)) ?? grant;
   if (current.status !== "active") return;
+
+  if (!(await loadTeacherToken(deps, current.primaryTeacherEmail))) {
+    await reauthorizeWithLog(deps, current, "no token stored for primary teacher");
+    return;
+  }
 
   if (!(await checkCourse(deps, current))) return;
   if (!(await checkPrimaryTeacher(deps, current))) return;
