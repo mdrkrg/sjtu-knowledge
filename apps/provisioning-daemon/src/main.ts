@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { loadBootstrapSpec, runBootstrap } from "./bootstrap.ts";
 import { CanvasAdminClient } from "./canvas/admin.ts";
+import { runRetentionCleanup } from "./cleanup/retention.ts";
 import { type CliDeps, CliUsageError, runCli, SUBCOMMANDS } from "./cli.ts";
 import { loadConfig } from "./config.ts";
 import { runDlqReplay } from "./dlq/replay.ts";
@@ -61,6 +62,11 @@ async function main(): Promise<void> {
       runDlqReplay(runDeps, {
         baseBackoffMs: config.dlqBaseBackoffMs,
         maxRetries: config.dlqMaxRetries,
+      }),
+    retentionCleanup: () =>
+      runRetentionCleanup(runDeps, {
+        leftEnrollmentRetentionDays: config.leftEnrollmentRetentionDays,
+        rosterLogRetentionDays: config.rosterLogRetentionDays,
       }),
     bootstrapCanvas: async (specPath) => {
       if (specPath === "") {

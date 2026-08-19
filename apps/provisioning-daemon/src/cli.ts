@@ -3,6 +3,7 @@ export const SUBCOMMANDS = [
   "provision-pending",
   "roster-sweep",
   "dlq-replay",
+  "retention-cleanup",
   "bootstrap-canvas",
   "grant",
 ] as const;
@@ -15,6 +16,7 @@ export interface CliDeps {
   provisionPending: () => Promise<void>;
   rosterSweep: () => Promise<void>;
   dlqReplay: () => Promise<void>;
+  retentionCleanup: () => Promise<void>;
   bootstrapCanvas: (specPath: string) => Promise<void>;
   grant: (courseId: number, teacherEmail: string) => Promise<void>;
 }
@@ -35,7 +37,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
   const [subcommand, ...args] = argv;
   if (subcommand === undefined) {
     throw new CliUsageError(
-      "usage: provisioning-daemon [--dry-run] <watch | provision-pending | roster-sweep | dlq-replay | bootstrap-canvas <spec> | grant <courseId> <teacherEmail>>",
+      "usage: provisioning-daemon [--dry-run] <watch | provision-pending | roster-sweep | dlq-replay | retention-cleanup | bootstrap-canvas <spec> | grant <courseId> <teacherEmail>>",
     );
   }
   if (!isSubcommand(subcommand)) {
@@ -46,6 +48,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
     "provision-pending": () => deps.provisionPending(),
     "roster-sweep": () => deps.rosterSweep(),
     "dlq-replay": () => deps.dlqReplay(),
+    "retention-cleanup": () => deps.retentionCleanup(),
     "bootstrap-canvas": (args) => deps.bootstrapCanvas(args[0] ?? ""),
     grant: (args) => deps.grant(Number(args[0]), args[1]),
   };

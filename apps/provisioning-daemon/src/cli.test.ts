@@ -7,6 +7,7 @@ function makeCliDeps(overrides: Partial<CliDeps> = {}): CliDeps {
     provisionPending: vi.fn(async () => {}),
     rosterSweep: vi.fn(async () => {}),
     dlqReplay: vi.fn(async () => {}),
+    retentionCleanup: vi.fn(async () => {}),
     bootstrapCanvas: vi.fn(async () => {}),
     grant: vi.fn(async () => {}),
     ...overrides,
@@ -19,6 +20,7 @@ describe("runCli", () => {
     ["provision-pending", "provisionPending"],
     ["roster-sweep", "rosterSweep"],
     ["dlq-replay", "dlqReplay"],
+    ["retention-cleanup", "retentionCleanup"],
     ["bootstrap-canvas", "bootstrapCanvas"],
     ["grant", "grant"],
   ] as const)("dispatches %s to its runner", async (command, runner) => {

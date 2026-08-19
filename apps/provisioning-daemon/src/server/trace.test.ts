@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { runRetentionCleanup } from "../cleanup/retention.ts";
 import { runDlqReplay } from "../dlq/replay.ts";
 import { runProvisionPending } from "../pipeline/provision.ts";
 import { runRosterSweep } from "../roster/sweep.ts";
@@ -106,6 +107,34 @@ describe("traceDeps", () => {
     const due = await deps.dlq.claimDue(10);
     expect(due.map((entry) => entry.operation)).toEqual(["create_tenant"]);
     expect(notes.join("\n")).toContain("dlq.markSucceeded");
+  });
+
+  it("traces the retention cleanup without deleting anything", async () => {
+    const deps = makeDeps();
+    await deps.enrollments.upsert(
+      makeEnrollment({ status: "left", updatedAt: new Date("2024-01-01T00:00:00.000Z") }),
+    );
+    deps.rosterLog.entries = [
+      {
+        id: 1,
+        courseId: 101,
+        status: "failed",
+        error: "boom",
+        runAt: new Date("2024-01-01T00:00:00.000Z"),
+      },
+    ];
+    const { sink, notes } = dryRunSink();
+
+    await runRetentionCleanup(traceDeps(deps, sink, true), {
+      leftEnrollmentRetentionDays: 365,
+      rosterLogRetentionDays: 90,
+    });
+
+    expect(await deps.enrollments.listByCourse(101)).toHaveLength(1);
+    expect(deps.rosterLog.entries).toHaveLength(1);
+    const trace = notes.join("\n");
+    expect(trace).toContain("enrollments.deleteLeftOlderThan(");
+    expect(trace).toContain("rosterLog.deleteOlderThan(");
   });
 
   it("traces every operation while executing it", async () => {

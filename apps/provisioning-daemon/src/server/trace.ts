@@ -146,12 +146,20 @@ function tracedRepositories(
         return `enrollments.upsert(course ${enrollment.courseId}, ${enrollment.studentEmail} -> ${enrollment.status})`;
       },
     },
+    deleteLeftOlderThan: {
+      level: "info",
+      format: (args) => `enrollments.deleteLeftOlderThan(${arg<Date>(args, 0).toISOString()})`,
+    },
   });
   const rosterLog: RosterSyncLogRepository = traced(deps.rosterLog, sink, reportOnly, {
     append: {
       level: "info",
       format: (args) =>
         `rosterLog.append(course ${arg<number>(args, 0)}, ${arg<RosterSyncStatus>(args, 1)})`,
+    },
+    deleteOlderThan: {
+      level: "info",
+      format: (args) => `rosterLog.deleteOlderThan(${arg<Date>(args, 0).toISOString()})`,
     },
   });
   const dlq: DlqRepository = traced(deps.dlq, sink, reportOnly, {

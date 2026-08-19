@@ -23,6 +23,10 @@ export interface DaemonConfig {
   rosterSweepIntervalHours: number;
   dlqBaseBackoffMs: number;
   dlqMaxRetries: number;
+  /** How long a left enrollment row is kept before deletion, in days. */
+  leftEnrollmentRetentionDays: number;
+  /** How long roster sync log entries are kept before deletion, in days. */
+  rosterLogRetentionDays: number;
 }
 
 const DEFAULTS = {
@@ -31,6 +35,8 @@ const DEFAULTS = {
   rosterSweepIntervalHours: 6,
   dlqBaseBackoffMs: 300_000,
   dlqMaxRetries: 10,
+  leftEnrollmentRetentionDays: 365,
+  rosterLogRetentionDays: 90,
   canvasOauthRedirectUri: "urn:ietf:wg:oauth:2.0:oob",
   canvasOauthScopes: [
     "url:GET|/api/v1/courses/:id",
@@ -123,5 +129,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
     ),
     dlqBaseBackoffMs: positiveInt(env, "DLQ_BASE_BACKOFF_MS", DEFAULTS.dlqBaseBackoffMs),
     dlqMaxRetries: positiveInt(env, "DLQ_MAX_RETRIES", DEFAULTS.dlqMaxRetries),
+    leftEnrollmentRetentionDays: positiveInt(
+      env,
+      "ENROLLMENT_LEFT_RETENTION_DAYS",
+      DEFAULTS.leftEnrollmentRetentionDays,
+    ),
+    rosterLogRetentionDays: positiveInt(
+      env,
+      "ROSTER_LOG_RETENTION_DAYS",
+      DEFAULTS.rosterLogRetentionDays,
+    ),
   };
 }

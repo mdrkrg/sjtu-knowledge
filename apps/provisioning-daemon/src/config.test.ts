@@ -24,6 +24,8 @@ describe("loadConfig", () => {
       rosterSweepIntervalHours: 6,
       dlqBaseBackoffMs: 300_000,
       dlqMaxRetries: 10,
+      leftEnrollmentRetentionDays: 365,
+      rosterLogRetentionDays: 90,
     });
   });
 
@@ -36,6 +38,8 @@ describe("loadConfig", () => {
         ROSTER_SWEEP_INTERVAL_HOURS: "2",
         DLQ_BASE_BACKOFF_MS: "60000",
         DLQ_MAX_RETRIES: "3",
+        ENROLLMENT_LEFT_RETENTION_DAYS: "730",
+        ROSTER_LOG_RETENTION_DAYS: "30",
       }),
     );
     expect(config).toMatchObject({
@@ -45,6 +49,8 @@ describe("loadConfig", () => {
       rosterSweepIntervalHours: 2,
       dlqBaseBackoffMs: 60_000,
       dlqMaxRetries: 3,
+      leftEnrollmentRetentionDays: 730,
+      rosterLogRetentionDays: 30,
     });
   });
 
@@ -71,6 +77,8 @@ describe("loadConfig", () => {
       "ROSTER_SWEEP_INTERVAL_HOURS",
       "DLQ_BASE_BACKOFF_MS",
       "DLQ_MAX_RETRIES",
+      "ENROLLMENT_LEFT_RETENTION_DAYS",
+      "ROSTER_LOG_RETENTION_DAYS",
     ]) {
       expect(() => loadConfig(requiredEnv({ [name]: "soon" }))).toThrow(
         new ConfigError(`${name} must be a positive integer, got soon`),
