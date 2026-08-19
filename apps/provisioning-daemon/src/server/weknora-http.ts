@@ -1,4 +1,4 @@
-import { WeKnoraApiError, WeKnoraClient } from "@sjtu-knowledge/weknora-sdk";
+import { WeKnoraClient } from "@sjtu-knowledge/weknora-sdk";
 import type {
   WeKnoraDataSourceInput,
   WeKnoraGateway,
@@ -28,14 +28,11 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
   }
 
   async ensureUser(email: string, username: string): Promise<{ userId: string }> {
-    try {
-      await this.client.system.createUser({ username, email });
-    } catch (error) {
-      // A duplicate email is rejected with 400; the user already exists and
-      // the caller only needs the id from the subsequent addMember call.
-      if (!(error instanceof WeKnoraApiError && error.status === 400)) throw error;
-    }
-    return { userId: "" };
+    // The system endpoint resolves duplicate identities idempotently with
+    // the existing user, so any 2xx response carries the user id. Genuine
+    // failures (validation, permissions) stay errors.
+    const result = await this.client.system.createUser({ username, email });
+    return { userId: String(result.user.id) };
   }
 
   async addMember(

@@ -32,9 +32,9 @@ export interface WeKnoraSyncLogEntry {
 /**
  * Control-plane operations against WeKnora called with the platform API key.
  * The implementation maps HTTP semantics onto this contract, for example a
- * duplicate user create response is folded into ensureUser resolving the
- * existing user. Tenant-scoped calls carry the tenant id so the backend can
- * resolve the workspace context.
+ * duplicate user create resolves idempotently with the existing user id.
+ * Tenant-scoped calls carry the tenant id so the backend can resolve the
+ * workspace context.
  */
 export interface WeKnoraGateway {
   createTenant(name: string): Promise<{ id: string }>;
