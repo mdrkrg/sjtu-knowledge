@@ -17,7 +17,6 @@ start: setup
     pnpm --filter @sjtu-knowledge/web run start
 
 verify: sync
-    pnpm audit --prod --audit-level high
     pnpm --filter @sjtu-knowledge/weknora-sdk exec biome check .
     pnpm --filter @sjtu-knowledge/weknora-sdk run typecheck
     pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage

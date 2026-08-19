@@ -1,10 +1,10 @@
 {
   "name": "sjtu-knowledge-base",
   "private": true,
-  "packageManager": "pnpm@11.17.0",
+  "packageManager": "pnpm@11.22.0",
   "engines": {
-    "node": ">=26.5.0 <27",
-    "pnpm": ">=11.17.0 <12"
+    "node": ">=26.7.0 <27",
+    "pnpm": ">=11.22.0 <12"
   },
   "scripts": {
     "coverage": "pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage && pnpm --filter @sjtu-knowledge/web run test:coverage",

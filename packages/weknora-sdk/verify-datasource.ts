@@ -5,10 +5,13 @@
  * 运行方式: npx tsx packages/weknora-sdk/verify-datasource.ts
  */
 
+import { inspect } from "node:util";
+
 import { WeKnoraClient } from "./src/index.js";
 
-const BASE_URL = "http://10.119.8.194:18081";
-const API_KEY = "sk-Mt2S729xPlFdlGqeuKn4WNXbRko_7zRaQTTy2Tuc8Xw";
+const BASE_URL = process.env.WEKNORA_BASE_URL ?? "http://10.119.8.194:18081";
+const API_KEY = process.env.WEKNORA_API_KEY;
+if (!API_KEY) throw new Error("WEKNORA_API_KEY is required");
 const KB_ID = "8dfb7980-e090-4155-89a2-d331bb83b212";
 const DS_ID = "5ce47dd5-ba53-479f-8058-3fec233656ef";
 
@@ -19,9 +22,17 @@ const client = new WeKnoraClient({
   apiKey: API_KEY,
 });
 
+function writeOutput(message: string) {
+  process.stdout.write(`${message}\n`);
+}
+
+function writeError(message: string, error: unknown) {
+  process.stderr.write(`${message} ${error instanceof Error ? error.message : String(error)}\n`);
+}
+
 function log(label: string, data: unknown) {
-  console.log(`\n===== ${label} =====`);
-  console.dir(data, { depth: 5 });
+  writeOutput(`\n===== ${label} =====`);
+  writeOutput(inspect(data, { depth: 5 }));
 }
 
 async function main() {
@@ -47,7 +58,7 @@ async function main() {
     lastSyncLog = await client.dataSources.triggerSync(DS_ID);
     log("3. triggerSync", { id: lastSyncLog.id, status: lastSyncLog.status });
   } catch (err) {
-    console.error("3. triggerSync FAILED:", (err as Error).message);
+    writeError("3. triggerSync FAILED:", err);
   }
 
   // 4. listSyncLogs
@@ -58,7 +69,7 @@ async function main() {
       items: logs.map((l) => ({ id: l.id, status: l.status })),
     });
   } catch (err) {
-    console.error("4. listSyncLogs FAILED:", (err as Error).message);
+    writeError("4. listSyncLogs FAILED:", err);
   }
 
   // 5. getSyncLog (if we have a log ID)
@@ -75,16 +86,16 @@ async function main() {
         error_message: syncLog.error_message || "(none)",
       });
     } catch (err) {
-      console.error("5. getSyncLog FAILED:", (err as Error).message);
+      writeError("5. getSyncLog FAILED:", err);
     }
   } else {
-    console.log("\n===== 5. getSyncLog ===== SKIPPED (no log from triggerSync)");
+    writeOutput("\n===== 5. getSyncLog ===== SKIPPED (no log from triggerSync)");
   }
 }
 
 main()
-  .then(() => console.log("\n✅ 集成测试完成"))
-  .catch((err) => {
-    console.error("\n❌ 集成测试失败:", err);
-    process.exit(1);
+  .then(() => writeOutput("\nIntegration test completed"))
+  .catch((err: unknown) => {
+    writeError("\nIntegration test failed:", err);
+    process.exitCode = 1;
   });
