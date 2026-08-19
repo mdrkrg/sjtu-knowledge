@@ -1,4 +1,4 @@
-import { and, asc, eq, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, lt, lte, notInArray, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type {
@@ -241,6 +241,13 @@ export class PostgresEnrollmentsRepository implements EnrollmentsRepository {
         },
       });
   }
+
+  async deleteLeftOlderThan(cutoff: Date): Promise<number> {
+    const result = await this.db
+      .delete(enrollments)
+      .where(and(eq(enrollments.status, "left"), lt(enrollments.updatedAt, cutoff)));
+    return result.count;
+  }
 }
 
 export class PostgresRosterSyncLogRepository implements RosterSyncLogRepository {
@@ -252,6 +259,11 @@ export class PostgresRosterSyncLogRepository implements RosterSyncLogRepository 
     error: string | null = null,
   ): Promise<void> {
     await this.db.insert(rosterSyncLog).values({ courseId, status, error });
+  }
+
+  async deleteOlderThan(cutoff: Date): Promise<number> {
+    const result = await this.db.delete(rosterSyncLog).where(lt(rosterSyncLog.runAt, cutoff));
+    return result.count;
   }
 }
 

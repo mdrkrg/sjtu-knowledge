@@ -46,10 +46,17 @@ export interface TokensRepository {
 export interface EnrollmentsRepository {
   listByCourse(courseId: number): Promise<Enrollment[]>;
   upsert(enrollment: Enrollment): Promise<void>;
+  /**
+   * Drop left rows whose last update predates the cutoff (PII retention for
+   * students who left), returning the number of rows removed.
+   */
+  deleteLeftOlderThan(cutoff: Date): Promise<number>;
 }
 
 export interface RosterSyncLogRepository {
   append(courseId: number, status: RosterSyncStatus, error?: string | null): Promise<void>;
+  /** Drop log entries older than the cutoff, returning the number removed. */
+  deleteOlderThan(cutoff: Date): Promise<number>;
 }
 
 export interface DlqRepository {

@@ -136,6 +136,12 @@ export class InMemoryEnrollmentsRepository implements EnrollmentsRepository {
     if (index >= 0) this.rows[index] = enrollment;
     else this.rows.push(enrollment);
   }
+
+  async deleteLeftOlderThan(cutoff: Date): Promise<number> {
+    const before = this.rows.length;
+    this.rows = this.rows.filter((row) => !(row.status === "left" && row.updatedAt < cutoff));
+    return before - this.rows.length;
+  }
 }
 
 export class InMemoryRosterSyncLogRepository implements RosterSyncLogRepository {
@@ -147,6 +153,12 @@ export class InMemoryRosterSyncLogRepository implements RosterSyncLogRepository 
     error: string | null = null,
   ): Promise<void> {
     this.entries.push({ id: nextId++, courseId, status, error, runAt: new Date() });
+  }
+
+  async deleteOlderThan(cutoff: Date): Promise<number> {
+    const before = this.entries.length;
+    this.entries = this.entries.filter((entry) => entry.runAt >= cutoff);
+    return before - this.entries.length;
   }
 }
 

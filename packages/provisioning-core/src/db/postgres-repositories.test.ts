@@ -307,6 +307,27 @@ dbDescribe("postgres repositories", () => {
         "student@example.edu",
       ]);
     });
+
+    it("deletes only left rows older than the cutoff", async () => {
+      const old = new Date("2024-01-01T00:00:00Z");
+      const recent = new Date("2026-01-01T00:00:00Z");
+      const cutoff = new Date("2025-01-01T00:00:00Z");
+      await backend.enrollments.upsert(makeEnrollment(101, { status: "left", updatedAt: old }));
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentEmail: "b@example.edu", status: "left", updatedAt: recent }),
+      );
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentEmail: "c@example.edu", status: "active", updatedAt: old }),
+      );
+
+      expect(await backend.enrollments.deleteLeftOlderThan(cutoff)).toBe(1);
+
+      const rows = await backend.enrollments.listByCourse(101);
+      expect(rows.map((row) => row.studentEmail).sort()).toEqual([
+        "b@example.edu",
+        "c@example.edu",
+      ]);
+    });
   });
 
   describe("roster_sync_log", () => {
@@ -320,6 +341,18 @@ dbDescribe("postgres repositories", () => {
       expect(rows.map((row) => row.status)).toEqual(["success", "failed"]);
       expect(rows[0]?.id).toBeLessThan(rows[1]?.id ?? 0);
       expect(rows[1]?.error).toBe("boom");
+    });
+
+    it("deletes only log entries older than the cutoff", async () => {
+      await backend.rosterLog.append(101, "failed", "boom");
+      await backend.rosterLog.append(101, "success");
+      await sql`update roster_sync_log set run_at = now() - interval '2 years' where id = (select min(id) from roster_sync_log)`;
+
+      const cutoff = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
+      expect(await backend.rosterLog.deleteOlderThan(cutoff)).toBe(1);
+
+      const rows = await sql<{ id: number }[]>`select id from roster_sync_log`;
+      expect(rows).toHaveLength(1);
     });
   });
 
