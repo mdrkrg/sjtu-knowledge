@@ -35,7 +35,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
   const [subcommand, ...args] = argv;
   if (subcommand === undefined) {
     throw new CliUsageError(
-      "usage: provisioning-daemon <watch | provision-pending | roster-sweep | dlq-replay | bootstrap-canvas <spec> | grant <courseId> <teacherEmail>>",
+      "usage: provisioning-daemon [--dry-run] <watch | provision-pending | roster-sweep | dlq-replay | bootstrap-canvas <spec> | grant <courseId> <teacherEmail>>",
     );
   }
   if (!isSubcommand(subcommand)) {

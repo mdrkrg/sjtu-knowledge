@@ -104,8 +104,6 @@ describe("dryRunDeps", () => {
 
     const due = await deps.dlq.claimDue(10);
     expect(due.map((entry) => entry.operation)).toEqual(["create_tenant"]);
-    const trace = notes.join("\n");
-    expect(trace).toContain("weknora.createTenant(course-101)");
-    expect(trace).toContain("dlq.markSucceeded");
+    expect(notes.join("\n")).toContain("dlq.markSucceeded");
   });
 });

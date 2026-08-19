@@ -29,6 +29,13 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作，超过 `DLQ_MAX_RETRIES` 次后放弃并归档。
 
+### `--dry-run`: 只读预演
+
+`provision-pending`、`roster-sweep`、`dlq-replay` 都支持 `--dry-run`，用法为
+`cli --dry-run <subcommand>`。守护进程完整走一遍逻辑，但所有副作用（WeKnora 写入、数据库写入、
+Canvas 凭证刷新）只打印 `[dry-run]` 追踪行而不实际执行，退出码恒为 0；roster-sweep 的健康检查
+仍会发起只读的 Canvas 请求，保证预演与真实运行的决定一致。`--dry-run` 用于其他子命令会报错。
+
 ### `grant <courseId> <teacherEmail>`: 交互式授权
 
 开发期替代门户的授权回调：终端打印授权链接，教师在浏览器中完成授权后把 Canvas 页面显示的授权码粘贴回终端；daemon 用授权码换取 access/refresh token，经 vault 加密后记为 pending grant。授权码一次性、十分钟内有效。

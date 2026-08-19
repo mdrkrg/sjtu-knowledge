@@ -1,14 +1,17 @@
 import { existsSync } from "node:fs";
 import { loadBootstrapSpec, runBootstrap } from "./bootstrap.ts";
 import { CanvasAdminClient } from "./canvas/admin.ts";
-import { type CliDeps, runCli } from "./cli.ts";
+import { type CliDeps, CliUsageError, runCli } from "./cli.ts";
 import { loadConfig } from "./config.ts";
 import { runDlqReplay } from "./dlq/replay.ts";
 import { runTerminalGrant } from "./oauth-login.ts";
 import { runProvisionPending } from "./pipeline/provision.ts";
 import { runRosterSweep } from "./roster/sweep.ts";
 import { buildDeps } from "./server/backends.ts";
+import { dryRunDeps } from "./server/dry-run.ts";
 import { runWatch } from "./watch.ts";
+
+const DRY_RUN_SUBCOMMANDS = ["provision-pending", "roster-sweep", "dlq-replay"] as const;
 
 async function main(): Promise<void> {
   const envFile = process.env.ENV_FILE ?? ".env";
@@ -24,17 +27,30 @@ async function main(): Promise<void> {
   const controller = new AbortController();
   process.on("SIGINT", () => controller.abort());
   process.on("SIGTERM", () => controller.abort());
+
+  const args = process.argv.slice(2);
+  const dryRun = args[0] === "--dry-run";
+  let dryRunNotes = 0;
+  const runDeps = dryRun
+    ? dryRunDeps(deps, {
+        note: (line) => {
+          dryRunNotes += 1;
+          // biome-ignore lint/suspicious/noConsole: dry-run trace is intentional
+          console.log(`[dry-run] ${line}`);
+        },
+      })
+    : deps;
   const cliDeps: CliDeps = {
     watch: () =>
-      runWatch(deps, {
+      runWatch(runDeps, {
         pollIntervalMs: config.provisionPollIntervalMs,
         sweepIntervalHours: config.rosterSweepIntervalHours,
         signal: controller.signal,
       }),
-    provisionPending: () => runProvisionPending(deps),
-    rosterSweep: () => runRosterSweep(deps),
+    provisionPending: () => runProvisionPending(runDeps),
+    rosterSweep: () => runRosterSweep(runDeps),
     dlqReplay: () =>
-      runDlqReplay(deps, {
+      runDlqReplay(runDeps, {
         baseBackoffMs: config.dlqBaseBackoffMs,
         maxRetries: config.dlqMaxRetries,
       }),
@@ -70,7 +86,14 @@ async function main(): Promise<void> {
     },
   };
   try {
-    process.exitCode = await runCli(process.argv.slice(2), cliDeps);
+    if (dryRun && !(DRY_RUN_SUBCOMMANDS as readonly string[]).includes(args[1] ?? "")) {
+      throw new CliUsageError(`--dry-run is only supported for ${DRY_RUN_SUBCOMMANDS.join(", ")}`);
+    }
+    process.exitCode = await runCli(args.slice(dryRun ? 1 : 0), cliDeps);
+    if (dryRun) {
+      // biome-ignore lint/suspicious/noConsole: dry-run summary is intentional
+      console.log(`[dry-run] ${dryRunNotes} operations planned, no changes applied`);
+    }
   } catch (error) {
     // biome-ignore lint/suspicious/noConsole: CLI error reporting is intentional
     console.error(error instanceof Error ? error.message : String(error));
