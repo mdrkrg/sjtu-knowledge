@@ -88,6 +88,7 @@ export interface ListSyncLogsParams {
 
 export interface CreateDataSourceInput {
   type: string;
+  name: string;
   knowledge_base_id: string;
   config: { resource_ids: string[] };
   sync_mode: string;

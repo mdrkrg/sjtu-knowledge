@@ -62,7 +62,7 @@ token 响应结构：`access_token`（30 分钟）、`refresh_token`、`id_token
 | `GET /tenants/:id/members` | 成员列表（`weknora_user_id` 缺失时按 email 补映射；响应形状 `{members, total, page, page_size}`，**默认 20 条/页、上限 100**，取全量须翻页） |
 | `DELETE /tenants/:id/members/:user_id` | 移除成员（退课）；user_id 由加成员响应写入 `enrollments.weknora_user_id` |
 | `POST /api/v1/knowledge-bases` | 建知识库（名称参数） |
-| `POST /api/v1/datasource` `{type: canvas, knowledge_base_id, config: {resource_ids: ["course:<id>"]}, sync_mode: "incremental", sync_schedule: "0 */6 * * *", sync_deletions: true}` | 建数据源 |
+| `POST /api/v1/datasource` `{type: canvas, name: "course-<id>", knowledge_base_id, config: {resource_ids: ["course:<id>"]}, sync_mode: "incremental", sync_schedule: "0 */6 * * *", sync_deletions: true}` | 建数据源（`name` 为必填展示名，与租户/知识库一致默认 `course-<id>`） |
 | `PUT /datasource/:id/credentials` | 注入 / 刷新后回写教师凭证（全量替换；body：`{"credentials": {"access_token": ..., "refresh_token": ...}}`，**明文**，回写前由 daemon 对 vault 信封解密） |
 | `POST /datasource/:id/sync` | 触发同步（首次开通；响应为 SyncLog 对象，非 `{success,data}` 包裹） |
 | `POST /datasource/:id/pause` / `POST /datasource/:id/resume` | 暂停 / 恢复（课程异常处置） |

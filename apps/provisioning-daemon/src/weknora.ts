@@ -8,6 +8,8 @@ export interface WeKnoraMember {
 
 export interface WeKnoraDataSourceInput {
   type: "canvas";
+  /** Display name for the datasource; the daemon defaults it to course-<id>. */
+  name: string;
   knowledgeBaseId: string;
   resourceIds: string[];
   syncSchedule: string;

@@ -115,6 +115,7 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
     const ds = await runStep(STEP_CREATE_DS, () =>
       deps.weknora.createDataSource(tenantId, {
         type: "canvas",
+        name: `course-${current.courseId}`,
         knowledgeBaseId: kbId,
         resourceIds: [`course:${current.courseId}`],
         syncSchedule: SYNC_SCHEDULE,

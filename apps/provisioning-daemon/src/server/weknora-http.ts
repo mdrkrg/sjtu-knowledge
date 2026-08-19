@@ -69,6 +69,7 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
   async createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }> {
     const ds = await this.client.withWorkspace(Number(tenantId)).dataSources.create({
       type: input.type,
+      name: input.name,
       knowledge_base_id: input.knowledgeBaseId,
       config: { resource_ids: input.resourceIds },
       sync_mode: input.syncMode,
