@@ -29,9 +29,15 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作，超过 `DLQ_MAX_RETRIES` 次后放弃并归档。
 
+### `retention-cleanup`: 单次保留期清理
+
+按保留期删除 `enrollments` 中 `left` 行（默认 1 年，`ENROLLMENT_LEFT_RETENTION_DAYS`）与
+`roster_sync_log` 日志（默认 90 天，`ROSTER_LOG_RETENTION_DAYS`）。为 PII 清理与日志控制，由
+编排侧定时调度，watch 不运行该命令。
+
 ### `--dry-run`: 只读预演
 
-`provision-pending`、`roster-sweep`、`dlq-replay` 都支持 `--dry-run`，用法为
+`provision-pending`、`roster-sweep`、`dlq-replay`、`retention-cleanup` 都支持 `--dry-run`，用法为
 `cli --dry-run <subcommand>`。守护进程完整走一遍逻辑，但所有副作用（WeKnora 写入、数据库写入、
 Canvas 凭证刷新）只打印 `[dry-run]` 追踪行而不实际执行，退出码恒为 0；roster-sweep 的健康检查
 仍会发起只读的 Canvas 请求，保证预演与真实运行的决定一致。
