@@ -63,6 +63,9 @@ describe("runTerminalGrant", () => {
       "access-secret",
     );
     expect(printed.join("\n")).toContain("https://canvas.test/login/oauth2/auth");
+    expect(printed.join("\n")).toContain(
+      "Grant recorded for course 101 (teacher@sjtu.edu.cn): status pending, credentials encrypted.",
+    );
   });
 
   it("rejects an empty code input", async () => {

@@ -81,4 +81,9 @@ export async function runTerminalGrant(
     accessToken: result.accessToken,
     refreshToken: result.refreshToken,
   });
+
+  print(
+    `Grant recorded for course ${courseId} (${teacherEmail}): status pending, credentials encrypted.`,
+  );
+  print("The daemon will provision this course on its next run (watch or provision-pending).");
 }
