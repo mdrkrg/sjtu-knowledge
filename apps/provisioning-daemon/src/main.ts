@@ -4,14 +4,20 @@ import { CanvasAdminClient } from "./canvas/admin.ts";
 import { type CliDeps, CliUsageError, runCli } from "./cli.ts";
 import { loadConfig } from "./config.ts";
 import { runDlqReplay } from "./dlq/replay.ts";
-import { runTerminalGrant } from "./oauth-login.ts";
+import { buildAuthorizeUrl, runTerminalGrant } from "./oauth-login.ts";
 import { runProvisionPending } from "./pipeline/provision.ts";
 import { runRosterSweep } from "./roster/sweep.ts";
 import { buildDeps } from "./server/backends.ts";
 import { dryRunDeps } from "./server/dry-run.ts";
 import { runWatch } from "./watch.ts";
 
-const DRY_RUN_SUBCOMMANDS = ["provision-pending", "roster-sweep", "dlq-replay"] as const;
+const DRY_RUN_SUBCOMMANDS = [
+  "provision-pending",
+  "roster-sweep",
+  "dlq-replay",
+  "grant",
+  "bootstrap-canvas",
+] as const;
 
 async function main(): Promise<void> {
   const envFile = process.env.ENV_FILE ?? ".env";
@@ -58,10 +64,21 @@ async function main(): Promise<void> {
       if (specPath === "") {
         throw new Error("usage: provisioning-daemon bootstrap-canvas <spec-file.json>");
       }
+      const spec = await loadBootstrapSpec(specPath);
+      if (dryRun) {
+        const enrollments = spec.courses.reduce(
+          (total, course) => total + course.teachers.length + course.students.length,
+          0,
+        );
+        // biome-ignore lint/suspicious/noConsole: dry-run plan is intentional
+        console.log(
+          `[dry-run] would ensure ${spec.users.length} users, ${(spec.terms ?? []).length} terms, ${spec.courses.length} courses, and ${enrollments} enrollments from ${specPath}`,
+        );
+        return;
+      }
       if (config.canvasAdminToken === "") {
         throw new Error("CANVAS_ADMIN_TOKEN is required for bootstrap-canvas");
       }
-      const spec = await loadBootstrapSpec(specPath);
       const summary = await runBootstrap(
         new CanvasAdminClient(config.canvasBaseUrl, config.canvasAdminToken),
         spec,
@@ -74,6 +91,21 @@ async function main(): Promise<void> {
     grant: async (courseId, teacherEmail) => {
       if (!Number.isSafeInteger(courseId) || courseId <= 0 || teacherEmail === undefined) {
         throw new Error("usage: provisioning-daemon grant <courseId> <teacherEmail>");
+      }
+      if (dryRun) {
+        const url = buildAuthorizeUrl(
+          config.canvasBaseUrl,
+          config.canvasClientId,
+          config.canvasOauthRedirectUri,
+          config.canvasOauthScopes,
+        );
+        // biome-ignore lint/suspicious/noConsole: dry-run plan is intentional
+        console.log(`[dry-run] would open ${url}`);
+        // biome-ignore lint/suspicious/noConsole: dry-run plan is intentional
+        console.log(
+          `[dry-run] would exchange the pasted code and record a pending grant for course ${courseId} (${teacherEmail})`,
+        );
+        return;
       }
       await runTerminalGrant(deps, {
         baseUrl: config.canvasBaseUrl,

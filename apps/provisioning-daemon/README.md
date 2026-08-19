@@ -34,7 +34,11 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 `provision-pending`、`roster-sweep`、`dlq-replay` 都支持 `--dry-run`，用法为
 `cli --dry-run <subcommand>`。守护进程完整走一遍逻辑，但所有副作用（WeKnora 写入、数据库写入、
 Canvas 凭证刷新）只打印 `[dry-run]` 追踪行而不实际执行，退出码恒为 0；roster-sweep 的健康检查
-仍会发起只读的 Canvas 请求，保证预演与真实运行的决定一致。`--dry-run` 用于其他子命令会报错。
+仍会发起只读的 Canvas 请求，保证预演与真实运行的决定一致。
+
+`grant` 与 `bootstrap-canvas` 也支持 `--dry-run`：grant 打印授权链接与将要记录的 grant 计划，不等待
+授权码；bootstrap-canvas 只校验 spec 并打印将要确保的资源数量，不需要 `CANVAS_ADMIN_TOKEN`。
+`--dry-run watch` 会报错。
 
 ### `grant <courseId> <teacherEmail>`: 交互式授权
 
