@@ -84,6 +84,8 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 索引：`next_retry_at`（回放扫描）、`course_id`。
 
+不可重放条目（未知操作、payload 缺参）由 daemon 标记 `unreplayable: <原因>` 并 park：`next_retry_at` 一次性推到约一年后，届时空放一次仍失败则再次 park；`retries` 达到上限的条目保持原样待人工处理。
+
 ## 设计原则
 
 - 映射表即幂等依据：查无记录才创建，记录存在则校验修复；
