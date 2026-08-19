@@ -19,6 +19,7 @@ describe("loadConfig", () => {
     const config = loadConfig(requiredEnv());
     expect(config).toMatchObject({
       logLevel: "info",
+      logPretty: false,
       provisionPollIntervalMs: 30_000,
       rosterSweepIntervalHours: 6,
       dlqBaseBackoffMs: 300_000,
@@ -30,6 +31,7 @@ describe("loadConfig", () => {
     const config = loadConfig(
       requiredEnv({
         LOG_LEVEL: "debug",
+        LOG_PRETTY: "1",
         PROVISION_POLL_INTERVAL_MS: "15000",
         ROSTER_SWEEP_INTERVAL_HOURS: "2",
         DLQ_BASE_BACKOFF_MS: "60000",
@@ -38,6 +40,7 @@ describe("loadConfig", () => {
     );
     expect(config).toMatchObject({
       logLevel: "debug",
+      logPretty: true,
       provisionPollIntervalMs: 15_000,
       rosterSweepIntervalHours: 2,
       dlqBaseBackoffMs: 60_000,

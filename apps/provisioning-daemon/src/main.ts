@@ -4,6 +4,7 @@ import { CanvasAdminClient } from "./canvas/admin.ts";
 import { type CliDeps, CliUsageError, runCli } from "./cli.ts";
 import { loadConfig } from "./config.ts";
 import { runDlqReplay } from "./dlq/replay.ts";
+import { createLogger } from "./logger.ts";
 import { buildAuthorizeUrl, runTerminalGrant } from "./oauth-login.ts";
 import { runProvisionPending } from "./pipeline/provision.ts";
 import { runRosterSweep } from "./roster/sweep.ts";
@@ -25,9 +26,9 @@ async function main(): Promise<void> {
     process.loadEnvFile(envFile);
   }
   const config = loadConfig(process.env);
+  const logger = createLogger(config.logLevel, config.logPretty);
   if (config.storage === "memory") {
-    // biome-ignore lint/suspicious/noConsole: startup notice is intentional
-    console.warn("running with in-memory dev storage; state is lost on restart");
+    logger.warn("running with in-memory dev storage; state is lost on restart");
   }
   const { deps, close } = buildDeps(config);
   const controller = new AbortController();
@@ -127,8 +128,7 @@ async function main(): Promise<void> {
       console.log(`[dry-run] ${dryRunNotes} operations planned, no changes applied`);
     }
   } catch (error) {
-    // biome-ignore lint/suspicious/noConsole: CLI error reporting is intentional
-    console.error(error instanceof Error ? error.message : String(error));
+    logger.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   } finally {
     await close();

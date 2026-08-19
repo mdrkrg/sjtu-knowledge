@@ -5,6 +5,8 @@ export interface DaemonConfig {
   storage: DaemonStorage;
   databaseUrl: string;
   logLevel: LogLevel;
+  /** Pretty-print log lines for terminal use instead of JSON. */
+  logPretty: boolean;
   canvasBaseUrl: string;
   canvasClientId: string;
   canvasClientSecret: string;
@@ -69,6 +71,12 @@ function listFrom(env: NodeJS.ProcessEnv, name: string, fallback: readonly strin
     .filter((entry) => entry !== "");
 }
 
+/** True for the usual yes-style flag values, false otherwise. */
+function flagFrom(env: NodeJS.ProcessEnv, name: string): boolean {
+  const value = env[name];
+  return value === "1" || value === "true" || value === "yes";
+}
+
 /**
  * Load the daemon configuration from environment variables. Required values
  * are the Canvas OAuth and WeKnora platform credentials; DATABASE_URL is
@@ -93,6 +101,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
     databaseUrl:
       storage === "postgres" ? requireVar(env, "DATABASE_URL") : (env.DATABASE_URL ?? ""),
     logLevel: logLevel as LogLevel,
+    logPretty: flagFrom(env, "LOG_PRETTY"),
     canvasBaseUrl: requireVar(env, "CANVAS_BASE_URL"),
     canvasClientId: requireVar(env, "CANVAS_CLIENT_ID"),
     canvasClientSecret: requireVar(env, "CANVAS_CLIENT_SECRET"),
