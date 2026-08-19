@@ -60,7 +60,14 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   const teacherErrors = await convergeCourseTeachers(deps, current);
 
   const pull = await pullRoster(deps, current);
-  if (pull.kind === "reauthorized") return;
+  if (pull.kind === "reauthorized") {
+    // Reauthorization supersedes this run, but teacher member failures from
+    // the convergence above would otherwise be dropped; surface them.
+    if (teacherErrors.length > 0) {
+      await deps.rosterLog.append(current.courseId, "failed", teacherErrors.join("; "));
+    }
+    return;
+  }
 
   // A sync failure logged before the refresh just re-pushed credentials is
   // stale; only act on it when no refresh happened in this run.

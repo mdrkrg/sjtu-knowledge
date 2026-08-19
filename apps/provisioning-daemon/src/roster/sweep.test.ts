@@ -425,6 +425,31 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries[0].status).toBe("partial");
   });
 
+  it("logs teacher member failures when a reauthorization cuts the run short", async () => {
+    seedCourse(101);
+    deps.courseTeachers.rows = [
+      makeCourseTeacher({
+        courseId: 101,
+        teacherEmail: "co@sjtu.edu.cn",
+        role: "admin",
+        status: "pending",
+      }),
+    ];
+    deps.weknora.failures.set("addMember", new Error("boom"));
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+    deps.canvas.failNext("listEnrollments", new CanvasApiError("Expired access token.", 401));
+    deps.canvas.refreshError = new Error("refresh failed");
+
+    await runRosterSweep(deps);
+
+    // The reauthorize reason and the teacher member failure are both logged;
+    // the failed addition is still enqueued for replay.
+    const errors = deps.rosterLog.entries.map((entry) => entry.error);
+    expect(errors.some((error) => error?.includes("refresh"))).toBe(true);
+    expect(errors.some((error) => error?.includes("boom"))).toBe(true);
+    expect(deps.dlq.entries).toHaveLength(1);
+  });
+
   it("enqueues member operations that fail and reports partial", async () => {
     seedCourse(101);
     deps.canvas.enrollmentPages.set(101, [
