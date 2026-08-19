@@ -51,7 +51,14 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
   const inFlight = new Set<Promise<void>>();
 
   const runSafely = (run: () => Promise<void>): Promise<void> => {
-    const task = (async () => {
+    let settleTask: () => void = () => {};
+    const task = new Promise<void>((resolve) => {
+      settleTask = resolve;
+    });
+    // Register before the run starts so an abort can never miss an in-flight
+    // tick; ticks are invoked synchronously, so no await can interleave.
+    inFlight.add(task);
+    void (async () => {
       try {
         await run();
       } catch (error) {
@@ -59,10 +66,11 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
         // visible to the operator.
         // biome-ignore lint/suspicious/noConsole: daemon error reporting is intentional
         console.error(error instanceof Error ? error.message : String(error));
+      } finally {
+        inFlight.delete(task);
+        settleTask();
       }
     })();
-    inFlight.add(task);
-    void task.finally(() => inFlight.delete(task));
     return task;
   };
 
@@ -95,7 +103,13 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
       clearInterval(sweepTimer);
       signal.removeEventListener("abort", onAbort);
       await Promise.allSettled([...inFlight]);
-      await new Promise<void>((done) => healthServer?.close(() => done()) ?? done());
+      await new Promise<void>((done) => {
+        try {
+          healthServer?.close(() => done()) ?? done();
+        } catch {
+          done();
+        }
+      });
       resolve();
     };
     if (signal.aborted) void onAbort();
