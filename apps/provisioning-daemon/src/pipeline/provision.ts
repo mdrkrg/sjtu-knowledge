@@ -1,17 +1,9 @@
 import type { Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
 import { ensureTeacherMember } from "../roster/sweep.ts";
+import { PipelineStep } from "./steps.ts";
 
 const SYNC_SCHEDULE = "0 */6 * * *";
-
-const STEP_CREATE_TENANT = "create_tenant";
-const STEP_ADD_TEACHER_MEMBER = "add_teacher_member";
-const STEP_CREATE_KB = "create_knowledge_base";
-const STEP_CREATE_DS = "create_datasource";
-const STEP_LOAD_TOKEN = "load_token";
-const STEP_PUT_CREDENTIALS = "put_credentials";
-const STEP_RESUME = "resume_datasource";
-const STEP_TRIGGER_SYNC = "trigger_sync";
 
 /** A pipeline step failure carrying the step name and step context for the dlq. */
 class ProvisionStepError extends Error {
@@ -81,38 +73,42 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
 
   let tenantId = current.tenantId;
   if (tenantId === null) {
-    const tenant = await runStep(STEP_CREATE_TENANT, () =>
+    const tenant = await runStep(PipelineStep.createTenant, () =>
       deps.weknora.createTenant(`course-${current.courseId}`),
     );
     tenantId = tenant.id;
     current = { ...current, tenantId: tenant.id, updatedAt: new Date() };
-    await deps.grants.update(current);
+    await runStep(PipelineStep.persistTenant, () => deps.grants.update(current));
   }
 
   const pendingTeachers = await deps.courseTeachers.listPendingByCourse(current.courseId);
   for (const teacher of pendingTeachers) {
     await runStep(
-      STEP_ADD_TEACHER_MEMBER,
+      PipelineStep.addTeacherMember,
       () => ensureTeacherMember(deps, tenantId, teacher.teacherEmail),
       { teacherEmail: teacher.teacherEmail },
     );
-    await deps.courseTeachers.updateStatus(current.courseId, teacher.teacherEmail, "active");
+    await runStep(
+      PipelineStep.markTeacherActive,
+      () => deps.courseTeachers.updateStatus(current.courseId, teacher.teacherEmail, "active"),
+      { teacherEmail: teacher.teacherEmail },
+    );
   }
 
   let kbId = current.kbId;
   if (kbId === null) {
-    const kb = await runStep(STEP_CREATE_KB, () =>
+    const kb = await runStep(PipelineStep.createKnowledgeBase, () =>
       deps.weknora.createKnowledgeBase(tenantId, `course-${current.courseId}`),
     );
     kbId = kb.id;
     current = { ...current, kbId: kb.id, updatedAt: new Date() };
-    await deps.grants.update(current);
+    await runStep(PipelineStep.persistKnowledgeBase, () => deps.grants.update(current));
   }
 
   const hadDataSource = current.dsId !== null;
   let dsId = current.dsId;
   if (dsId === null) {
-    const ds = await runStep(STEP_CREATE_DS, () =>
+    const ds = await runStep(PipelineStep.createDataSource, () =>
       deps.weknora.createDataSource(tenantId, {
         type: "canvas",
         name: `course-${current.courseId}`,
@@ -125,10 +121,10 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
     );
     dsId = ds.id;
     current = { ...current, dsId: ds.id, updatedAt: new Date() };
-    await deps.grants.update(current);
+    await runStep(PipelineStep.persistDataSource, () => deps.grants.update(current));
   }
 
-  const token = await runStep(STEP_LOAD_TOKEN, async () => {
+  const token = await runStep(PipelineStep.loadToken, async () => {
     const stored = await deps.tokens.get(current.primaryTeacherEmail);
     if (stored === null) {
       throw new Error(`no token stored for ${current.primaryTeacherEmail}`);
@@ -138,7 +134,7 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
 
   // WeKnora syncs files with the plaintext tokens; the vault envelopes are
   // decrypted only in memory for this call.
-  await runStep(STEP_PUT_CREDENTIALS, async () => {
+  await runStep(PipelineStep.putCredentials, async () => {
     const credentials = {
       access_token: await deps.vault.decrypt(token.encryptedAccessToken),
       refresh_token: await deps.vault.decrypt(token.encryptedRefreshToken),
@@ -147,11 +143,13 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
   });
 
   if (hadDataSource) {
-    await runStep(STEP_RESUME, () => deps.weknora.resumeDataSource(tenantId, dsId));
+    await runStep(PipelineStep.resumeDatasource, () =>
+      deps.weknora.resumeDataSource(tenantId, dsId),
+    );
   }
 
-  await runStep(STEP_TRIGGER_SYNC, () => deps.weknora.triggerSync(tenantId, dsId));
+  await runStep(PipelineStep.triggerSync, () => deps.weknora.triggerSync(tenantId, dsId));
 
   current = { ...current, status: "active", lastSyncError: null, updatedAt: new Date() };
-  await deps.grants.update(current);
+  await runStep(PipelineStep.persistActive, () => deps.grants.update(current));
 }

@@ -1,6 +1,7 @@
 import type { Enrollment, Grant } from "@sjtu-knowledge/provisioning-core";
 import { CanvasApiError, type CanvasEnrollment } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
+import { PipelineStep } from "../pipeline/steps.ts";
 import { refreshTeacherToken } from "../tokens/refresh.ts";
 
 function messageOf(error: unknown): string {
@@ -280,7 +281,7 @@ async function convergeCourseTeachers(deps: DaemonDeps, grant: Grant): Promise<s
       errors.push(message);
       await deps.dlq.enqueue({
         courseId: grant.courseId,
-        operation: "add_teacher_member",
+        operation: PipelineStep.addTeacherMember,
         payload: { courseId: grant.courseId, teacherEmail: teacher.teacherEmail },
         error: message,
       });
