@@ -58,6 +58,7 @@ describe("runBootstrap", () => {
     createdTerms: string[] = [];
     courseTermIds = new Map<string, number | undefined>();
     enrollments: { courseCode: string; sisId: string; type: string }[] = [];
+    published: string[] = [];
 
     constructor() {
       super("https://canvas.test", "admin-token");
@@ -121,6 +122,11 @@ describe("runBootstrap", () => {
       const sisId = [...this.users.entries()].find(([, id]) => id === input.userId)?.[0] ?? "?";
       this.enrollments.push({ courseCode, sisId, type: input.type });
     }
+
+    override async publishCourse(courseId: number): Promise<void> {
+      const courseCode = [...this.courses.entries()].find(([, id]) => id === courseId)?.[0] ?? "?";
+      this.published.push(courseCode);
+    }
   }
 
   it("creates users and courses and enrolls everyone", async () => {
@@ -140,6 +146,7 @@ describe("runBootstrap", () => {
       { courseCode: "cs101", sisId: "T1001", type: "TeacherEnrollment" },
       { courseCode: "cs101", sisId: "S2001", type: "StudentEnrollment" },
     ]);
+    expect(admin.published).toEqual(["cs101"]);
   });
 
   it("reuses existing terms, users, and courses on re-runs", async () => {
@@ -157,6 +164,7 @@ describe("runBootstrap", () => {
     expect(admin.createdUsers).toHaveLength(2);
     expect(admin.createdCourses).toHaveLength(1);
     expect(admin.createdTerms).toHaveLength(1);
+    expect(admin.published).toEqual(["cs101", "cs101"]);
   });
 
   it("reuses a term that already exists under its sis id", async () => {

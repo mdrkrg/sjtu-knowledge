@@ -112,6 +112,15 @@ describe("CanvasAdminClient", () => {
     });
   });
 
+  it("publishes a course", async () => {
+    mockFetch({ id: 12 });
+    await makeClient().publishCourse(12);
+    const request = capturedRequest();
+    expect(request.method).toBe("PUT");
+    expect(request.url).toBe(`${BASE}/api/v1/courses/12`);
+    expect(capturedBody()).toEqual({ course: { workflow_state: "available" } });
+  });
+
   it("lists terms with their sis ids, including deleted ones", async () => {
     mockFetch({
       enrollment_terms: [

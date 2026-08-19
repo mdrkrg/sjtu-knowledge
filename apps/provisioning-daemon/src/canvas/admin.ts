@@ -128,6 +128,18 @@ export class CanvasAdminClient {
     return course.id;
   }
 
+  /**
+   * Publish a course so fixture courses are sweepable. Canvas API-created
+   * courses default to unpublished, which the daemon treats as not available.
+   */
+  async publishCourse(courseId: number): Promise<void> {
+    await this.send(`/api/v1/courses/${courseId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ course: { workflow_state: "available" } }),
+    });
+  }
+
   /** List the root account's terms, including deleted ones for re-use. */
   async listTerms(accountId: number): Promise<CanvasTerm[]> {
     const response = await this.send(
