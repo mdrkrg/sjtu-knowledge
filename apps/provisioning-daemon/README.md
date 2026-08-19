@@ -37,7 +37,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 |---|---|---|---|
 | `enrollments` | `status='left'` 且 `updated_at` 超期 | `ENROLLMENT_LEFT_RETENTION_DAYS` | 365 |
 | `roster_sync_log` | `run_at` 超期 | `ROSTER_LOG_RETENTION_DAYS` | 90 |
-| `dlq` | `created_at` 超期（parked 条目同时到人工处置窗口） | `DLQ_RETENTION_DAYS` | 365 |
+| `dlq` | `created_at` 超期（条目年龄硬上限，parked 条目同样受限） | `DLQ_RETENTION_DAYS` | 365 |
 | `tokens` | 教师无任何非 archived 课程关系且最后一次课程事件超期 | `TOKEN_RETENTION_DAYS` | 90 |
 
 `grants` 行作为 WeKnora 资源映射账本永不清除。

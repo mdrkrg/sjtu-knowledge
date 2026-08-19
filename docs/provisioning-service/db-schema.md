@@ -94,7 +94,7 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 不可重放条目（未知操作、payload 缺参）由 daemon 标记 `unreplayable: <原因>` 并 park：`next_retry_at` 一次性推到约一年后，届时空放一次仍失败则再次 park；`retries` 达到上限的条目保持原样待人工处理。
 
-保留策略：`created_at` 距今超过 `DLQ_RETENTION_DAYS`（默认 365）后由 daemon `retention-cleanup` 删除。与 park 语义一致：parked 条目创建约一年后即到人工处置窗口，到期由保留策略清除，人工处置窗口即保留期本身。
+保留策略：`created_at` 距今超过 `DLQ_RETENTION_DAYS`（默认 365）后由 daemon `retention-cleanup` 删除，是条目年龄的硬上限。parked / 达到重试上限待人工处理的条目同样受此上限约束：处置窗口以条目创建时间为起点，最长为保留期；park 推后 `next_retry_at` 到保留期之外时，该条目会在 resurface 前被保留策略清除。
 
 ## 设计原则
 
