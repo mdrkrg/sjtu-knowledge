@@ -27,6 +27,10 @@ export interface DaemonConfig {
   leftEnrollmentRetentionDays: number;
   /** How long roster sync log entries are kept before deletion, in days. */
   rosterLogRetentionDays: number;
+  /** How long a teacher's token outlives their last course involvement, in days. */
+  tokenRetentionDays: number;
+  /** How long dlq entries are kept before deletion, in days. */
+  dlqRetentionDays: number;
 }
 
 const DEFAULTS = {
@@ -37,6 +41,8 @@ const DEFAULTS = {
   dlqMaxRetries: 10,
   leftEnrollmentRetentionDays: 365,
   rosterLogRetentionDays: 90,
+  tokenRetentionDays: 90,
+  dlqRetentionDays: 365,
   canvasOauthRedirectUri: "urn:ietf:wg:oauth:2.0:oob",
   canvasOauthScopes: [
     "url:GET|/api/v1/courses/:id",
@@ -139,5 +145,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
       "ROSTER_LOG_RETENTION_DAYS",
       DEFAULTS.rosterLogRetentionDays,
     ),
+    tokenRetentionDays: positiveInt(env, "TOKEN_RETENTION_DAYS", DEFAULTS.tokenRetentionDays),
+    dlqRetentionDays: positiveInt(env, "DLQ_RETENTION_DAYS", DEFAULTS.dlqRetentionDays),
   };
 }

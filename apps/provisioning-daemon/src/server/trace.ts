@@ -133,6 +133,10 @@ function tracedRepositories(
       level: "info",
       format: (args) => `tokens.save(${arg<TeacherToken>(args, 0).teacherEmail})`,
     },
+    deleteInactiveOlderThan: {
+      level: "info",
+      format: (args) => `tokens.deleteInactiveOlderThan(${arg<Date>(args, 0).toISOString()})`,
+    },
   });
   const enrollments: EnrollmentsRepository = traced(deps.enrollments, sink, reportOnly, {
     listByCourse: {
@@ -199,6 +203,10 @@ function tracedRepositories(
         const nextRetryAt = arg<Date>(args, 2);
         return `dlq.markFailed(${id}): ${error}, retry at ${nextRetryAt.toISOString()}`;
       },
+    },
+    deleteOlderThan: {
+      level: "info",
+      format: (args) => `dlq.deleteOlderThan(${arg<Date>(args, 0).toISOString()})`,
     },
   });
   return { grants, courseTeachers, tokens, enrollments, rosterLog, dlq };

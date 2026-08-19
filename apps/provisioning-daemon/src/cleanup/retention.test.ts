@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { makeDeps, makeEnrollment, type TestDeps } from "../test/fakes.ts";
+import { makeDeps, makeEnrollment, makeGrant, makeToken, type TestDeps } from "../test/fakes.ts";
 import { type RetentionPolicy, runRetentionCleanup } from "./retention.ts";
 
 const POLICY: RetentionPolicy = {
   leftEnrollmentRetentionDays: 365,
   rosterLogRetentionDays: 90,
+  tokenRetentionDays: 90,
+  dlqRetentionDays: 365,
 };
 
 const NOW = new Date("2026-01-01T00:00:00.000Z");
@@ -81,5 +83,86 @@ describe("runRetentionCleanup", () => {
 
     expect(await deps.enrollments.listByCourse(101)).toHaveLength(1);
     expect(deps.rosterLog.entries).toHaveLength(1);
+  });
+
+  it("deletes dlq entries older than the retention period", async () => {
+    const old = new Date(NOW.getTime() - 2 * 365 * 24 * 60 * 60 * 1000);
+    const recent = new Date(NOW.getTime() - 30 * 24 * 60 * 60 * 1000);
+    deps.dlq.entries = [
+      {
+        id: 1,
+        courseId: 101,
+        operation: "create_tenant",
+        payload: { courseId: 101 },
+        error: "boom",
+        retries: 5,
+        nextRetryAt: NOW,
+        createdAt: old,
+      },
+      {
+        id: 2,
+        courseId: 102,
+        operation: "create_tenant",
+        payload: { courseId: 102 },
+        error: "boom",
+        retries: 5,
+        nextRetryAt: NOW,
+        createdAt: recent,
+      },
+    ];
+
+    await runRetentionCleanup(deps, POLICY);
+
+    expect(deps.dlq.entries.map((entry) => entry.id)).toEqual([2]);
+  });
+
+  it("deletes tokens of teachers with no live course involvement", async () => {
+    const old = new Date(NOW.getTime() - 2 * 365 * 24 * 60 * 60 * 1000);
+    deps.grants.grants = [
+      makeGrant({ primaryTeacherEmail: "retired@example.edu", status: "archived", updatedAt: old }),
+      makeGrant({ courseId: 102, primaryTeacherEmail: "live@example.edu", status: "active" }),
+    ];
+    deps.tokens.tokens.set(
+      "retired@example.edu",
+      makeToken({ teacherEmail: "retired@example.edu" }),
+    );
+    deps.tokens.tokens.set("live@example.edu", makeToken({ teacherEmail: "live@example.edu" }));
+
+    await runRetentionCleanup(deps, POLICY);
+
+    expect([...deps.tokens.tokens.keys()]).toEqual(["live@example.edu"]);
+  });
+
+  it("keeps tokens of teachers involved within the retention period", async () => {
+    const recent = new Date(NOW.getTime() - 30 * 24 * 60 * 60 * 1000);
+    deps.grants.grants = [
+      makeGrant({
+        primaryTeacherEmail: "recent@example.edu",
+        status: "archived",
+        updatedAt: recent,
+      }),
+      makeGrant({ courseId: 102, primaryTeacherEmail: "live@example.edu", status: "active" }),
+      makeGrant({ courseId: 103, primaryTeacherEmail: "primary@example.edu", status: "active" }),
+    ];
+    deps.courseTeachers.rows = [
+      {
+        courseId: 103,
+        teacherEmail: "secondary@example.edu",
+        role: "admin",
+        status: "active",
+        updatedAt: recent,
+      },
+    ];
+    for (const email of ["recent@example.edu", "live@example.edu", "secondary@example.edu"]) {
+      deps.tokens.tokens.set(email, makeToken({ teacherEmail: email }));
+    }
+
+    await runRetentionCleanup(deps, POLICY);
+
+    expect([...deps.tokens.tokens.keys()].sort()).toEqual([
+      "live@example.edu",
+      "recent@example.edu",
+      "secondary@example.edu",
+    ]);
   });
 });

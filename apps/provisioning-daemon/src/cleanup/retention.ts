@@ -5,22 +5,32 @@ export interface RetentionPolicy {
   leftEnrollmentRetentionDays: number;
   /** Keep roster sync log entries for this long before deleting them, in days. */
   rosterLogRetentionDays: number;
+  /** Keep a teacher's token this long after their last course involvement, in days. */
+  tokenRetentionDays: number;
+  /** Keep dlq entries for this long after creation, in days. */
+  dlqRetentionDays: number;
 }
 
 /**
  * Run one retention pass: delete left enrollments older than the enrollment
- * retention period (PII cleanup for students who left) and roster sync log
- * entries older than the log retention period. The deletions are idempotent,
- * so a run that fails midway simply deletes the remainder next time.
+ * retention period (PII cleanup for students who left), roster sync log
+ * entries older than the log retention period, dlq entries older than the
+ * queue retention period, and tokens whose teacher has no live course
+ * involvement and was last involved before the token retention period. The
+ * deletions are idempotent, so a run that fails midway simply deletes the
+ * remainder next time.
  */
 export async function runRetentionCleanup(
   deps: DaemonDeps,
   policy: RetentionPolicy,
 ): Promise<void> {
-  const leftCutoff = new Date(
-    Date.now() - policy.leftEnrollmentRetentionDays * 24 * 60 * 60 * 1000,
-  );
-  const logCutoff = new Date(Date.now() - policy.rosterLogRetentionDays * 24 * 60 * 60 * 1000);
+  const daysToMs = (days: number): number => days * 24 * 60 * 60 * 1000;
+  const leftCutoff = new Date(Date.now() - daysToMs(policy.leftEnrollmentRetentionDays));
+  const logCutoff = new Date(Date.now() - daysToMs(policy.rosterLogRetentionDays));
+  const dlqCutoff = new Date(Date.now() - daysToMs(policy.dlqRetentionDays));
+  const tokenCutoff = new Date(Date.now() - daysToMs(policy.tokenRetentionDays));
   await deps.enrollments.deleteLeftOlderThan(leftCutoff);
   await deps.rosterLog.deleteOlderThan(logCutoff);
+  await deps.dlq.deleteOlderThan(dlqCutoff);
+  await deps.tokens.deleteInactiveOlderThan(tokenCutoff);
 }

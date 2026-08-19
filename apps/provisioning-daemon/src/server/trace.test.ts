@@ -128,6 +128,8 @@ describe("traceDeps", () => {
     await runRetentionCleanup(traceDeps(deps, sink, true), {
       leftEnrollmentRetentionDays: 365,
       rosterLogRetentionDays: 90,
+      tokenRetentionDays: 90,
+      dlqRetentionDays: 365,
     });
 
     expect(await deps.enrollments.listByCourse(101)).toHaveLength(1);
@@ -135,6 +137,8 @@ describe("traceDeps", () => {
     const trace = notes.join("\n");
     expect(trace).toContain("enrollments.deleteLeftOlderThan(");
     expect(trace).toContain("rosterLog.deleteOlderThan(");
+    expect(trace).toContain("dlq.deleteOlderThan(");
+    expect(trace).toContain("tokens.deleteInactiveOlderThan(");
   });
 
   it("traces every operation while executing it", async () => {

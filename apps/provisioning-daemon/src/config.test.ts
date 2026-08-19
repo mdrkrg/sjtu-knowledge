@@ -26,6 +26,8 @@ describe("loadConfig", () => {
       dlqMaxRetries: 10,
       leftEnrollmentRetentionDays: 365,
       rosterLogRetentionDays: 90,
+      tokenRetentionDays: 90,
+      dlqRetentionDays: 365,
     });
   });
 
@@ -40,6 +42,8 @@ describe("loadConfig", () => {
         DLQ_MAX_RETRIES: "3",
         ENROLLMENT_LEFT_RETENTION_DAYS: "730",
         ROSTER_LOG_RETENTION_DAYS: "30",
+        TOKEN_RETENTION_DAYS: "180",
+        DLQ_RETENTION_DAYS: "60",
       }),
     );
     expect(config).toMatchObject({
@@ -51,6 +55,8 @@ describe("loadConfig", () => {
       dlqMaxRetries: 3,
       leftEnrollmentRetentionDays: 730,
       rosterLogRetentionDays: 30,
+      tokenRetentionDays: 180,
+      dlqRetentionDays: 60,
     });
   });
 
@@ -79,6 +85,8 @@ describe("loadConfig", () => {
       "DLQ_MAX_RETRIES",
       "ENROLLMENT_LEFT_RETENTION_DAYS",
       "ROSTER_LOG_RETENTION_DAYS",
+      "TOKEN_RETENTION_DAYS",
+      "DLQ_RETENTION_DAYS",
     ]) {
       expect(() => loadConfig(requiredEnv({ [name]: "soon" }))).toThrow(
         new ConfigError(`${name} must be a positive integer, got soon`),

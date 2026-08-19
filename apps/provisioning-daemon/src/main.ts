@@ -67,6 +67,8 @@ async function main(): Promise<void> {
       runRetentionCleanup(runDeps, {
         leftEnrollmentRetentionDays: config.leftEnrollmentRetentionDays,
         rosterLogRetentionDays: config.rosterLogRetentionDays,
+        tokenRetentionDays: config.tokenRetentionDays,
+        dlqRetentionDays: config.dlqRetentionDays,
       }),
     bootstrapCanvas: async (specPath) => {
       if (specPath === "") {
