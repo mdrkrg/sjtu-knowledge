@@ -8,6 +8,7 @@
   },
   "scripts": {
     "cli": "node src/main.ts",
+    "db:migrate": "node ../../packages/provisioning-core/dist/db/migrate-cli.js",
     "dev": "node src/main.ts watch",
     "format": "biome format --write .",
     "lint": "biome lint .",

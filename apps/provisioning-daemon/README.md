@@ -57,9 +57,11 @@ Canvas 凭证刷新）只打印 `[dry-run]` 追踪行而不实际执行，退出
 ```sh
 # 一次性的表结构准备（复用共享包，先构建后迁移）
 pnpm --filter @sjtu-knowledge/provisioning-core run build
-DATABASE_URL=postgres://provisioning:password@localhost:5432/provisioning \
-  pnpm --filter @sjtu-knowledge/provisioning-core run db:migrate
+pnpm --filter @sjtu-knowledge/provisioning-daemon run db:migrate
 ```
+
+上面的 daemon 脚本从本目录的 `.env` 读取 `DATABASE_URL`，保证迁移与守护进程连的是同一个库；
+独立运行共享包的 `db:migrate` 时需显式传入 `DATABASE_URL`（或设置 `ENV_FILE`）。
 
 `STORAGE=memory` 为内存后端（重启即失）。
 

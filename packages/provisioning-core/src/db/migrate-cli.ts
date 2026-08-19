@@ -1,11 +1,15 @@
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { runMigrations } from "./migrate.js";
+import { requireDatabaseUrl, runMigrations } from "./migrate.js";
 
 async function main(): Promise<void> {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (databaseUrl === undefined || databaseUrl === "") {
-    throw new Error("DATABASE_URL is required");
+  // Mirror the daemon: an ENV_FILE override or a .env next to the working
+  // directory, without overwriting variables the shell already exported.
+  const envFile = process.env.ENV_FILE ?? ".env";
+  if (existsSync(envFile)) {
+    process.loadEnvFile(envFile);
   }
+  const databaseUrl = requireDatabaseUrl(process.env.DATABASE_URL);
   const migrationsDir = resolve(import.meta.dirname, "../../drizzle");
   const applied = await runMigrations(databaseUrl, migrationsDir);
   process.stdout.write(

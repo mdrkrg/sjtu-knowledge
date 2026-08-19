@@ -5,6 +5,27 @@ import postgres from "postgres";
 const STATEMENT_SEPARATOR = "--> statement-breakpoint";
 
 /**
+ * Resolve the DATABASE_URL for the migration runner. Fails with the raw
+ * value so a malformed connection string (for example credentials with
+ * unencoded special characters) is immediately visible.
+ */
+export function requireDatabaseUrl(raw: string | undefined): string {
+  if (raw === undefined || raw === "") {
+    throw new Error(
+      "DATABASE_URL is required; set it in the environment or in a .env file in the working directory",
+    );
+  }
+  try {
+    new URL(raw);
+  } catch {
+    throw new Error(
+      `DATABASE_URL is not a valid URL: ${raw} (percent-encode special characters in credentials)`,
+    );
+  }
+  return raw;
+}
+
+/**
  * The files that still need to be applied, in lexical order. Pure helper so
  * the runner's selection logic is unit testable without a database.
  */
