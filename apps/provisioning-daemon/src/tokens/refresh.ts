@@ -1,9 +1,13 @@
 import type { DaemonDeps } from "../deps.ts";
+import { messageOf } from "../errors.ts";
 
 /**
  * Refresh one teacher's Canvas token and push the fresh credentials to every
  * active datasource of that teacher. Returns false when no token is stored or
- * the refresh fails, leaving the caller free to reauthorize the courses.
+ * the refresh fails, leaving the caller free to reauthorize the courses. A
+ * failed credential push records the reason on the course and does not fail
+ * the refresh: the vault already holds the fresh token and the next sweep
+ * retries the push.
  */
 export async function refreshTeacherToken(
   deps: DaemonDeps,
@@ -46,7 +50,17 @@ export async function refreshTeacherToken(
   const grants = await deps.grants.listByPrimaryTeacher(teacherEmail);
   for (const grant of grants) {
     if (grant.status !== "active" || grant.dsId === null || grant.tenantId === null) continue;
-    await deps.weknora.putCredentials(grant.tenantId, grant.dsId, credentials);
+    try {
+      await deps.weknora.putCredentials(grant.tenantId, grant.dsId, credentials);
+    } catch (error) {
+      // The token is fresh and stored; only the push failed, so the course
+      // stays active and the reason is recorded for the admin view.
+      await deps.grants.update({
+        ...grant,
+        lastSyncError: `credential push failed: ${messageOf(error)}`,
+        updatedAt: new Date(),
+      });
+    }
   }
   return true;
 }

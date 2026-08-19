@@ -86,4 +86,28 @@ describe("refreshTeacherToken", () => {
     expect(deps.weknora.calls.filter((call) => call.op === "putCredentials")).toHaveLength(0);
     expect(deps.tokens.tokens.get("teacher@sjtu.edu.cn")?.encryptedAccessToken).toBe("new-access");
   });
+
+  it("records a failed credential push without failing the refresh", async () => {
+    deps.grants.grants = [
+      makeActiveGrant({ courseId: 101, dsId: "ds1" }),
+      makeActiveGrant({ courseId: 202, dsId: "ds2" }),
+    ];
+    deps.weknora.failNext("putCredentials", new Error("weknora down"));
+
+    expect(await refreshTeacherToken(deps, "teacher@sjtu.edu.cn")).toBe(true);
+
+    // The first push fails and is recorded; the other course still gets the
+    // fresh credentials, and the token is stored in the vault regardless.
+    const pushes = deps.weknora.calls.filter((call) => call.op === "putCredentials");
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]?.args[1]).toBe("ds2");
+    expect(pushes[0]?.args[2]).toEqual({
+      access_token: "new-access",
+      refresh_token: "new-refresh",
+    });
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.grants.grants[0].lastSyncError).toContain("credential push failed: weknora down");
+    expect(deps.grants.grants[1].lastSyncError).toBeNull();
+    expect(deps.tokens.tokens.get("teacher@sjtu.edu.cn")?.encryptedAccessToken).toBe("new-access");
+  });
 });
