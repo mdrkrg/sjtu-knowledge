@@ -40,6 +40,8 @@ quality:
     - pnpm --filter @sjtu-knowledge/provisioning-core exec biome check .
     - pnpm --filter @sjtu-knowledge/provisioning-core run typecheck
     - pnpm --filter @sjtu-knowledge/provisioning-core run build
+    - pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome check .
+    - pnpm --filter @sjtu-knowledge/provisioning-daemon run typecheck
     - pnpm --filter @sjtu-knowledge/web run codegen
     - pnpm --filter @sjtu-knowledge/web run cssgen
     - pnpm --filter @sjtu-knowledge/web exec biome check .
@@ -54,6 +56,8 @@ hermetic-tests:
     - pnpm --filter @sjtu-knowledge/web run codegen
     - pnpm --filter @sjtu-knowledge/web run cssgen
     - pnpm --filter @sjtu-knowledge/web run test:coverage
+    - pnpm --filter @sjtu-knowledge/provisioning-core run build
+    - pnpm --filter @sjtu-knowledge/provisioning-daemon run test
   coverage: '/All files[^|]*\|[^|]*\s+([\d.]+)/'
   artifacts:
     when: always
