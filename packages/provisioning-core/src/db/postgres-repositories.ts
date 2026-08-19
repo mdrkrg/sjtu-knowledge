@@ -1,4 +1,4 @@
-import { and, asc, eq, lt, lte, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, lte, ne, notExists, notInArray, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type {
@@ -217,6 +217,60 @@ export class PostgresTokensRepository implements TokensRepository {
         },
       });
   }
+
+  async deleteInactiveOlderThan(cutoff: Date): Promise<number> {
+    const result = await this.db.delete(tokens).where(
+      and(
+        notExists(
+          this.db
+            .select({ courseId: grants.courseId })
+            .from(grants)
+            .where(
+              and(
+                eq(grants.primaryTeacherEmail, tokens.teacherEmail),
+                ne(grants.status, "archived"),
+              ),
+            ),
+        ),
+        notExists(
+          this.db
+            .select({ courseId: courseTeachers.courseId })
+            .from(courseTeachers)
+            .innerJoin(grants, eq(courseTeachers.courseId, grants.courseId))
+            .where(
+              and(
+                eq(courseTeachers.teacherEmail, tokens.teacherEmail),
+                inArray(courseTeachers.status, ["pending", "active"]),
+                ne(grants.status, "archived"),
+              ),
+            ),
+        ),
+        notExists(
+          this.db
+            .select({ courseId: grants.courseId })
+            .from(grants)
+            .where(
+              and(
+                eq(grants.primaryTeacherEmail, tokens.teacherEmail),
+                gte(grants.updatedAt, cutoff),
+              ),
+            ),
+        ),
+        notExists(
+          this.db
+            .select({ courseId: courseTeachers.courseId })
+            .from(courseTeachers)
+            .where(
+              and(
+                eq(courseTeachers.teacherEmail, tokens.teacherEmail),
+                gte(courseTeachers.updatedAt, cutoff),
+              ),
+            ),
+        ),
+      ),
+    );
+    return result.count;
+  }
 }
 
 export class PostgresEnrollmentsRepository implements EnrollmentsRepository {
@@ -305,6 +359,11 @@ export class PostgresDlqRepository implements DlqRepository {
       .update(dlq)
       .set({ error, nextRetryAt, retries: sql`${dlq.retries} + 1` })
       .where(eq(dlq.id, id));
+  }
+
+  async deleteOlderThan(cutoff: Date): Promise<number> {
+    const result = await this.db.delete(dlq).where(lt(dlq.createdAt, cutoff));
+    return result.count;
   }
 }
 

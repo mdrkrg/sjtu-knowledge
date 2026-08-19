@@ -49,11 +49,13 @@ export function buildDeps(
     );
     return { deps: { ...repositories, ...clients }, close };
   }
+  const grants = new InMemoryGrantsRepository();
+  const courseTeachers = new InMemoryCourseTeachersRepository();
   return {
     deps: {
-      grants: new InMemoryGrantsRepository(),
-      courseTeachers: new InMemoryCourseTeachersRepository(),
-      tokens: new InMemoryTokensRepository(),
+      grants,
+      courseTeachers,
+      tokens: new InMemoryTokensRepository({ grants, courseTeachers }),
       enrollments: new InMemoryEnrollmentsRepository(),
       rosterLog: new InMemoryRosterSyncLogRepository(),
       dlq: new InMemoryDlqRepository(),

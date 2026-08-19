@@ -41,6 +41,13 @@ export interface CourseTeachersRepository {
 export interface TokensRepository {
   get(teacherEmail: string): Promise<TeacherToken | null>;
   save(token: TeacherToken): Promise<void>;
+  /**
+   * Drop tokens whose teacher has no live course involvement (no non-archived
+   * grant, no pending/active teacher role on a non-archived course) and whose
+   * last involvement predates the cutoff (credential retention), returning
+   * the number of rows removed.
+   */
+  deleteInactiveOlderThan(cutoff: Date): Promise<number>;
 }
 
 export interface EnrollmentsRepository {
@@ -69,4 +76,6 @@ export interface DlqRepository {
   claimDue(limit: number): Promise<DlqEntry[]>;
   markSucceeded(id: number): Promise<void>;
   markFailed(id: number, error: string, nextRetryAt: Date): Promise<void>;
+  /** Drop entries older than the cutoff, returning the number removed. */
+  deleteOlderThan(cutoff: Date): Promise<number>;
 }

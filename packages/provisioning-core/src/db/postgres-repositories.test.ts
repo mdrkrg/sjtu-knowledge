@@ -280,6 +280,62 @@ dbDescribe("postgres repositories", () => {
         "rotated-access",
       );
     });
+
+    it("deletes tokens of teachers with only archived and stale grants", async () => {
+      await backend.tokens.save(makeToken({ teacherEmail: "old@example.edu" }));
+      await backend.grants.update(
+        makeGrant(101, {
+          primaryTeacherEmail: "old@example.edu",
+          status: "archived",
+          updatedAt: new Date("2024-01-01T00:00:00Z"),
+        }),
+      );
+
+      expect(await backend.tokens.deleteInactiveOlderThan(new Date("2025-01-01T00:00:00Z"))).toBe(
+        1,
+      );
+      expect(await backend.tokens.get("old@example.edu")).toBeNull();
+    });
+
+    it("keeps tokens while any grant is live or was recently updated", async () => {
+      await backend.tokens.save(makeToken({ teacherEmail: "live@example.edu" }));
+      await backend.grants.update(
+        makeGrant(101, { primaryTeacherEmail: "live@example.edu", status: "active" }),
+      );
+      await backend.tokens.save(makeToken({ teacherEmail: "recent@example.edu" }));
+      await backend.grants.update(
+        makeGrant(102, {
+          primaryTeacherEmail: "recent@example.edu",
+          status: "archived",
+          updatedAt: new Date("2026-06-01T00:00:00Z"),
+        }),
+      );
+
+      await backend.tokens.deleteInactiveOlderThan(new Date("2025-01-01T00:00:00Z"));
+
+      expect(await backend.tokens.get("live@example.edu")).not.toBeNull();
+      expect(await backend.tokens.get("recent@example.edu")).not.toBeNull();
+    });
+
+    it("keeps secondary teacher tokens while involved, drops them after the course archives", async () => {
+      await backend.tokens.save(makeToken({ teacherEmail: "admin@example.edu" }));
+      await backend.courseTeachers.upsert(
+        makeTeacher(101, { teacherEmail: "admin@example.edu", status: "active" }),
+      );
+      await backend.grants.update(makeGrant(101));
+      const cutoff = new Date("2025-01-01T00:00:00Z");
+
+      expect(await backend.tokens.deleteInactiveOlderThan(cutoff)).toBe(0);
+
+      await backend.grants.update(
+        makeGrant(101, { status: "archived", updatedAt: new Date("2024-01-01T00:00:00Z") }),
+      );
+      await sql`update course_teachers set updated_at = now() where course_id = 101`;
+      expect(await backend.tokens.deleteInactiveOlderThan(cutoff)).toBe(0);
+
+      await sql`update course_teachers set updated_at = '2024-01-01T00:00:00Z' where course_id = 101`;
+      expect(await backend.tokens.deleteInactiveOlderThan(cutoff)).toBe(1);
+    });
   });
 
   describe("enrollments", () => {
@@ -417,6 +473,28 @@ dbDescribe("postgres repositories", () => {
       expect(rows[0]?.retries).toBe(1);
       expect(rows[0]?.error).toBe("boom again");
       expect(rows[0]?.nextRetryAt.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it("deletes only entries older than the cutoff", async () => {
+      await backend.dlq.enqueue({
+        courseId: 101,
+        operation: "create_tenant",
+        payload: { courseId: 101 },
+        error: "boom",
+      });
+      await backend.dlq.enqueue({
+        courseId: 102,
+        operation: "create_knowledge_base",
+        payload: { courseId: 102 },
+        error: "boom",
+      });
+      await sql`update dlq set created_at = now() - interval '2 years' where course_id = 101`;
+
+      const cutoff = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
+      expect(await backend.dlq.deleteOlderThan(cutoff)).toBe(1);
+
+      const due = await backend.dlq.claimDue(10);
+      expect(due.map((row) => row.courseId)).toEqual([102]);
     });
   });
 });

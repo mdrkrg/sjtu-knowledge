@@ -112,6 +112,14 @@ export class InMemoryCourseTeachersRepository implements CourseTeachersRepositor
 
 export class InMemoryTokensRepository implements TokensRepository {
   tokens = new Map<string, TeacherToken>();
+  private readonly relations: {
+    grants: InMemoryGrantsRepository;
+    courseTeachers: InMemoryCourseTeachersRepository;
+  };
+
+  constructor(relations: InMemoryTokensRepository["relations"]) {
+    this.relations = relations;
+  }
 
   async get(teacherEmail: string): Promise<TeacherToken | null> {
     return this.tokens.get(teacherEmail) ?? null;
@@ -119,6 +127,31 @@ export class InMemoryTokensRepository implements TokensRepository {
 
   async save(token: TeacherToken): Promise<void> {
     this.tokens.set(token.teacherEmail, token);
+  }
+
+  async deleteInactiveOlderThan(cutoff: Date): Promise<number> {
+    const { grants, courseTeachers } = this.relations;
+    const before = this.tokens.size;
+    for (const email of [...this.tokens.keys()]) {
+      const teacherGrants = grants.grants.filter((grant) => grant.primaryTeacherEmail === email);
+      const hasLiveGrant = teacherGrants.some((grant) => grant.status !== "archived");
+      const hasRecentGrant = teacherGrants.some((grant) => grant.updatedAt >= cutoff);
+      const hasLiveCourseRole = courseTeachers.rows.some(
+        (row) =>
+          row.teacherEmail === email &&
+          (row.status === "pending" || row.status === "active") &&
+          grants.grants.some(
+            (grant) => grant.courseId === row.courseId && grant.status !== "archived",
+          ),
+      );
+      const hasRecentCourseRole = courseTeachers.rows.some(
+        (row) => row.teacherEmail === email && row.updatedAt >= cutoff,
+      );
+      if (!hasLiveGrant && !hasLiveCourseRole && !hasRecentGrant && !hasRecentCourseRole) {
+        this.tokens.delete(email);
+      }
+    }
+    return before - this.tokens.size;
   }
 }
 
@@ -202,6 +235,12 @@ export class InMemoryDlqRepository implements DlqRepository {
       row.retries += 1;
       row.nextRetryAt = nextRetryAt;
     }
+  }
+
+  async deleteOlderThan(cutoff: Date): Promise<number> {
+    const before = this.entries.length;
+    this.entries = this.entries.filter((entry) => entry.createdAt >= cutoff);
+    return before - this.entries.length;
   }
 }
 

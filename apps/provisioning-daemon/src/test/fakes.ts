@@ -37,10 +37,12 @@ export interface TestDeps extends DaemonDeps {
 }
 
 export function makeDeps(overrides: Partial<TestDeps> = {}): TestDeps {
+  const grants = new InMemoryGrantsRepository();
+  const courseTeachers = new InMemoryCourseTeachersRepository();
   return {
-    grants: new InMemoryGrantsRepository(),
-    courseTeachers: new InMemoryCourseTeachersRepository(),
-    tokens: new InMemoryTokensRepository(),
+    grants,
+    courseTeachers,
+    tokens: new InMemoryTokensRepository({ grants, courseTeachers }),
     enrollments: new InMemoryEnrollmentsRepository(),
     rosterLog: new InMemoryRosterSyncLogRepository(),
     dlq: new InMemoryDlqRepository(),
