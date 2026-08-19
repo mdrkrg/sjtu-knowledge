@@ -37,19 +37,22 @@ export interface TestDeps extends DaemonDeps {
 }
 
 export function makeDeps(overrides: Partial<TestDeps> = {}): TestDeps {
-  const grants = new InMemoryGrantsRepository();
-  const courseTeachers = new InMemoryCourseTeachersRepository();
+  const { grants, courseTeachers, tokens, ...rest } = overrides;
+  const finalGrants = grants ?? new InMemoryGrantsRepository();
+  const finalCourseTeachers = courseTeachers ?? new InMemoryCourseTeachersRepository();
   return {
-    grants,
-    courseTeachers,
-    tokens: new InMemoryTokensRepository({ grants, courseTeachers }),
+    grants: finalGrants,
+    courseTeachers: finalCourseTeachers,
+    tokens:
+      tokens ??
+      new InMemoryTokensRepository({ grants: finalGrants, courseTeachers: finalCourseTeachers }),
     enrollments: new InMemoryEnrollmentsRepository(),
     rosterLog: new InMemoryRosterSyncLogRepository(),
     dlq: new InMemoryDlqRepository(),
     vault: new InMemoryVault(),
     weknora: new InMemoryWeKnoraGateway(),
     canvas: new InMemoryCanvasClient(),
-    ...overrides,
+    ...rest,
   };
 }
 
