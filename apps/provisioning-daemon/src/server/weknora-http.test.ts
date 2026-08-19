@@ -50,13 +50,23 @@ describe("HttpWeKnoraGateway", () => {
     expect(capturedBody()).toEqual({ name: "course-101" });
   });
 
-  it("pre-creates users through the system endpoint and tolerates duplicates", async () => {
+  it("pre-creates users through the system endpoint and resolves duplicates idempotently", async () => {
     mockFetch({ user: { id: "u-9" } });
-    expect(await makeGateway().ensureUser("t@sjtu.edu.cn", "t")).toEqual({ userId: "" });
+    expect(await makeGateway().ensureUser("t@sjtu.edu.cn", "t")).toEqual({ userId: "u-9" });
     expect(capturedRequest().url).toBe(`${BASE}/api/v1/system/admin/users/create`);
 
-    mockFetch({ message: "user already exists" }, 400);
-    await expect(makeGateway().ensureUser("t@sjtu.edu.cn", "t")).resolves.toEqual({ userId: "" });
+    // A duplicate identity resolves with 200 and the existing user.
+    mockFetch({ user: { id: "u-9" }, idempotent: true });
+    await expect(makeGateway().ensureUser("t@sjtu.edu.cn", "t")).resolves.toEqual({
+      userId: "u-9",
+    });
+  });
+
+  it("propagates user creation failures other than idempotent duplicates", async () => {
+    mockFetch({ success: false, message: "password too weak" }, 400);
+    await expect(makeGateway().ensureUser("t@sjtu.edu.cn", "t")).rejects.toMatchObject({
+      status: 400,
+    });
   });
 
   it("propagates non-duplicate user creation failures", async () => {

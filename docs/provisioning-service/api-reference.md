@@ -69,7 +69,7 @@ token 响应结构：`access_token`（30 分钟）、`refresh_token`、`id_token
 | `POST /datasource/:id/pause` / `POST /datasource/:id/resume` | 暂停 / 恢复（课程异常处置） |
 | `GET /datasource/:id` | 数据源详情（注意 `latest_sync_log` 字段仅列表接口填充，单条 GET 不返回） |
 | `GET /datasource/:id/logs` | 同步日志（凭证失效检测用；返回裸 SyncLog 数组，错误字段为 `error_message`，成功运行写空字符串而非 null；按 `started_at` 倒序） |
-| `POST /api/v1/system/admin/users/create` | 预建用户（教师 / 学生；**在 `/api/v1` 前缀下**，需 `system_users_manage` 能力，不要求 `X-Tenant-ID`；body：`username`（必填）+ `email`（**必填**）+ 可选 `password`，缺省自动生成随机密码且仅一次性返回；`tenantless` 模式不建个人空间；**同 email 重复创建返回 400 报错**，`EnsureUser` 按此语义实现；响应为裸对象 `{user: {id, ...}, generated_password?}`，用户 id 取 `user.id`） |
+| `POST /api/v1/system/admin/users/create` | 预建用户（教师 / 学生；**在 `/api/v1` 前缀下**，需 `system_users_manage` 能力，不要求 `X-Tenant-ID`；body：`username`（必填）+ `email`（**必填**）+ 可选 `password`，缺省自动生成随机密码且仅一次性返回；`tenantless` 模式不建个人空间；**同 email/username 重复创建幂等返回 200**（响应含现有用户信息，`idempotent=true`，无 `generated_password`）；密码策略等校验失败仍 400；`EnsureUser` 视任意 2xx 为成功；响应为裸对象 `{user: {id, ...}, generated_password?}`，用户 id 取 `user.id`） |
 
 SDK 扩展点（`@sjtu-knowledge/weknora-sdk`，均已实现）：
 

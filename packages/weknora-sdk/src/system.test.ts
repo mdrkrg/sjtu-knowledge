@@ -45,8 +45,19 @@ describe("SystemApi", () => {
     expect(await request.json()).toEqual({ username: "teacher", email: "teacher@sjtu.edu.cn" });
   });
 
-  it("propagates duplicate-email 400 responses", async () => {
-    const { client } = mockClient(() => json({ message: "user already exists" }, { status: 400 }));
+  it("resolves duplicate identities with the existing user", async () => {
+    const { client } = mockClient(() => json({ user: { id: "u-9" }, idempotent: true }));
+
+    const result = await client.system.createUser({
+      username: "t",
+      email: "t@sjtu.edu.cn",
+    });
+
+    expect(result).toEqual({ user: { id: "u-9" }, idempotent: true });
+  });
+
+  it("propagates validation 400 responses", async () => {
+    const { client } = mockClient(() => json({ message: "password too weak" }, { status: 400 }));
 
     const error = await client.system
       .createUser({ username: "t", email: "t@sjtu.edu.cn" })
@@ -54,6 +65,6 @@ describe("SystemApi", () => {
 
     expect(error).toBeInstanceOf(WeKnoraApiError);
     expect(error).toMatchObject({ name: "WeKnoraApiError", status: 400 });
-    expect((error as WeKnoraApiError).details).toEqual({ message: "user already exists" });
+    expect((error as WeKnoraApiError).details).toEqual({ message: "password too weak" });
   });
 });

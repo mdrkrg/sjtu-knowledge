@@ -14,7 +14,8 @@ export interface CreateUserResult {
 /**
  * System administration endpoints. They live outside the tenant-scoped routes,
  * and must not carry an X-Tenant-ID header.
- * Duplicate email addresses are rejected with HTTP 400.
+ * Duplicate identities (email or username) resolve idempotently with HTTP 200
+ * and the existing user; validation and policy failures stay HTTP 400.
  */
 export class SystemApi {
   constructor(private readonly http: HttpClient) {}
