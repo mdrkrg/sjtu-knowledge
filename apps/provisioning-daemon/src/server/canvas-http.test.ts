@@ -48,8 +48,8 @@ describe("HttpCanvasClient", () => {
 
   it("lists teachers with email includes and maps sis user ids", async () => {
     mockFetch([
-      { email: "teacher@sjtu.edu.cn", user: { sis_user_id: "1001" } },
-      { email: "co@sjtu.edu.cn" },
+      { user: { email: "teacher@sjtu.edu.cn", sis_user_id: "1001" } },
+      { user: { email: "co@sjtu.edu.cn" } },
     ]);
     const teachers = await makeClient().listTeachers(101);
 
@@ -63,8 +63,15 @@ describe("HttpCanvasClient", () => {
     expect(request.url).toContain("include%5B%5D=email");
   });
 
+  it("degrades to the sis user id when the user email is missing", async () => {
+    mockFetch([{ user: { sis_user_id: "2002" } }]);
+    const teachers = await makeClient().listTeachers(101);
+
+    expect(teachers).toEqual([{ sisUserId: "2002" }]);
+  });
+
   it("pages enrollments through the Link header", async () => {
-    mockFetch([{ email: "s1@sjtu.edu.cn" }], 200, {
+    mockFetch([{ user: { email: "s1@sjtu.edu.cn" } }], 200, {
       link: `<${BASE}/api/v1/courses/101/enrollments?page=2>; rel="next"`,
     });
     const client = makeClient();
@@ -76,7 +83,7 @@ describe("HttpCanvasClient", () => {
     expect(firstRequest.url).toContain("per_page=100");
     expect(firstRequest.url).toContain("include%5B%5D=email");
 
-    mockFetch([{ email: "s2@sjtu.edu.cn" }]);
+    mockFetch([{ user: { email: "s2@sjtu.edu.cn" } }]);
     const second = await client.listEnrollments(101, first.nextPage);
     expect(second.items).toEqual([{ email: "s2@sjtu.edu.cn" }]);
     expect(second.nextPage).toBeNull();
