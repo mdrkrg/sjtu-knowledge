@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { loadBootstrapSpec, runBootstrap } from "./bootstrap.ts";
 import { CanvasAdminClient } from "./canvas/admin.ts";
-import { type CliDeps, CliUsageError, runCli } from "./cli.ts";
+import { type CliDeps, CliUsageError, runCli, SUBCOMMANDS } from "./cli.ts";
 import { loadConfig } from "./config.ts";
 import { runDlqReplay } from "./dlq/replay.ts";
 import { createLogger } from "./logger.ts";
@@ -12,13 +12,8 @@ import { buildDeps } from "./server/backends.ts";
 import { type TraceSink, traceDeps } from "./server/trace.ts";
 import { runWatch } from "./watch.ts";
 
-const DRY_RUN_SUBCOMMANDS = [
-  "provision-pending",
-  "roster-sweep",
-  "dlq-replay",
-  "grant",
-  "bootstrap-canvas",
-] as const;
+/** Every subcommand except watch, which never terminates on its own. */
+const DRY_RUN_SUBCOMMANDS = SUBCOMMANDS.filter((subcommand) => subcommand !== "watch");
 
 async function main(): Promise<void> {
   const envFile = process.env.ENV_FILE ?? ".env";

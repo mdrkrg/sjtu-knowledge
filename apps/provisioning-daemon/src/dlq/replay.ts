@@ -1,5 +1,6 @@
 import type { DlqEntry, Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
+import { messageOf } from "../errors.ts";
 import { provisionGrant } from "../pipeline/provision.ts";
 import { PipelineStep } from "../pipeline/steps.ts";
 import { ensureStudentActive, removeStudent } from "../roster/sweep.ts";
@@ -44,7 +45,7 @@ export async function runDlqReplay(deps: DaemonDeps, backoff: DlqBackoff): Promi
         );
         continue;
       }
-      const message = error instanceof Error ? error.message : String(error);
+      const message = messageOf(error);
       const retries = entry.retries + 1;
       const nextRetryAt = new Date(Date.now() + backoff.baseBackoffMs * 2 ** retries);
       await deps.dlq.markFailed(entry.id, message, nextRetryAt);

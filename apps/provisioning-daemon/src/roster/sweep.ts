@@ -1,12 +1,9 @@
 import type { Enrollment, Grant } from "@sjtu-knowledge/provisioning-core";
 import { CanvasApiError, type CanvasEnrollment } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
+import { messageOf } from "../errors.ts";
 import { PipelineStep } from "../pipeline/steps.ts";
 import { refreshTeacherToken } from "../tokens/refresh.ts";
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function isUnauthorized(error: unknown): error is CanvasApiError {
   return error instanceof CanvasApiError && error.status === 401;

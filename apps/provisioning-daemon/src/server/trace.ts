@@ -12,20 +12,9 @@ import type {
   TeacherToken,
   TokensRepository,
 } from "@sjtu-knowledge/provisioning-core";
-import type {
-  CanvasClient,
-  CanvasCourse,
-  CanvasEnrollment,
-  CanvasEnrollmentPage,
-  CanvasRefreshResult,
-} from "../canvas.ts";
+import type { CanvasClient, CanvasRefreshResult } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
-import type {
-  WeKnoraDataSourceInput,
-  WeKnoraGateway,
-  WeKnoraMember,
-  WeKnoraSyncLogEntry,
-} from "../weknora.ts";
+import type { WeKnoraGateway } from "../weknora.ts";
 
 /**
  * Where operation traces go: repository reads at debug, every side effect
@@ -37,338 +26,259 @@ export interface TraceSink {
   info(line: string): void;
 }
 
-export class TracedGrantsRepository implements GrantsRepository {
-  private readonly target: GrantsRepository;
-  private readonly sink: TraceSink;
-  private readonly reportOnly: boolean;
-
-  constructor(target: GrantsRepository, sink: TraceSink, reportOnly: boolean) {
-    this.target = target;
-    this.sink = sink;
-    this.reportOnly = reportOnly;
-  }
-
-  async claimPending(limit: number): Promise<Grant[]> {
-    this.sink.debug(`grants.claimPending(${limit})`);
-    return this.target.claimPending(limit);
-  }
-
-  async claimById(courseId: number): Promise<Grant | null> {
-    this.sink.debug(`grants.claimById(${courseId})`);
-    return this.target.claimById(courseId);
-  }
-
-  async getByCourseId(courseId: number): Promise<Grant | null> {
-    this.sink.debug(`grants.getByCourseId(${courseId})`);
-    return this.target.getByCourseId(courseId);
-  }
-
-  async update(grant: Grant): Promise<void> {
-    this.sink.info(`grants.update(course ${grant.courseId} -> ${grant.status})`);
-    if (this.reportOnly) return;
-    await this.target.update(grant);
-  }
-
-  async claimActiveForSweep(limit: number): Promise<Grant[]> {
-    this.sink.debug(`grants.claimActiveForSweep(${limit})`);
-    return this.target.claimActiveForSweep(limit);
-  }
-
-  async listByPrimaryTeacher(teacherEmail: string): Promise<Grant[]> {
-    this.sink.debug(`grants.listByPrimaryTeacher(${teacherEmail})`);
-    return this.target.listByPrimaryTeacher(teacherEmail);
-  }
+/** How one traced method is logged and whether it can short-circuit. */
+interface TracedCall {
+  level: "debug" | "info";
+  format(args: readonly unknown[]): string;
+  /** Only for a report-only run: the value returned instead of calling through. */
+  synthetic?(args: readonly unknown[]): unknown;
 }
 
-export class TracedCourseTeachersRepository implements CourseTeachersRepository {
-  private readonly target: CourseTeachersRepository;
-  private readonly sink: TraceSink;
-  private readonly reportOnly: boolean;
-
-  constructor(target: CourseTeachersRepository, sink: TraceSink, reportOnly: boolean) {
-    this.target = target;
-    this.sink = sink;
-    this.reportOnly = reportOnly;
-  }
-
-  async listPendingByCourse(courseId: number): Promise<CourseTeacher[]> {
-    this.sink.debug(`courseTeachers.listPendingByCourse(${courseId})`);
-    return this.target.listPendingByCourse(courseId);
-  }
-
-  async updateStatus(
-    courseId: number,
-    teacherEmail: string,
-    status: CourseTeacher["status"],
-  ): Promise<void> {
-    this.sink.info(`courseTeachers.updateStatus(course ${courseId}, ${teacherEmail} -> ${status})`);
-    if (this.reportOnly) return;
-    await this.target.updateStatus(courseId, teacherEmail, status);
-  }
-
-  async upsert(teacher: CourseTeacher): Promise<void> {
-    this.sink.info(
-      `courseTeachers.upsert(course ${teacher.courseId}, ${teacher.teacherEmail}, ${teacher.role})`,
-    );
-    if (this.reportOnly) return;
-    await this.target.upsert(teacher);
-  }
+function arg<T>(args: readonly unknown[], index: number): T {
+  return args[index] as T;
 }
 
-export class TracedTokensRepository implements TokensRepository {
-  private readonly target: TokensRepository;
-  private readonly sink: TraceSink;
-  private readonly reportOnly: boolean;
-
-  constructor(target: TokensRepository, sink: TraceSink, reportOnly: boolean) {
-    this.target = target;
-    this.sink = sink;
-    this.reportOnly = reportOnly;
-  }
-
-  async get(teacherEmail: string): Promise<TeacherToken | null> {
-    this.sink.debug(`tokens.get(${teacherEmail})`);
-    return this.target.get(teacherEmail);
-  }
-
-  async save(token: TeacherToken): Promise<void> {
-    this.sink.info(`tokens.save(${token.teacherEmail})`);
-    if (this.reportOnly) return;
-    await this.target.save(token);
-  }
-}
-
-export class TracedEnrollmentsRepository implements EnrollmentsRepository {
-  private readonly target: EnrollmentsRepository;
-  private readonly sink: TraceSink;
-  private readonly reportOnly: boolean;
-
-  constructor(target: EnrollmentsRepository, sink: TraceSink, reportOnly: boolean) {
-    this.target = target;
-    this.sink = sink;
-    this.reportOnly = reportOnly;
-  }
-
-  async listByCourse(courseId: number): Promise<Enrollment[]> {
-    this.sink.debug(`enrollments.listByCourse(${courseId})`);
-    return this.target.listByCourse(courseId);
-  }
-
-  async upsert(enrollment: Enrollment): Promise<void> {
-    this.sink.info(
-      `enrollments.upsert(course ${enrollment.courseId}, ${enrollment.studentEmail} -> ${enrollment.status})`,
-    );
-    if (this.reportOnly) return;
-    await this.target.upsert(enrollment);
-  }
-}
-
-export class TracedRosterSyncLogRepository implements RosterSyncLogRepository {
-  private readonly target: RosterSyncLogRepository;
-  private readonly sink: TraceSink;
-  private readonly reportOnly: boolean;
-
-  constructor(target: RosterSyncLogRepository, sink: TraceSink, reportOnly: boolean) {
-    this.target = target;
-    this.sink = sink;
-    this.reportOnly = reportOnly;
-  }
-
-  async append(
-    courseId: number,
-    status: RosterSyncStatus,
-    error: string | null = null,
-  ): Promise<void> {
-    this.sink.info(`rosterLog.append(course ${courseId}, ${status})`);
-    if (this.reportOnly) return;
-    await this.target.append(courseId, status, error);
-  }
-}
-
-export class TracedDlqRepository implements DlqRepository {
-  private readonly target: DlqRepository;
-  private readonly sink: TraceSink;
-  private readonly reportOnly: boolean;
-
-  constructor(target: DlqRepository, sink: TraceSink, reportOnly: boolean) {
-    this.target = target;
-    this.sink = sink;
-    this.reportOnly = reportOnly;
-  }
-
-  async enqueue(entry: {
-    courseId: number;
-    operation: string;
-    payload: unknown;
-    error: string;
-  }): Promise<DlqEntry> {
-    this.sink.info(`dlq.enqueue(course ${entry.courseId}, ${entry.operation})`);
-    if (this.reportOnly) {
-      return {
-        id: -1,
-        courseId: entry.courseId,
-        operation: entry.operation,
-        payload: entry.payload,
-        error: entry.error,
-        retries: 0,
-        nextRetryAt: new Date(),
-        createdAt: new Date(),
+/**
+ * Wrap one backend so every traced method is logged and, in a report-only
+ * run, skipped. Untraced methods pass through untouched; debug traces log
+ * reads without short-circuiting so a dry run still walks the real state.
+ */
+function traced<T extends object>(
+  target: T,
+  sink: TraceSink,
+  reportOnly: boolean,
+  calls: Readonly<Record<string, TracedCall>>,
+): T {
+  return new Proxy(target, {
+    get(target, prop, receiver) {
+      const original = Reflect.get(target, prop, receiver);
+      if (typeof original !== "function") return original;
+      const call = calls[prop as string];
+      if (call === undefined) return original;
+      return (...args: unknown[]): unknown => {
+        if (call.level === "debug") {
+          sink.debug(call.format(args));
+          return Reflect.apply(original, target, args);
+        }
+        sink.info(call.format(args));
+        if (reportOnly) return call.synthetic?.(args);
+        return Reflect.apply(original, target, args);
       };
-    }
-    return this.target.enqueue(entry);
-  }
-
-  async claimDue(limit: number): Promise<DlqEntry[]> {
-    this.sink.debug(`dlq.claimDue(${limit})`);
-    return this.target.claimDue(limit);
-  }
-
-  async markSucceeded(id: number): Promise<void> {
-    this.sink.info(`dlq.markSucceeded(${id})`);
-    if (this.reportOnly) return;
-    await this.target.markSucceeded(id);
-  }
-
-  async markFailed(id: number, error: string, nextRetryAt: Date): Promise<void> {
-    this.sink.info(`dlq.markFailed(${id}): ${error}, retry at ${nextRetryAt.toISOString()}`);
-    if (this.reportOnly) return;
-    await this.target.markFailed(id, error, nextRetryAt);
-  }
+    },
+  });
 }
 
-export class TracedWeKnoraGateway implements WeKnoraGateway {
-  private readonly target: WeKnoraGateway;
-  private readonly sink: TraceSink;
-  private readonly reportOnly: boolean;
-  private nextTenantId = 1;
-  private nextUserId = 1;
-  private nextKbId = 1;
-  private nextDsId = 1;
-
-  constructor(target: WeKnoraGateway, sink: TraceSink, reportOnly: boolean) {
-    this.target = target;
-    this.sink = sink;
-    this.reportOnly = reportOnly;
-  }
-
-  async listMembers(tenantId: string): Promise<WeKnoraMember[]> {
-    return this.target.listMembers(tenantId);
-  }
-
-  async listSyncLogs(
-    tenantId: string,
-    dataSourceId: string,
-    limit: number,
-  ): Promise<WeKnoraSyncLogEntry[]> {
-    return this.target.listSyncLogs(tenantId, dataSourceId, limit);
-  }
-
-  async createTenant(name: string): Promise<{ id: string }> {
-    this.sink.info(`weknora.createTenant(${name})`);
-    if (this.reportOnly) return { id: `tenant-${this.nextTenantId++}` };
-    return this.target.createTenant(name);
-  }
-
-  async ensureUser(email: string, username: string): Promise<{ userId: string }> {
-    this.sink.info(`weknora.ensureUser(${email})`);
-    if (this.reportOnly) return { userId: `user-${this.nextUserId++}` };
-    return this.target.ensureUser(email, username);
-  }
-
-  async addMember(
-    tenantId: string,
-    input: { email: string; role: "admin" | "viewer" },
-  ): Promise<{ userId: string }> {
-    this.sink.info(`weknora.addMember(${tenantId}, ${input.email}, ${input.role})`);
-    if (this.reportOnly) return { userId: `user-${this.nextUserId++}` };
-    return this.target.addMember(tenantId, input);
-  }
-
-  async removeMember(tenantId: string, userId: string): Promise<void> {
-    this.sink.info(`weknora.removeMember(${tenantId}, ${userId})`);
-    if (this.reportOnly) return;
-    await this.target.removeMember(tenantId, userId);
-  }
-
-  async createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }> {
-    this.sink.info(`weknora.createKnowledgeBase(${tenantId}, ${name})`);
-    if (this.reportOnly) return { id: `kb-${this.nextKbId++}` };
-    return this.target.createKnowledgeBase(tenantId, name);
-  }
-
-  async createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }> {
-    this.sink.info(`weknora.createDataSource(${tenantId}, ${input.resourceIds.join(",")})`);
-    if (this.reportOnly) return { id: `ds-${this.nextDsId++}` };
-    return this.target.createDataSource(tenantId, input);
-  }
-
-  async putCredentials(
-    tenantId: string,
-    dataSourceId: string,
-    credentials: Record<string, unknown>,
-  ): Promise<void> {
-    this.sink.info(`weknora.putCredentials(${tenantId}, ${dataSourceId})`);
-    if (this.reportOnly) return;
-    await this.target.putCredentials(tenantId, dataSourceId, credentials);
-  }
-
-  async triggerSync(tenantId: string, dataSourceId: string): Promise<void> {
-    this.sink.info(`weknora.triggerSync(${tenantId}, ${dataSourceId})`);
-    if (this.reportOnly) return;
-    await this.target.triggerSync(tenantId, dataSourceId);
-  }
-
-  async pauseDataSource(tenantId: string, dataSourceId: string): Promise<void> {
-    this.sink.info(`weknora.pauseDataSource(${tenantId}, ${dataSourceId})`);
-    if (this.reportOnly) return;
-    await this.target.pauseDataSource(tenantId, dataSourceId);
-  }
-
-  async resumeDataSource(tenantId: string, dataSourceId: string): Promise<void> {
-    this.sink.info(`weknora.resumeDataSource(${tenantId}, ${dataSourceId})`);
-    if (this.reportOnly) return;
-    await this.target.resumeDataSource(tenantId, dataSourceId);
-  }
+function tracedRepositories(
+  deps: DaemonDeps,
+  sink: TraceSink,
+  reportOnly: boolean,
+): Pick<DaemonDeps, "grants" | "courseTeachers" | "tokens" | "enrollments" | "rosterLog" | "dlq"> {
+  const grants: GrantsRepository = traced(deps.grants, sink, reportOnly, {
+    claimPending: {
+      level: "debug",
+      format: (args) => `grants.claimPending(${arg<number>(args, 0)})`,
+    },
+    claimById: {
+      level: "debug",
+      format: (args) => `grants.claimById(${arg<number>(args, 0)})`,
+    },
+    getByCourseId: {
+      level: "debug",
+      format: (args) => `grants.getByCourseId(${arg<number>(args, 0)})`,
+    },
+    claimActiveForSweep: {
+      level: "debug",
+      format: (args) => `grants.claimActiveForSweep(${arg<number>(args, 0)})`,
+    },
+    listByPrimaryTeacher: {
+      level: "debug",
+      format: (args) => `grants.listByPrimaryTeacher(${arg<string>(args, 0)})`,
+    },
+    update: {
+      level: "info",
+      format: (args) => {
+        const grant = arg<Grant>(args, 0);
+        return `grants.update(course ${grant.courseId} -> ${grant.status})`;
+      },
+    },
+  });
+  const courseTeachers: CourseTeachersRepository = traced(deps.courseTeachers, sink, reportOnly, {
+    listPendingByCourse: {
+      level: "debug",
+      format: (args) => `courseTeachers.listPendingByCourse(${arg<number>(args, 0)})`,
+    },
+    updateStatus: {
+      level: "info",
+      format: (args) => {
+        const courseId = arg<number>(args, 0);
+        const teacherEmail = arg<string>(args, 1);
+        const status = arg<string>(args, 2);
+        return `courseTeachers.updateStatus(course ${courseId}, ${teacherEmail} -> ${status})`;
+      },
+    },
+    upsert: {
+      level: "info",
+      format: (args) => {
+        const teacher = arg<CourseTeacher>(args, 0);
+        return `courseTeachers.upsert(course ${teacher.courseId}, ${teacher.teacherEmail}, ${teacher.role})`;
+      },
+    },
+  });
+  const tokens: TokensRepository = traced(deps.tokens, sink, reportOnly, {
+    get: {
+      level: "debug",
+      format: (args) => `tokens.get(${arg<string>(args, 0)})`,
+    },
+    save: {
+      level: "info",
+      format: (args) => `tokens.save(${arg<TeacherToken>(args, 0).teacherEmail})`,
+    },
+  });
+  const enrollments: EnrollmentsRepository = traced(deps.enrollments, sink, reportOnly, {
+    listByCourse: {
+      level: "debug",
+      format: (args) => `enrollments.listByCourse(${arg<number>(args, 0)})`,
+    },
+    upsert: {
+      level: "info",
+      format: (args) => {
+        const enrollment = arg<Enrollment>(args, 0);
+        return `enrollments.upsert(course ${enrollment.courseId}, ${enrollment.studentEmail} -> ${enrollment.status})`;
+      },
+    },
+  });
+  const rosterLog: RosterSyncLogRepository = traced(deps.rosterLog, sink, reportOnly, {
+    append: {
+      level: "info",
+      format: (args) =>
+        `rosterLog.append(course ${arg<number>(args, 0)}, ${arg<RosterSyncStatus>(args, 1)})`,
+    },
+  });
+  const dlq: DlqRepository = traced(deps.dlq, sink, reportOnly, {
+    enqueue: {
+      level: "info",
+      format: (args) => {
+        const entry = arg<{ courseId: number; operation: string }>(args, 0);
+        return `dlq.enqueue(course ${entry.courseId}, ${entry.operation})`;
+      },
+      synthetic: (args) => {
+        const entry = arg<DlqEntry>(args, 0);
+        return {
+          id: -1,
+          courseId: entry.courseId,
+          operation: entry.operation,
+          payload: entry.payload,
+          error: entry.error,
+          retries: 0,
+          nextRetryAt: new Date(),
+          createdAt: new Date(),
+        };
+      },
+    },
+    claimDue: {
+      level: "debug",
+      format: (args) => `dlq.claimDue(${arg<number>(args, 0)})`,
+    },
+    markSucceeded: {
+      level: "info",
+      format: (args) => `dlq.markSucceeded(${arg<number>(args, 0)})`,
+    },
+    markFailed: {
+      level: "info",
+      format: (args) => {
+        const id = arg<number>(args, 0);
+        const error = arg<string>(args, 1);
+        const nextRetryAt = arg<Date>(args, 2);
+        return `dlq.markFailed(${id}): ${error}, retry at ${nextRetryAt.toISOString()}`;
+      },
+    },
+  });
+  return { grants, courseTeachers, tokens, enrollments, rosterLog, dlq };
 }
 
-export class TracedCanvasClient implements CanvasClient {
-  private readonly target: CanvasClient;
-  private readonly sink: TraceSink;
-  private readonly reportOnly: boolean;
+function tracedWeKnora(
+  target: WeKnoraGateway,
+  sink: TraceSink,
+  reportOnly: boolean,
+): WeKnoraGateway {
+  let nextTenantId = 1;
+  let nextUserId = 1;
+  let nextKbId = 1;
+  let nextDsId = 1;
+  return traced(target, sink, reportOnly, {
+    createTenant: {
+      level: "info",
+      format: (args) => `weknora.createTenant(${arg<string>(args, 0)})`,
+      synthetic: () => ({ id: `tenant-${nextTenantId++}` }),
+    },
+    ensureUser: {
+      level: "info",
+      format: (args) => `weknora.ensureUser(${arg<string>(args, 0)})`,
+      synthetic: () => ({ userId: `user-${nextUserId++}` }),
+    },
+    addMember: {
+      level: "info",
+      format: (args) => {
+        const input = arg<{ email: string; role: string }>(args, 1);
+        return `weknora.addMember(${arg<string>(args, 0)}, ${input.email}, ${input.role})`;
+      },
+      synthetic: () => ({ userId: `user-${nextUserId++}` }),
+    },
+    removeMember: {
+      level: "info",
+      format: (args) => `weknora.removeMember(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
+    },
+    createKnowledgeBase: {
+      level: "info",
+      format: (args) =>
+        `weknora.createKnowledgeBase(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
+      synthetic: () => ({ id: `kb-${nextKbId++}` }),
+    },
+    createDataSource: {
+      level: "info",
+      format: (args) => {
+        const input = arg<{ resourceIds: string[] }>(args, 1);
+        return `weknora.createDataSource(${arg<string>(args, 0)}, ${input.resourceIds.join(",")})`;
+      },
+      synthetic: () => ({ id: `ds-${nextDsId++}` }),
+    },
+    putCredentials: {
+      level: "info",
+      format: (args) => `weknora.putCredentials(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
+    },
+    triggerSync: {
+      level: "info",
+      format: (args) => `weknora.triggerSync(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
+    },
+    pauseDataSource: {
+      level: "info",
+      format: (args) => `weknora.pauseDataSource(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
+    },
+    resumeDataSource: {
+      level: "info",
+      format: (args) =>
+        `weknora.resumeDataSource(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
+    },
+  });
+}
 
-  constructor(target: CanvasClient, sink: TraceSink, reportOnly: boolean) {
-    this.target = target;
-    this.sink = sink;
-    this.reportOnly = reportOnly;
-  }
-
-  setAccessToken(accessToken: string): void {
-    this.target.setAccessToken(accessToken);
-  }
-
-  getCourse(courseId: number): Promise<CanvasCourse> {
-    return this.target.getCourse(courseId);
-  }
-
-  listTeachers(courseId: number): Promise<CanvasEnrollment[]> {
-    return this.target.listTeachers(courseId);
-  }
-
-  listEnrollments(courseId: number, page: string | null): Promise<CanvasEnrollmentPage> {
-    return this.target.listEnrollments(courseId, page);
-  }
-
-  async refreshToken(refreshToken: string): Promise<CanvasRefreshResult> {
-    this.sink.info("canvas.refreshToken(...)");
-    if (this.reportOnly) return { accessToken: "dry-run-access" };
-    return this.target.refreshToken(refreshToken);
-  }
-
-  async exchangeCode(code: string, redirectUri: string): Promise<CanvasRefreshResult> {
-    this.sink.info("canvas.exchangeCode(...)");
-    if (this.reportOnly) return { accessToken: "dry-run-access", refreshToken: "dry-run-refresh" };
-    return this.target.exchangeCode(code, redirectUri);
-  }
+function tracedCanvas(target: CanvasClient, sink: TraceSink, reportOnly: boolean): CanvasClient {
+  return traced(target, sink, reportOnly, {
+    refreshToken: {
+      level: "info",
+      format: () => "canvas.refreshToken(...)",
+      synthetic: () => ({ accessToken: "dry-run-access" }) satisfies CanvasRefreshResult,
+    },
+    exchangeCode: {
+      level: "info",
+      format: () => "canvas.exchangeCode(...)",
+      synthetic: () =>
+        ({
+          accessToken: "dry-run-access",
+          refreshToken: "dry-run-refresh",
+        }) satisfies CanvasRefreshResult,
+    },
+  });
 }
 
 /**
@@ -380,14 +290,9 @@ export class TracedCanvasClient implements CanvasClient {
  */
 export function traceDeps(deps: DaemonDeps, sink: TraceSink, reportOnly: boolean): DaemonDeps {
   return {
-    grants: new TracedGrantsRepository(deps.grants, sink, reportOnly),
-    courseTeachers: new TracedCourseTeachersRepository(deps.courseTeachers, sink, reportOnly),
-    tokens: new TracedTokensRepository(deps.tokens, sink, reportOnly),
-    enrollments: new TracedEnrollmentsRepository(deps.enrollments, sink, reportOnly),
-    rosterLog: new TracedRosterSyncLogRepository(deps.rosterLog, sink, reportOnly),
-    dlq: new TracedDlqRepository(deps.dlq, sink, reportOnly),
+    ...tracedRepositories(deps, sink, reportOnly),
     vault: deps.vault,
-    weknora: new TracedWeKnoraGateway(deps.weknora, sink, reportOnly),
-    canvas: new TracedCanvasClient(deps.canvas, sink, reportOnly),
+    weknora: tracedWeKnora(deps.weknora, sink, reportOnly),
+    canvas: tracedCanvas(deps.canvas, sink, reportOnly),
   };
 }

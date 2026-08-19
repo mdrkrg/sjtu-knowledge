@@ -29,33 +29,25 @@ export function buildDeps(
   config: DaemonConfig,
   logQuery?: (query: string, params: unknown[]) => void,
 ): BuiltDeps {
+  const clients = {
+    vault: new AesGcmVault(config.vaultEncryptionKey),
+    weknora: new HttpWeKnoraGateway({
+      baseUrl: config.weknoraBaseUrl,
+      platformApiKey: config.weknoraPlatformApiKey,
+    }),
+    canvas: new HttpCanvasClient(
+      config.canvasBaseUrl,
+      config.canvasClientId,
+      config.canvasClientSecret,
+      "",
+    ),
+  };
   if (config.storage === "postgres") {
     const { repositories, close } = createPostgresRepositories(
       config.databaseUrl,
       logQuery === undefined ? undefined : { logger: { logQuery } },
     );
-    return {
-      deps: {
-        grants: repositories.grants,
-        courseTeachers: repositories.courseTeachers,
-        tokens: repositories.tokens,
-        enrollments: repositories.enrollments,
-        rosterLog: repositories.rosterLog,
-        dlq: repositories.dlq,
-        vault: new AesGcmVault(config.vaultEncryptionKey),
-        weknora: new HttpWeKnoraGateway({
-          baseUrl: config.weknoraBaseUrl,
-          platformApiKey: config.weknoraPlatformApiKey,
-        }),
-        canvas: new HttpCanvasClient(
-          config.canvasBaseUrl,
-          config.canvasClientId,
-          config.canvasClientSecret,
-          "",
-        ),
-      },
-      close,
-    };
+    return { deps: { ...repositories, ...clients }, close };
   }
   return {
     deps: {
@@ -65,17 +57,7 @@ export function buildDeps(
       enrollments: new InMemoryEnrollmentsRepository(),
       rosterLog: new InMemoryRosterSyncLogRepository(),
       dlq: new InMemoryDlqRepository(),
-      vault: new AesGcmVault(config.vaultEncryptionKey),
-      weknora: new HttpWeKnoraGateway({
-        baseUrl: config.weknoraBaseUrl,
-        platformApiKey: config.weknoraPlatformApiKey,
-      }),
-      canvas: new HttpCanvasClient(
-        config.canvasBaseUrl,
-        config.canvasClientId,
-        config.canvasClientSecret,
-        "",
-      ),
+      ...clients,
     },
     close: async () => {},
   };

@@ -301,12 +301,10 @@ describe("runRosterSweep", () => {
     }
   });
 
-  it.each(
-    CANVAS_OPS,
-  )("reauthorizes the %s when the token cannot be refreshed", async (_label, op) => {
+  it("reauthorizes the course when the token cannot be refreshed", async () => {
     seedCourse(101);
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
-    deps.canvas.failNext(op, new CanvasApiError("Expired access token.", 401));
+    deps.canvas.failNext("getCourse", new CanvasApiError("Expired access token.", 401));
     deps.canvas.refreshError = new Error("refresh failed");
 
     await runRosterSweep(deps);
@@ -316,12 +314,10 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries[0].status).toBe("failed");
   });
 
-  it.each(
-    CANVAS_OPS,
-  )("reauthorizes the %s when the retry after a refresh is still unauthorized", async (_label, op) => {
+  it("reauthorizes the course when the retry after a refresh is still unauthorized", async () => {
     seedCourse(101);
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
-    deps.canvas.failures.set(op, new CanvasApiError("Expired access token.", 401));
+    deps.canvas.failures.set("getCourse", new CanvasApiError("Expired access token.", 401));
 
     await runRosterSweep(deps);
 

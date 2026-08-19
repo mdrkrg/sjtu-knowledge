@@ -1,4 +1,4 @@
-const SUBCOMMANDS = [
+export const SUBCOMMANDS = [
   "watch",
   "provision-pending",
   "roster-sweep",

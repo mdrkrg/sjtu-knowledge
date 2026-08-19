@@ -1,5 +1,6 @@
 import type { Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
+import { messageOf } from "../errors.ts";
 import { ensureTeacherMember } from "../roster/sweep.ts";
 import { PipelineStep } from "./steps.ts";
 
@@ -11,7 +12,7 @@ class ProvisionStepError extends Error {
   readonly context: Record<string, unknown>;
 
   constructor(step: string, cause: unknown, context: Record<string, unknown> = {}) {
-    super(cause instanceof Error ? cause.message : String(cause));
+    super(messageOf(cause));
     this.name = "ProvisionStepError";
     this.step = step;
     this.context = context;
@@ -41,7 +42,7 @@ export async function runProvisionPending(deps: DaemonDeps): Promise<void> {
     try {
       await provisionGrant(deps, grant);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = messageOf(error);
       const operation = error instanceof ProvisionStepError ? error.step : "provision_course";
       const latest = (await deps.grants.getByCourseId(grant.courseId)) ?? grant;
       await deps.grants.update({
