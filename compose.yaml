@@ -1,6 +1,6 @@
 ---
 services:
-  postgres:
+  web-db:
     image: postgres:18-alpine
     restart: unless-stopped
     environment:
@@ -8,24 +8,24 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-sjtu_knowledge}
     volumes:
-      - postgres-data:/var/lib/postgresql
+      - web-pg-data:/var/lib/postgresql
     healthcheck: &pg-healthcheck
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 12
 
-  migrate:
+  web-migrate:
     build:
       context: .
       dockerfile: Dockerfile
     image: ${SJTU_KNOWLEDGE_IMAGE:-sjtu-knowledge-web:latest}
     init: true
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-sjtu_knowledge}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@web-db:5432/${POSTGRES_DB:-sjtu_knowledge}
       NODE_ENV: production
     depends_on:
-      postgres:
+      web-db:
         condition: service_healthy
     command: ["node", "scripts/migrate-database.mjs"]
     restart: "no"
@@ -64,7 +64,7 @@ services:
     ports:
       - "${APP_PORT:-3000}:3000"
     depends_on:
-      migrate:
+      web-migrate:
         condition: service_completed_successfully
     healthcheck:
       test:
@@ -80,6 +80,5 @@ services:
       start_period: 15s
 
 volumes:
-  postgres-data:
-  web-data:
+  web-pg-data:
   provisioning-pg-data:
