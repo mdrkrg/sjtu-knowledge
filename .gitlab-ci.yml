@@ -59,6 +59,21 @@ hermetic-tests:
       - apps/web/coverage/
       - packages/weknora-sdk/coverage/
 
+database-tests:
+  extends: .node-job
+  stage: verify
+  services:
+    - name: postgres:18-alpine
+      alias: postgres
+  variables:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_DB: sjtu_knowledge_test
+    TEST_DATABASE_URL: postgresql://postgres:postgres@postgres:5432/sjtu_knowledge_test
+  script:
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    - pnpm --filter @sjtu-knowledge/web run test:db:ci
+
 build:
   extends: .node-job
   stage: build

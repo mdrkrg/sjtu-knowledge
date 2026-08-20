@@ -2,8 +2,8 @@
 status: accepted
 ---
 
-# Use hermetic tests as the merge gate
+# Use controlled tests as the merge gate
 
-Merge requests are gated only by SDK and Web Hermetic Tests because process-external resources made the existing CI result dependent on unavailable or unstable environments. The gate rejects every socket connection, retry, skip, todo, conditional skip, and focused test; it reports Web hermetic coverage without a threshold while retaining the SDK thresholds.
+Merge requests are gated by SDK and Web Hermetic Tests plus Database Tests against an isolated PostgreSQL service. Hermetic Tests reject every socket connection, retry, skip, todo, conditional skip, and focused test; they report Web hermetic coverage without a threshold while retaining the SDK thresholds. Database Tests run in a separate blocking job so PostgreSQL migrations, constraints, and transaction behavior are verified without weakening hermetic isolation.
 
-PostgreSQL, browser, and stream-recovery behavior remain Local Environment Tests rather than CI or release gates. They are exposed as separate resource-specific commands plus a fail-fast aggregate command and are run at developer discretion; this deliberately accepts that a green pipeline does not prove those behaviors. Database tests own an ephemeral PostgreSQL container on a dynamic port, while browser tests use Playwright-managed Chromium.
+GitLab supplies a job-scoped PostgreSQL 18 service, while the local `test:db` command owns an ephemeral container on a dynamic port. Browser and stream-recovery behavior remain non-gating Local Environment Tests exposed through resource-specific commands plus a fail-fast aggregate command; a green pipeline deliberately does not prove those behaviors.

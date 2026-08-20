@@ -5,7 +5,7 @@ The verification context defines what a passing result proves and which executio
 ## Language
 
 **Merge Gate**:
-The hermetic test set that every merge request must pass. A green Merge Gate proves only this set passed.
+The Hermetic Test and Database Test sets that every merge request must pass. A green Merge Gate proves both sets passed, but does not prove Browser Test or Stream Recovery Test behavior.
 _Avoid_: CI passed, all tests passed
 
 **Hermetic Test**:
@@ -17,7 +17,7 @@ A non-gating test that uses a developer-controlled process-external resource and
 _Avoid_: Integration test, CI test
 
 **Database Test**:
-A Local Environment Test that verifies behavior against PostgreSQL.
+A gating test that verifies behavior against an isolated PostgreSQL instance supplied by the execution environment.
 
 **Browser Test**:
 A Local Environment Test that verifies browser-visible behavior with controlled application responses.

@@ -19,6 +19,7 @@
     "test": "pnpm run test:hermetic",
     "test:hermetic": "node scripts/check-hermetic-tests.mjs src && vitest run",
     "test:db": "node scripts/test-database.mjs",
+    "test:db:ci": "node scripts/test-database-ci.mjs",
     "test:browser": "playwright test",
     "test:stream-recovery": "pnpm run build && playwright test --config playwright.stream-recovery.config.ts",
     "test:browser:stream-recovery": "pnpm run test:stream-recovery",
