@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase, type PortalDatabase } from "./client";
 import {
@@ -10,6 +10,36 @@ import {
   portalAuditEvents,
   rosterSyncLog,
 } from "./schema";
+
+export async function listTeacherCourses(teacherEmail: string, db: PortalDatabase = getDatabase()) {
+  const rows = await db
+    .select({ grant: grants, authorization: courseTeachers })
+    .from(courseTeachers)
+    .innerJoin(grants, eq(grants.courseId, courseTeachers.courseId))
+    .where(
+      and(
+        eq(courseTeachers.teacherEmail, teacherEmail),
+        inArray(courseTeachers.status, ["pending", "active", "revoking"]),
+      ),
+    )
+    .orderBy(grants.courseId);
+  return Promise.all(
+    rows.map(async ({ grant, authorization }) => {
+      const latest = await db
+        .select({ status: rosterSyncLog.status, runAt: rosterSyncLog.runAt })
+        .from(rosterSyncLog)
+        .where(eq(rosterSyncLog.courseId, grant.courseId))
+        .orderBy(desc(rosterSyncLog.runAt))
+        .limit(1);
+      return {
+        ...grant,
+        authorizationStatus: authorization.status,
+        lastSyncStatus: latest[0]?.status ?? null,
+        lastSyncAt: latest[0]?.runAt ?? null,
+      };
+    }),
+  );
+}
 
 const adminEmailSchema = z.string().trim().toLowerCase().email();
 

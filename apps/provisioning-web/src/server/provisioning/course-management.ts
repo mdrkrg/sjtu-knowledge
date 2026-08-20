@@ -135,6 +135,7 @@ async function revokeAuthorization(
     activeSyncTeacherEmail: replacement?.teacherEmail ?? grant.activeSyncTeacherEmail,
     activeSyncTeacherSisUserId: replacement ? null : grant.activeSyncTeacherSisUserId,
     status: replacement ? grant.status : "deleting",
+    syncRequestedAt: replacement ? (grant.syncRequestedAt ?? now) : grant.syncRequestedAt,
     updatedAt: now,
   });
   const deletesWorkspace = replacement === undefined;

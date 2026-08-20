@@ -48,7 +48,10 @@ export default function Authorize() {
       <Title>选择 Canvas 课程</Title>
       <nav>
         <h1>选择 Canvas 课程</h1>
-        <a href="/api/auth/canvas/start">重新授权 Canvas</a>
+        <a href="/api/auth/canvas/start" target="_self">
+          重新授权 Canvas
+        </a>
+        <a href="/courses">管理已授权课程</a>
       </nav>
       <section class="card">
         <Show when={!courses.loading} fallback={<p>加载课程中…</p>}>

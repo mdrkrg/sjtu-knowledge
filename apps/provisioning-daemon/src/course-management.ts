@@ -63,17 +63,21 @@ async function convergeRevocations(deps: DaemonDeps): Promise<void> {
 async function convergeDeletions(deps: DaemonDeps): Promise<void> {
   for (const grant of await deps.grants.claimDeleting(LIMIT)) {
     try {
-      if (grant.tenantId) await deps.weknora.deleteTenant(grant.tenantId);
-      await deps.grants.update({
-        ...grant,
-        status: "archived",
-        lastSyncError: null,
-        updatedAt: new Date(),
-      });
+      await deleteWorkspace(deps, grant);
     } catch (error) {
       await failDeletion(deps, grant, error);
     }
   }
+}
+
+export async function deleteWorkspace(deps: DaemonDeps, grant: Grant): Promise<void> {
+  if (grant.tenantId) await deps.weknora.deleteTenant(grant.tenantId);
+  await deps.grants.update({
+    ...grant,
+    status: "archived",
+    lastSyncError: null,
+    updatedAt: new Date(),
+  });
 }
 
 async function failDeletion(deps: DaemonDeps, grant: Grant, error: unknown): Promise<void> {
@@ -97,6 +101,12 @@ async function convergeSyncRequests(deps: DaemonDeps): Promise<void> {
   for (const grant of grants) {
     if (!grant.syncRequestedAt || !grant.tenantId || !grant.dsId) continue;
     try {
+      const token = await deps.tokens.get(grant.activeSyncTeacherEmail);
+      if (!token) throw new Error(`no token for ${grant.activeSyncTeacherEmail}`);
+      await deps.weknora.putCredentials(grant.tenantId, grant.dsId, {
+        access_token: await deps.vault.decrypt(token.encryptedAccessToken),
+        refresh_token: await deps.vault.decrypt(token.encryptedRefreshToken),
+      });
       await deps.weknora.resumeDataSource(grant.tenantId, grant.dsId);
       await deps.weknora.triggerSync(grant.tenantId, grant.dsId);
       await deps.grants.update({ ...grant, syncRequestedAt: null, updatedAt: new Date() });

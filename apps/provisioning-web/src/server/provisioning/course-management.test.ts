@@ -128,6 +128,7 @@ describe("course management", () => {
       deletesWorkspace: false,
     });
     expect(store.currentGrant.activeSyncTeacherEmail).toBe("bob@sjtu.edu.cn");
+    expect(store.currentGrant.syncRequestedAt).toEqual(NOW);
     expect(store.teachers[0]?.status).toBe("revoking");
   });
 

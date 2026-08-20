@@ -76,11 +76,20 @@ export class InMemoryGrantsRepository implements GrantsRepository {
       .slice(0, limit);
   }
   async claimActiveForManagement(limit: number): Promise<Grant[]> {
-    return this.grants.filter((grant) => grant.status === "active").slice(0, limit);
+    return this.grants
+      .filter(
+        (grant) =>
+          grant.status === "active" &&
+          grant.syncPausedAt !== null &&
+          grant.syncPauseAppliedAt === null,
+      )
+      .slice(0, limit);
   }
 
   async claimDeleting(limit: number): Promise<Grant[]> {
-    return this.grants.filter((grant) => grant.status === "deleting").slice(0, limit);
+    return this.grants
+      .filter((grant) => grant.status === "deleting" || grant.status === "delete_error")
+      .slice(0, limit);
   }
 
   async listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]> {

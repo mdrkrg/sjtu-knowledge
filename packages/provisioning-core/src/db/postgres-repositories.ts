@@ -149,7 +149,12 @@ export class PostgresGrantsRepository implements GrantsRepository {
     const rows = await this.db
       .select()
       .from(grants)
-      .where(eq(grants.status, "active"))
+      .where(
+        and(
+          eq(grants.status, "active"),
+          sql`(${grants.syncPausedAt} is not null and ${grants.syncPauseAppliedAt} is null)`,
+        ),
+      )
       .orderBy(asc(grants.courseId))
       .limit(limit);
     return rows.map(toGrant);
@@ -160,7 +165,7 @@ export class PostgresGrantsRepository implements GrantsRepository {
       tx
         .select()
         .from(grants)
-        .where(eq(grants.status, "deleting"))
+        .where(inArray(grants.status, ["deleting", "delete_error"]))
         .orderBy(asc(grants.courseId))
         .limit(limit)
         .for("update", { skipLocked: true }),

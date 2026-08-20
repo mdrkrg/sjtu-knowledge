@@ -1,4 +1,5 @@
 import type { DlqEntry, Grant } from "@sjtu-knowledge/provisioning-core";
+import { deleteWorkspace } from "../course-management.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { messageOf } from "../errors.ts";
 import { provisionGrant } from "../pipeline/provision.ts";
@@ -70,6 +71,18 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
       throw new UnreplayableEntryError(`remove_member entry is missing course id or email`);
     }
     await removeStudent(deps, await requireGrant(deps, courseId), email);
+    return;
+  }
+  if (entry.operation === "delete_workspace") {
+    if (courseId === undefined) {
+      throw new UnreplayableEntryError("delete_workspace entry is missing course id");
+    }
+    const grant = await requireGrant(deps, courseId);
+    if (grant.status === "archived") return;
+    if (grant.status !== "deleting" && grant.status !== "delete_error") {
+      throw new UnreplayableEntryError(`course ${courseId} is not pending deletion`);
+    }
+    await deleteWorkspace(deps, grant);
     return;
   }
   if (PROVISION_OPS.has(entry.operation)) {
