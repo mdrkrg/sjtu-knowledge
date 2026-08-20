@@ -69,6 +69,13 @@ describe("HttpWeKnoraGateway", () => {
     });
   });
 
+  it("propagates partial identity conflicts as hard 409 failures", async () => {
+    mockFetch({ message: "email and username refer to conflicting existing identities" }, 409);
+    await expect(makeGateway().ensureUser("t@sjtu.edu.cn", "t")).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
   it("propagates non-duplicate user creation failures", async () => {
     mockFetch({ success: false, message: "forbidden" }, 403);
     await expect(makeGateway().ensureUser("t@sjtu.edu.cn", "t")).rejects.toMatchObject({

@@ -56,28 +56,37 @@ token 响应结构：`access_token`（30 分钟）、`refresh_token`、`id_token
 
 平台 API Key 调用，能力集：`system_tenants_manage`、`system_users_manage`、`manage_kbs`、`manage_datasources`、`manage_members`；租户定位靠 `X-Tenant-ID` 头（平台 key 必带，缺省 409；例外：`POST /api/v1/tenants` 与 `/system/admin/*` 不需携带）；平台成员角色有 `owner` / `admin` / `contributor` / `viewer` 四种，本方案只赋 `admin` / `viewer`（API key 赋 `owner` 会被拒 403）。
 
-| 端点 | 用途 |
-|---|---|
-| `POST /api/v1/tenants` | 建租户 |
-| `POST /tenants/:id/members` `{email, role}` | 加成员（用户须已存在；响应含用户 id，写入 `enrollments.weknora_user_id`） |
-| `GET /tenants/:id/members` | 成员列表（`weknora_user_id` 缺失时按 email 补映射；响应形状 `{members, total, page, page_size}`，**默认 20 条/页、上限 100**，取全量须翻页） |
-| `DELETE /tenants/:id/members/:user_id` | 移除成员（退课）；user_id 由加成员响应写入 `enrollments.weknora_user_id` |
-| `POST /api/v1/knowledge-bases` | 建知识库（名称参数） |
-| `POST /api/v1/datasource` `{type: canvas, name: "course-<id>", knowledge_base_id, config: {resource_ids: ["course:<id>"]}, sync_mode: "incremental", sync_schedule: "0 */6 * * *", sync_deletions: true}` | 建数据源（`name` 为必填展示名，与租户/知识库一致默认 `course-<id>`） |
-| `PUT /datasource/:id/credentials` | 注入 / 刷新后回写教师凭证（全量替换；body：`{"credentials": {"access_token": ..., "refresh_token": ...}}`，**明文**，回写前由 daemon 对 vault 信封解密） |
-| `POST /datasource/:id/sync` | 触发同步（首次开通；响应为 SyncLog 对象，非 `{success,data}` 包裹） |
-| `POST /datasource/:id/pause` / `POST /datasource/:id/resume` | 暂停 / 恢复（课程异常处置） |
-| `GET /datasource/:id` | 数据源详情（注意 `latest_sync_log` 字段仅列表接口填充，单条 GET 不返回） |
-| `GET /datasource/:id/logs` | 同步日志（凭证失效检测用；返回裸 SyncLog 数组，错误字段为 `error_message`，成功运行写空字符串而非 null；按 `started_at` 倒序） |
-| `POST /api/v1/system/admin/users/create` | 预建用户（教师 / 学生；**在 `/api/v1` 前缀下**，需 `system_users_manage` 能力，不要求 `X-Tenant-ID`；body：`username`（必填）+ `email`（**必填**）+ 可选 `password`，缺省自动生成随机密码且仅一次性返回；`tenantless` 模式不建个人空间；**同 email/username 重复创建幂等返回 200**（响应含现有用户信息，`idempotent=true`，无 `generated_password`）；密码策略等校验失败仍 400；`EnsureUser` 视任意 2xx 为成功；响应为裸对象 `{user: {id, ...}, generated_password?}`，用户 id 取 `user.id`） |
+### 3.1 租户与成员
 
-SDK 扩展点（`@sjtu-knowledge/weknora-sdk`，均已实现）：
+- `POST /api/v1/tenants`：建租户（不要求 `X-Tenant-ID`）
+- `POST /tenants/:id/members` `{email, role}`：加成员，用户须已存在；响应含用户 id，写入 `enrollments.weknora_user_id`
+- `GET /tenants/:id/members`：成员列表（`weknora_user_id` 缺失按 email 补映射）；默认 20 条/页、上限 100，须翻页
+- `DELETE /tenants/:id/members/:user_id`：移除成员（退课）
+
+### 3.2 知识库与数据源
+
+- `POST /api/v1/knowledge-bases`：建知识库（名称参数）
+- `POST /api/v1/datasource`：建数据源，body `{type: canvas, name: "course-<id>", knowledge_base_id, config: {resource_ids: ["course:<id>"]}, sync_mode: "incremental", sync_schedule: "0 */6 * * *", sync_deletions: true}`
+- `PUT /datasource/:id/credentials`：注入 / 刷新后回写教师凭证，全量替换，明文（daemon 回写前解 vault 信封）
+- `POST /datasource/:id/sync`：触发同步（响应为裸 SyncLog 对象）；`POST /datasource/:id/pause` / `resume`：暂停 / 恢复
+- `GET /datasource/:id`：详情（`latest_sync_log` 仅列表接口填充）
+- `GET /datasource/:id/logs`：同步日志，裸 SyncLog 数组；错误字段 `error_message`，成功写空字符串，按 `started_at` 倒序
+
+### 3.3 系统用户预建
+
+- `POST /api/v1/system/admin/users/create`：预建用户（教师 / 学生），加成员前置步骤；需 `system_users_manage`，不要求 `X-Tenant-ID`
+- body：`username` + `email` 必填，`password` 可选——省略或 null 则自动生成随机密码仅一次性返回（`generated_password`），显式传值（含空串）走策略校验，弱密码 400
+- 幂等：**仅当 email 与 username 都命中同一现有用户 → 200**（`idempotent=true`）；**仅其一冲突 → 409**（不返回用户、不记审计）
+- username/email 服务端 trim + 日志脱敏；`tenantless` 模式不建个人空间
+- 响应裸对象 `{user: {id, ...}, generated_password?}`，id 取 `user.id`；`EnsureUser` 视任意 2xx 为成功，409 入 DLQ
+
+### 3.4 SDK 扩展点（`@sjtu-knowledge/weknora-sdk`，均已实现）
 
 - `system` 模块：`POST /api/v1/system/admin/users/create`（相对路径走 `/api/v1` 前缀）；
 - `data-sources` 模块：create、`putCredentials`、pause、resume、triggerSync、`listSyncLogs`；
 - 租户作用域调用（成员、知识库、数据源）经 `client.withWorkspace(id)` 注入 `X-Tenant-ID` 头；平台 key 模式每个租户作用域调用都必须携带。
 
-**WeKnora 部署侧前提**（不属本项目配置，但预建用户方案依赖）：
+### 3.5 WeKnora 部署侧前提（不属本项目配置，但预建用户方案依赖）
 
 - `auth.default_tenant_mode = tenantless`：预建用户不产生个人空间；
 - `registration_mode = invite_only`：关闭公开注册；

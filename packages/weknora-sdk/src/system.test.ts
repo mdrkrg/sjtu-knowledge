@@ -56,6 +56,22 @@ describe("SystemApi", () => {
     expect(result).toEqual({ user: { id: "u-9" }, idempotent: true });
   });
 
+  it("propagates partial identity conflicts as 409", async () => {
+    const { client } = mockClient(() =>
+      json(
+        { message: "email and username refer to conflicting existing identities" },
+        { status: 409 },
+      ),
+    );
+
+    const error = await client.system
+      .createUser({ username: "alice", email: "bob@sjtu.edu.cn" })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(WeKnoraApiError);
+    expect(error).toMatchObject({ name: "WeKnoraApiError", status: 409 });
+  });
+
   it("propagates validation 400 responses", async () => {
     const { client } = mockClient(() => json({ message: "password too weak" }, { status: 400 }));
 

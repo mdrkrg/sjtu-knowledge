@@ -28,9 +28,9 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
   }
 
   async ensureUser(email: string, username: string): Promise<{ userId: string }> {
-    // The system endpoint resolves duplicate identities idempotently with
-    // the existing user, so any 2xx response carries the user id. Genuine
-    // failures (validation, permissions) stay errors.
+    // A duplicate resolves idempotently with 200 and the existing user only
+    // when both email and username match; a partial identity conflict is a
+    // hard 409 and reaches the dlq like any other failure.
     const result = await this.client.system.createUser({ username, email });
     return { userId: String(result.user.id) };
   }

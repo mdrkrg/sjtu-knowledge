@@ -1,6 +1,6 @@
 # 已知 Gap 记录
 
-本文件记录评审中识别、经评估后暂不处理的六项 gap，避免后续重复评估。
+本文件记录评审中识别、经评估后暂不处理的七项 gap，避免后续重复评估。
 
 ## 1. DLQ `add_member` 重放不复查当前名单
 
@@ -47,3 +47,10 @@
   - 单课程状态 dump：grant / roster / dlq / log 全链路只读导出无子命令，排障依赖管理端页面与查库。
 - 原因：均不阻塞试点功能闭环，属于上线后打磨项。
 - 后续：上线排期排入后再逐项处理。
+
+## 7. 预建用户 409 身份冲突属永久性失败，仍走全量 DLQ 退避
+
+- 位置：`apps/provisioning-daemon/src/roster/sweep.ts`（`ensureUser` 调用链）、`src/pipeline/provision.ts`
+- 现象：系统端点对"email 与 username 仅其一冲突"返回 409（见 api-reference.md）。本域内 username 恒为邮箱本地部分、同域邮箱一对一，正常数据流不可能触发；一旦触发即数据问题（如异构导入或手工建号），DLQ 会按退避重试到上限才停留 `error`。
+- 原因：DLQ 不区分失败类别（与 gap 4 同类）；409 无专用分流，复用既有的"持续失败保持 error 待人工"路径。
+- 后续：如需快速失败，可在 DLQ 增加不可重试类别（如按 `WeKnoraApiError.status === 409` 直接置 `error`），届时同步处理 gap 4 的退避节奏问题。

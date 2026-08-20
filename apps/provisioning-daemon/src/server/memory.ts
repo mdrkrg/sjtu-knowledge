@@ -271,6 +271,8 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
   membersByTenant = new Map<string, WeKnoraMember[]>();
   syncLogs = new Map<string, WeKnoraSyncLogEntry[]>();
   private ensured = new Map<string, string>();
+  private emailToUsername = new Map<string, string>();
+  private usernameToEmail = new Map<string, string>();
   private nextTenantId = 1;
   private nextUserId = 1;
   private nextKbId = 1;
@@ -304,8 +306,21 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
   async ensureUser(email: string, username: string): Promise<{ userId: string }> {
     this.maybeFail("ensureUser");
     this.record("ensureUser", [email, username]);
-    if (!this.ensured.has(email)) this.ensured.set(email, `user-${this.nextUserId++}`);
-    return { userId: this.ensured.get(email) ?? `user-${this.nextUserId++}` };
+    // An idempotent duplicate requires both identities to match.
+    // A partial collision with another user conflicts.
+    const existingEmail = this.usernameToEmail.get(username);
+    const existingUsername = this.emailToUsername.get(email);
+    if (
+      (existingEmail !== undefined && existingEmail !== email) ||
+      (existingUsername !== undefined && existingUsername !== username)
+    ) {
+      throw new Error("email and username refer to conflicting existing identities");
+    }
+    const userId = this.ensured.get(email) ?? `user-${this.nextUserId++}`;
+    this.ensured.set(email, userId);
+    this.emailToUsername.set(email, username);
+    this.usernameToEmail.set(username, email);
+    return { userId };
   }
 
   async addMember(

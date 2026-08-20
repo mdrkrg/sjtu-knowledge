@@ -32,7 +32,9 @@ export interface WeKnoraSyncLogEntry {
 /**
  * Control-plane operations against WeKnora called with the platform API key.
  * The implementation maps HTTP semantics onto this contract, for example a
- * duplicate user create resolves idempotently with the existing user id.
+ * duplicate user create resolves idempotently with the existing user id only
+ * when both email and username match, and a partial identity conflict fails
+ * (HTTP 409 upstream) instead of returning a mismatched account.
  * Tenant-scoped calls carry the tenant id so the backend can resolve the
  * workspace context.
  */
