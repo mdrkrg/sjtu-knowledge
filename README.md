@@ -11,16 +11,34 @@
 
 ## Quick Start
 
-Start the development database:
+Start the Web development database:
 
 ```sh
-docker compose -f compose.dev.yaml up -d postgres
+docker compose -f compose.dev.yaml up -d web-db
 cp apps/web/.env.example apps/web/.env
 pnpm --filter @sjtu-knowledge/web run db:migrate
 pnpm --filter @sjtu-knowledge/web run dev
 ```
 
-The development defaults use PostgreSQL user `postgres`, password `postgres`, and database `sjtu_knowledge`. Override `DATABASE_URL` in `apps/web/.env` when needed. Generate `APP_SESSION_ENCRYPTION_KEY` with `openssl rand -base64 32`.
+The Web defaults use PostgreSQL user `postgres`, password `postgres`, database `sjtu_knowledge`, and `127.0.0.1:5432`. Override `DATABASE_URL` in `apps/web/.env` when needed. Generate `APP_SESSION_ENCRYPTION_KEY` with `openssl rand -base64 32`.
+
+Start the shared Provisioning development database and both Provisioning processes:
+
+```sh
+docker compose -f compose.dev.yaml up -d provisioning-db
+cp apps/provisioning-daemon/.env.example apps/provisioning-daemon/.env
+cp apps/provisioning-web/.env.example apps/provisioning-web/.env
+# Set both DATABASE_URL values to:
+# postgres://provisioning:provisioning@localhost:5434/provisioning
+# Use the same VAULT_ENCRYPTION_KEY in both files.
+pnpm --filter @sjtu-knowledge/provisioning-core run build
+DATABASE_URL=postgres://provisioning:provisioning@localhost:5434/provisioning pnpm --filter @sjtu-knowledge/provisioning-core run db:migrate
+pnpm --filter @sjtu-knowledge/provisioning-daemon run dev
+# In a second terminal:
+pnpm --filter @sjtu-knowledge/provisioning-web run dev
+```
+
+The Provisioning database defaults to `127.0.0.1:5434`, avoiding the Web database on port 5432. The daemon and Portal must share this database and vault key.
 
 Run the complete single-host stack:
 
@@ -28,7 +46,7 @@ Run the complete single-host stack:
 docker compose up -d
 ```
 
-The complete stack starts PostgreSQL, runs the one-shot migration service, and starts Web only after migrations succeed. PostgreSQL is reachable only inside the Compose network and persists in the `postgres-data` named volume.
+The complete stack starts the Web and Provisioning PostgreSQL 18 Alpine services, runs the one-shot Web migration service, and starts Web after its migration succeeds. Named volumes retain database state.
 
 The merge gate runs only Hermetic Tests. These tests reject process-external connections,
 including loopback connections:
@@ -50,6 +68,10 @@ pnpm --filter @sjtu-knowledge/web run test:local
 GitLab runs the same Database Tests as a blocking job against a job-scoped PostgreSQL service.
 `test:db:ci` is reserved for CI and consumes `TEST_DATABASE_URL`; local development should use
 `test:db` so the test database lifecycle remains isolated and automatic.
+docker compose -f compose.dev.yaml --profile test up -d web-test-db provisioning-test-db
+```
+
+The Web test database is available at `postgres://postgres:postgres@localhost:5433/sjtu_knowledge_test`. The Provisioning test database is available at `postgres://provisioning:provisioning@localhost:5435/provisioning_test`. Set the appropriate `TEST_DATABASE_URL`; test databases must not be shared with development.
 
 ## Git Hooks
 

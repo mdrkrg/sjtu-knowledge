@@ -1,37 +1,63 @@
+---
+x-pg-healthcheck: &pg-healthcheck
+  test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+  interval: 5s
+  timeout: 5s
+  retries: 12
+
 services:
-  postgres:
-    image: postgres:18
+  web-db:
+    image: postgres:18-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-sjtu_knowledge}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_LISTEN:-127.0.0.1:5432}:5432"
     volumes:
-      - postgres-dev-data:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
+      - web-pg-dev-data:/var/lib/postgresql
+    healthcheck: *pg-healthcheck
 
-  postgres-test:
-    image: postgres:18
+  web-test-db:
+    image: postgres:18-alpine
     profiles: ["test"]
     environment:
       POSTGRES_USER: ${TEST_POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${TEST_POSTGRES_DB:-sjtu_knowledge_test}
     ports:
-      - "${TEST_POSTGRES_PORT:-5433}:5432"
+      - "${TEST_POSTGRES_LISTEN:-127.0.0.1:5433}:5432"
     volumes:
-      - postgres-test-data:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
+      - web-pg-test-data:/var/lib/postgresql
+    healthcheck: *pg-healthcheck
+
+  provisioning-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${PROVISIONING_DB_USER:-provisioning}
+      POSTGRES_PASSWORD: ${PROVISIONING_DB_PASSWORD:-provisioning}
+      POSTGRES_DB: ${PROVISIONING_DB_NAME:-provisioning}
+    ports:
+      - "${PROVISIONING_DB_LISTEN:-127.0.0.1:5434}:5432"
+    volumes:
+      - provisioning-pg-dev-data:/var/lib/postgresql
+    healthcheck: *pg-healthcheck
+
+  provisioning-test-db:
+    image: postgres:18-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: ${PROVISIONING_TEST_DB_USER:-provisioning}
+      POSTGRES_PASSWORD: ${PROVISIONING_TEST_DB_PASSWORD:-provisioning}
+      POSTGRES_DB: ${PROVISIONING_TEST_DB_NAME:-provisioning_test}
+    ports:
+      - "${PROVISIONING_TEST_DB_LISTEN:-127.0.0.1:5435}:5432"
+    volumes:
+      - provisioning-pg-test-data:/var/lib/postgresql
+    healthcheck: *pg-healthcheck
 
 volumes:
-  postgres-dev-data:
-  postgres-test-data:
+  web-pg-dev-data:
+  web-pg-test-data:
+  provisioning-pg-dev-data:
+  provisioning-pg-test-data:
