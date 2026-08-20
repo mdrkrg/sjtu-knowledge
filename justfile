@@ -26,8 +26,10 @@ verify: sync
     pnpm --filter @sjtu-knowledge/web exec biome check .
     pnpm --filter @sjtu-knowledge/web run typecheck
     pnpm --filter @sjtu-knowledge/web run test:coverage
-    pnpm --filter @sjtu-knowledge/web run test:browser
     pnpm --filter @sjtu-knowledge/web run build
+
+verify-local: verify
+    pnpm --filter @sjtu-knowledge/web run test:local
 
 fix: sync
     pnpm --filter @sjtu-knowledge/web exec biome check --write

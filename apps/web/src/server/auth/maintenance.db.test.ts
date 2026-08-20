@@ -9,9 +9,8 @@ import {
   startAuthMaintenanceScheduler,
 } from "./maintenance.mjs";
 
-const databaseUrl =
-  process.env.TEST_DATABASE_URL ??
-  "postgresql://postgres:postgres@localhost:5433/sjtu_knowledge_test";
+const databaseUrl = process.env.TEST_DATABASE_URL;
+if (!databaseUrl) throw new Error("TEST_DATABASE_URL is required");
 
 const now = new Date("2026-07-24T00:00:00.000Z");
 const expired = "2026-07-23T00:00:00.000Z";

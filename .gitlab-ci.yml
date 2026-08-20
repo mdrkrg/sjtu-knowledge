@@ -1,3 +1,4 @@
+---
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -41,7 +42,7 @@ quality:
     - pnpm --filter @sjtu-knowledge/web exec biome check .
     - pnpm --filter @sjtu-knowledge/web run typecheck
 
-unit-tests:
+hermetic-tests:
   extends: .node-job
   stage: verify
   script:
@@ -57,25 +58,6 @@ unit-tests:
     paths:
       - apps/web/coverage/
       - packages/weknora-sdk/coverage/
-
-browser-tests:
-  extends: .node-job
-  allow_failure: true
-  stage: verify
-  before_script:
-    - !reference [.node-job, before_script]
-    - DEBUG=pw:install pnpm --filter @sjtu-knowledge/web exec playwright install --with-deps firefox chrome msedge
-  script:
-    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
-    - pnpm --filter @sjtu-knowledge/web run codegen
-    - pnpm --filter @sjtu-knowledge/web run cssgen
-    - pnpm --filter @sjtu-knowledge/web run test:browser
-  artifacts:
-    when: on_failure
-    expire_in: 1 week
-    paths:
-      - apps/web/playwright-report/
-      - apps/web/test-results/
 
 build:
   extends: .node-job

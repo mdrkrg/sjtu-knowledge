@@ -1,25 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import process from "node:process";
 import { defineConfig, devices } from "@playwright/test";
 
 const port = 4273;
-
-function chromeExecutable(): string {
-  const configured = process.env.PLAYWRIGHT_CHROME_PATH;
-  if (configured) return configured;
-
-  const knownPath = "/run/current-system/sw/bin/google-chrome";
-  if (existsSync(knownPath)) return knownPath;
-
-  try {
-    return execFileSync("which", ["google-chrome"], { encoding: "utf8" }).trim();
-  } catch {
-    throw new Error(
-      "System Chrome was not found. Set PLAYWRIGHT_CHROME_PATH to a Chrome executable.",
-    );
-  }
-}
 
 export default defineConfig({
   testDir: "./tests/browser",
@@ -33,11 +14,8 @@ export default defineConfig({
   reporter: "list",
   projects: [
     {
-      name: "system-chrome",
-      use: {
-        ...devices["Desktop Chrome"],
-        launchOptions: { executablePath: chromeExecutable() },
-      },
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
     },
   ],
   use: {

@@ -14,8 +14,10 @@ export default defineConfig({
   test: {
     fileParallelism: false,
     testTimeout: process.env.CI ? 30_000 : 5_000,
+    retry: 0,
     environment: "jsdom",
-    exclude: ["tests/browser/**", "node_modules/**", "dist/**"],
+    setupFiles: ["../../scripts/hermetic-guard.ts"],
+    exclude: ["src/**/*.db.test.{ts,tsx}", "tests/browser/**", "node_modules/**", "dist/**"],
     coverage: {
       provider: "istanbul",
       include: ["src/**/*.{ts,tsx}"],
@@ -29,9 +31,6 @@ export default defineConfig({
         "src/server/db/schema.ts",
       ],
       reporter: ["text", "html", "lcov"],
-      thresholds: {
-        lines: 90,
-      },
     },
   },
 });

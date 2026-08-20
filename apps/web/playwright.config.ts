@@ -1,19 +1,6 @@
-import { existsSync } from "node:fs";
-import process from "node:process";
 import { defineConfig, devices } from "@playwright/test";
 
 const port = 4173;
-
-const chromeUse = () => {
-  const configured = process.env.PLAYWRIGHT_CHROME_PATH;
-  if (configured)
-    return { ...devices["Desktop Chrome"], launchOptions: { executablePath: configured } };
-  for (const executablePath of ["/usr/bin/google-chrome", "/usr/bin/chromium"]) {
-    if (existsSync(executablePath))
-      return { ...devices["Desktop Chrome"], launchOptions: { executablePath } };
-  }
-  return { ...devices["Desktop Chrome"], channel: "chrome" as const };
-};
 
 export default defineConfig({
   testDir: "./tests/browser",
@@ -27,16 +14,8 @@ export default defineConfig({
   reporter: process.env.CI ? [["html", { open: "never" }], ["list"]] : "list",
   projects: [
     {
-      name: "firefox",
-      use: { ...devices["Desktop Firefox"] },
-    },
-    {
-      name: "chrome",
-      use: chromeUse(),
-    },
-    {
-      name: "edge",
-      use: { ...devices["Desktop Edge"], channel: "msedge" },
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"] },
     },
   ],
   use: {

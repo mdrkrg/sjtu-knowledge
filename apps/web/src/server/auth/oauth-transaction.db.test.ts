@@ -10,9 +10,8 @@ import {
   oauthTransactionCookie,
 } from "./oauth-transaction";
 
-const testDatabaseUrl =
-  process.env.TEST_DATABASE_URL ??
-  "postgresql://postgres:postgres@localhost:5433/sjtu_knowledge_test";
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+if (!testDatabaseUrl) throw new Error("TEST_DATABASE_URL is required");
 const encryptionKey = Buffer.alloc(32, 7).toString("base64");
 
 beforeEach(async () => {

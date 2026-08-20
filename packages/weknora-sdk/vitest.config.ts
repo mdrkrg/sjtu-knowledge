@@ -2,6 +2,8 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    retry: 0,
+    setupFiles: ["../../scripts/hermetic-guard.ts"],
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],

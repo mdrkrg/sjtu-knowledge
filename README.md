@@ -30,13 +30,22 @@ docker compose up -d
 
 The complete stack starts PostgreSQL, runs the one-shot migration service, and starts Web only after migrations succeed. PostgreSQL is reachable only inside the Compose network and persists in the `postgres-data` named volume.
 
-For isolated PostgreSQL integration tests:
+The merge gate runs only Hermetic Tests. These tests reject process-external connections,
+including loopback connections:
 
 ```sh
-docker compose -f compose.dev.yaml --profile test up -d postgres-test
+pnpm --filter @sjtu-knowledge/web run test:hermetic
 ```
 
-Set `TEST_DATABASE_URL` to the test service connection before running database integration tests. The test database must not be shared with development.
+Local Environment Tests are opt-in. Database tests create, migrate, and remove an isolated
+PostgreSQL container on a dynamic port. Browser tests use Playwright-managed Chromium:
+
+```sh
+pnpm --filter @sjtu-knowledge/web run test:db
+pnpm --filter @sjtu-knowledge/web run test:browser
+pnpm --filter @sjtu-knowledge/web run test:stream-recovery
+pnpm --filter @sjtu-knowledge/web run test:local
+```
 
 ## Git Hooks
 
