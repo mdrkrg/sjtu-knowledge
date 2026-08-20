@@ -1,0 +1,18 @@
+import { z } from "zod";
+import { requireAdmin } from "@/server/auth/admin";
+import { PortalAdminRepository } from "@/server/db/portal-repositories";
+
+const querySchema = z.object({
+  status: z.string().optional(),
+  courseId: z.coerce.number().int().positive().optional(),
+  primaryTeacherEmail: z.string().optional(),
+  term: z.string().optional(),
+});
+
+export async function GET({ request }: { request: Request }): Promise<Response> {
+  await requireAdmin(request);
+  const url = new URL(request.url);
+  const parsed = querySchema.safeParse(Object.fromEntries(url.searchParams));
+  if (!parsed.success) return Response.json({ error: "INVALID_FILTER" }, { status: 400 });
+  return Response.json({ courses: await new PortalAdminRepository().listCourses(parsed.data) });
+}

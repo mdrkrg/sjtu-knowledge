@@ -1,0 +1,110 @@
+export interface SelectedCanvasCourse {
+  id: number;
+  termId: string | null;
+  termName: string | null;
+}
+
+export interface CanvasCredential {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: Date | null;
+}
+
+export interface ExistingGrant {
+  courseId: number;
+  primaryTeacherEmail: string;
+  status: string;
+}
+
+export interface AuthorizationStore {
+  transact(work: () => Promise<void>): Promise<void>;
+  getGrantForUpdate(courseId: number): Promise<ExistingGrant | null>;
+  saveToken(email: string, credential: CanvasCredential): Promise<void>;
+  insertGrant(grant: {
+    courseId: number;
+    primaryTeacherEmail: string;
+    primaryTeacherSisUserId: string | null;
+    status: "pending";
+    termId: string | null;
+    termName: string | null;
+  }): Promise<void>;
+  addCourseTeacher(teacher: {
+    courseId: number;
+    teacherEmail: string;
+    role: "primary" | "admin";
+    status: "pending";
+  }): Promise<void>;
+  restorePrimary(courseId: number, teacherEmail: string): Promise<boolean>;
+  saveConsent(consent: {
+    teacherEmail: string;
+    courseId: number;
+    policyVersion: string;
+    authorizedAt: Date;
+    confirmedAt: Date;
+  }): Promise<void>;
+}
+
+export interface AuthorizeCoursesInput {
+  teacherEmail: string;
+  teacherSisUserId: string | null;
+  credential: CanvasCredential;
+  courses: SelectedCanvasCourse[];
+  policyVersion: string;
+  authorizedAt: Date;
+}
+
+export async function authorizeCourses(
+  store: AuthorizationStore,
+  input: AuthorizeCoursesInput,
+): Promise<void> {
+  const email = input.teacherEmail.trim().toLowerCase();
+  await store.transact(async () => {
+    const grants = await Promise.all(
+      input.courses.map((course) => store.getGrantForUpdate(course.id)),
+    );
+    for (const [index, grant] of grants.entries()) {
+      if (grant && grant.primaryTeacherEmail === email && grant.status !== "reauthorize")
+        throw new Error(
+          `Course ${input.courses[index]?.id ?? "unknown"} changed; refresh and retry`,
+        );
+    }
+    await store.saveToken(email, input.credential);
+    for (const [index, grant] of grants.entries()) {
+      const course = input.courses[index];
+      if (!course) continue;
+      if (!grant) {
+        await store.insertGrant({
+          courseId: course.id,
+          primaryTeacherEmail: email,
+          primaryTeacherSisUserId: input.teacherSisUserId,
+          status: "pending",
+          termId: course.termId,
+          termName: course.termName,
+        });
+        await store.addCourseTeacher({
+          courseId: course.id,
+          teacherEmail: email,
+          role: "primary",
+          status: "pending",
+        });
+      } else if (grant.primaryTeacherEmail !== email) {
+        await store.addCourseTeacher({
+          courseId: course.id,
+          teacherEmail: email,
+          role: "admin",
+          status: "pending",
+        });
+      } else if (grant.status === "reauthorize") {
+        const restored = await store.restorePrimary(course.id, email);
+        if (!restored) throw new Error("Course authorization changed; refresh and retry");
+      }
+      await store.saveConsent({
+        teacherEmail: email,
+        courseId: course.id,
+        policyVersion: input.policyVersion,
+        authorizedAt: input.authorizedAt,
+        confirmedAt: new Date(),
+      });
+    }
+  });
+}

@@ -24,3 +24,177 @@ A Local Environment Test that verifies browser-visible behavior with controlled 
 
 **Stream Recovery Test**:
 A Local Environment Test that verifies recovery across browser, application, persistence, and streamed-provider interactions.
+# Knowledge Retrieval
+
+This context defines how retrieved knowledge becomes generation context and source-backed citations.
+
+## Language
+
+**Retrieval Scope**:
+The explicitly authorized set of knowledge bases, documents, and knowledge-base-bound tags searched for a query.
+_Avoid_: Search range, implicit tag ownership
+
+**Retrieval History**:
+Prior user and assistant messages supplied to query understanding; only complete query/answer rounds are eligible for multi-turn rewriting.
+_Avoid_: Chat transcript
+
+**Content Segment**:
+A retrieval result portion with its own source identity and range. A non-zero range is exact source evidence; `[0, 0)` marks text without a trustworthy source location.
+_Avoid_: Content partition, global content offset
+
+**Citation Unit**:
+A semantic unit derived within one source-backed Content Segment that can be cited and highlighted independently.
+_Avoid_: Result sentence
+
+**Uncitable Context**:
+Retrieved text retained for answer generation without a trustworthy source range, and therefore ineligible for citation or highlighting.
+_Avoid_: Citation fallback
+
+**Retrieval Result**:
+A backend-ranked result containing a chat-oriented content projection and zero or more independent Content Segments.
+_Avoid_: Source document
+
+## Course Provisioning Language
+
+**Canvas Instance**:
+A separately administered Canvas environment whose course identifiers are unique only within that environment.
+_Avoid_: Canvas environment, deployment mode
+
+**Canvas Course Reference**:
+The stable identity of a course, composed of its Canvas Instance and Canvas course identifier. It uniquely maps to one Course Workspace.
+_Avoid_: Course ID, globally unique Canvas ID
+
+**Course Workspace**:
+The Workspace dedicated to one Canvas Course Reference and its authorized course community and knowledge.
+_Avoid_: Course tenant, personal Workspace
+
+**Provisioning Application**:
+The independently deployed application that owns course authorization, provisioning state, Canvas credentials, governance, and roster convergence.
+_Avoid_: Web module, Canvas sync page
+
+**Provisioning Portal**:
+The browser-facing part of the Provisioning Application that hosts teacher authorization and administrator governance while sharing provisioning state with background processing.
+_Avoid_: Canvas sync page, daemon UI, main Web admin
+
+**Portal Identity**:
+The jAccount-backed identity that owns a Provisioning Portal session; it identifies the actor but grants no Canvas course access by itself.
+_Avoid_: Canvas identity, Canvas credential, teacher authorization
+
+**Course Provisioning**:
+The lifecycle of one Course Workspace's Canvas-backed supply, independent of any one teacher's authorization relationship.
+_Avoid_: Grant row, teacher-owned course
+
+**Teacher Course Authorization**:
+One teacher's explicit, revocable consent for one Canvas Course Reference. A course may have multiple valid teacher authorizations, and only teachers who remain in an active `TeacherEnrollment` may retain Course Workspace admin access or serve as Active Sync Teacher.
+_Avoid_: Implicit instructor membership, single course grant
+
+**Active Sync Teacher**:
+The authorized teacher whose Canvas Credential currently drives the Course Workspace's file synchronization and roster refresh; another valid authorization is selected automatically when this one ends.
+_Avoid_: Canvas Primary Teacher, course owner, co-primary teacher
+
+**Reauthorization State**:
+A Course Provisioning state with no usable authorized teacher credential; existing indexed knowledge remains accessible during a 30-day recovery window, while Canvas synchronization and roster convergence stop, then the Course Workspace is permanently deleted if unrecovered.
+_Avoid_: Explicit revocation with a replacement authorization, indefinite archival, active synchronization
+
+
+**Authorized Teacher Admin**:
+A teacher with a valid Teacher Course Authorization who is a Course Workspace admin and may request synchronization, while never replacing the Active Sync Teacher directly.
+_Avoid_: Automatically imported teacher, credential owner
+
+**Consent Record**:
+The durable record of a teacher's explicit course selection, consent policy version, and confirmation time for a Canvas Course Reference; token refresh and roster polling do not create new consent.
+_Avoid_: OAuth login, inferred authorization, refresh consent
+
+**Provisioning Administrator Allowlist**:
+The Portal-managed set of normalized jAccount-derived email addresses permitted to perform Provisioning governance operations, initially bootstrapped from deployment configuration; membership does not require or grant Canvas course authorization.
+_Avoid_: Canvas administrator allowlist, Canvas account administrator, teacher authorization
+
+**Local Secret Environment**:
+The untracked local `.env` source for Canvas OAuth, WeKnora platform access, PostgreSQL, and token-encryption secrets; committed examples contain names and safe placeholders only.
+_Avoid_: checked-in credentials, browser configuration
+
+**Governance Audit Event**:
+An append-only, redacted record of a governance action or irreversible workspace deletion, retained independently of deleted course resources for one year.
+_Avoid_: application log, credential audit, tenant-owned history
+
+**Roster Snapshot**:
+The minimal local course-membership record used to converge WeKnora access and confirm consecutive Canvas absences; a departed student's identifying fields are deleted after 30 days.
+_Avoid_: Canvas enrollment archive, permanent student directory
+
+**Course Health Pause**:
+An automatic stop of Canvas synchronization and roster convergence caused by an unhealthy course or teacher enrollment; existing Course Workspace access remains, and only this pause source may auto-resume after health recovers.
+_Avoid_: consent revocation, governance pause, deletion
+
+**Provisioning Job Progress**:
+The UI-visible progress of persisted Course Provisioning Steps through initial sync acceptance; it may time out into background processing and never claims that Canvas files finished indexing.
+_Avoid_: synchronous indexing, completed sync, browser-bound job
+
+**Canvas Credential**:
+The encrypted access and refresh credential held for a Canvas teacher identity and used only within that teacher's explicit authorizations.
+_Avoid_: API key, service-user token, plaintext token
+
+**Authorization Session**:
+A short-lived, one-time Canvas OAuth interaction that binds a browser, Canvas Instance, and callback state before a teacher selects courses.
+_Avoid_: DataSource OAuth session, access token session
+
+**Consent Record**:
+The durable record of a teacher's explicit course selection, consent wording/version, and confirmation time for a Canvas Course Reference.
+_Avoid_: OAuth login, inferred enrollment
+
+
+**Provisioning Step**:
+One persisted, retryable side effect in creating or updating a Course Workspace, with its external identifier and outcome recorded independently.
+_Avoid_: all-or-nothing provisioning transaction
+
+**Provisioning Platform Credential**:
+The backend-only WeKnora platform API credential used to perform Course Workspace supply operations; it is deployment-managed and never exposed to browsers or stored with course state.
+_Avoid_: student API key, Canvas credential, shared Web key
+
+**Canvas OAuth Scope Configuration**:
+An optional deployment setting controlling the read-only Canvas permissions requested by the Provisioning OAuth App; an empty value preserves the Canvas Developer Key default.
+_Avoid_: teacher-selected scope, account-level credential
+
+**Provisioning Acceptance**:
+The point at which all required WeKnora resources and Canvas credentials have been accepted and the initial asynchronous sync has been queued; it is not proof that indexing completed.
+_Avoid_: indexed, synchronized, ready
+
+**Term Metadata**:
+Canvas term information displayed and recorded with a Course Provisioning, but not an authorization gate in the MVP; explicit teacher selection is sufficient.
+_Avoid_: term allowlist, academic-period gate
+
+**Authorized Course Set**:
+The default-deny set of active Canvas courses a teacher explicitly selects from their own token-visible course list; no account-wide course discovery expands it.
+_Avoid_: discovered courses, administrator course catalog
+
+**Teacher Identity Profile**:
+The Canvas `/users/self/profile` identity used after OAuth; `canvas_user_id` is the teacher key and `primary_email` is the sole email supplied to WeKnora membership matching.
+_Avoid_: login ID, manually selected email, inferred instructor identity
+
+
+**Course Authorization Revocation**:
+A teacher's explicit withdrawal of consent for one course; when performed by the Primary Teacher it permanently deletes that Course Workspace and its indexed data rather than entering Reauthorization State.
+_Avoid_: pause, archival, recoverable reauthorization
+
+**Account Disconnect**:
+A teacher's explicit withdrawal of their Canvas Credential; it permanently deletes every Course Workspace for which that teacher is Primary Teacher, while courses led by other teachers remain intact.
+_Avoid_: token refresh failure, course-only revocation, recoverable pause
+
+**Deletion State**:
+The irreversible Course Provisioning state entered after explicit Primary Teacher revocation or recovery-window expiry; new work stops while the exact Course Workspace is reliably deleted.
+_Avoid_: Archived, paused, locally forgotten
+
+**Governance Pause**:
+An administrator-controlled stop of Canvas synchronization and roster convergence while existing Course Workspace access remains available.
+_Avoid_: tenant suspension, access revocation
+
+**Governance Archive**:
+A reversible administrator-controlled state that stops synchronization and roster convergence while retaining the Course Workspace, members, and read-only access.
+_Avoid_: deletion, teacher consent revocation
+
+**DLQ Retry Request**:
+An administrator's request to make one existing failed side effect eligible for the daemon's normal retry loop without executing the operation in the Portal or changing its retry outcome directly.
+_Avoid_: DLQ replay execution, manual operation, retry bypass
+
+**Portal Reauthorization**:
+The original primary teacher's successful Canvas reauthorization that replaces the encrypted credential for an existing Course Provisioning and resumes its `reauthorize` grant without creating a second grant.
+_Avoid_: new course grant, automatic failover, token refresh

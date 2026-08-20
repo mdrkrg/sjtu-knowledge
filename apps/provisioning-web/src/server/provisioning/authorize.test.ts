@@ -1,0 +1,84 @@
+import { describe, expect, it, vi } from "vitest";
+import { type AuthorizationStore, authorizeCourses } from "./authorize";
+
+function store(overrides: Partial<AuthorizationStore> = {}): AuthorizationStore {
+  return {
+    transact: (work) => work(),
+    getGrantForUpdate: vi.fn().mockResolvedValue(null),
+    saveToken: vi.fn().mockResolvedValue(undefined),
+    insertGrant: vi.fn().mockResolvedValue(undefined),
+    addCourseTeacher: vi.fn().mockResolvedValue(undefined),
+    restorePrimary: vi.fn().mockResolvedValue(true),
+    saveConsent: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  };
+}
+
+const credential = {
+  accessToken: "access",
+  refreshToken: "refresh",
+  expiresAt: new Date("2026-08-20T01:00:00Z"),
+};
+
+describe("teacher course authorization transaction", () => {
+  it("creates a pending primary grant for a selected new course", async () => {
+    const target = store();
+    await authorizeCourses(target, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: "1001",
+      credential,
+      courses: [{ id: 42, termId: "2026", termName: "Fall" }],
+      policyVersion: "2026-08",
+      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+    });
+    expect(target.insertGrant).toHaveBeenCalledWith(
+      expect.objectContaining({ courseId: 42, status: "pending" }),
+    );
+    expect(target.addCourseTeacher).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "primary", status: "pending" }),
+    );
+  });
+
+  it("adds a second teacher as pending admin without replacing the primary grant", async () => {
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        primaryTeacherEmail: "bob@sjtu.edu.cn",
+        status: "active",
+      }),
+    });
+    await authorizeCourses(target, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: "1001",
+      credential,
+      courses: [{ id: 42, termId: null, termName: null }],
+      policyVersion: "2026-08",
+      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+    });
+    expect(target.insertGrant).not.toHaveBeenCalled();
+    expect(target.addCourseTeacher).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "admin" }),
+    );
+  });
+
+  it("restores only the original primary teacher from reauthorize", async () => {
+    const restorePrimary = vi.fn().mockResolvedValue(true);
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        primaryTeacherEmail: "alice@sjtu.edu.cn",
+        status: "reauthorize",
+      }),
+      restorePrimary,
+    });
+    await authorizeCourses(target, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: null,
+      credential,
+      courses: [{ id: 42, termId: null, termName: null }],
+      policyVersion: "2026-08",
+      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+    });
+    expect(restorePrimary).toHaveBeenCalledWith(42, "alice@sjtu.edu.cn");
+  });
+});
