@@ -55,7 +55,7 @@
 
 ## 3. 数据库 clean cutover
 
-直接重写 `packages/provisioning-core/drizzle/0001_portal.sql` 及对应 Drizzle schema；测试数据库必须从空库创建。
+直接重写 `packages/provisioning-core/drizzle/0001_portal.sql` 及对应 Drizzle schema；开发阶段不兼容已经应用旧基线的数据库，测试和本地数据库必须删除后从空库重建。
 
 ### 3.1 `portal_sessions`
 
@@ -202,7 +202,7 @@
 ### Phase E：基线迁移与文档同步
 
 1. 重写 `0001_portal.sql`，同步 `apps/provisioning-web/src/server/db/schema.ts`。
-2. 更新迁移快照/元数据，使空 PostgreSQL 可一次迁移到最终 schema。
+2. 更新迁移快照/元数据，使空 PostgreSQL 可一次迁移到最终 schema；不提供旧 Portal 基线的前向升级 migration。
 3. 同步更新：
    - `docs/provisioning-service/provisioning-portal-spec.md`
    - `docs/provisioning-service/api-reference.md`
