@@ -11,3 +11,4 @@ data/
 .output/
 test-results/
 playwright-report/
+secrets/
