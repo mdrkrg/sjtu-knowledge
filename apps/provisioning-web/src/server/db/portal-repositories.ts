@@ -32,6 +32,11 @@ export interface AdminCourseSummary {
   termName: string | null;
   activeStudents: number;
   leftStudents: number;
+  syncPausedAt: Date | null;
+  syncPausedBy: string | null;
+  syncPauseReason: string | null;
+  syncRequestedAt: Date | null;
+  activeTeacherCount: number;
 }
 export interface AuditActor {
   canvasUserId: string;
@@ -59,14 +64,19 @@ export class PortalAdminRepository {
           enrollments,
           and(eq(enrollments.courseId, grants.courseId), eq(enrollments.status, "left")),
         ),
+        activeTeacherCount: this.db.$count(
+          courseTeachers,
+          and(eq(courseTeachers.courseId, grants.courseId), eq(courseTeachers.status, "active")),
+        ),
       })
       .from(grants)
       .where(conditions.length ? and(...conditions) : undefined)
       .orderBy(asc(grants.courseId));
-    return rows.map(({ grant, activeStudents, leftStudents }) => ({
+    return rows.map(({ grant, activeStudents, leftStudents, activeTeacherCount }) => ({
       ...grant,
       activeStudents,
       leftStudents,
+      activeTeacherCount,
     }));
   }
 

@@ -92,6 +92,7 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
       .values({
         ...grant,
         syncPausedAt: null,
+        syncPauseAppliedAt: null,
         syncPausedBy: null,
         syncPauseReason: null,
         syncRequestedAt: null,

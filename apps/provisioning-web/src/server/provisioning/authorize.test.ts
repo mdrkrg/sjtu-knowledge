@@ -22,7 +22,7 @@ const credential = {
 };
 
 describe("teacher course authorization transaction", () => {
-  it("creates a pending primary grant for a selected new course", async () => {
+  it("creates a pending course authorization for a new course", async () => {
     const target = store();
     await authorizeCourses(target, {
       teacherEmail: "alice@sjtu.edu.cn",
@@ -36,15 +36,15 @@ describe("teacher course authorization transaction", () => {
       expect.objectContaining({ courseId: 42, status: "pending" }),
     );
     expect(target.addCourseTeacher).toHaveBeenCalledWith(
-      expect.objectContaining({ role: "primary", status: "pending" }),
+      expect.objectContaining({ teacherEmail: "alice@sjtu.edu.cn", status: "pending" }),
     );
   });
 
-  it("adds a second teacher as pending admin without replacing the primary grant", async () => {
+  it("adds a second teacher authorization without replacing the active sync teacher", async () => {
     const target = store({
       getGrantForUpdate: vi.fn().mockResolvedValue({
         courseId: 42,
-        primaryTeacherEmail: "bob@sjtu.edu.cn",
+        activeSyncTeacherEmail: "bob@sjtu.edu.cn",
         status: "active",
       }),
     });
@@ -58,16 +58,16 @@ describe("teacher course authorization transaction", () => {
     });
     expect(target.insertGrant).not.toHaveBeenCalled();
     expect(target.addCourseTeacher).toHaveBeenCalledWith(
-      expect.objectContaining({ role: "admin" }),
+      expect.objectContaining({ teacherEmail: "alice@sjtu.edu.cn", status: "pending" }),
     );
   });
 
-  it("restores only the original primary teacher from reauthorize", async () => {
+  it("restores the active sync teacher from reauthorization", async () => {
     const restorePrimary = vi.fn().mockResolvedValue(true);
     const target = store({
       getGrantForUpdate: vi.fn().mockResolvedValue({
         courseId: 42,
-        primaryTeacherEmail: "alice@sjtu.edu.cn",
+        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
         status: "reauthorize",
       }),
       restorePrimary,

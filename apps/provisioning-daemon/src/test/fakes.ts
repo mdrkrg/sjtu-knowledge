@@ -69,6 +69,7 @@ export function makeGrant(overrides: Partial<Grant> = {}): Grant {
     termId: null,
     termName: null,
     syncPausedAt: null,
+    syncPauseAppliedAt: null,
     syncPausedBy: null,
     syncPauseReason: null,
     syncRequestedAt: null,

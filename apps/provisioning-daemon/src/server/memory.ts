@@ -75,6 +75,13 @@ export class InMemoryGrantsRepository implements GrantsRepository {
       .filter((grant) => grant.status === "active" && grant.syncPausedAt === null)
       .slice(0, limit);
   }
+  async claimActiveForManagement(limit: number): Promise<Grant[]> {
+    return this.grants.filter((grant) => grant.status === "active").slice(0, limit);
+  }
+
+  async claimDeleting(limit: number): Promise<Grant[]> {
+    return this.grants.filter((grant) => grant.status === "deleting").slice(0, limit);
+  }
 
   async listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]> {
     return this.grants.filter((grant) => grant.activeSyncTeacherEmail === teacherEmail);
@@ -316,6 +323,11 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
     this.maybeFail("createTenant");
     this.record("createTenant", [name]);
     return { id: `tenant-${this.nextTenantId++}` };
+  }
+  async deleteTenant(tenantId: string): Promise<void> {
+    this.maybeFail("deleteTenant");
+    this.record("deleteTenant", [tenantId]);
+    this.membersByTenant.delete(tenantId);
   }
 
   async ensureUser(email: string, username: string): Promise<{ userId: string }> {

@@ -20,6 +20,7 @@ export interface Grant {
   termId: string | null;
   termName: string | null;
   syncPausedAt: Date | null;
+  syncPauseAppliedAt: Date | null;
   syncPausedBy: string | null;
   syncPauseReason: string | null;
   syncRequestedAt: Date | null;

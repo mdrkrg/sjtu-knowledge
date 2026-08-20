@@ -1,0 +1,112 @@
+import type { Grant } from "@sjtu-knowledge/provisioning-core";
+import type { DaemonDeps } from "./deps.ts";
+import { messageOf } from "./errors.ts";
+
+const LIMIT = 100;
+
+/** Converge Portal course-management commands into WeKnora side effects. */
+export async function runCourseManagement(deps: DaemonDeps): Promise<void> {
+  await convergePauses(deps);
+  await convergeRevocations(deps);
+  await convergeDeletions(deps);
+  await convergeSyncRequests(deps);
+}
+
+async function convergePauses(deps: DaemonDeps): Promise<void> {
+  for (const grant of await deps.grants.claimActiveForManagement(LIMIT)) {
+    if (!grant.syncPausedAt || grant.syncPauseAppliedAt || !grant.tenantId || !grant.dsId) continue;
+    try {
+      await deps.weknora.pauseDataSource(grant.tenantId, grant.dsId);
+      await deps.grants.update({ ...grant, syncPauseAppliedAt: new Date(), updatedAt: new Date() });
+    } catch (error) {
+      await deps.dlq.enqueue({
+        courseId: grant.courseId,
+        operation: "pause_datasource",
+        payload: { courseId: grant.courseId },
+        error: messageOf(error),
+      });
+    }
+  }
+}
+
+async function convergeRevocations(deps: DaemonDeps): Promise<void> {
+  for (const teacher of await deps.courseTeachers.listRevoking(LIMIT)) {
+    const grant = await deps.grants.getByCourseId(teacher.courseId);
+    if (!grant?.tenantId) continue;
+    try {
+      const members = await deps.weknora.listMembers(grant.tenantId);
+      const member = members.find((candidate) => candidate.email === teacher.teacherEmail);
+      const enrollment = (await deps.enrollments.listByCourse(teacher.courseId)).find(
+        (candidate) =>
+          candidate.studentEmail === teacher.teacherEmail && candidate.status === "active",
+      );
+      if (member && enrollment) {
+        await deps.weknora.addMember(grant.tenantId, {
+          email: teacher.teacherEmail,
+          role: "viewer",
+        });
+      } else if (member) {
+        await deps.weknora.removeMember(grant.tenantId, member.userId);
+      }
+      await deps.courseTeachers.updateStatus(teacher.courseId, teacher.teacherEmail, "revoked");
+    } catch (error) {
+      await deps.dlq.enqueue({
+        courseId: teacher.courseId,
+        operation: "remove_teacher_member",
+        payload: { courseId: teacher.courseId, teacherEmail: teacher.teacherEmail },
+        error: messageOf(error),
+      });
+    }
+  }
+}
+
+async function convergeDeletions(deps: DaemonDeps): Promise<void> {
+  for (const grant of await deps.grants.claimDeleting(LIMIT)) {
+    try {
+      if (grant.tenantId) await deps.weknora.deleteTenant(grant.tenantId);
+      await deps.grants.update({
+        ...grant,
+        status: "archived",
+        lastSyncError: null,
+        updatedAt: new Date(),
+      });
+    } catch (error) {
+      await failDeletion(deps, grant, error);
+    }
+  }
+}
+
+async function failDeletion(deps: DaemonDeps, grant: Grant, error: unknown): Promise<void> {
+  const message = messageOf(error);
+  await deps.grants.update({
+    ...grant,
+    status: "delete_error",
+    lastSyncError: message,
+    updatedAt: new Date(),
+  });
+  await deps.dlq.enqueue({
+    courseId: grant.courseId,
+    operation: "delete_workspace",
+    payload: { courseId: grant.courseId },
+    error: message,
+  });
+}
+
+async function convergeSyncRequests(deps: DaemonDeps): Promise<void> {
+  const grants = await deps.grants.claimActiveForSweep(LIMIT);
+  for (const grant of grants) {
+    if (!grant.syncRequestedAt || !grant.tenantId || !grant.dsId) continue;
+    try {
+      await deps.weknora.resumeDataSource(grant.tenantId, grant.dsId);
+      await deps.weknora.triggerSync(grant.tenantId, grant.dsId);
+      await deps.grants.update({ ...grant, syncRequestedAt: null, updatedAt: new Date() });
+    } catch (error) {
+      await deps.dlq.enqueue({
+        courseId: grant.courseId,
+        operation: "trigger_sync",
+        payload: { courseId: grant.courseId },
+        error: messageOf(error),
+      });
+    }
+  }
+}

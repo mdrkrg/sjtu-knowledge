@@ -23,6 +23,7 @@ export const grants = pgTable(
     termId: text("term_id"),
     termName: text("term_name"),
     syncPausedAt: timestamp("sync_paused_at", { withTimezone: true }),
+    syncPauseAppliedAt: timestamp("sync_pause_applied_at", { withTimezone: true }),
     syncPausedBy: text("sync_paused_by"),
     syncPauseReason: text("sync_pause_reason"),
     syncRequestedAt: timestamp("sync_requested_at", { withTimezone: true }),

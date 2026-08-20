@@ -392,6 +392,7 @@ describe("runRosterSweep", () => {
     const memberCalls = deps.weknora.calls.filter((call) => call.op === "addMember");
     expect(memberCalls.map((call) => call.args[1])).toContainEqual({
       email: "co@sjtu.edu.cn",
+      role: "admin",
     });
     expect(deps.courseTeachers.rows[0].status).toBe("active");
     expect(deps.rosterLog.entries[0].status).toBe("success");

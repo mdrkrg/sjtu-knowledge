@@ -26,6 +26,9 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
     const tenant = await this.client.tenants.create(name);
     return { id: String(tenant.id) };
   }
+  async deleteTenant(tenantId: string): Promise<void> {
+    await this.client.withWorkspace(Number(tenantId)).workspaces.delete();
+  }
 
   async ensureUser(email: string, username: string): Promise<{ userId: string }> {
     // A duplicate resolves idempotently with 200 and the existing user only

@@ -40,6 +40,7 @@ export interface WeKnoraSyncLogEntry {
  */
 export interface WeKnoraGateway {
   createTenant(name: string): Promise<{ id: string }>;
+  deleteTenant(tenantId: string): Promise<void>;
   ensureUser(email: string, username: string): Promise<{ userId: string }>;
   addMember(
     tenantId: string,

@@ -1,0 +1,82 @@
+import type { CourseTeacher, Grant } from "@sjtu-knowledge/provisioning-core";
+import { and, asc, eq } from "drizzle-orm";
+import { getDatabase, type PortalDatabase } from "../db/client";
+import { courseTeachers, grants, portalAuditEvents } from "../db/schema";
+import type { CourseManagementActor, CourseManagementStore } from "./course-management";
+
+export class PostgresCourseManagementStore implements CourseManagementStore {
+  private transactionDb: PortalDatabase | null = null;
+
+  constructor(private readonly db: PortalDatabase = getDatabase()) {}
+
+  private activeDb(): PortalDatabase {
+    return this.transactionDb ?? this.db;
+  }
+
+  async transact<T>(work: () => Promise<T>): Promise<T> {
+    return this.db.transaction(async (tx) => {
+      this.transactionDb = tx;
+      try {
+        return await work();
+      } finally {
+        this.transactionDb = null;
+      }
+    });
+  }
+
+  async getGrantForUpdate(courseId: number): Promise<Grant | null> {
+    const rows = await this.activeDb()
+      .select()
+      .from(grants)
+      .where(eq(grants.courseId, courseId))
+      .limit(1)
+      .for("update");
+    const row = rows[0];
+    return row ? { ...row, status: row.status as Grant["status"] } : null;
+  }
+
+  async listTeachersForUpdate(courseId: number): Promise<CourseTeacher[]> {
+    const rows = await this.activeDb()
+      .select()
+      .from(courseTeachers)
+      .where(eq(courseTeachers.courseId, courseId))
+      .orderBy(asc(courseTeachers.authorizedAt), asc(courseTeachers.teacherEmail))
+      .for("update");
+    return rows.map((row) => ({ ...row, status: row.status as CourseTeacher["status"] }));
+  }
+
+  async saveGrant(grant: Grant): Promise<void> {
+    await this.activeDb().update(grants).set(grant).where(eq(grants.courseId, grant.courseId));
+  }
+
+  async saveTeacher(teacher: CourseTeacher): Promise<void> {
+    await this.activeDb()
+      .update(courseTeachers)
+      .set(teacher)
+      .where(
+        and(
+          eq(courseTeachers.courseId, teacher.courseId),
+          eq(courseTeachers.teacherEmail, teacher.teacherEmail),
+        ),
+      );
+  }
+
+  async appendAudit(input: {
+    actor: CourseManagementActor;
+    action: string;
+    courseId: number;
+    metadata: Record<string, unknown>;
+  }): Promise<void> {
+    await this.activeDb()
+      .insert(portalAuditEvents)
+      .values({
+        id: crypto.randomUUID(),
+        actorCanvasUserId: input.actor.canvasUserId,
+        actorEmail: input.actor.email,
+        action: input.action,
+        targetType: "course",
+        targetId: String(input.courseId),
+        metadata: input.metadata,
+      });
+  }
+}

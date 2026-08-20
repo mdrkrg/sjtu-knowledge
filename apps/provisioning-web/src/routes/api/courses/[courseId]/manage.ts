@@ -1,0 +1,67 @@
+import { z } from "zod";
+import { requireAdmin } from "@/server/auth/admin";
+import { resolvePortalSession } from "@/server/auth/session";
+import {
+  type CourseManagementActor,
+  CourseManagementError,
+  manageCourse,
+} from "@/server/provisioning/course-management";
+import { PostgresCourseManagementStore } from "@/server/provisioning/course-management-store";
+
+const bodySchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("pause"), reason: z.string().trim().max(500).optional() }),
+  z.object({ action: z.literal("resume") }),
+  z.object({ action: z.literal("revoke"), confirmDeletion: z.boolean().optional() }),
+]);
+
+export async function POST({
+  request,
+  params,
+}: {
+  request: Request;
+  params: { courseId: string };
+}): Promise<Response> {
+  const courseId = z.coerce.number().int().positive().safeParse(params.courseId);
+  const body = bodySchema.safeParse(await request.json().catch(() => null));
+  if (!courseId.success || !body.success) {
+    return Response.json({ error: "INVALID_COMMAND" }, { status: 400 });
+  }
+  const actor = await resolveActor(request, body.data.action);
+  try {
+    const command =
+      body.data.action === "pause"
+        ? { type: "pause" as const, courseId: courseId.data, reason: body.data.reason }
+        : body.data.action === "resume"
+          ? { type: "resume" as const, courseId: courseId.data }
+          : {
+              type: "revoke" as const,
+              courseId: courseId.data,
+              confirmDeletion: body.data.confirmDeletion,
+            };
+    return Response.json(await manageCourse(new PostgresCourseManagementStore(), actor, command));
+  } catch (error) {
+    if (!(error instanceof CourseManagementError)) throw error;
+    const status =
+      error.code === "COURSE_NOT_FOUND"
+        ? 404
+        : error.code === "FORBIDDEN"
+          ? 403
+          : error.code === "DELETION_CONFIRMATION_REQUIRED"
+            ? 409
+            : 422;
+    return Response.json({ error: error.code }, { status });
+  }
+}
+
+async function resolveActor(request: Request, action: string): Promise<CourseManagementActor> {
+  if (request.headers.get("x-course-management-as") === "admin") {
+    const identity = await requireAdmin(request);
+    return { kind: "admin", canvasUserId: identity.canvasUserId, email: identity.email };
+  }
+  const identity = await resolvePortalSession(request);
+  if (!identity) throw new Response("Authentication required", { status: 401 });
+  if (action === "revoke" || action === "pause" || action === "resume") {
+    return { kind: "teacher", canvasUserId: identity.canvasUserId, email: identity.email };
+  }
+  throw new Response("Forbidden", { status: 403 });
+}

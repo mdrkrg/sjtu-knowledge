@@ -19,3 +19,5 @@ ALTER TABLE "course_teachers" DROP COLUMN "role";
 ALTER TABLE "course_teachers" ADD COLUMN "authorized_at" timestamptz NOT NULL DEFAULT now();
 --> statement-breakpoint
 ALTER TABLE "course_teachers" ADD COLUMN "revoked_at" timestamptz;
+--> statement-breakpoint
+ALTER TABLE "grants" ADD COLUMN "sync_pause_applied_at" timestamptz;

@@ -42,6 +42,7 @@ export async function recordGrant(deps: DaemonDeps, input: GrantInput): Promise<
     termId: existing?.termId ?? null,
     termName: existing?.termName ?? null,
     syncPausedAt: existing?.syncPausedAt ?? null,
+    syncPauseAppliedAt: existing?.syncPauseAppliedAt ?? null,
     syncPausedBy: existing?.syncPausedBy ?? null,
     syncPauseReason: existing?.syncPauseReason ?? null,
     syncRequestedAt: existing?.syncRequestedAt ?? null,

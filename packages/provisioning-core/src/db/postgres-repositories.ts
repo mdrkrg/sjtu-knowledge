@@ -126,6 +126,7 @@ export class PostgresGrantsRepository implements GrantsRepository {
           termId: grant.termId,
           termName: grant.termName,
           syncPausedAt: grant.syncPausedAt,
+          syncPauseAppliedAt: grant.syncPauseAppliedAt,
           syncPausedBy: grant.syncPausedBy,
           syncPauseReason: grant.syncPauseReason,
           syncRequestedAt: grant.syncRequestedAt,
@@ -142,6 +143,28 @@ export class PostgresGrantsRepository implements GrantsRepository {
       .where(and(eq(grants.status, "active"), sql`${grants.syncPausedAt} is null`))
       .orderBy(asc(grants.courseId))
       .limit(limit);
+    return rows.map(toGrant);
+  }
+  async claimActiveForManagement(limit: number): Promise<Grant[]> {
+    const rows = await this.db
+      .select()
+      .from(grants)
+      .where(eq(grants.status, "active"))
+      .orderBy(asc(grants.courseId))
+      .limit(limit);
+    return rows.map(toGrant);
+  }
+
+  async claimDeleting(limit: number): Promise<Grant[]> {
+    const rows = await this.db.transaction((tx) =>
+      tx
+        .select()
+        .from(grants)
+        .where(eq(grants.status, "deleting"))
+        .orderBy(asc(grants.courseId))
+        .limit(limit)
+        .for("update", { skipLocked: true }),
+    );
     return rows.map(toGrant);
   }
 

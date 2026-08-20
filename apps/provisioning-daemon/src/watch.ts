@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { runCourseManagement } from "./course-management.ts";
 import type { DaemonDeps } from "./deps.ts";
 import { runProvisionPending } from "./pipeline/provision.ts";
 import { runRosterSweep } from "./roster/sweep.ts";
@@ -77,7 +78,10 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
   const pollTick = (): void => {
     if (provisionRunning || stopped) return;
     provisionRunning = true;
-    void runSafely(() => runProvisionPending(deps)).finally(() => {
+    void runSafely(async () => {
+      await runCourseManagement(deps);
+      await runProvisionPending(deps);
+    }).finally(() => {
       provisionRunning = false;
     });
   };

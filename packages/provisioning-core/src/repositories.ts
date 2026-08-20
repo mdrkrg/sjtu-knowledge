@@ -25,6 +25,8 @@ export interface GrantsRepository {
   getByCourseId(courseId: number): Promise<Grant | null>;
   update(grant: Grant): Promise<void>;
   claimActiveForSweep(limit: number): Promise<Grant[]>;
+  claimActiveForManagement(limit: number): Promise<Grant[]>;
+  claimDeleting(limit: number): Promise<Grant[]>;
   listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]>;
 }
 

@@ -1,0 +1,160 @@
+import type { CourseTeacher, Grant } from "@sjtu-knowledge/provisioning-core";
+import { describe, expect, it } from "vitest";
+import {
+  type CourseManagementActor,
+  type CourseManagementStore,
+  manageCourse,
+} from "./course-management";
+
+const NOW = new Date("2026-08-20T12:00:00Z");
+
+function grant(overrides: Partial<Grant> = {}): Grant {
+  return {
+    courseId: 42,
+    activeSyncTeacherEmail: "alice@sjtu.edu.cn",
+    activeSyncTeacherSisUserId: "1001",
+    status: "active",
+    tenantId: "tenant-42",
+    kbId: "kb-42",
+    dsId: "ds-42",
+    lastSyncError: null,
+    termId: "2026",
+    termName: "Fall",
+    syncPausedAt: null,
+    syncPauseAppliedAt: null,
+    syncPausedBy: null,
+    syncPauseReason: null,
+    syncRequestedAt: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    ...overrides,
+  };
+}
+
+function teacher(email: string, authorizedAt: Date): CourseTeacher {
+  return {
+    courseId: 42,
+    teacherEmail: email,
+    status: "active",
+    authorizedAt,
+    revokedAt: null,
+    updatedAt: authorizedAt,
+  };
+}
+
+class MemoryStore implements CourseManagementStore {
+  currentGrant = grant();
+  teachers = [teacher("alice@sjtu.edu.cn", new Date("2026-01-01T00:00:00Z"))];
+  audits: { action: string; metadata: Record<string, unknown> }[] = [];
+
+  async transact<T>(work: () => Promise<T>): Promise<T> {
+    return work();
+  }
+
+  async getGrantForUpdate(courseId: number): Promise<Grant | null> {
+    return courseId === this.currentGrant.courseId ? this.currentGrant : null;
+  }
+
+  async listTeachersForUpdate(): Promise<CourseTeacher[]> {
+    return this.teachers;
+  }
+
+  async saveGrant(next: Grant): Promise<void> {
+    this.currentGrant = next;
+  }
+
+  async saveTeacher(next: CourseTeacher): Promise<void> {
+    this.teachers = this.teachers.map((row) =>
+      row.teacherEmail === next.teacherEmail ? next : row,
+    );
+  }
+
+  async appendAudit(input: { action: string; metadata: Record<string, unknown> }): Promise<void> {
+    this.audits.push(input);
+  }
+}
+
+const alice: CourseManagementActor = {
+  kind: "teacher",
+  canvasUserId: "canvas-alice",
+  email: "alice@sjtu.edu.cn",
+};
+const admin: CourseManagementActor = {
+  kind: "admin",
+  canvasUserId: "canvas-admin",
+  email: "admin@sjtu.edu.cn",
+};
+
+describe("course management", () => {
+  it("lets teachers and administrators operate the same idempotent pause flag", async () => {
+    const store = new MemoryStore();
+
+    expect(
+      await manageCourse(store, alice, {
+        type: "pause",
+        courseId: 42,
+        reason: "Reviewing materials",
+        now: NOW,
+      }),
+    ).toEqual({ outcome: "paused" });
+    expect(store.currentGrant.syncPausedAt).toEqual(NOW);
+    expect(store.currentGrant.syncPausedBy).toBe("alice@sjtu.edu.cn");
+
+    expect(await manageCourse(store, admin, { type: "pause", courseId: 42, now: NOW })).toEqual({
+      outcome: "unchanged",
+    });
+    expect(store.audits).toHaveLength(1);
+
+    expect(await manageCourse(store, admin, { type: "resume", courseId: 42, now: NOW })).toEqual({
+      outcome: "resumed",
+    });
+    expect(store.currentGrant.syncPausedAt).toBeNull();
+    expect(store.currentGrant.syncRequestedAt).toEqual(NOW);
+    expect(store.audits.map((entry) => entry.action)).toEqual([
+      "course.sync.pause",
+      "course.sync.resume",
+    ]);
+  });
+
+  it("revokes one teacher and selects the earliest remaining authorization", async () => {
+    const store = new MemoryStore();
+    store.teachers.push(
+      teacher("bob@sjtu.edu.cn", new Date("2026-02-01T00:00:00Z")),
+      teacher("carol@sjtu.edu.cn", new Date("2026-03-01T00:00:00Z")),
+    );
+
+    expect(await manageCourse(store, alice, { type: "revoke", courseId: 42, now: NOW })).toEqual({
+      outcome: "revoking_access",
+      deletesWorkspace: false,
+    });
+    expect(store.currentGrant.activeSyncTeacherEmail).toBe("bob@sjtu.edu.cn");
+    expect(store.teachers[0]?.status).toBe("revoking");
+  });
+
+  it("requires explicit confirmation before the last authorization starts deletion", async () => {
+    const store = new MemoryStore();
+
+    await expect(
+      manageCourse(store, alice, { type: "revoke", courseId: 42, now: NOW }),
+    ).rejects.toMatchObject({ code: "DELETION_CONFIRMATION_REQUIRED" });
+
+    expect(
+      await manageCourse(store, alice, {
+        type: "revoke",
+        courseId: 42,
+        confirmDeletion: true,
+        now: NOW,
+      }),
+    ).toEqual({ outcome: "deleting", deletesWorkspace: true });
+    expect(store.currentGrant.status).toBe("deleting");
+  });
+
+  it("rejects teacher management without an active authorization", async () => {
+    const store = new MemoryStore();
+    const stranger = { ...alice, email: "stranger@sjtu.edu.cn" };
+
+    await expect(
+      manageCourse(store, stranger, { type: "pause", courseId: 42, now: NOW }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
