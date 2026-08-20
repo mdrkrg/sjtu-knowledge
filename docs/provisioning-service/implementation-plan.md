@@ -1,253 +1,296 @@
-# 课程知识库自动供给：实现方案与架构选型
+# Provisioning Portal Canvas-only 清理迁移计划
 
-## 1. 背景与目标
+## 1. 目标
 
-老师在 Canvas 开设课程后，系统自动完成知识库供给：
+将 `apps/provisioning-web` 从“jAccount 登录后再进行 Canvas OAuth”干净迁移为单一 Canvas OAuth：
 
-- 为课程创建 WeKnora 租户，授课教师为该租户管理员；
-- 创建知识库与 Canvas 数据源（覆盖整门课程，文件增量自动纳入）；
-- 学生加入课程后自动成为租户成员（viewer），用自己的账户消费 RAG 能力。
+- Canvas OAuth 同时确认 Portal 身份并取得课程访问凭证；
+- Canvas `/api/v1/users/self/profile.id` 是 Portal session 与管理员 allowlist 的身份键；
+- Canvas profile `primary_email` 继续作为 `tokens`、`grants`、`course_teachers`、consent 与 WeKnora 成员匹配的教师键；
+- 管理员由本地 Canvas user ID allowlist 判定，Canvas 中可见课程不影响 Portal 管理权限；
+- 未确认课程的 OAuth token 仅在 Authorization Session 中加密暂存 10 分钟，不写正式 `tokens`；
+- 已有正式 credential 时继续复用；普通登录不替换可用 credential；
+- 不保留 jAccount 路由、配置、依赖、兼容入口或旧迁移路径。
 
-核心约束：
+本项目尚未部署。本次直接重写数据库基线迁移，不提供旧 jAccount/email-admin schema 的升级兼容。
 
-- **主数据源为 Canvas**：课程、授课教师、选课名单、学期、文件均由 Canvas API 提供；
-- **无账户级凭证**：校方不提供管理账号，只能使用授课教师本人的 OAuth 凭证调用 Canvas；
-- **显式授权**：每门课都必须经教师显式授权后才供给，新课程需再次授权，不自动处理；
-- **纯轮询、日级容错**：无事件驱动，感知与撤销延迟按日级接受；
-- **教师自助授权**：教师经上层应用 SSO 识别身份后，在授权页勾选本人课程，无需登录 WeKnora；
-- **管理端最小化**：只保留只读异常状态页，异常处置由 daemon 自动完成；
-- 校方提供测试 Canvas 环境用于开发对接。
+## 2. 已确认领域规则
 
-## 2. 总体架构
+### 2.1 两种身份键，各自职责固定
 
-供给门户与供给服务两个进程共享一个 PostgreSQL（本地 compose 部署），WeKnora 作为被集成方，Canvas 为主数据源：
-
-```
-教师 / 运维 ──► 供给门户（apps/provisioning-web，SolidStart）
-                  │  jaccount SSO + Canvas OAuth 授权
-                  ▼
-             共享 PostgreSQL ◄──► 供给服务 daemon（apps/provisioning-daemon，轮询 + run-once 双模式）
-                  ▲
-                  │  平台 API Key（控制面）
-              WeKnora（租户 / 知识库 / 数据源 / 成员）
-                  │  教师 token
-              Canvas LMS
-```
-
-核心数据流：
-
-| 流向 | 内容 | 关键字段 |
+| 数据 | 身份键 | 用途 |
 |---|---|---|
-| 门户 → 共享库 | 教师授权后写入开通任务、加密凭证与教师成员关系 | `grants(status=pending)`、`tokens`（AES-GCM 加密）、`course_teachers(status=pending)` |
-| daemon → 共享库 | 消费开通任务；回写供给映射、教师成员、名单、同步与重试状态 | `grants(tenant_id/kb_id/ds_id/status/last_sync_error)`、`course_teachers(status)`、`enrollments`、`roster_sync_log`、`dlq` |
-| daemon → WeKnora | 平台 API Key 执行建租户、建知识库、建数据源、成员管理、凭证注入 | 全部供给操作 |
-| daemon → Canvas | 教师 token 拉选课名单；凭证失效时刷新并回写 WeKnora | 每 6h 一轮 |
-| WeKnora → Canvas | 课程文件增量同步（每数据源自带定时任务），同步状态可只读检测 | 资源标识 `course:<id>` |
-| 管理端 | 只读展示异常课程与原因 | `grants` + `roster_sync_log` |
+| Portal session | Canvas user ID | 登录身份、请求主体 |
+| 管理员 allowlist | Canvas user ID | Portal 治理权限 |
+| 管理审计主体 | Canvas user ID + 操作时 email 快照 | 稳定归属与人工可读性 |
+| Canvas credential | 规范化 `primary_email` | 与现有 daemon/core token 模型一致 |
+| grant / course teacher / consent | 规范化 `primary_email` | 课程授权与 WeKnora 成员匹配 |
 
-## 3. 组件设计
+部署假设：一个 Canvas user ID 在正常运行期间绑定稳定的 `primary_email`。若 callback 后同一 user ID 返回新 email，当前 session 使用新 email，并按新 email 视为新的教师身份；旧 email 下的授权和 credential 不自动迁移。
 
-### 3.1 供给门户（apps/provisioning-web）
+### 2.2 OAuth 与 credential 生命周期
 
-SolidStart 应用，包含两个页面：
+1. 每次登录均创建一次性 Authorization Session：随机 state、仅存 state hash、10 分钟 TTL、原子消费、固定 callback。
+2. callback 换取 Canvas token，调用 `/api/v1/users/self/profile` 取得 `id`、`primary_email`、`name`。
+3. callback 创建 Portal session；session 保存 Canvas user ID、规范化 email 和显示名称。
+4. callback 将本次 token 加密暂存在对应 Authorization Session，最多 10 分钟。管理员和普通用户规则一致。
+5. 若该 email 已有可用正式 credential，课程读取直接复用正式 credential；本次登录 token 不替换它。
+6. 若没有正式 credential，首次课程确认在同一事务中：
+   - 将暂存 token 写入正式 `tokens`；
+   - 写 grant、course teacher 和逐课 consent；
+   - 清空 Authorization Session 的临时 token并标记完成。
+7. 若正式 credential 调用 Canvas 返回 401，则允许在当前 10 分钟 Authorization Session 内使用本次 token完成请求，并在课程确认事务中替换失效 credential，避免再次 OAuth。
+8. 首次授权事务失败时不产生部分正式状态；临时 token 保留至 TTL，允许重试。
+9. 一次 Authorization Session 只允许成功确认一个所选课程集合；成功后不可再次追加。新增课程复用正式 credential，不要求新的 token。
+10. 登出只撤销当前 Portal session并清空该 session 关联的未完成临时 token；正式 credential 与 daemon 同步不受影响。
 
-- **教师授权页**：jaccount 登录 → Canvas OAuth 授权 → 拉取本人课程列表 → 勾选课程 → 写库触发开通；
-- **只读管理端**：异常状态课程、教师与原因列表，由运维邮箱白名单控制访问。
+### 2.3 角色与路由
 
-身份识别（jaccount）：
+- 首页只有“使用 Canvas 登录”入口。
+- callback 后按本地 allowlist 分流：管理员进入管理后台，其他用户进入课程选择页。
+- 管理员和教师不是互斥角色；管理员可导航到课程授权页，普通用户无权进入管理接口。
+- 管理权限只由 Canvas user ID allowlist 决定，不读取 Canvas account role，也不从课程可见性推导。
+- 新增管理员只输入 Canvas user ID；允许在目标用户首次登录前预授权。
+- 管理员列表只保证展示 Canvas user ID，不建立本地用户目录。
 
-- 无自动发现与用户信息接口，仅 authorize 与 token 两个端点；scope 取 `openid`，token 端点优先 Basic 认证；
-- 身份令牌**能返回但无签名校验**，仅做解码（jose `decodeJwt`）读取 claims；
-- 身份键为 `sub`（账号名），邮箱手动拼接为 `sub@jaccount 邮箱域名`，必须与 WeKnora 合成规则一致；
-- 身份令牌另含姓名（`name`）、学工号（`code`）、用户类型（`type`），可作教师页面门槛与身份核验辅助字段。
+## 3. 数据库 clean cutover
 
-职责边界：
+直接重写 `packages/provisioning-core/drizzle/0001_portal.sql` 及对应 Drizzle schema；测试数据库必须从空库创建。
 
-- 门户**不直连 WeKnora**；教师用户预建由 daemon 供给管线内的幂等步骤完成，语义等价且少一条凭证通道；
-- WeKnora 侧同步异常由 daemon 回写 `grants.last_sync_error`，管理端只读共享库即可。
+### 3.1 `portal_sessions`
 
-### 3.2 供给服务（apps/provisioning-daemon）
+最终字段：
 
-TypeScript + Node，CLI 子命令：
+- `id uuid primary key`
+- `token_hash text not null unique`
+- `canvas_user_id text not null`
+- `email text not null`
+- `display_name text not null`
+- `expires_at timestamptz not null`
+- `created_at timestamptz not null default now()`
 
-| 子命令 | 模式 | 说明 |
-|---|---|---|
-| `watch` | 长跑 | 开通任务轮询（30s–1min）+ 周期定时任务（名单刷新 6h） |
-| `provision-pending` | run-once | 消费开通任务，执行供给管线 |
-| `roster-sweep` | run-once | 名单刷新 + 健康检查 + token 刷新回写 |
-| `dlq-replay` | run-once | 到期重试队列回放 |
-| `grant <courseId> <teacherEmail>` | 交互（dev stand-in） | 终端打印 Canvas OAuth 授权链接（OOB redirect，无需 dev key 注册），用户粘贴授权码后换取 access/refresh token，vault 加密写入 pending grant；替代门户回调的临时方案 |
-| `bootstrap-canvas <spec-file.json>` | run-once（dev） | 按 spec 幂等创建/复用 Canvas term、用户、课程与选课夹具（SIS id 幂等），需 `CANVAS_ADMIN_TOKEN` |
+增加 `canvas_user_id` 索引。允许同一 Canvas 用户在多个浏览器保有独立 session。
 
-run-once 子命令每项幂等、可用数据库锁声明任务，为将来容器编排直接调度预留。
+### 3.2 `portal_oauth_transactions`
 
-职责清单：
+去掉 OAuth 前置身份绑定：删除必填的 `session_id` 和 callback 前的 `email` 语义。最终至少包含：
 
-- 供给管线：消费开通任务并依次执行建租户、加成员、建知识库、建数据源、注入凭证、首次同步，每步幂等、失败入 DLQ 指数退避；以 `grants` 中 tenant/kb/ds 字段"已存在则跳过"为幂等依据，首次开通与重授权恢复共用同一条管线；
-- 名单刷新：周期拉取选课名单（`GET /courses/:id/enrollments?include[]=email` 取邮箱，需 `read_email_addresses` 权限；默认 10 条/页、上限 100，须处理分页），与本地比对收敛成员（加/退）；
-- token 刷新：教师凭证失效时刷新并回写 WeKnora；
-- 健康检查与异常流转：随名单轮询检测课程取消、教师变更、凭证失效，自动置重授权或归档状态并保留数据。
+- `id uuid primary key`
+- `state_hash text not null unique`
+- `expires_at timestamptz not null`
+- `consumed_at timestamptz null`
+- callback 后写入的 `session_id uuid null`
+- `canvas_user_id text null`
+- `email text null`
+- `encrypted_access_token text null`
+- `encrypted_refresh_token text null`
+- `access_token_expires_at timestamptz null`
+- `authorized_at timestamptz null`
+- `completed_at timestamptz null`
+- `created_at timestamptz not null default now()`
 
-### 3.3 共享核心（packages/provisioning-core）
+不保存明文 token。课程确认成功或登出时清空两个 encrypted token；过期记录的 token 必须由清理路径清空或删除。
 
-- PostgreSQL 访问：postgres.js 驱动 + drizzle-orm（含 drizzle-kit 迁移，自定义迁移 runner）；
-- 凭证加密：Node 内置 crypto 的 AES-GCM envelope（密钥版本化）；
-- 请求校验（zod）、日志脱敏、配置加载。
+### 3.3 `portal_admin_allowlist`
 
-### 3.4 WeKnora 集成
+- 以 `canvas_user_id text primary key` 替换 email 主键；
+- 保留 `enabled`、`created_at`、`updated_at`；
+- 不要求目标用户已有 Portal session 或 profile 记录；
+- 环境引导变量改为 `OPS_CANVAS_USER_IDS`，解析逗号分隔的非空字符串 ID。
 
-- 全部供给操作通过平台 API Key 调用 HTTP API，租户定位靠 `X-Tenant-ID` 头；
-- 扩展现有 SDK（`@sjtu-knowledge/weknora-sdk`）：系统建用户（目标环境已具备）、数据源管理（创建 / 注入凭证 / 暂停恢复）；
-- 教师与学生用户统一预建（随机密码占位、无个人空间），SSO 为唯一登录路径；
-- Canvas 数据源配置：`resource_ids: ["course:<id>"]` 覆盖整门课程，`sync_schedule` 每 6h，增量与删除同步开启。
+### 3.4 `portal_audit_events`
 
-## 4. 用户操作流程
+- `actor_canvas_user_id text not null` 是稳定主体；
+- `actor_email text not null` 是操作时 session 中的快照；
+- 其余 action、target、时间和脱敏 metadata 语义不变；
+- 管理员 add/remove 的 target ID 使用 Canvas user ID。
 
-**教师（授权页）**：
+### 3.5 保持不变的数据模型
 
-1. 访问授权页 → jaccount 登录，解码身份令牌得到邮箱与类型；
-2. 无有效 Canvas 凭证（无记录或已过期；实际失效以调用 401 为准）时跳转 Canvas OAuth 授权（一次性 state 与教师会话绑定，参照 `apps/web` 的 OAuth 一次性事务模式），回调后凭证加密入库；
-3. 授权页用教师 token 拉取本人课程列表（`GET /courses?enrollment_state=active&include[]=term`）；
-4. 勾选要授权的课程 → 确认用途说明（明示"将同步所选课程全部文件，学生可只读访问"）；
-5. 记录课程学期（term）信息，作为管理端展示元数据；
-6. 写 `grants(status=pending)` + `tokens` → daemon 轮询开通；授权中断可重试，幂等；已开通课程的其他教师授权 → 写 `course_teachers(status=pending)`，由 daemon 预建用户并加管理员成员。
+以下表继续以 email 作为教师键，不迁移 daemon/core：
 
-**运维（管理端）**：
+- `tokens.teacher_email`
+- `grants.primary_teacher_email`
+- `course_teachers.teacher_email`
+- `portal_consents(teacher_email, course_id)`
 
-1. jaccount 登录 → 邮箱白名单校验；
-2. 只读浏览异常列表（`reauthorize / error / archived` 课程、教师与原因），排查后走手动兜底（调 API / 查库）。
+`primary_teacher_sis_user_id` 不在本次身份清理范围内；删除它应另有独立领域理由，不能搭便车。
 
-## 5. 核心数据流
+## 4. 实施阶段
 
-**教师授权开通**：教师勾选授权 → 写开通任务与凭证 → daemon 消费并执行管线（租户 → 教师管理员 → 知识库 → 数据源 → 凭证注入 → 首次同步）→ 课程转活跃；每步幂等，失败入 DLQ。
+### Phase A：重塑 Canvas OAuth 登录 seam
 
-**学生加入与退课**：名单刷新发现新学生 → 预建用户 → 加入租户（viewer）并记录 `weknora_user_id`；发现退课 → 按存储的 `weknora_user_id` 移除成员，撤销上界约为校方同步周期加刷新周期。
+目标文件：
 
-**文件增量同步**：由 WeKnora 每数据源定时任务承担，资源标识覆盖整门课程现有与未来文件，以文件时间戳判定增量，删除同步开启。
+- `apps/provisioning-web/src/server/auth/oauth.ts`
+- `apps/provisioning-web/src/server/canvas/client.ts`
+- `apps/provisioning-web/src/routes/api/auth/canvas/start.ts`
+- `apps/provisioning-web/src/routes/api/auth/canvas/callback.ts`
+- `apps/provisioning-web/src/server/auth/session.ts`
 
-**授权失效与重授权**：同步报凭证无效或名单轮询刷新失败 → 课程置 `reauthorize`，同一教师名下课程一并置位 → 教师重新授权（回调时新 token 入 vault，并将该教师名下全部 `reauthorize` 课程统一置 `pending`）→ daemon 复用开通管线恢复：已存在资源跳过，仅执行凭证回写、恢复数据源并触发一次同步 → 置 `active`。
+步骤：
 
-**课程异常**：课程取消或主教师变更 → daemon 自动暂停数据源并置 `archived`（保留全部数据），或置 `reauthorize` 待新教师接手；学生成员关系保留，人工兜底走运维直接调 API 或查库。
+1. `createCanvasAuthorization()` 不再要求 Portal identity；它只创建 state transaction并返回 Canvas authorize URL。
+2. `consumeCanvasAuthorization()` 保持一次性、未过期、原子消费；callback 失败不可重放同一 state。
+3. profile schema 增加 `name`，显示名优先使用 `name`，缺失时回退规范化 email。
+4. callback 顺序固定为：consume state → exchange code → fetch profile → 创建 Portal session → 加密暂存 token → role-based redirect。
+5. session identity 增加 `canvasUserId`；所有 session 调用者迁移。
+6. callback 和错误响应设置 `Cache-Control: no-store`；token、code、state 不进入日志或响应体。
 
-**多教师**：第一个完成授权的教师为主教师（`grants.primary_teacher_email`），驱动数据源与名单轮询；其他教师授权时门户写 `course_teachers(status=pending)`，daemon 预建用户并加管理员成员（`role=admin`），不重建资源；主教师失效由运维人工切换（调整 `course_teachers` 角色与 `grants` 主教师，凭证回写 WeKnora）。
+验收：未登录用户可直接从 Canvas start 完成一次 OAuth 并获得 Portal session；callback 重放、过期 state、缺失 profile 字段均失败且不创建 session。
 
-## 6. 数据模型与状态流转
+### Phase B：credential 选择与原子课程确认
 
-六张表（字段语义见下，完整列定义见 [db-schema.md](./db-schema.md)）：
+目标文件：
 
-**grants — 课程授权与供给映射**
+- `apps/provisioning-web/src/routes/api/authorize/courses.ts`
+- `apps/provisioning-web/src/routes/api/authorize/confirm.ts`
+- `apps/provisioning-web/src/server/provisioning/authorize.ts`
+- `apps/provisioning-web/src/server/provisioning/postgres-store.ts`
 
-- `course_id`：主键，Canvas 课程 id；
-- `primary_teacher_email`：主教师身份键，与 WeKnora 预建用户一致；
-- `primary_teacher_sis_user_id`：学工号，参考键；
-- `status`：状态枚举，流转见下；
-- `tenant_id` / `kb_id` / `ds_id`：WeKnora 映射，供给成功后由 daemon 回填，是幂等依据；
-- `last_sync_error`：daemon 回写的同步 / 凭证异常原因，管理端展示；
-- `term_id` / `term_name`：课程学期记录（管理端展示元数据）；
-- `created_at` / `updated_at`。
+实现一个窄的 credential 选择模块，调用方只需请求“为当前 session 获取课程授权 credential”：
 
-**tokens — 教师凭证（vault）**
+1. 先按 session email 查正式 `tokens`。
+2. 有正式 credential时优先使用它。
+3. 没有正式 credential时，严格按当前 session ID + Canvas user ID + email 查未完成、未过期的 Authorization Session 临时 token。
+4. 正式 credential 请求返回 401 时，才回退当前临时 token；非 401 错误不得当作 credential 失效。
+5. `GET /api/authorize/courses` 只返回当前 token 可见且含 active teacher enrollment、非 completed/deleted 的课程。
+6. `POST /api/authorize/confirm` 在数据库事务内锁定并重新验证 Authorization Session、credential 来源和课程状态。
+7. 首次正式 credential、所选 grant/course teacher、逐课 consent、临时 token 清空必须在同一个数据库事务中提交；事务接口必须由 store 暴露，路由不得拼接跨模块半事务。
+8. 已有可用 credential 时新增课程复用原记录，不以登录 token 覆盖；课程确认仍使用现有 grant 锁与冲突规则。
+9. 只有当前请求已观察到正式 credential 返回 401，并在同一确认请求中用临时 token 成功重新读取和校验完整所选课程集合，才允许事务替换正式 credential。课程列表请求不得仅凭一次 401 提前持久化替换。
 
-- `teacher_email`：主键，对应主教师；
-- `encrypted_access_token` / `encrypted_refresh_token`：AES-GCM 加密信封；
-- `expires_at`：仅供参考，刷新以 401 为准；
-- `last_refreshed_at`；
-- 写入方：门户（授权回调）；刷新方：daemon（唯一）。
+验收：零课程确认不产生 `tokens`；首次确认只产生一条 email-keyed token；后续授权复用该行；普通重复登录不旋转正式 token；401 修复不要求第二次 OAuth；任一写入失败不留下半完成 grant/consent/token。
 
-**course_teachers — 课程教师成员关系（多教师）**
+### Phase C：管理员 Canvas user ID cutover
 
-- `course_id` + `teacher_email`：联合主键；
-- `role`：`primary`（主教师）/ `admin`（补充管理员）；
-- `status`：`pending` / `active`（pending = 待 daemon 加成员，成功后置 active）；
-- `updated_at`；
-- 主教师行与 `grants.primary_teacher_email` 对应，换主教师由运维人工调整。
+目标文件：
 
-**enrollments — 名单快照**
+- `apps/provisioning-web/src/server/auth/admin.ts`
+- `apps/provisioning-web/src/server/db/portal-repositories.ts`
+- `apps/provisioning-web/src/routes/api/admin/admins.ts`
+- `apps/provisioning-web/src/routes/admin/**/*.tsx`
 
-- `course_id` + `student_email`：联合主键，邮箱是身份键（与 WeKnora 预建用户一致）；
-- `student_sis_user_id`：学工号，可空参考列（read_sis 权限缺失时不影响名单功能）；
-- `weknora_user_id`：WeKnora 用户 id，加成员时从响应写入（退课移除成员用）；
-- `status`：`active` / `left`；
-- `updated_at`。
+步骤：
 
-**roster_sync_log — 名单刷新与健康检查日志**
+1. `requireAdmin()` 使用 `identity.canvasUserId` 判权。
+2. bootstrap 从 `OPS_CANVAS_USER_IDS` 读取 ID，不再规范化为 email。
+3. 管理员 GET/POST/DELETE 的输入输出改为 `canvasUserId`；继续禁止删除最后一名 enabled 管理员。
+4. 审计写 actor Canvas user ID 和 session email 快照。
+5. 首页和 callback 使用统一登录入口并按 allowlist 分流；后台保留进入课程授权页的导航。
 
-- `id`：主键；
-- `course_id`；
-- `status`：`success` / `partial` / `failed`；
-- `error`：原因（401、404、课程取消等），管理端展示；
-- `run_at`。
+验收：预先配置但从未登录的 Canvas user ID 首次登录即成为管理员；相同 email、不同 Canvas user ID 不共享管理员权限；管理员可授权课程，普通用户的管理接口返回 403。
 
-**dlq — 失败重试队列**
+### Phase D：jAccount 完整删除
 
-- `id`：主键；
-- `course_id`；
-- `operation`：供给步骤名，如 `create_tenant`；
-- `payload`：jsonb 操作参数，失败重放用；
-- `error`：最近失败原因；
-- `retries`：指数退避计数；
-- `next_retry_at`：回放扫描依据；
-- `created_at`。
+删除：
 
-状态流转（列表）：
+- `apps/provisioning-web/src/routes/api/auth/jaccount/start.ts`
+- `apps/provisioning-web/src/routes/api/auth/jaccount/callback.ts`
+- `apps/provisioning-web/src/server/auth/jaccount.ts`
+- 仅服务于这些模块的测试和 cookie 逻辑
 
-- `pending → active`：开通管线成功，回填 tenant/kb/ds 映射；
-- `pending → error`：开通失败入 DLQ；重试成功 → `active`，持续失败保持 `error`；
-- `active → reauthorize`：凭证失效或主教师变更，按教师扇出（名下全部课程同时置位）；
-- `reauthorize → pending`：教师重新授权回调后统一置位；管线对已存在资源跳过（不重建租户/KB/DS），仅回写凭证、恢复数据源并触发一次同步 → `active`；
-- `active → archived`：课程删除（404）或完结（`workflow_state=completed`），daemon 自动暂停数据源并保留全部数据；`unpublished` 视为临时待发布态，供给与名单保持 active，发布后自动接续，不归档；
-- `archived → active`：人工兜底恢复。
+同步清理：
 
-所有 WeKnora 侧副作用操作失败后可重放，映射表即幂等依据。
+- 从 `apps/provisioning-web/package.json` 删除 `jose`；运行 pnpm 更新 lockfile，但不得误删其他 workspace 对 `jose` 的传递依赖；
+- 从 `.env.example`、compose 配置和部署文档删除 `JACCOUNT_CLIENT_ID`、`JACCOUNT_CLIENT_SECRET`、`JACCOUNT_EMAIL_DOMAIN`、`JACCOUNT_ISSUER`；
+- 删除 `/api/auth/jaccount/*` 链接、`jaccount_state` cookie 和“双重登录”文案；
+- 不提供 redirect、alias、deprecated config 或兼容 handler。
 
-## 7. 鉴权与安全
+验收：Portal 源码、直接依赖和配置中不存在 jAccount 登录路径；唯一登录入口是 Canvas OAuth。
 
-| 凭证 | 用途与约束 |
-|---|---|
-| 平台 API Key | 全部供给操作；最小能力授予，可单独吊销 |
-| 教师 OAuth token | Canvas 文件同步与名单轮询；加密入库，由 daemon 唯一刷新并回写 WeKnora（confidential client 不轮换 refresh token，双副本方案成立） |
-| 学生 JWT | RAG 消费（viewer 角色），多课程需携带租户标识 |
-| jaccount 会话 | 门户登录态由门户自己管理（数据库会话 + 加密 cookie），凭证不入库 |
+### Phase E：基线迁移与文档同步
 
-安全要点：
+1. 重写 `0001_portal.sql`，同步 `apps/provisioning-web/src/server/db/schema.ts`。
+2. 更新迁移快照/元数据，使空 PostgreSQL 可一次迁移到最终 schema。
+3. 同步更新：
+   - `docs/provisioning-service/provisioning-portal-spec.md`
+   - `docs/provisioning-service/api-reference.md`
+   - `docs/provisioning-service/db-schema.md`
+   - `docs/adr/0001-independent-provisioning-portal.md`
+   - `apps/provisioning-web/.env.example`
+   - compose 与部署配置说明
+4. 文档统一使用领域词汇：Portal Identity、Teacher Identity Profile、Authorization Session、Canvas Credential、Provisioning Administrator Allowlist。
+5. 删除“jAccount-derived email 管理员”“Canvas profile 必须匹配 jAccount email”“两次 OAuth”等旧约束。
 
-- 教师凭证 AES-GCM 加密存储，日志脱敏，token 不入日志；
-- OAuth 授权流程带一次性 state 校验，授权页明示用途与勾选课程清单；
-- 预建用户随机密码仅占位、不发放、不存储；
-- 学生名单与教师凭证属 PII，异常页限运维访问并明确保留期。
+## 5. 测试契约
 
-## 8. 架构选型
+只添加能防止可观察回归的测试：
 
-- **应用形态：新建供给门户，不并入现有学生端**。两者鉴权模型（jaccount 直连 vs WeKnora 登录）、数据库方言（PostgreSQL vs SQLite）、受众与发布节奏均不同，合并收益低、风险高；
-- **daemon 技术栈：TypeScript + Node**，与门户同 runtime、同 workspace，直接共享 schema、加密与 SDK；负载为纯 I/O 型轮询任务，无需其他语言；
-- **数据库：PostgreSQL，本地 compose 部署**，共享核心包负责 schema 与迁移；
-- **不引入 Redis**：开通任务以共享库 pending 状态加高频轮询实现，DLQ 就在库内，无跨服务消息需求；
-- **OAuth 客户端：oauth4webapi + jose**。oauth4webapi 做协议层（授权、换码、刷新、state 校验，零依赖、无需发现端点）；jose 做身份令牌解码与签名处理；jaccount 与 Canvas 各持一个客户端实例；
-- **jaccount 集成**：身份令牌仅解码不验签，`sub` 拼邮箱为身份键，合成规则与 WeKnora 一致；`type`/`code` claims 作辅助（教师门槛、学工号对照）；
-- **Canvas 现状（源码核实）**：confidential client 不轮换 refresh token；dev key 移除 scope 会自动吊销已发 token；token 响应含用户对象，`expires_in` 仅在 dev key 开启自动过期时返回；
-- **开通触发**：授权后 daemon 轮询 pending 触发（分钟级延迟，可接受），后续如体验需要可改为 daemon 内部触发端点；
-- **学期判定降级**：试点期只记录学期信息（管理端展示），不做拒绝与告警逻辑，避免学期段映射成为前置依赖。
+### OAuth/session
 
-## 9. 实施里程碑
+- start 无 Portal session 也能创建 state transaction；
+- state 只能消费一次且 10 分钟后失效；
+- callback 用 profile ID/email/name 创建 session；
+- session cookie 保持 opaque、HttpOnly、SameSite=Lax，生产环境 Secure；
+- callback 按 Canvas user ID 分流管理员与普通用户；
+- 多浏览器 session 相互独立；
+- 登出只撤销当前 session，并清空其未完成临时 token。
 
-| 阶段 | 内容 |
-|---|---|
-| M0 骨架 | 共享核心包（schema、迁移、加密、校验）；门户与 daemon 脚手架；compose 起 PostgreSQL；构建与 CI 扩展；SDK 扩展 |
-| M1 教师授权 | jaccount 登录（身份令牌解码与邮箱合成）；Canvas OAuth；课程列表勾选；写授权记录与加密凭证 |
-| M2 供给管线 | daemon 开通消费、幂等供给步骤、DLQ 退避 |
-| M3 周期任务 | 名单刷新、token 刷新回写、健康检查与异常流转（重授权/归档）、教师扇出 |
-| M4 管理端与试点 | 只读异常页完善；测试 Canvas 对接与配置收口；部署上线 |
+### credential
 
-## 10. 待确认事项
+- 登录后未确认课程，正式 `tokens` 不新增；
+- 无正式 credential 时课程列表使用当前临时 token；
+- 有正式 credential时优先复用，重复登录不替换；
+- 正式 credential 401 时可使用当前临时 token；非 401 不回退；
+- 首次确认原子写 token + grant + teacher + consent并清空临时 token；
+- 确认失败可在 TTL 内重试；成功 transaction 不可再次确认；
+- session ID、Canvas user ID 或 email 任一不匹配均不可消费临时 token。
 
-校方侧（均有安全默认值，PoC 首轮自测即可，不阻塞开工）：
+### admin
 
-- dev key 是否启用 scope 限定（决定授权链接是否携带最小只读 scope）；
-- token 策略是否默认（访问令牌短期 + 刷新令牌长期不轮换）；
-- 教师是否保留读取学生学工号权限（缺失则身份匹配降级为邮箱，功能不受影响）；
-- 测试 Canvas 环境的 dev key 与数据形态。
+- `OPS_CANVAS_USER_IDS` 幂等引导；
+- 判权只看 Canvas user ID；
+- 可预授权从未登录的 ID；
+- 不能删除最后一名管理员；
+- 审计包含 actor Canvas user ID 与 email 快照，不含 token。
 
-团队侧：
+### schema
 
-- PII 与日志保留期（默认建议：`enrollments` 的 `left` 行保留 1 年、`roster_sync_log` 保留 90 天，异常页展示不落库）；
-- 教师页面是否启用 jaccount `type` 门槛（默认不启用，全部类型可进授权页）。
+- 空库迁移产生最终列、主键和索引；
+- 旧 email-based admin/session schema 不作为支持输入；
+- core/daemon 的 email-keyed grant/token repository 契约保持通过。
+
+## 6. 验证顺序
+
+每阶段完成后运行最窄测试；全部完成后从仓库根目录执行：
+
+```sh
+just fix
+pnpm typecheck
+pnpm test
+just verify
+```
+
+还必须进行一次真实 Portal smoke test：
+
+1. 从空 PostgreSQL 执行迁移；
+2. 浏览器打开首页，确认只有 Canvas 登录入口；
+3. 完成 Canvas OAuth，观察普通用户进入课程选择页；
+4. 未确认课程前确认 `tokens` 无记录；
+5. 确认一门课程后观察单条 credential、grant、course teacher、consent 原子出现；
+6. 再次登录并授权另一门课程，确认正式 credential 未被普通登录旋转；
+7. 用 `OPS_CANVAS_USER_IDS` 中账号登录，确认进入管理后台且管理接口可用；
+8. 登出后确认 session 失效、正式 credential 与后台同步状态仍保留。
+
+## 7. 明确非目标
+
+- 不增加 Portal 用户管理或 profile 目录；
+- 不修改 daemon/core 的 email 教师键；
+- 不自动迁移 Canvas user ID 对应 email 变化前的授权；
+- 不支持多个 Canvas Instance；
+- 不增加 Canvas account role 到 Portal role 的映射；
+- 不增加 jAccount 兼容入口；
+- 不增加 Portal → daemon HTTP/RPC；共享 PostgreSQL 仍是既定 seam；
+- 不借本次迁移删除 `primary_teacher_sis_user_id` 或重做现有供给状态机。
+
+## 8. 完成定义
+
+以下条件全部满足才算迁移完成：
+
+- 用户从首页到 Portal session 只经历一次 Canvas OAuth；
+- 管理员按 Canvas user ID 判权，教师与 credential 继续按 Canvas profile email 关联；
+- 未确认课程不产生正式 credential；已有 credential 被复用而非登录时替换；
+- 首次授权和失效 credential 修复满足事务与重试约束；
+- jAccount 代码、配置、依赖、页面文案和规范引用全部删除；
+- 空库基线迁移、行为测试、typecheck、生产构建及真实浏览器流程全部通过。
