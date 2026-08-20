@@ -1,18 +1,18 @@
-# Provisioning Portal Canvas-only 清理迁移计划
+# Provisioning Portal Canvas-only 实现方案
 
 ## 1. 目标
 
-将 `apps/provisioning-web` 从“jAccount 登录后再进行 Canvas OAuth”干净迁移为单一 Canvas OAuth：
+`apps/provisioning-web` 使用单一 Canvas OAuth，不再使用独立 jAccount 登录：
 
 - Canvas OAuth 同时确认 Portal 身份并取得课程访问凭证；
-- Canvas `/api/v1/users/self/profile.id` 是 Portal session 与管理员 allowlist 的身份键；
-- Canvas profile `primary_email` 继续作为 `tokens`、`grants`、`course_teachers`、consent 与 WeKnora 成员匹配的教师键；
-- 管理员由本地 Canvas user ID allowlist 判定，Canvas 中可见课程不影响 Portal 管理权限；
+- Canvas `/api/v1/users/self/profile.id` 是 Portal session 的身份键；
+- Canvas profile `primary_email` 作为管理员 allowlist、`tokens`、`grants`、`course_teachers`、consent 与 WeKnora 成员匹配的稳定键；
+- 管理员由本地 Canvas profile email allowlist 判定，Canvas 中可见课程不影响 Portal 管理权限；
 - 未确认课程的 OAuth token 仅在 Authorization Session 中加密暂存 10 分钟，不写正式 `tokens`；
 - 已有正式 credential 时继续复用；普通登录不替换可用 credential；
 - 不保留 jAccount 路由、配置、依赖、兼容入口或旧迁移路径。
 
-本项目尚未部署。本次直接重写数据库基线迁移，不提供旧 jAccount/email-admin schema 的升级兼容。
+数据库基线直接定义最终 Canvas-only schema，不支持旧 jAccount/email-admin schema 的升级兼容。
 
 ## 2. 已确认领域规则
 
@@ -21,7 +21,7 @@
 | 数据 | 身份键 | 用途 |
 |---|---|---|
 | Portal session | Canvas user ID | 登录身份、请求主体 |
-| 管理员 allowlist | Canvas user ID | Portal 治理权限 |
+| 管理员 allowlist | 规范化 `primary_email` | Portal 治理权限 |
 | 管理审计主体 | Canvas user ID + 操作时 email 快照 | 稳定归属与人工可读性 |
 | Canvas credential | 规范化 `primary_email` | 与现有 daemon/core token 模型一致 |
 | grant / course teacher / consent | 规范化 `primary_email` | 课程授权与 WeKnora 成员匹配 |
@@ -49,9 +49,9 @@
 - 首页只有“使用 Canvas 登录”入口。
 - callback 后按本地 allowlist 分流：管理员进入管理后台，其他用户进入课程选择页。
 - 管理员和教师不是互斥角色；管理员可导航到课程授权页，普通用户无权进入管理接口。
-- 管理权限只由 Canvas user ID allowlist 决定，不读取 Canvas account role，也不从课程可见性推导。
-- 新增管理员只输入 Canvas user ID；允许在目标用户首次登录前预授权。
-- 管理员列表只保证展示 Canvas user ID，不建立本地用户目录。
+- 管理权限只由 Canvas profile email allowlist 决定，不读取 Canvas account role，也不从课程可见性推导。
+- 新增管理员输入 Canvas profile email；允许在目标用户首次登录前预授权。
+- 管理员列表展示规范化 email，不建立本地用户目录。
 
 ## 3. 数据库 clean cutover
 
@@ -93,17 +93,17 @@
 
 ### 3.3 `portal_admin_allowlist`
 
-- 以 `canvas_user_id text primary key` 替换 email 主键；
+- 以 `email text primary key` 保存规范化 Canvas profile email；
 - 保留 `enabled`、`created_at`、`updated_at`；
 - 不要求目标用户已有 Portal session 或 profile 记录；
-- 环境引导变量改为 `OPS_CANVAS_USER_IDS`，解析逗号分隔的非空字符串 ID。
+- 环境引导变量为 `OPS_EMAIL_WHITELIST`，解析并规范化逗号分隔的 email。
 
 ### 3.4 `portal_audit_events`
 
 - `actor_canvas_user_id text not null` 是稳定主体；
 - `actor_email text not null` 是操作时 session 中的快照；
 - 其余 action、target、时间和脱敏 metadata 语义不变；
-- 管理员 add/remove 的 target ID 使用 Canvas user ID。
+- 管理员 add/remove 的 target ID 使用规范化 email。
 
 ### 3.5 保持不变的数据模型
 
@@ -162,7 +162,7 @@
 
 验收：零课程确认不产生 `tokens`；首次确认只产生一条 email-keyed token；后续授权复用该行；普通重复登录不旋转正式 token；401 修复不要求第二次 OAuth；任一写入失败不留下半完成 grant/consent/token。
 
-### Phase C：管理员 Canvas user ID cutover
+### Phase C：管理员 Canvas profile email cutover
 
 目标文件：
 
@@ -173,13 +173,13 @@
 
 步骤：
 
-1. `requireAdmin()` 使用 `identity.canvasUserId` 判权。
-2. bootstrap 从 `OPS_CANVAS_USER_IDS` 读取 ID，不再规范化为 email。
-3. 管理员 GET/POST/DELETE 的输入输出改为 `canvasUserId`；继续禁止删除最后一名 enabled 管理员。
+1. `requireAdmin()` 使用 `identity.email` 判权。
+2. bootstrap 从 `OPS_EMAIL_WHITELIST` 读取并规范化 email。
+3. 管理员 GET/POST/DELETE 的输入输出使用 `email`；继续禁止删除最后一名 enabled 管理员。
 4. 审计写 actor Canvas user ID 和 session email 快照。
 5. 首页和 callback 使用统一登录入口并按 allowlist 分流；后台保留进入课程授权页的导航。
 
-验收：预先配置但从未登录的 Canvas user ID 首次登录即成为管理员；相同 email、不同 Canvas user ID 不共享管理员权限；管理员可授权课程，普通用户的管理接口返回 403。
+验收：预先配置但从未登录的 Canvas profile email 首次登录即成为管理员；email 不在 allowlist 的用户不可进入管理接口；管理员仍可授权课程。
 
 ### Phase D：jAccount 完整删除
 
@@ -223,7 +223,7 @@
 - state 只能消费一次且 10 分钟后失效；
 - callback 用 profile ID/email/name 创建 session；
 - session cookie 保持 opaque、HttpOnly、SameSite=Lax，生产环境 Secure；
-- callback 按 Canvas user ID 分流管理员与普通用户；
+- callback 按 Canvas profile email 分流管理员与普通用户；
 - 多浏览器 session 相互独立；
 - 登出只撤销当前 session，并清空其未完成临时 token。
 
@@ -239,9 +239,9 @@
 
 ### admin
 
-- `OPS_CANVAS_USER_IDS` 幂等引导；
-- 判权只看 Canvas user ID；
-- 可预授权从未登录的 ID；
+- `OPS_EMAIL_WHITELIST` 幂等引导并规范化 email；
+- 判权只看 Canvas profile email；
+- 可预授权从未登录的 email；
 - 不能删除最后一名管理员；
 - 审计包含 actor Canvas user ID 与 email 快照，不含 token。
 
@@ -270,7 +270,7 @@ just verify
 4. 未确认课程前确认 `tokens` 无记录；
 5. 确认一门课程后观察单条 credential、grant、course teacher、consent 原子出现；
 6. 再次登录并授权另一门课程，确认正式 credential 未被普通登录旋转；
-7. 用 `OPS_CANVAS_USER_IDS` 中账号登录，确认进入管理后台且管理接口可用；
+7. 用 `OPS_EMAIL_WHITELIST` 中账号登录，确认进入管理后台且管理接口可用；
 8. 登出后确认 session 失效、正式 credential 与后台同步状态仍保留。
 
 ## 7. 明确非目标
@@ -289,7 +289,7 @@ just verify
 以下条件全部满足才算迁移完成：
 
 - 用户从首页到 Portal session 只经历一次 Canvas OAuth；
-- 管理员按 Canvas user ID 判权，教师与 credential 继续按 Canvas profile email 关联；
+- 管理员按 Canvas profile email 判权，教师与 credential 继续按同一 profile email 关联；
 - 未确认课程不产生正式 credential；已有 credential 被复用而非登录时替换；
 - 首次授权和失效 credential 修复满足事务与重试约束；
 - jAccount 代码、配置、依赖、页面文案和规范引用全部删除；

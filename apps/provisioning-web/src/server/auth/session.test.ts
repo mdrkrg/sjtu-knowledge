@@ -14,16 +14,20 @@ import { createPortalSession, portalSessionCookie, resolvePortalSession } from "
 describe("Portal session public boundary", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("creates an opaque HttpOnly session and resolves its normalized identity", async () => {
+  it("creates an opaque HttpOnly session and resolves its Canvas identity", async () => {
     const values = vi.fn().mockResolvedValue(undefined);
     fixture.insert.mockReturnValue({ values });
     const created = await createPortalSession(
-      { email: "Alice@SJTU.EDU.CN", displayName: "Alice" },
+      { canvasUserId: "42", email: "Alice@SJTU.EDU.CN", displayName: "Alice" },
       new Date("2026-08-20T00:00:00Z"),
     );
     expect(created.token).not.toContain("alice");
     expect(values).toHaveBeenCalledWith(
-      expect.objectContaining({ email: "alice@sjtu.edu.cn", displayName: "Alice" }),
+      expect.objectContaining({
+        canvasUserId: "42",
+        email: "alice@sjtu.edu.cn",
+        displayName: "Alice",
+      }),
     );
     expect(portalSessionCookie(created.token)).toContain("HttpOnly");
 
@@ -31,6 +35,7 @@ describe("Portal session public boundary", () => {
       limit: vi.fn().mockResolvedValue([
         {
           id: "session-1",
+          canvasUserId: "42",
           email: "alice@sjtu.edu.cn",
           displayName: "Alice",
           expiresAt: new Date("2026-08-21T00:00:00Z"),
@@ -44,6 +49,6 @@ describe("Portal session public boundary", () => {
       }),
       new Date("2026-08-20T01:00:00Z"),
     );
-    expect(resolved?.email).toBe("alice@sjtu.edu.cn");
+    expect(resolved).toMatchObject({ canvasUserId: "42", email: "alice@sjtu.edu.cn" });
   });
 });

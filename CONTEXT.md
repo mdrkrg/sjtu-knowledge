@@ -77,8 +77,8 @@ The browser-facing part of the Provisioning Application that hosts teacher autho
 _Avoid_: Canvas sync page, daemon UI, main Web admin
 
 **Portal Identity**:
-The Canvas-backed identity that owns a Provisioning Portal session; Canvas user ID is its stable authentication and administrator-authorization key, while the Canvas profile email is the stable teacher key used by course authorization, credentials, and WeKnora membership.
-_Avoid_: jAccount identity, email-keyed administrator, Canvas Credential
+The Canvas-backed identity that owns a Provisioning Portal session; Canvas user ID identifies the authenticated session, while the verified Canvas profile email is the stable key used by administrator authorization, course authorization, credentials, and WeKnora membership.
+_Avoid_: jAccount identity, manually entered login email, Canvas Credential
 
 **Course Provisioning**:
 The lifecycle of one Course Workspace's Canvas-backed supply, independent of any one teacher's authorization relationship.
@@ -106,8 +106,8 @@ The durable record of a teacher's explicit course selection, consent policy vers
 _Avoid_: OAuth login, inferred authorization, refresh consent
 
 **Provisioning Administrator Allowlist**:
-The Portal-managed set of Canvas Instance and Canvas user ID identities permitted to perform Provisioning governance operations, initially bootstrapped from deployment configuration; profile email is display metadata and membership does not require Teacher Course Authorization.
-_Avoid_: email allowlist, Canvas account administrator, teacher authorization
+The Portal-managed set of normalized Canvas profile email addresses permitted to perform Provisioning governance operations, initially bootstrapped from deployment configuration; membership does not require Teacher Course Authorization.
+_Avoid_: Canvas account administrator, teacher authorization, Canvas user ID allowlist
 
 **Local Secret Environment**:
 The untracked local `.env` source for Canvas OAuth, WeKnora platform access, PostgreSQL, and token-encryption secrets; committed examples contain names and safe placeholders only.
@@ -167,7 +167,7 @@ The default-deny set of active Canvas courses a teacher explicitly selects from 
 _Avoid_: discovered courses, administrator course catalog
 
 **Teacher Identity Profile**:
-The Canvas `/users/self/profile` result used after OAuth: Canvas user ID authenticates the Portal actor and administrator allowlist membership, while `primary_email` is the stable teacher key for credentials, course authorization, and WeKnora membership. The deployment assumes this binding does not change during normal operation.
+The Canvas `/users/self/profile` result used after OAuth: Canvas user ID identifies the authenticated Portal session, while `primary_email` is the stable key for administrator authorization, credentials, course authorization, and WeKnora membership. The deployment assumes this binding does not change during normal operation.
 _Avoid_: jAccount identity, manually entered email, inferred instructor identity
 
 

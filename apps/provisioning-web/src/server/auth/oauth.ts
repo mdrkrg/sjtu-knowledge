@@ -8,11 +8,6 @@ export interface CanvasAuthorization {
   url: URL;
 }
 
-export interface CanvasAuthorizationIdentity {
-  id: string;
-  email: string;
-}
-
 const TRANSACTION_TTL_MS = 10 * 60 * 1000;
 
 function stateHash(state: string): string {
@@ -31,10 +26,7 @@ function canvasBaseUrl(): URL {
   return url;
 }
 
-export async function createCanvasAuthorization(
-  identity: CanvasAuthorizationIdentity,
-  now = new Date(),
-): Promise<CanvasAuthorization> {
+export async function createCanvasAuthorization(now = new Date()): Promise<CanvasAuthorization> {
   const clientId = process.env.CANVAS_CLIENT_ID;
   if (!clientId) throw new Error("CANVAS_CLIENT_ID is required");
   const state = randomBytes(32).toString("base64url");
@@ -50,8 +42,6 @@ export async function createCanvasAuthorization(
     .values({
       id: randomUUID(),
       stateHash: stateHash(state),
-      sessionId: identity.id,
-      email: identity.email.trim().toLowerCase(),
       expiresAt: new Date(now.getTime() + TRANSACTION_TTL_MS),
       createdAt: now,
     });
@@ -61,7 +51,7 @@ export async function createCanvasAuthorization(
 export async function consumeCanvasAuthorization(
   state: string,
   now = new Date(),
-): Promise<{ id: string; sessionId: string; email: string } | null> {
+): Promise<{ id: string } | null> {
   const rows = await getDatabase()
     .update(portalOauthTransactions)
     .set({ consumedAt: now })
@@ -72,10 +62,6 @@ export async function consumeCanvasAuthorization(
         gt(portalOauthTransactions.expiresAt, now),
       ),
     )
-    .returning({
-      id: portalOauthTransactions.id,
-      sessionId: portalOauthTransactions.sessionId,
-      email: portalOauthTransactions.email,
-    });
+    .returning({ id: portalOauthTransactions.id });
   return rows[0] ?? null;
 }

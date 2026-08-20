@@ -96,6 +96,14 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 保留策略：`created_at` 距今超过 `DLQ_RETENTION_DAYS`（默认 365）后由 daemon `retention-cleanup` 删除，是条目年龄的硬上限。parked / 达到重试上限待人工处理的条目同样受此上限约束：处置窗口以条目创建时间为起点，最长为保留期；park 推后 `next_retry_at` 到保留期之外时，该条目会在 resurface 前被保留策略清除。
 
+## Portal 身份与授权表
+
+- `portal_sessions`：opaque session，保存 Canvas user ID、当前 profile email/name 与 7 天到期时间；同一 Canvas user ID 可有多个独立 session。
+- `portal_oauth_transactions`：一次性 state transaction。callback 后加密暂存 Canvas token 最多 10 分钟，并严格绑定 session ID、Canvas user ID 与 email；课程确认或登出后清空临时 token。
+- `portal_consents`：以 `(teacher_email, course_id)` 记录逐课 consent。
+- `portal_admin_allowlist`：以规范化 Canvas profile email 为主键；管理员权限不依赖 Canvas account role 或课程可见性。
+- `portal_audit_events`：以 `actor_canvas_user_id` 记录稳定主体，并保存操作时 `actor_email` 快照；不记录 token、DLQ payload 或学生 PII。
+
 ## 设计原则
 
 - 映射表即幂等依据：查无记录才创建，记录存在则校验修复；

@@ -10,6 +10,7 @@ function store(overrides: Partial<AuthorizationStore> = {}): AuthorizationStore 
     addCourseTeacher: vi.fn().mockResolvedValue(undefined),
     restorePrimary: vi.fn().mockResolvedValue(true),
     saveConsent: vi.fn().mockResolvedValue(undefined),
+    completeAuthorizationSession: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
 }

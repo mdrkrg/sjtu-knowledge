@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, ilike } from "drizzle-orm";
+import { z } from "zod";
 import { getDatabase, type PortalDatabase } from "./client";
 import {
   courseTeachers,
@@ -9,6 +10,8 @@ import {
   portalAuditEvents,
   rosterSyncLog,
 } from "./schema";
+
+const adminEmailSchema = z.string().trim().toLowerCase().email();
 
 export interface GrantFilter {
   status?: string;
@@ -29,6 +32,10 @@ export interface AdminCourseSummary {
   termName: string | null;
   activeStudents: number;
   leftStudents: number;
+}
+export interface AuditActor {
+  canvasUserId: string;
+  email: string;
 }
 
 export class PortalAdminRepository {
@@ -106,7 +113,7 @@ export class PortalAdminRepository {
       .orderBy(asc(portalAdminAllowlist.email));
   }
 
-  async removeAdmin(email: string, actorEmail: string): Promise<boolean> {
+  async removeAdmin(email: string, actor: AuditActor): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       await tx.execute("select pg_advisory_xact_lock(73658241)");
       const admins = await tx
@@ -117,51 +124,53 @@ export class PortalAdminRepository {
       const deleted = await tx
         .update(portalAdminAllowlist)
         .set({ enabled: false, updatedAt: new Date() })
-        .where(eq(portalAdminAllowlist.email, email))
+        .where(eq(portalAdminAllowlist.email, email.trim().toLowerCase()))
         .returning({ email: portalAdminAllowlist.email });
       if (deleted.length)
         await tx.insert(portalAuditEvents).values({
           id: crypto.randomUUID(),
-          actorEmail,
+          actorCanvasUserId: actor.canvasUserId,
+          actorEmail: actor.email,
           action: "admin.remove",
           targetType: "admin",
-          targetId: email,
+          targetId: email.trim().toLowerCase(),
           metadata: {},
         });
       return deleted.length === 1;
     });
   }
 
-  async upsertAdmin(email: string, actorEmail: string): Promise<void> {
-    const normalized = email.trim().toLowerCase();
+  async upsertAdmin(email: string, actor: AuditActor): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx
         .insert(portalAdminAllowlist)
-        .values({ email: normalized, enabled: true, updatedAt: new Date() })
+        .values({ email: email.trim().toLowerCase(), enabled: true, updatedAt: new Date() })
         .onConflictDoUpdate({
           target: portalAdminAllowlist.email,
           set: { enabled: true, updatedAt: new Date() },
         });
       await tx.insert(portalAuditEvents).values({
         id: crypto.randomUUID(),
-        actorEmail,
+        actorCanvasUserId: actor.canvasUserId,
+        actorEmail: actor.email,
         action: "admin.add",
         targetType: "admin",
-        targetId: normalized,
+        targetId: email.trim().toLowerCase(),
         metadata: {},
       });
     });
   }
 
   async audit(
-    actorEmail: string,
+    actor: AuditActor,
     action: string,
     targetType: string,
     targetId: string,
   ): Promise<void> {
     await this.db.insert(portalAuditEvents).values({
       id: crypto.randomUUID(),
-      actorEmail,
+      actorCanvasUserId: actor.canvasUserId,
+      actorEmail: actor.email,
       action,
       targetType,
       targetId,
@@ -171,8 +180,8 @@ export class PortalAdminRepository {
   async bootstrapAdmins(rawEmails: string | undefined): Promise<void> {
     const emails = (rawEmails ?? "")
       .split(",")
-      .map((email) => email.trim().toLowerCase())
-      .filter(Boolean);
+      .filter((email) => email.trim() !== "")
+      .map((email) => adminEmailSchema.parse(email));
     for (const email of emails) {
       await this.db
         .insert(portalAdminAllowlist)

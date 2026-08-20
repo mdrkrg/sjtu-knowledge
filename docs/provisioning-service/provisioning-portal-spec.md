@@ -13,8 +13,7 @@ Daemon 继续负责：
 
 Portal 负责：
 
-- jAccount 登录和 Portal session；
-- Canvas OAuth callback 与教师课程授权；
+- Canvas OAuth 登录、Portal session 与教师课程授权；
 - 逐课选择和 consent；
 - 管理员状态查询；
 - DLQ 立即重试调度；
@@ -25,12 +24,12 @@ Portal 负责：
 
 ## 教师流程
 
-1. 教师通过 jAccount 登录，建立 Portal session。
-2. 教师发起 Canvas OAuth。Authorization Session 与 Portal session 分离，使用一次性 state、短 TTL、原子消费，并绑定当前 Portal identity 和固定 callback。
-3. callback 获取 Canvas profile；其 `primary_email` 必须与当前 jAccount 派生 email 严格匹配。不匹配时不得保存凭证或创建供给。
-4. Portal 读取当前 Canvas token 可见课程，仅展示 active `TeacherEnrollment` 课程。`unpublished`/`claimed` 课程按 daemon 现有语义允许选择；`completed`/`deleted` 课程不可选择。
-5. 教师显式多选课程并逐课确认。未选择课程不创建供给。
-6. Portal 将 Canvas credential 加密写入现有 `tokens`，为每门新课程创建或更新现有 pending grant，并写入 pending `course_teachers`；daemon 下轮继续执行供给。
+1. 教师通过 Canvas OAuth 登录。Authorization Session 使用一次性 state、10 分钟 TTL、原子消费和固定 callback。
+2. callback 获取 Canvas profile；`id` 建立 Portal session 身份，`primary_email` 作为教师 credential 和授权键。本部署假设二者稳定绑定。
+3. callback token 加密暂存于 Authorization Session；若已有可用正式 credential，后续课程操作优先复用正式 credential。
+4. Portal 读取 credential 可见课程，仅展示 active `TeacherEnrollment` 课程。`unpublished`/`claimed` 课程按 daemon 现有语义允许选择；`completed`/`deleted` 课程不可选择。
+5. 教师显式多选课程并逐课确认。未选择课程不创建正式 credential 或供给。
+6. 首次确认在同一事务中将 credential 写入现有 `tokens`，为每门课程创建或更新 pending grant、写入 pending `course_teachers` 和 consent，并清空临时 token；daemon 下轮继续执行供给。
 7. 每门课程写入 Portal 自有 consent 记录，记录教师、课程、授权时间、确认时间和条款版本。重复提交必须幂等。
 
 已有 grant 的课程：
@@ -43,7 +42,7 @@ Portal 负责：
 
 ## 管理员界面
 
-管理员身份由 jAccount 派生 email 判定，不依赖 Canvas OAuth。allowlist 存在 Portal 自有表，支持环境变量初始引导。管理员可：
+管理员身份由 Canvas profile email 判定，不依赖 Canvas account role 或课程可见性。allowlist 存在 Portal 自有表，支持环境变量初始引导。管理员可：
 
 - 按 grant status、课程 ID、primary teacher、term 筛选；
 - 查看课程详情、tenant/KB/data source ID、最近同步错误；
@@ -68,11 +67,11 @@ DLQ 立即重试只将目标条目的 `next_retry_at` 提前到当前时间：�
 
 Portal 可以新增以下表，不改变 daemon 六表：
 
-- `portal_sessions`：jAccount Portal session；
-- `portal_oauth_transactions`：一次性 Canvas Authorization Session；
+- `portal_sessions`：Canvas user ID、profile email/name 与 Portal session；
+- `portal_oauth_transactions`：一次性 Canvas Authorization Session及 10 分钟加密临时 credential；
 - `portal_consents`：逐课教师选择与确认；唯一键为 `(teacher_email, course_id)`；
-- `portal_admin_allowlist`：规范化 jAccount-derived email 和启用状态；
-- `portal_audit_events`：追加式管理操作记录。
+- `portal_admin_allowlist`：规范化 Canvas profile email 和启用状态；
+- `portal_audit_events`：追加式管理操作记录，主体为 Canvas user ID 并带操作时 email 快照。
 
 审计记录 actor email、action、target type/id、时间和最小脱敏 metadata；不得记录 token、DLQ payload 或学生 PII。Portal token 只写入 daemon 的 vault 信封格式，明文不得返回浏览器或写入日志。
 

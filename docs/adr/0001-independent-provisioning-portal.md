@@ -1,6 +1,6 @@
 # Independent Provisioning Portal
 
-The browser-facing Provisioning Portal is a separate SSR application and process from the provisioning daemon, while both share the Provisioning PostgreSQL database and the existing daemon schema. The Portal owns jAccount sessions, Canvas OAuth transactions, teacher course selection, consent records, administrator allowlist, and Portal audit events; the daemon remains the owner of provisioning execution, roster convergence, token refresh, and DLQ processing. This preserves the daemon's existing model and protocols while adding the missing browser entry point. Portal writes to shared daemon tables use conditional transactions and must not overwrite daemon-generated resource mappings or concurrent state changes.
+The browser-facing Provisioning Portal is a separate SSR application and process from the provisioning daemon, while both share the Provisioning PostgreSQL database and the existing daemon schema. Canvas OAuth establishes Portal sessions and teacher authorization in one flow: Canvas user ID identifies the authenticated Portal session, while the verified Canvas profile email identifies administrator allowlist membership and remains the daemon-compatible teacher and credential key. The Portal owns Canvas OAuth transactions, teacher course selection, consent records, administrator allowlist, and Portal audit events; the daemon remains the owner of provisioning execution, roster convergence, token refresh, and DLQ processing.
 
 ## Considered Options
 

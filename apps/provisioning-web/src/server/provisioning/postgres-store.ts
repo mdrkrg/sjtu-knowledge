@@ -1,9 +1,20 @@
 import { createCipheriv, randomBytes } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull } from "drizzle-orm";
 import type { PortalDatabase } from "@/server/db/client";
 import { getDatabase } from "@/server/db/client";
-import { courseTeachers, grants, portalConsents, tokens } from "@/server/db/schema";
-import type { AuthorizationStore, CanvasCredential, ExistingGrant } from "./authorize";
+import {
+  courseTeachers,
+  grants,
+  portalConsents,
+  portalOauthTransactions,
+  tokens,
+} from "@/server/db/schema";
+import type {
+  AuthorizationPortalIdentity,
+  AuthorizationStore,
+  CanvasCredential,
+  ExistingGrant,
+} from "./authorize";
 
 const ALGORITHM = "aes-256-gcm";
 
@@ -115,5 +126,32 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
           policyVersion: consent.policyVersion,
         },
       });
+  }
+
+  async completeAuthorizationSession(
+    transactionId: string,
+    identity: AuthorizationPortalIdentity,
+  ): Promise<boolean> {
+    const rows = await this.activeDb()
+      .update(portalOauthTransactions)
+      .set({
+        encryptedAccessToken: null,
+        encryptedRefreshToken: null,
+        completedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(portalOauthTransactions.id, transactionId),
+          isNull(portalOauthTransactions.completedAt),
+          eq(portalOauthTransactions.sessionId, identity.sessionId),
+          eq(portalOauthTransactions.canvasUserId, identity.canvasUserId),
+          eq(portalOauthTransactions.email, identity.email),
+          gt(portalOauthTransactions.expiresAt, new Date()),
+          isNotNull(portalOauthTransactions.encryptedAccessToken),
+          isNotNull(portalOauthTransactions.encryptedRefreshToken),
+        ),
+      )
+      .returning({ id: portalOauthTransactions.id });
+    return rows.length === 1;
   }
 }

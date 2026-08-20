@@ -21,6 +21,6 @@ export async function POST({
   const repository = new PortalAdminRepository();
   const retried = await repository.retryDlq(id, expectedNextRetryAt);
   if (!retried) return Response.json({ error: "DLQ_ALREADY_PROCESSED" }, { status: 409 });
-  await repository.audit(admin.email, "dlq.retry", "dlq", String(id));
+  await repository.audit(admin, "dlq.retry", "dlq", String(id));
   return Response.json({ retried: true });
 }

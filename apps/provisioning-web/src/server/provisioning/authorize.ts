@@ -16,6 +16,12 @@ export interface ExistingGrant {
   status: string;
 }
 
+export interface AuthorizationPortalIdentity {
+  sessionId: string;
+  canvasUserId: string;
+  email: string;
+}
+
 export interface AuthorizationStore {
   transact(work: () => Promise<void>): Promise<void>;
   getGrantForUpdate(courseId: number): Promise<ExistingGrant | null>;
@@ -42,15 +48,21 @@ export interface AuthorizationStore {
     authorizedAt: Date;
     confirmedAt: Date;
   }): Promise<void>;
+  completeAuthorizationSession(
+    transactionId: string,
+    identity: AuthorizationPortalIdentity,
+  ): Promise<boolean>;
 }
 
 export interface AuthorizeCoursesInput {
   teacherEmail: string;
   teacherSisUserId: string | null;
-  credential: CanvasCredential;
+  credential: CanvasCredential | null;
   courses: SelectedCanvasCourse[];
   policyVersion: string;
   authorizedAt: Date;
+  authorizationTransactionId?: string | null;
+  portalIdentity?: AuthorizationPortalIdentity;
 }
 
 export async function authorizeCourses(
@@ -68,7 +80,7 @@ export async function authorizeCourses(
           `Course ${input.courses[index]?.id ?? "unknown"} changed; refresh and retry`,
         );
     }
-    await store.saveToken(email, input.credential);
+    if (input.credential) await store.saveToken(email, input.credential);
     for (const [index, grant] of grants.entries()) {
       const course = input.courses[index];
       if (!course) continue;
@@ -105,6 +117,14 @@ export async function authorizeCourses(
         authorizedAt: input.authorizedAt,
         confirmedAt: new Date(),
       });
+    }
+    if (input.authorizationTransactionId) {
+      if (!input.portalIdentity) throw new Error("Portal identity is required");
+      const completed = await store.completeAuthorizationSession(
+        input.authorizationTransactionId,
+        input.portalIdentity,
+      );
+      if (completed !== true) throw new Error("Canvas authorization changed; refresh and retry");
     }
   });
 }

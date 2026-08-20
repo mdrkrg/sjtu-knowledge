@@ -6,6 +6,7 @@ export default function Admin() {
       <Title>供给管理</Title>
       <nav>
         <h1>供给管理</h1>
+        <a href="/authorize">授权课程</a>
         <a href="/">返回门户</a>
       </nav>
       <section class="card">

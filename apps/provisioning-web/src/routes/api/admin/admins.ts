@@ -2,7 +2,7 @@ import { z } from "zod";
 import { requireAdmin } from "@/server/auth/admin";
 import { PortalAdminRepository } from "@/server/db/portal-repositories";
 
-const emailSchema = z.object({ email: z.string().email() });
+const inputSchema = z.object({ email: z.string().trim().email() });
 
 export async function GET({ request }: { request: Request }): Promise<Response> {
   await requireAdmin(request);
@@ -11,20 +11,17 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
 
 export async function POST({ request }: { request: Request }): Promise<Response> {
   const actor = await requireAdmin(request);
-  const input = emailSchema.safeParse(await request.json().catch(() => null));
+  const input = inputSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ error: "INVALID_EMAIL" }, { status: 400 });
-  await new PortalAdminRepository().upsertAdmin(input.data.email, actor.email);
+  await new PortalAdminRepository().upsertAdmin(input.data.email, actor);
   return Response.json({ added: true }, { status: 201 });
 }
 
 export async function DELETE({ request }: { request: Request }): Promise<Response> {
   const actor = await requireAdmin(request);
-  const input = emailSchema.safeParse(await request.json().catch(() => null));
+  const input = inputSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ error: "INVALID_EMAIL" }, { status: 400 });
-  const removed = await new PortalAdminRepository().removeAdmin(
-    input.data.email.toLowerCase(),
-    actor.email,
-  );
+  const removed = await new PortalAdminRepository().removeAdmin(input.data.email, actor);
   return removed
     ? Response.json({ removed: true })
     : Response.json({ error: "LAST_ADMIN_OR_MISSING" }, { status: 409 });

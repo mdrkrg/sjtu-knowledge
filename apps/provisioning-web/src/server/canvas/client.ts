@@ -5,7 +5,11 @@ const tokenSchema = z.object({
   refresh_token: z.string().min(1),
   expires_in: z.number().positive().optional(),
 });
-const profileSchema = z.object({ id: z.number(), primary_email: z.string().email() });
+const profileSchema = z.object({
+  id: z.number(),
+  primary_email: z.string().email(),
+  name: z.string().min(1).optional(),
+});
 const courseSchema = z.object({
   id: z.number(),
   name: z.string(),
@@ -26,6 +30,7 @@ export interface CanvasTokenPair {
 export interface CanvasTeacherProfile {
   id: number;
   primaryEmail: string;
+  displayName: string;
 }
 
 export interface CanvasTeacherCourse {
@@ -36,6 +41,12 @@ export interface CanvasTeacherCourse {
   termId: string | null;
   termName: string | null;
 }
+export class CanvasRequestError extends Error {
+  constructor(readonly status: number) {
+    super(`Canvas request failed with ${status}`);
+    this.name = "CanvasRequestError";
+  }
+}
 
 function canvasUrl(path: string): URL {
   const base = process.env.CANVAS_BASE_URL;
@@ -45,7 +56,7 @@ function canvasUrl(path: string): URL {
 
 async function canvasJsonResponse(url: URL, accessToken: string): Promise<Response> {
   const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-  if (!response.ok) throw new Error(`Canvas request failed with ${response.status}`);
+  if (!response.ok) throw new CanvasRequestError(response.status);
   return response;
 }
 
@@ -84,7 +95,8 @@ export async function getCanvasTeacherProfile(accessToken: string): Promise<Canv
   const profile = profileSchema.parse(
     await canvasJson(canvasUrl("api/v1/users/self/profile"), accessToken),
   );
-  return { id: profile.id, primaryEmail: profile.primary_email.trim().toLowerCase() };
+  const primaryEmail = profile.primary_email.trim().toLowerCase();
+  return { id: profile.id, primaryEmail, displayName: profile.name ?? primaryEmail };
 }
 
 export async function listCanvasTeacherCourses(

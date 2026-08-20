@@ -70,9 +70,6 @@ importers:
       drizzle-orm:
         specifier: 0.45.2
         version: 0.45.2(@types/better-sqlite3@7.6.13)(@types/pg@8.21.0)(better-sqlite3@12.11.1)(pg@8.23.0)(postgres@3.4.9)
-      jose:
-        specifier: 6.2.4
-        version: 6.2.4
       postgres:
         specifier: 3.4.9
         version: 3.4.9
