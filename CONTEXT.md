@@ -172,20 +172,20 @@ _Avoid_: jAccount identity, manually entered email, inferred instructor identity
 
 
 **Course Authorization Revocation**:
-A teacher's explicit withdrawal of consent for one course; when performed by the Primary Teacher it permanently deletes that Course Workspace and its indexed data rather than entering Reauthorization State.
-_Avoid_: pause, archival, recoverable reauthorization
+A teacher's explicit withdrawal of consent for one course, immediately ending the authorization and asynchronously removing that teacher's WeKnora tenant `admin` membership with reliable retries. The person retains only access independently justified by another active course membership, such as a Canvas StudentEnrollment; if another valid Teacher Course Authorization exists it becomes Active Sync Teacher, otherwise the Course Workspace is permanently deleted after any in-progress synchronization finishes.
+_Avoid_: pause, retaining admin access, archival, recoverable reauthorization
 
 **Account Disconnect**:
-A teacher's explicit withdrawal of their Canvas Credential; it permanently deletes every Course Workspace for which that teacher is Primary Teacher, while courses led by other teachers remain intact.
-_Avoid_: token refresh failure, course-only revocation, recoverable pause
+A teacher's explicit withdrawal of their Canvas Credential and every Teacher Course Authorization backed by it. Each affected course independently selects another valid authorization as Active Sync Teacher or, when none remains, permanently deletes its Course Workspace after any in-progress synchronization finishes.
+_Avoid_: token refresh failure, course-only revocation, Primary Teacher deletion
 
 **Deletion State**:
-The irreversible Course Provisioning state entered after explicit Primary Teacher revocation or recovery-window expiry; new work stops while the exact Course Workspace is reliably deleted.
+The irreversible Course Provisioning state entered when the last valid Teacher Course Authorization is explicitly revoked or a recovery window expires; new work stops while the exact Course Workspace is reliably deleted.
 _Avoid_: Archived, paused, locally forgotten
 
-**Governance Pause**:
-An administrator-controlled stop of Canvas synchronization and roster convergence while existing Course Workspace access remains available.
-_Avoid_: tenant suspension, access revocation
+**Course Sync Pause**:
+A single course-level, reversible stop of Canvas content synchronization and roster convergence while existing Course Workspace access remains available. Any teacher with a valid Teacher Course Authorization for the course or any administrator may idempotently set or clear the same pause flag; the actor, time, and optional reason are audit facts, not independent pause conditions.
+_Avoid_: Teacher Sync Pause, Governance Pause, per-actor pause, authorization revocation, workspace suspension
 
 **Governance Archive**:
 A reversible administrator-controlled state that stops synchronization and roster convergence while retaining the Course Workspace, members, and read-only access.
@@ -196,5 +196,5 @@ An administrator's request to make one existing failed side effect eligible for 
 _Avoid_: DLQ replay execution, manual operation, retry bypass
 
 **Portal Reauthorization**:
-The original primary teacher's successful Canvas reauthorization that replaces the encrypted credential for an existing Course Provisioning and resumes its `reauthorize` grant without creating a second grant.
-_Avoid_: new course grant, automatic failover, token refresh
+Any still-authorized teacher's successful Canvas reauthorization for a Course Provisioning in Reauthorization State. The new usable credential makes that teacher Active Sync Teacher and resumes the existing Course Provisioning without creating another one.
+_Avoid_: Primary Teacher recovery, new Course Provisioning, administrator-supplied consent

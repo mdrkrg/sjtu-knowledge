@@ -1,5 +1,8 @@
 # Provisioning Portal 首期需求
 
+> 本文描述首期交付边界。后续教师撤销、Course Sync Pause 和 Active Sync Teacher 自动接替由
+> [课程管理能力规格](./course-management-spec.md) 扩展并取代本文对应的排除项。
+
 ## 目标与边界
 
 Provisioning Portal 是独立 SSR 应用 `apps/provisioning-web`，与 `apps/provisioning-daemon` 独立运行，共享同一 Provisioning PostgreSQL。Portal 补齐浏览器入口，不替代 daemon；不得修改 daemon 的六张事实表语义、消费协议或执行职责。
@@ -38,7 +41,7 @@ Portal 负责：
 - grant 为 `reauthorize` 且当前教师是原 primary：更新加密 credential，并以条件更新恢复 `active`；保留 tenant、KB、data source 映射。
 - 其他已存在状态：不覆盖 daemon 已生成的资源字段或状态；冲突返回刷新提示。
 
-首期不提供教师撤回课程授权或断开 Canvas。不得展示一个不会实际停止 daemon 同步的“撤回”按钮。
+首期不提供教师撤回课程授权或断开 Canvas；后续行为见课程管理能力规格。首期不得展示一个不会实际停止 daemon 同步的“撤回”按钮。
 
 ## 管理员界面
 
@@ -53,15 +56,16 @@ Portal 负责：
 
 DLQ 立即重试只将目标条目的 `next_retry_at` 提前到当前时间：不执行 payload、不修改 operation/error、不重置 `retries`。daemon 仍负责 claim、执行、退避和最终结果。更新必须带目标 ID 与预期状态/版本；并发处理导致更新无效时返回“条目已处理或不存在”。
 
-首期不提供：
+以下能力不属于首期；其中教师撤销、Course Sync Pause、Active Sync Teacher 自动接替及其可靠删除协议已由课程管理能力规格定义：
 
-- governance pause/resume；
-- archive/restore/delete；
-- primary teacher replacement 或自动 failover；
+- teacher authorization revocation 与 Account Disconnect；
+- Course Sync Pause；
+- archive/restore；
+- Active Sync Teacher 自动接替；
 - DLQ abandon/delete；
 - 管理员代教师授权或撤销 consent。
 
-这些能力需要先扩展 daemon/core 的持久化命令、消费协议、幂等、状态优先级和审计契约。
+新增管理能力必须扩展 daemon/core 的持久化命令、消费协议、幂等、状态优先级和审计契约，不能只增加 Portal 按钮。
 
 ## Portal 自有数据
 
