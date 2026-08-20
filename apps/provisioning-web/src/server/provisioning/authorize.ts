@@ -12,7 +12,7 @@ export interface CanvasCredential {
 
 export interface ExistingGrant {
   courseId: number;
-  primaryTeacherEmail: string;
+  activeSyncTeacherEmail: string;
   status: string;
 }
 
@@ -28,8 +28,8 @@ export interface AuthorizationStore {
   saveToken(email: string, credential: CanvasCredential): Promise<void>;
   insertGrant(grant: {
     courseId: number;
-    primaryTeacherEmail: string;
-    primaryTeacherSisUserId: string | null;
+    activeSyncTeacherEmail: string;
+    activeSyncTeacherSisUserId: string | null;
     status: "pending";
     termId: string | null;
     termName: string | null;
@@ -37,8 +37,9 @@ export interface AuthorizationStore {
   addCourseTeacher(teacher: {
     courseId: number;
     teacherEmail: string;
-    role: "primary" | "admin";
     status: "pending";
+    authorizedAt: Date;
+    revokedAt: null;
   }): Promise<void>;
   restorePrimary(courseId: number, teacherEmail: string): Promise<boolean>;
   saveConsent(consent: {
@@ -75,7 +76,7 @@ export async function authorizeCourses(
       input.courses.map((course) => store.getGrantForUpdate(course.id)),
     );
     for (const [index, grant] of grants.entries()) {
-      if (grant && grant.primaryTeacherEmail === email && grant.status !== "reauthorize")
+      if (grant && grant.activeSyncTeacherEmail === email && grant.status !== "reauthorize")
         throw new Error(
           `Course ${input.courses[index]?.id ?? "unknown"} changed; refresh and retry`,
         );
@@ -87,8 +88,8 @@ export async function authorizeCourses(
       if (!grant) {
         await store.insertGrant({
           courseId: course.id,
-          primaryTeacherEmail: email,
-          primaryTeacherSisUserId: input.teacherSisUserId,
+          activeSyncTeacherEmail: email,
+          activeSyncTeacherSisUserId: input.teacherSisUserId,
           status: "pending",
           termId: course.termId,
           termName: course.termName,
@@ -96,15 +97,17 @@ export async function authorizeCourses(
         await store.addCourseTeacher({
           courseId: course.id,
           teacherEmail: email,
-          role: "primary",
           status: "pending",
+          authorizedAt: input.authorizedAt,
+          revokedAt: null,
         });
-      } else if (grant.primaryTeacherEmail !== email) {
+      } else if (grant.activeSyncTeacherEmail !== email) {
         await store.addCourseTeacher({
           courseId: course.id,
           teacherEmail: email,
-          role: "admin",
           status: "pending",
+          authorizedAt: input.authorizedAt,
+          revokedAt: null,
         });
       } else if (grant.status === "reauthorize") {
         const restored = await store.restorePrimary(course.id, email);

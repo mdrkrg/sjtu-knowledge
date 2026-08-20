@@ -47,7 +47,7 @@ export async function refreshTeacherToken(
     access_token: refreshed.accessToken,
     refresh_token: weknoraRefreshToken,
   };
-  const grants = await deps.grants.listByPrimaryTeacher(teacherEmail);
+  const grants = await deps.grants.listByActiveSyncTeacher(teacherEmail);
   for (const grant of grants) {
     if (grant.status !== "active" || grant.dsId === null || grant.tenantId === null) continue;
     try {

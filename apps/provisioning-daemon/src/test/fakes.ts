@@ -59,8 +59,8 @@ export function makeDeps(overrides: Partial<TestDeps> = {}): TestDeps {
 export function makeGrant(overrides: Partial<Grant> = {}): Grant {
   return {
     courseId: 101,
-    primaryTeacherEmail: "teacher@sjtu.edu.cn",
-    primaryTeacherSisUserId: "1001",
+    activeSyncTeacherEmail: "teacher@sjtu.edu.cn",
+    activeSyncTeacherSisUserId: "1001",
     status: "pending",
     tenantId: null,
     kbId: null,
@@ -68,6 +68,10 @@ export function makeGrant(overrides: Partial<Grant> = {}): Grant {
     lastSyncError: null,
     termId: null,
     termName: null,
+    syncPausedAt: null,
+    syncPausedBy: null,
+    syncPauseReason: null,
+    syncRequestedAt: null,
     createdAt: new Date(0),
     updatedAt: new Date(0),
     ...overrides,
@@ -91,8 +95,9 @@ export function makeCourseTeacher(overrides: Partial<CourseTeacher> = {}): Cours
   return {
     courseId: 101,
     teacherEmail: "teacher@sjtu.edu.cn",
-    role: "primary",
     status: "pending",
+    authorizedAt: new Date(0),
+    revokedAt: null,
     updatedAt: new Date(0),
     ...overrides,
   };

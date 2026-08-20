@@ -18,7 +18,6 @@ import type {
   Grant,
   GrantStatus,
   RosterSyncStatus,
-  TeacherRole,
   TeacherToken,
 } from "../types.js";
 import { courseTeachers, dlq, enrollments, grants, rosterSyncLog, tokens } from "./schema.js";
@@ -34,11 +33,7 @@ function toGrant(row: GrantRow): Grant {
 }
 
 function toCourseTeacher(row: CourseTeacherRow): CourseTeacher {
-  return {
-    ...row,
-    role: row.role as TeacherRole,
-    status: row.status as CourseTeacherStatus,
-  };
+  return { ...row, status: row.status as CourseTeacherStatus };
 }
 
 function toToken(row: TokenRow): TeacherToken {
@@ -121,8 +116,8 @@ export class PostgresGrantsRepository implements GrantsRepository {
       .onConflictDoUpdate({
         target: grants.courseId,
         set: {
-          primaryTeacherEmail: grant.primaryTeacherEmail,
-          primaryTeacherSisUserId: grant.primaryTeacherSisUserId,
+          activeSyncTeacherEmail: grant.activeSyncTeacherEmail,
+          activeSyncTeacherSisUserId: grant.activeSyncTeacherSisUserId,
           status: grant.status,
           tenantId: grant.tenantId,
           kbId: grant.kbId,
@@ -130,6 +125,10 @@ export class PostgresGrantsRepository implements GrantsRepository {
           lastSyncError: grant.lastSyncError,
           termId: grant.termId,
           termName: grant.termName,
+          syncPausedAt: grant.syncPausedAt,
+          syncPausedBy: grant.syncPausedBy,
+          syncPauseReason: grant.syncPauseReason,
+          syncRequestedAt: grant.syncRequestedAt,
           createdAt: grant.createdAt,
           updatedAt: grant.updatedAt,
         },
@@ -140,17 +139,17 @@ export class PostgresGrantsRepository implements GrantsRepository {
     const rows = await this.db
       .select()
       .from(grants)
-      .where(eq(grants.status, "active"))
+      .where(and(eq(grants.status, "active"), sql`${grants.syncPausedAt} is null`))
       .orderBy(asc(grants.courseId))
       .limit(limit);
     return rows.map(toGrant);
   }
 
-  async listByPrimaryTeacher(teacherEmail: string): Promise<Grant[]> {
+  async listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]> {
     const rows = await this.db
       .select()
       .from(grants)
-      .where(eq(grants.primaryTeacherEmail, teacherEmail));
+      .where(eq(grants.activeSyncTeacherEmail, teacherEmail));
     return rows.map(toGrant);
   }
 }
@@ -158,11 +157,29 @@ export class PostgresGrantsRepository implements GrantsRepository {
 export class PostgresCourseTeachersRepository implements CourseTeachersRepository {
   constructor(private readonly db: PostgresJsDatabase) {}
 
+  async listByCourse(courseId: number): Promise<CourseTeacher[]> {
+    const rows = await this.db
+      .select()
+      .from(courseTeachers)
+      .where(eq(courseTeachers.courseId, courseId))
+      .orderBy(asc(courseTeachers.authorizedAt), asc(courseTeachers.teacherEmail));
+    return rows.map(toCourseTeacher);
+  }
+
   async listPendingByCourse(courseId: number): Promise<CourseTeacher[]> {
     const rows = await this.db
       .select()
       .from(courseTeachers)
       .where(and(eq(courseTeachers.courseId, courseId), eq(courseTeachers.status, "pending")));
+    return rows.map(toCourseTeacher);
+  }
+  async listRevoking(limit: number): Promise<CourseTeacher[]> {
+    const rows = await this.db
+      .select()
+      .from(courseTeachers)
+      .where(eq(courseTeachers.status, "revoking"))
+      .orderBy(asc(courseTeachers.updatedAt))
+      .limit(limit);
     return rows.map(toCourseTeacher);
   }
 
@@ -173,7 +190,11 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
   ): Promise<void> {
     await this.db
       .update(courseTeachers)
-      .set({ status, updatedAt: new Date() })
+      .set({
+        status,
+        revokedAt: status === "revoked" ? new Date() : undefined,
+        updatedAt: new Date(),
+      })
       .where(
         and(eq(courseTeachers.courseId, courseId), eq(courseTeachers.teacherEmail, teacherEmail)),
       );
@@ -185,7 +206,12 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
       .values(teacher)
       .onConflictDoUpdate({
         target: [courseTeachers.courseId, courseTeachers.teacherEmail],
-        set: { role: teacher.role, status: teacher.status, updatedAt: teacher.updatedAt },
+        set: {
+          status: teacher.status,
+          authorizedAt: teacher.authorizedAt,
+          revokedAt: teacher.revokedAt,
+          updatedAt: teacher.updatedAt,
+        },
       });
   }
 }
@@ -227,7 +253,7 @@ export class PostgresTokensRepository implements TokensRepository {
             .from(grants)
             .where(
               and(
-                eq(grants.primaryTeacherEmail, tokens.teacherEmail),
+                eq(grants.activeSyncTeacherEmail, tokens.teacherEmail),
                 ne(grants.status, "archived"),
               ),
             ),
@@ -251,7 +277,7 @@ export class PostgresTokensRepository implements TokensRepository {
             .from(grants)
             .where(
               and(
-                eq(grants.primaryTeacherEmail, tokens.teacherEmail),
+                eq(grants.activeSyncTeacherEmail, tokens.teacherEmail),
                 gte(grants.updatedAt, cutoff),
               ),
             ),

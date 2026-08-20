@@ -25,8 +25,8 @@ const dbDescribe = databaseUrl === undefined ? describe.skip : describe;
 function makeGrant(courseId: number, overrides: Partial<Grant> = {}): Grant {
   return {
     courseId,
-    primaryTeacherEmail: "teacher@example.edu",
-    primaryTeacherSisUserId: null,
+    activeSyncTeacherEmail: "teacher@example.edu",
+    activeSyncTeacherSisUserId: null,
     status: "pending",
     tenantId: null,
     kbId: null,
@@ -34,6 +34,10 @@ function makeGrant(courseId: number, overrides: Partial<Grant> = {}): Grant {
     lastSyncError: null,
     termId: null,
     termName: null,
+    syncPausedAt: null,
+    syncPausedBy: null,
+    syncPauseReason: null,
+    syncRequestedAt: null,
     createdAt: new Date(0),
     updatedAt: new Date(0),
     ...overrides,
@@ -44,8 +48,9 @@ function makeTeacher(courseId: number, overrides: Partial<CourseTeacher> = {}): 
   return {
     courseId,
     teacherEmail: "teacher@example.edu",
-    role: "primary",
     status: "pending",
+    authorizedAt: new Date(0),
+    revokedAt: null,
     updatedAt: new Date(0),
     ...overrides,
   };
@@ -160,8 +165,8 @@ dbDescribe("postgres repositories", () => {
       await backend.grants.update(
         makeGrant(101, {
           status: "active",
-          primaryTeacherEmail: "new@example.edu",
-          primaryTeacherSisUserId: "2001",
+          activeSyncTeacherEmail: "new@example.edu",
+          activeSyncTeacherSisUserId: "2001",
           tenantId: "t1",
           kbId: "kb1",
           dsId: "ds1",
@@ -175,8 +180,8 @@ dbDescribe("postgres repositories", () => {
       expect(stored).toMatchObject({
         courseId: 101,
         status: "active",
-        primaryTeacherEmail: "new@example.edu",
-        primaryTeacherSisUserId: "2001",
+        activeSyncTeacherEmail: "new@example.edu",
+        activeSyncTeacherSisUserId: "2001",
         tenantId: "t1",
         kbId: "kb1",
         dsId: "ds1",
@@ -214,13 +219,15 @@ dbDescribe("postgres repositories", () => {
       );
     });
 
-    it("lists the grants of one primary teacher", async () => {
-      await backend.grants.update(makeGrant(101, { primaryTeacherEmail: "a@example.edu" }));
-      await backend.grants.update(makeGrant(102, { primaryTeacherEmail: "b@example.edu" }));
-      await backend.grants.update(makeGrant(103, { primaryTeacherEmail: "a@example.edu" }));
+    it("lists grants driven by one active sync teacher", async () => {
+      await backend.grants.update(makeGrant(101, { activeSyncTeacherEmail: "a@example.edu" }));
+      await backend.grants.update(makeGrant(102, { activeSyncTeacherEmail: "b@example.edu" }));
+      await backend.grants.update(makeGrant(103, { activeSyncTeacherEmail: "a@example.edu" }));
 
       expect(
-        (await backend.grants.listByPrimaryTeacher("a@example.edu")).map((grant) => grant.courseId),
+        (await backend.grants.listByActiveSyncTeacher("a@example.edu")).map(
+          (grant) => grant.courseId,
+        ),
       ).toEqual([101, 103]);
     });
   });
@@ -285,7 +292,7 @@ dbDescribe("postgres repositories", () => {
       await backend.tokens.save(makeToken({ teacherEmail: "old@example.edu" }));
       await backend.grants.update(
         makeGrant(101, {
-          primaryTeacherEmail: "old@example.edu",
+          activeSyncTeacherEmail: "old@example.edu",
           status: "archived",
           updatedAt: new Date("2024-01-01T00:00:00Z"),
         }),
@@ -300,12 +307,12 @@ dbDescribe("postgres repositories", () => {
     it("keeps tokens while any grant is live or was recently updated", async () => {
       await backend.tokens.save(makeToken({ teacherEmail: "live@example.edu" }));
       await backend.grants.update(
-        makeGrant(101, { primaryTeacherEmail: "live@example.edu", status: "active" }),
+        makeGrant(101, { activeSyncTeacherEmail: "live@example.edu", status: "active" }),
       );
       await backend.tokens.save(makeToken({ teacherEmail: "recent@example.edu" }));
       await backend.grants.update(
         makeGrant(102, {
-          primaryTeacherEmail: "recent@example.edu",
+          activeSyncTeacherEmail: "recent@example.edu",
           status: "archived",
           updatedAt: new Date("2026-06-01T00:00:00Z"),
         }),
@@ -342,7 +349,7 @@ dbDescribe("postgres repositories", () => {
       await backend.tokens.save(makeToken({ teacherEmail: "edge@example.edu" }));
       await backend.grants.update(
         makeGrant(101, {
-          primaryTeacherEmail: "edge@example.edu",
+          activeSyncTeacherEmail: "edge@example.edu",
           status: "archived",
           updatedAt: cutoff,
         }),

@@ -3,7 +3,7 @@ import { createResource, For, Show } from "solid-js";
 
 interface CourseSummary {
   courseId: number;
-  primaryTeacherEmail: string;
+  activeSyncTeacherEmail: string;
   status: string;
   termName: string | null;
   activeStudents: number;
@@ -46,7 +46,7 @@ export default function AdminCourses() {
                       {course.termName ?? "未标记学期"}
                     </td>
                     <td>{course.status}</td>
-                    <td>{course.primaryTeacherEmail}</td>
+                    <td>{course.activeSyncTeacherEmail}</td>
                     <td>
                       {course.activeStudents} active / {course.leftStudents} left
                     </td>

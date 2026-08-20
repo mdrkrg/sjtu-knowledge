@@ -21,8 +21,8 @@ describe("recordGrant", () => {
     const grant = deps.grants.grants[0];
     expect(grant).toMatchObject({
       courseId: 101,
-      primaryTeacherEmail: "teacher@sjtu.edu.cn",
-      primaryTeacherSisUserId: "1001",
+      activeSyncTeacherEmail: "teacher@sjtu.edu.cn",
+      activeSyncTeacherSisUserId: "1001",
       status: "pending",
       tenantId: null,
       kbId: null,
@@ -36,7 +36,7 @@ describe("recordGrant", () => {
     expect(deps.courseTeachers.rows[0]).toMatchObject({
       courseId: 101,
       teacherEmail: "teacher@sjtu.edu.cn",
-      role: "primary",
+
       status: "pending",
     });
   });

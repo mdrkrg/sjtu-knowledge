@@ -71,19 +71,34 @@ export class InMemoryGrantsRepository implements GrantsRepository {
   }
 
   async claimActiveForSweep(limit: number): Promise<Grant[]> {
-    return this.grants.filter((grant) => grant.status === "active").slice(0, limit);
+    return this.grants
+      .filter((grant) => grant.status === "active" && grant.syncPausedAt === null)
+      .slice(0, limit);
   }
 
-  async listByPrimaryTeacher(teacherEmail: string): Promise<Grant[]> {
-    return this.grants.filter((grant) => grant.primaryTeacherEmail === teacherEmail);
+  async listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]> {
+    return this.grants.filter((grant) => grant.activeSyncTeacherEmail === teacherEmail);
   }
 }
 
 export class InMemoryCourseTeachersRepository implements CourseTeachersRepository {
   rows: CourseTeacher[] = [];
 
+  async listByCourse(courseId: number): Promise<CourseTeacher[]> {
+    return this.rows
+      .filter((row) => row.courseId === courseId)
+      .sort(
+        (left, right) =>
+          left.authorizedAt.getTime() - right.authorizedAt.getTime() ||
+          left.teacherEmail.localeCompare(right.teacherEmail),
+      );
+  }
+
   async listPendingByCourse(courseId: number): Promise<CourseTeacher[]> {
     return this.rows.filter((row) => row.courseId === courseId && row.status === "pending");
+  }
+  async listRevoking(limit: number): Promise<CourseTeacher[]> {
+    return this.rows.filter((row) => row.status === "revoking").slice(0, limit);
   }
 
   async updateStatus(
@@ -133,7 +148,7 @@ export class InMemoryTokensRepository implements TokensRepository {
     const { grants, courseTeachers } = this.relations;
     const before = this.tokens.size;
     for (const email of [...this.tokens.keys()]) {
-      const teacherGrants = grants.grants.filter((grant) => grant.primaryTeacherEmail === email);
+      const teacherGrants = grants.grants.filter((grant) => grant.activeSyncTeacherEmail === email);
       const hasLiveGrant = teacherGrants.some((grant) => grant.status !== "archived");
       const hasRecentGrant = teacherGrants.some((grant) => grant.updatedAt >= cutoff);
       const hasLiveCourseRole = courseTeachers.rows.some(

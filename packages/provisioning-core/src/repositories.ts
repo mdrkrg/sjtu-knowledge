@@ -25,11 +25,13 @@ export interface GrantsRepository {
   getByCourseId(courseId: number): Promise<Grant | null>;
   update(grant: Grant): Promise<void>;
   claimActiveForSweep(limit: number): Promise<Grant[]>;
-  listByPrimaryTeacher(teacherEmail: string): Promise<Grant[]>;
+  listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]>;
 }
 
 export interface CourseTeachersRepository {
+  listByCourse(courseId: number): Promise<CourseTeacher[]>;
   listPendingByCourse(courseId: number): Promise<CourseTeacher[]>;
+  listRevoking(limit: number): Promise<CourseTeacher[]>;
   updateStatus(
     courseId: number,
     teacherEmail: string,

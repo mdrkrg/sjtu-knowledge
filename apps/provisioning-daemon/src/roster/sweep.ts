@@ -49,7 +49,7 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   const current = (await deps.grants.getByCourseId(grant.courseId)) ?? grant;
   if (current.status !== "active") return;
 
-  if (!(await loadTeacherToken(deps, current.primaryTeacherEmail))) {
+  if (!(await loadTeacherToken(deps, current.activeSyncTeacherEmail))) {
     await reauthorizeWithLog(deps, current, "no token stored for primary teacher");
     return;
   }
@@ -134,7 +134,7 @@ async function checkPrimaryTeacher(deps: DaemonDeps, grant: Grant): Promise<bool
   );
   if (outcome.kind === "reauthorized") return false;
   const teachers = outcome.value;
-  if (teachers.some((teacher) => teacher.email === grant.primaryTeacherEmail)) return true;
+  if (teachers.some((teacher) => teacher.email === grant.activeSyncTeacherEmail)) return true;
   await reauthorizeWithLog(deps, grant, "primary teacher no longer enrolled");
   return false;
 }
@@ -157,7 +157,7 @@ async function retryHealthCall<T>(
   } catch (error) {
     if (!isUnauthorized(error)) throw error;
   }
-  const refreshed = await refreshTeacherToken(deps, grant.primaryTeacherEmail);
+  const refreshed = await refreshTeacherToken(deps, grant.activeSyncTeacherEmail);
   if (!refreshed) {
     await reauthorizeWithLog(deps, grant, "token refresh failed");
     return { kind: "reauthorized" };
@@ -210,7 +210,7 @@ async function hasCredentialFailure(deps: DaemonDeps, grant: Grant): Promise<boo
 }
 
 async function reauthorizeWithLog(deps: DaemonDeps, grant: Grant, reason: string): Promise<void> {
-  await fanOutReauthorize(deps, grant.primaryTeacherEmail, reason);
+  await fanOutReauthorize(deps, grant.activeSyncTeacherEmail, reason);
   await deps.rosterLog.append(grant.courseId, "failed", reason);
 }
 
@@ -219,7 +219,7 @@ async function fanOutReauthorize(
   teacherEmail: string,
   reason: string,
 ): Promise<void> {
-  const grants = await deps.grants.listByPrimaryTeacher(teacherEmail);
+  const grants = await deps.grants.listByActiveSyncTeacher(teacherEmail);
   for (const grant of grants) {
     if (grant.status !== "active") continue;
     await deps.grants.update({

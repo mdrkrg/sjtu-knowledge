@@ -128,7 +128,7 @@ describe("runDlqReplay", () => {
       makeCourseTeacher({
         courseId: 101,
         teacherEmail: "co@sjtu.edu.cn",
-        role: "admin",
+
         status: "pending",
       }),
     ];

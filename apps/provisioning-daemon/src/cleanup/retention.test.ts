@@ -119,8 +119,12 @@ describe("runRetentionCleanup", () => {
   it("deletes tokens of teachers with no live course involvement", async () => {
     const old = new Date(NOW.getTime() - 2 * 365 * 24 * 60 * 60 * 1000);
     deps.grants.grants = [
-      makeGrant({ primaryTeacherEmail: "retired@example.edu", status: "archived", updatedAt: old }),
-      makeGrant({ courseId: 102, primaryTeacherEmail: "live@example.edu", status: "active" }),
+      makeGrant({
+        activeSyncTeacherEmail: "retired@example.edu",
+        status: "archived",
+        updatedAt: old,
+      }),
+      makeGrant({ courseId: 102, activeSyncTeacherEmail: "live@example.edu", status: "active" }),
     ];
     deps.tokens.tokens.set(
       "retired@example.edu",
@@ -137,19 +141,20 @@ describe("runRetentionCleanup", () => {
     const recent = new Date(NOW.getTime() - 30 * 24 * 60 * 60 * 1000);
     deps.grants.grants = [
       makeGrant({
-        primaryTeacherEmail: "recent@example.edu",
+        activeSyncTeacherEmail: "recent@example.edu",
         status: "archived",
         updatedAt: recent,
       }),
-      makeGrant({ courseId: 102, primaryTeacherEmail: "live@example.edu", status: "active" }),
-      makeGrant({ courseId: 103, primaryTeacherEmail: "primary@example.edu", status: "active" }),
+      makeGrant({ courseId: 102, activeSyncTeacherEmail: "live@example.edu", status: "active" }),
+      makeGrant({ courseId: 103, activeSyncTeacherEmail: "primary@example.edu", status: "active" }),
     ];
     deps.courseTeachers.rows = [
       {
         courseId: 103,
         teacherEmail: "secondary@example.edu",
-        role: "admin",
         status: "active",
+        authorizedAt: recent,
+        revokedAt: null,
         updatedAt: recent,
       },
     ];

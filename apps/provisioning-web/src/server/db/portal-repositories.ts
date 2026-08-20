@@ -16,13 +16,13 @@ const adminEmailSchema = z.string().trim().toLowerCase().email();
 export interface GrantFilter {
   status?: string;
   courseId?: number;
-  primaryTeacherEmail?: string;
+  activeSyncTeacherEmail?: string;
   term?: string;
 }
 
 export interface AdminCourseSummary {
   courseId: number;
-  primaryTeacherEmail: string;
+  activeSyncTeacherEmail: string;
   status: string;
   tenantId: string | null;
   kbId: string | null;
@@ -45,8 +45,8 @@ export class PortalAdminRepository {
     const conditions = [];
     if (filter.status) conditions.push(eq(grants.status, filter.status));
     if (filter.courseId !== undefined) conditions.push(eq(grants.courseId, filter.courseId));
-    if (filter.primaryTeacherEmail)
-      conditions.push(ilike(grants.primaryTeacherEmail, `%${filter.primaryTeacherEmail}%`));
+    if (filter.activeSyncTeacherEmail)
+      conditions.push(ilike(grants.activeSyncTeacherEmail, `%${filter.activeSyncTeacherEmail}%`));
     if (filter.term) conditions.push(ilike(grants.termName, `%${filter.term}%`));
     const rows = await this.db
       .select({

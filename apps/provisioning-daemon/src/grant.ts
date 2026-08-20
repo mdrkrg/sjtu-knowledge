@@ -31,8 +31,8 @@ export async function recordGrant(deps: DaemonDeps, input: GrantInput): Promise<
 
   await deps.grants.update({
     courseId: input.courseId,
-    primaryTeacherEmail: input.teacherEmail,
-    primaryTeacherSisUserId: input.teacherSisUserId,
+    activeSyncTeacherEmail: input.teacherEmail,
+    activeSyncTeacherSisUserId: input.teacherSisUserId,
     status: "pending",
     // Recovery keeps the existing mappings so the pipeline reuses them.
     tenantId: existing?.tenantId ?? null,
@@ -41,6 +41,10 @@ export async function recordGrant(deps: DaemonDeps, input: GrantInput): Promise<
     lastSyncError: null,
     termId: existing?.termId ?? null,
     termName: existing?.termName ?? null,
+    syncPausedAt: existing?.syncPausedAt ?? null,
+    syncPausedBy: existing?.syncPausedBy ?? null,
+    syncPauseReason: existing?.syncPauseReason ?? null,
+    syncRequestedAt: existing?.syncRequestedAt ?? null,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   });
@@ -48,8 +52,9 @@ export async function recordGrant(deps: DaemonDeps, input: GrantInput): Promise<
   await deps.courseTeachers.upsert({
     courseId: input.courseId,
     teacherEmail: input.teacherEmail,
-    role: "primary",
     status: "pending",
+    authorizedAt: now,
+    revokedAt: null,
     updatedAt: now,
   });
 }

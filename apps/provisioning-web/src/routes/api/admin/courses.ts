@@ -5,7 +5,7 @@ import { PortalAdminRepository } from "@/server/db/portal-repositories";
 const querySchema = z.object({
   status: z.string().optional(),
   courseId: z.coerce.number().int().positive().optional(),
-  primaryTeacherEmail: z.string().optional(),
+  activeSyncTeacherEmail: z.string().optional(),
   term: z.string().optional(),
 });
 

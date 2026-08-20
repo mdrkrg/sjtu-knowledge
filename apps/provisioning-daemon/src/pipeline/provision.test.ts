@@ -88,14 +88,14 @@ describe("provisionGrant", () => {
   it("provisions a fresh course end to end and backfills every mapping", async () => {
     deps.grants.grants = [
       makeGrant({
-        primaryTeacherEmail: "teacher@sjtu.edu.cn",
+        activeSyncTeacherEmail: "teacher@sjtu.edu.cn",
         termId: "term-1",
         termName: "2026 Spring",
       }),
     ];
     deps.courseTeachers.rows = [
-      makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn", role: "primary" }),
-      makeCourseTeacher({ teacherEmail: "ta@sjtu.edu.cn", role: "admin" }),
+      makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn" }),
+      makeCourseTeacher({ teacherEmail: "ta@sjtu.edu.cn" }),
     ];
 
     await runProvisionPending(deps);
@@ -224,9 +224,7 @@ describe("provisionGrant", () => {
   });
 
   it("records the failing teacher in the membership step payload", async () => {
-    deps.courseTeachers.rows = [
-      makeCourseTeacher({ teacherEmail: "ta@sjtu.edu.cn", role: "admin" }),
-    ];
+    deps.courseTeachers.rows = [makeCourseTeacher({ teacherEmail: "ta@sjtu.edu.cn" })];
     deps.weknora.failures.set("addMember", new Error("boom"));
 
     await runProvisionPending(deps);
@@ -278,7 +276,7 @@ describe("provisionGrant", () => {
 
   it("records a failed teacher status write as a named step", async () => {
     const teachers = new FailingUpdateStatusTeachers();
-    teachers.rows = [makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn", role: "primary" })];
+    teachers.rows = [makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn" })];
     deps = makeDeps({ courseTeachers: teachers });
     deps.grants.grants = [makeGrant()];
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());

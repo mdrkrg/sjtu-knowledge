@@ -1,10 +1,17 @@
-export type GrantStatus = "pending" | "active" | "error" | "reauthorize" | "archived";
+export type GrantStatus =
+  | "pending"
+  | "active"
+  | "error"
+  | "reauthorize"
+  | "archived"
+  | "deleting"
+  | "delete_error";
 
-/** One course's authorization and provisioning mapping. */
+/** One course's authorization, synchronization control, and resource mapping. */
 export interface Grant {
   courseId: number;
-  primaryTeacherEmail: string;
-  primaryTeacherSisUserId: string | null;
+  activeSyncTeacherEmail: string;
+  activeSyncTeacherSisUserId: string | null;
   status: GrantStatus;
   tenantId: string | null;
   kbId: string | null;
@@ -12,19 +19,23 @@ export interface Grant {
   lastSyncError: string | null;
   termId: string | null;
   termName: string | null;
+  syncPausedAt: Date | null;
+  syncPausedBy: string | null;
+  syncPauseReason: string | null;
+  syncRequestedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
-export type TeacherRole = "primary" | "admin";
-export type CourseTeacherStatus = "pending" | "active";
+export type CourseTeacherStatus = "pending" | "active" | "revoking" | "revoked";
 
-/** One teacher's membership in a course, pending means awaiting the daemon. */
+/** One teacher's explicit, revocable authorization for one course. */
 export interface CourseTeacher {
   courseId: number;
   teacherEmail: string;
-  role: TeacherRole;
   status: CourseTeacherStatus;
+  authorizedAt: Date;
+  revokedAt: Date | null;
   updatedAt: Date;
 }
 

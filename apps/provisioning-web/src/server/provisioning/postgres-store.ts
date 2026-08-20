@@ -55,7 +55,7 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
     const rows = await this.activeDb()
       .select({
         courseId: grants.courseId,
-        primaryTeacherEmail: grants.primaryTeacherEmail,
+        activeSyncTeacherEmail: grants.activeSyncTeacherEmail,
         status: grants.status,
       })
       .from(grants)
@@ -87,7 +87,15 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
   }
 
   async insertGrant(grant: Parameters<AuthorizationStore["insertGrant"]>[0]): Promise<void> {
-    await this.activeDb().insert(grants).values(grant);
+    await this.activeDb()
+      .insert(grants)
+      .values({
+        ...grant,
+        syncPausedAt: null,
+        syncPausedBy: null,
+        syncPauseReason: null,
+        syncRequestedAt: null,
+      });
   }
 
   async addCourseTeacher(
@@ -106,7 +114,7 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
       .where(
         and(
           eq(grants.courseId, courseId),
-          eq(grants.primaryTeacherEmail, teacherEmail),
+          eq(grants.activeSyncTeacherEmail, teacherEmail),
           eq(grants.status, "reauthorize"),
         ),
       )

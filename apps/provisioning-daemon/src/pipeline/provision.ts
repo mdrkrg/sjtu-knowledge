@@ -126,9 +126,9 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
   }
 
   const token = await runStep(PipelineStep.loadToken, async () => {
-    const stored = await deps.tokens.get(current.primaryTeacherEmail);
+    const stored = await deps.tokens.get(current.activeSyncTeacherEmail);
     if (stored === null) {
-      throw new Error(`no token stored for ${current.primaryTeacherEmail}`);
+      throw new Error(`no token stored for ${current.activeSyncTeacherEmail}`);
     }
     return stored;
   });

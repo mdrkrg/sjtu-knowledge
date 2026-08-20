@@ -120,7 +120,7 @@ function tracedRepositories(
       level: "info",
       format: (args) => {
         const teacher = arg<CourseTeacher>(args, 0);
-        return `courseTeachers.upsert(course ${teacher.courseId}, ${teacher.teacherEmail}, ${teacher.role})`;
+        return `courseTeachers.upsert(course ${teacher.courseId}, ${teacher.teacherEmail}, ${teacher.status})`;
       },
     },
   });

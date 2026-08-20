@@ -56,7 +56,7 @@ describe("runTerminalGrant", () => {
     });
     expect(deps.grants.grants[0]).toMatchObject({
       courseId: 101,
-      primaryTeacherEmail: "teacher@sjtu.edu.cn",
+      activeSyncTeacherEmail: "teacher@sjtu.edu.cn",
       status: "pending",
     });
     expect(deps.tokens.tokens.get("teacher@sjtu.edu.cn")?.encryptedAccessToken).toBe(

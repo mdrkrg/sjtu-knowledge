@@ -13,8 +13,8 @@ export const grants = pgTable(
   "grants",
   {
     courseId: bigint("course_id", { mode: "number" }).primaryKey(),
-    primaryTeacherEmail: text("primary_teacher_email").notNull(),
-    primaryTeacherSisUserId: text("primary_teacher_sis_user_id"),
+    activeSyncTeacherEmail: text("active_sync_teacher_email").notNull(),
+    activeSyncTeacherSisUserId: text("active_sync_teacher_sis_user_id"),
     status: text("status").notNull(),
     tenantId: text("tenant_id"),
     kbId: text("kb_id"),
@@ -22,12 +22,16 @@ export const grants = pgTable(
     lastSyncError: text("last_sync_error"),
     termId: text("term_id"),
     termName: text("term_name"),
+    syncPausedAt: timestamp("sync_paused_at", { withTimezone: true }),
+    syncPausedBy: text("sync_paused_by"),
+    syncPauseReason: text("sync_pause_reason"),
+    syncRequestedAt: timestamp("sync_requested_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("ix_grants_status").on(table.status),
-    index("ix_grants_primary_teacher_email").on(table.primaryTeacherEmail),
+    index("ix_grants_active_sync_teacher_email").on(table.activeSyncTeacherEmail),
   ],
 );
 
@@ -36,8 +40,9 @@ export const courseTeachers = pgTable(
   {
     courseId: bigint("course_id", { mode: "number" }).notNull(),
     teacherEmail: text("teacher_email").notNull(),
-    role: text("role").notNull(),
     status: text("status").notNull(),
+    authorizedAt: timestamp("authorized_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

@@ -276,7 +276,7 @@ describe("runRosterSweep", () => {
     deps.grants.grants = [
       makeActiveGrant({ courseId: 101 }),
       makeActiveGrant({ courseId: 202 }),
-      makeActiveGrant({ courseId: 303, primaryTeacherEmail: "other@sjtu.edu.cn" }),
+      makeActiveGrant({ courseId: 303, activeSyncTeacherEmail: "other@sjtu.edu.cn" }),
     ];
     deps.tokens.tokens.set("other@sjtu.edu.cn", makeToken({ teacherEmail: "other@sjtu.edu.cn" }));
     seedCourse(101);
@@ -374,7 +374,7 @@ describe("runRosterSweep", () => {
       makeCourseTeacher({
         courseId: 101,
         teacherEmail: "co@sjtu.edu.cn",
-        role: "admin",
+
         status: "pending",
       }),
     ];
@@ -392,7 +392,6 @@ describe("runRosterSweep", () => {
     const memberCalls = deps.weknora.calls.filter((call) => call.op === "addMember");
     expect(memberCalls.map((call) => call.args[1])).toContainEqual({
       email: "co@sjtu.edu.cn",
-      role: "admin",
     });
     expect(deps.courseTeachers.rows[0].status).toBe("active");
     expect(deps.rosterLog.entries[0].status).toBe("success");
@@ -404,7 +403,7 @@ describe("runRosterSweep", () => {
       makeCourseTeacher({
         courseId: 101,
         teacherEmail: "co@sjtu.edu.cn",
-        role: "admin",
+
         status: "pending",
       }),
     ];
@@ -431,7 +430,7 @@ describe("runRosterSweep", () => {
       makeCourseTeacher({
         courseId: 101,
         teacherEmail: "co@sjtu.edu.cn",
-        role: "admin",
+
         status: "pending",
       }),
     ];
