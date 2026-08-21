@@ -36,13 +36,19 @@ type CourseAction =
 
 export default function TeacherCourses() {
   const [mounted, setMounted] = createSignal(false);
+  const [intendedCourseId, setIntendedCourseId] = createSignal<number>();
   const [submitting, setSubmitting] = createSignal(false);
   const [pendingCourse, setPendingCourse] = createSignal<TeacherCourseSummary>();
   const [pendingAction, setPendingAction] = createSignal<CourseAction>();
   const [feedback, setFeedback] = createSignal<
     Record<number, { tone: "info" | "danger"; text: string }>
   >({});
-  onMount(() => setMounted(true));
+  onMount(() => {
+    const intended = new URLSearchParams(window.location.search).get("authorize");
+    const courseId = intended ? Number(intended) : NaN;
+    if (Number.isSafeInteger(courseId) && courseId > 0) setIntendedCourseId(courseId);
+    setMounted(true);
+  });
   const [center, { refetch }] = createResource(mounted, async () => {
     const response = await fetch("/api/courses");
     if (response.status === 401) {
@@ -69,15 +75,14 @@ export default function TeacherCourses() {
   });
 
   createEffect(() => {
+    const courseId = intendedCourseId();
     const value = center();
-    if (!value) return;
-    const intended = new URLSearchParams(window.location.search).get("authorize");
-    const courseId = intended ? Number(intended) : NaN;
+    if (!courseId || !value || pendingCourse()) return;
     const course = value.courses.find((entry) => entry.courseId === courseId);
-    if (course && !pendingCourse()) {
-      setPendingCourse(course);
-      setPendingAction("authorize");
-    }
+    if (!course) return;
+    setPendingCourse(course);
+    setPendingAction("authorize");
+    setIntendedCourseId(undefined);
   });
   const begin = (course: TeacherCourseSummary, action: CourseAction) => {
     if (action === "reconnect") {
@@ -279,6 +284,11 @@ function CourseCard(props: {
           {(action) => (
             <Button onClick={() => props.begin(props.course, action)}>{actionLabel(action)}</Button>
           )}
+        </Show>
+        <Show when={props.course.authorizationStatus === "active"}>
+          <a class="button button--quiet" href={`/courses/${props.course.courseId}/roster`}>
+            查看成员快照
+          </a>
         </Show>
         <Show
           when={

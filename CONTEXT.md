@@ -117,8 +117,8 @@ An append-only, redacted record of a governance action or irreversible workspace
 _Avoid_: application log, credential audit, tenant-owned history
 
 **Roster Snapshot**:
-The minimal local course-membership record used to converge WeKnora access and confirm consecutive Canvas absences; a departed student's identifying fields are deleted after 30 days.
-_Avoid_: Canvas enrollment archive, permanent student directory
+The minimal local course-membership record used to converge WeKnora access and confirm consecutive Canvas absences. An Authorized Teacher Admin may inspect each student's email, SIS ID, and membership status for that course, plus the course-level last successful roster synchronization time; the snapshot does not claim real-time Canvas membership and exposes no infrastructure identifiers. A departed student's identifying fields are deleted after 30 days.
+_Avoid_: Canvas enrollment archive, real-time Canvas roster, permanent student directory
 
 **Course Health Pause**:
 An automatic stop of Canvas synchronization and roster convergence caused by an unhealthy course or teacher enrollment; existing Course Workspace access remains, and only this pause source may auto-resume after health recovers.

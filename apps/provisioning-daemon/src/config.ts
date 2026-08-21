@@ -41,7 +41,7 @@ const DEFAULTS = {
   rosterSweepIntervalHours: 6,
   dlqBaseBackoffMs: 300_000,
   dlqMaxRetries: 10,
-  leftEnrollmentRetentionDays: 365,
+  leftEnrollmentRetentionDays: 30,
   rosterLogRetentionDays: 90,
   tokenRetentionDays: 90,
   dlqRetentionDays: 365,

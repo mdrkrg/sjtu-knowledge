@@ -1,5 +1,6 @@
-import { and, asc, desc, eq, ilike, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import { z } from "zod";
+import type { RosterSnapshotQuery, RosterSnapshotResponse } from "@/shared/roster";
 import { getDatabase, type PortalDatabase } from "./client";
 import {
   contentSyncLog,
@@ -87,6 +88,94 @@ export interface AdminCourseSummary {
 export interface AuditActor {
   canvasUserId: string;
   email: string;
+}
+
+export async function hasActiveTeacherAuthorization(
+  courseId: number,
+  teacherEmail: string,
+  db: PortalDatabase = getDatabase(),
+): Promise<boolean> {
+  const rows = await db
+    .select({ courseId: courseTeachers.courseId })
+    .from(courseTeachers)
+    .where(
+      and(
+        eq(courseTeachers.courseId, courseId),
+        eq(courseTeachers.teacherEmail, teacherEmail.trim().toLowerCase()),
+        eq(courseTeachers.status, "active"),
+      ),
+    )
+    .limit(1);
+  return rows.length === 1;
+}
+
+export async function readRosterSnapshot(
+  courseId: number,
+  query: RosterSnapshotQuery,
+  db: PortalDatabase = getDatabase(),
+): Promise<RosterSnapshotResponse> {
+  const search = query.search.trim();
+  const memberConditions = [
+    eq(enrollments.courseId, courseId),
+    eq(enrollments.status, query.status),
+  ];
+  if (search) {
+    const escapedSearch = search.replace(/[\\%_]/g, "\\$&");
+    const pattern = `%${escapedSearch}%`;
+    const searchCondition = or(
+      ilike(enrollments.studentEmail, pattern),
+      ilike(enrollments.studentSisUserId, pattern),
+    );
+    if (searchCondition) memberConditions.push(searchCondition);
+  }
+  const [members, activeCount, leftCount, total, latestSuccess, latestRun] = await Promise.all([
+    db
+      .select({
+        email: enrollments.studentEmail,
+        sisId: enrollments.studentSisUserId,
+        status: enrollments.status,
+      })
+      .from(enrollments)
+      .where(and(...memberConditions))
+      .orderBy(asc(enrollments.studentEmail))
+      .limit(query.pageSize)
+      .offset((query.page - 1) * query.pageSize),
+    db.$count(
+      enrollments,
+      and(eq(enrollments.courseId, courseId), eq(enrollments.status, "active")),
+    ),
+    db.$count(enrollments, and(eq(enrollments.courseId, courseId), eq(enrollments.status, "left"))),
+    db.$count(enrollments, and(...memberConditions)),
+    db
+      .select({ runAt: rosterSyncLog.runAt })
+      .from(rosterSyncLog)
+      .where(and(eq(rosterSyncLog.courseId, courseId), eq(rosterSyncLog.status, "success")))
+      .orderBy(desc(rosterSyncLog.runAt))
+      .limit(1),
+    db
+      .select({ status: rosterSyncLog.status, error: rosterSyncLog.error })
+      .from(rosterSyncLog)
+      .where(eq(rosterSyncLog.courseId, courseId))
+      .orderBy(desc(rosterSyncLog.runAt))
+      .limit(1),
+  ]);
+  return {
+    courseId,
+    activeCount,
+    leftCount,
+    lastSuccessfulSyncAt: latestSuccess[0]?.runAt.toISOString() ?? null,
+    latestError: ["failed", "partial"].includes(latestRun[0]?.status ?? "")
+      ? (latestRun[0]?.error ?? null)
+      : null,
+    members: members.map((member) => ({
+      email: member.email,
+      sisId: member.sisId,
+      status: member.status === "left" ? "left" : "active",
+    })),
+    page: query.page,
+    pageSize: query.pageSize,
+    total,
+  };
 }
 
 export class PortalAdminRepository {
@@ -218,6 +307,7 @@ export class PortalAdminRepository {
     action: string,
     targetType: string,
     targetId: string,
+    metadata: Record<string, unknown> = {},
   ): Promise<void> {
     await this.db.insert(portalAuditEvents).values({
       id: crypto.randomUUID(),
@@ -226,7 +316,7 @@ export class PortalAdminRepository {
       action,
       targetType,
       targetId,
-      metadata: {},
+      metadata,
     });
   }
   async bootstrapAdmins(rawEmails: string | undefined): Promise<void> {

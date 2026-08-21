@@ -45,13 +45,6 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
       .where(eq(portalOauthTransactions.id, transaction.id));
     const admins = new PortalAdminRepository();
     await admins.bootstrapAdmins(process.env.OPS_EMAIL_WHITELIST);
-    const isAdmin = await admins.isAdmin(profile.primaryEmail);
-    console.info("[DEBUG-provisioning-canvas-identity]", {
-      canvasUserId: String(profile.id),
-      email: profile.primaryEmail,
-      displayName: profile.displayName,
-      isAdmin,
-    });
     const location = transaction.intendedCourseId
       ? `/courses?authorize=${transaction.intendedCourseId}#course-${transaction.intendedCourseId}`
       : "/courses";

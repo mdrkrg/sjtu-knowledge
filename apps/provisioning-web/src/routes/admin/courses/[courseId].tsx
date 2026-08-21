@@ -49,7 +49,10 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
           <h1>课程 {props.params.courseId}</h1>
           <p>供给、内容同步、成员同步和 DLQ 只读状态。</p>
         </div>
-        <a href="/admin/courses">返回课程列表</a>
+        <div class="course-card__links">
+          <a href={`/admin/courses/${props.params.courseId}/roster`}>查看成员快照</a>
+          <a href="/admin/courses">返回课程列表</a>
+        </div>
       </header>
       <Show when={detail()}>
         {(value) => (

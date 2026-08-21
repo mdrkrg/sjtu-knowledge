@@ -3,7 +3,7 @@ import { makeDeps, makeEnrollment, makeGrant, makeToken, type TestDeps } from ".
 import { type RetentionPolicy, runRetentionCleanup } from "./retention.ts";
 
 const POLICY: RetentionPolicy = {
-  leftEnrollmentRetentionDays: 365,
+  leftEnrollmentRetentionDays: 30,
   rosterLogRetentionDays: 90,
   tokenRetentionDays: 90,
   dlqRetentionDays: 365,
@@ -25,8 +25,8 @@ afterEach(() => {
 
 describe("runRetentionCleanup", () => {
   it("deletes only left enrollments older than the retention period", async () => {
-    const old = new Date("2024-01-01T00:00:00.000Z");
-    const recent = new Date("2025-12-01T00:00:00.000Z");
+    const old = new Date("2025-11-01T00:00:00.000Z");
+    const recent = new Date("2025-12-15T00:00:00.000Z");
     await deps.enrollments.upsert(
       makeEnrollment({ studentEmail: "old@example.edu", status: "left", updatedAt: old }),
     );
@@ -97,7 +97,7 @@ describe("runRetentionCleanup", () => {
   });
 
   it("keeps every row when nothing is strictly older than the retention period", async () => {
-    const leftBoundary = new Date(NOW.getTime() - 365 * 24 * 60 * 60 * 1000);
+    const leftBoundary = new Date(NOW.getTime() - 30 * 24 * 60 * 60 * 1000);
     const logBoundary = new Date(NOW.getTime() - 90 * 24 * 60 * 60 * 1000);
     await deps.enrollments.upsert(
       makeEnrollment({ studentEmail: "edge@example.edu", status: "left", updatedAt: leftBoundary }),
