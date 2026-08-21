@@ -27,6 +27,8 @@ export type WeKnoraSyncLogStatus = "running" | "success" | "partial" | "failed" 
 export interface WeKnoraSyncLogEntry {
   status: WeKnoraSyncLogStatus;
   errorMessage: string | null;
+  startedAt: Date;
+  finishedAt: Date | null;
 }
 
 /**

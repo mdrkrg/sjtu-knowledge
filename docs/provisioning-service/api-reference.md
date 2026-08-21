@@ -12,7 +12,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 |---|---|
 | Canvas OAuth 授权 / token 端点（`/login/oauth2/auth`、`/login/oauth2/token`，以部署实例为准） | 教师授权码流程；回调后得 access/refresh token，加密入库 |
 | `GET /api/v1/users/self/profile` | OAuth callback 后确认 Canvas user ID、profile email 和显示名称 |
-| `GET /courses?enrollment_state=active&include[]=term` | 教师本人当前课程列表（授权页勾选来源，教师 token 仅见本人课程） |
+| `GET /courses?enrollment_state=active&include[]=term` | 教师本人当前 Canvas 课程列表（Teacher Course Center 的 Canvas 侧来源，教师 token 仅见本人课程） |
 | `GET /courses/:id?include[]=term` | 单课程详情（健康检查：404 或 `workflow_state` 为 `completed`/`deleted` → 归档；`unpublished`/`claimed` 为**临时待发布态，不归档**——供给、同步与名单保持 active，发布后自动接续） |
 | `GET /courses/:id/enrollments?type[]=TeacherEnrollment&include[]=email` | 教师列表（注意参数为 `type[]`，`enrollment_type[]` 仅 POST 创建用；健康检查：不再含主教师即触发换主教师 / 重授权） |
 | `GET /courses/:id/enrollments?include[]=email` | 选课名单（名单刷新，每 6h；**默认 10 条/页、上限 100**，需处理分页；邮箱需 `include[]=email` 且具备 `read_email_addresses` 权限，邮箱缺失时身份键降级为学工号，仍不可读则无法匹配） |

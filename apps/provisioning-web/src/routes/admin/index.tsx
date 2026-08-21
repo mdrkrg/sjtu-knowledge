@@ -6,12 +6,12 @@ export default function Admin() {
       <Title>供给管理</Title>
       <nav>
         <h1>供给管理</h1>
-        <a href="/authorize">授权课程</a>
         <a href="/">返回门户</a>
       </nav>
       <section class="card">
-        <p>管理员状态查询将在登录后加载课程供给、名单同步和 DLQ 信息。</p>
-        <p>学生信息仅显示汇总数量，不显示完整名单或凭证。</p>
+        <h2>课程供给治理</h2>
+        <p>查看全部本地 Course Workspace、同步状态、失败诊断和暂停控制。</p>
+        <a href="/admin/courses">进入管理员课程中心</a>
       </section>
     </main>
   );

@@ -1,4 +1,7 @@
 import type {
+  ContentSyncLogEntry,
+  ContentSyncLogRepository,
+  ContentSyncStatus,
   CourseTeacher,
   CourseTeachersRepository,
   DlqEntry,
@@ -222,6 +225,38 @@ export class InMemoryRosterSyncLogRepository implements RosterSyncLogRepository 
   async deleteOlderThan(cutoff: Date): Promise<number> {
     const before = this.entries.length;
     this.entries = this.entries.filter((entry) => entry.runAt >= cutoff);
+    return before - this.entries.length;
+  }
+}
+
+export class InMemoryContentSyncLogRepository implements ContentSyncLogRepository {
+  entries: ContentSyncLogEntry[] = [];
+
+  async append(
+    courseId: number,
+    status: ContentSyncStatus,
+    error: string | null,
+    startedAt: Date,
+    finishedAt: Date | null,
+  ): Promise<void> {
+    this.entries.push({
+      id: nextId++,
+      courseId,
+      status,
+      error,
+      startedAt,
+      finishedAt,
+      observedAt: new Date(),
+    });
+  }
+
+  async latest(courseId: number): Promise<ContentSyncLogEntry | null> {
+    return [...this.entries].reverse().find((entry) => entry.courseId === courseId) ?? null;
+  }
+
+  async deleteOlderThan(cutoff: Date): Promise<number> {
+    const before = this.entries.length;
+    this.entries = this.entries.filter((entry) => entry.observedAt >= cutoff);
     return before - this.entries.length;
   }
 }

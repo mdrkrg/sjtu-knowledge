@@ -55,6 +55,7 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   }
 
   if (!(await checkCourse(deps, current))) return;
+  await projectContentSync(deps, current);
   if (!(await checkPrimaryTeacher(deps, current))) return;
 
   const teacherErrors = await convergeCourseTeachers(deps, current);
@@ -195,6 +196,18 @@ async function fetchAllPages(deps: DaemonDeps, courseId: number): Promise<Canvas
     if (page === null) break;
   }
   return items;
+}
+async function projectContentSync(deps: DaemonDeps, grant: Grant): Promise<void> {
+  if (grant.dsId === null || grant.tenantId === null) return;
+  const latest = (await deps.weknora.listSyncLogs(grant.tenantId, grant.dsId, 1))[0];
+  if (latest === undefined || latest.status === "canceled") return;
+  await deps.contentSyncLog.append(
+    grant.courseId,
+    latest.status,
+    latest.errorMessage,
+    latest.startedAt,
+    latest.finishedAt,
+  );
 }
 
 const CREDENTIAL_FAIL_MSG = /token|credential|401/i;

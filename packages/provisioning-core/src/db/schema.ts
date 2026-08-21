@@ -22,6 +22,8 @@ export const grants = pgTable(
     lastSyncError: text("last_sync_error"),
     termId: text("term_id"),
     termName: text("term_name"),
+    courseName: text("course_name").notNull().default(""),
+    courseCode: text("course_code").notNull().default(""),
     syncPausedAt: timestamp("sync_paused_at", { withTimezone: true }),
     syncPauseAppliedAt: timestamp("sync_pause_applied_at", { withTimezone: true }),
     syncPausedBy: text("sync_paused_by"),
@@ -85,6 +87,23 @@ export const rosterSyncLog = pgTable(
   (table) => [
     index("ix_roster_sync_log_course_id").on(table.courseId),
     index("ix_roster_sync_log_run_at").on(table.runAt),
+  ],
+);
+
+export const contentSyncLog = pgTable(
+  "content_sync_log",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    courseId: bigint("course_id", { mode: "number" }).notNull(),
+    status: text("status").notNull(),
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("ix_content_sync_log_course_id").on(table.courseId),
+    index("ix_content_sync_log_observed_at").on(table.observedAt),
   ],
 );
 

@@ -1,58 +1,116 @@
+import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { Title } from "@solidjs/meta";
 import { createResource, For, Show } from "solid-js";
+import {
+  contentStatus,
+  rosterStatus,
+  StatusBadge,
+  workspaceStatus,
+} from "@/components/course-status";
+import { Alert } from "@/components/ui";
 
 export default function AdminCourseDetail(props: { params: { courseId: string } }) {
   const [detail] = createResource(async () => {
     const response = await fetch(`/api/admin/courses/${props.params.courseId}`);
     if (!response.ok) throw new Error("无法加载课程详情");
     return response.json() as Promise<{
-      grant: { status: string; lastSyncError: string | null } | null;
-      teachers: Array<{ teacherEmail: string; role: string; status: string }>;
+      grant: {
+        status: GrantStatus;
+        courseName: string;
+        courseCode: string;
+        lastSyncError: string | null;
+        tenantId: string | null;
+        kbId: string | null;
+        dsId: string | null;
+      } | null;
+      teachers: Array<{ teacherEmail: string; status: string }>;
       roster: Array<{ status: string; error: string | null; runAt: string }>;
-      dlq: Array<{ id: number; operation: string; error: string | null; retries: number }>;
+      content: Array<{
+        status: string;
+        error: string | null;
+        startedAt: string;
+        finishedAt: string | null;
+      }>;
+      dlq: Array<{
+        id: number;
+        operation: string;
+        retries: number;
+        nextRetryAt: string;
+        createdAt: string;
+      }>;
     }>;
   });
   return (
     <main>
-      <Title>课程详情</Title>
-      <nav>
-        <h1>课程 {props.params.courseId}</h1>
+      <Title>课程诊断</Title>
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">Read-only diagnostics</p>
+          <h1>课程 {props.params.courseId}</h1>
+          <p>供给、内容同步、成员同步和 DLQ 只读状态。</p>
+        </div>
         <a href="/admin/courses">返回课程列表</a>
-      </nav>
+      </header>
       <Show when={detail()}>
         {(value) => (
           <>
-            <section class="card">
-              <h2>{value().grant?.status ?? "不存在"}</h2>
-              <p>{value().grant?.lastSyncError ?? "无最近错误"}</p>
+            <section class="course-card">
+              <h2>{value().grant?.courseName || `Canvas 课程 ${props.params.courseId}`}</h2>
+              <p>{value().grant?.courseCode || "未记录 code"}</p>
+              <StatusBadge
+                status={workspaceStatus(
+                  value().grant?.status ?? null,
+                  Boolean(value().grant?.tenantId && value().grant?.kbId && value().grant?.dsId),
+                )}
+              />
+              <Show when={value().grant?.lastSyncError}>
+                <Alert tone="danger">{value().grant?.lastSyncError}</Alert>
+              </Show>
             </section>
-            <section class="card">
-              <h2>教师</h2>
-              <For each={value().teachers}>
+            <section class="course-card">
+              <h2>教师授权</h2>
+              <For each={value().teachers} fallback={<p>无记录</p>}>
                 {(teacher) => (
                   <p>
-                    {teacher.teacherEmail} · {teacher.role} · {teacher.status}
+                    {teacher.teacherEmail} · {teacher.status}
                   </p>
                 )}
               </For>
             </section>
-            <section class="card">
-              <h2>名单同步</h2>
-              <For each={value().roster}>
+            <section class="course-card">
+              <h2>内容同步</h2>
+              <For each={value().content} fallback={<p>尚未开始</p>}>
                 {(entry) => (
                   <p>
-                    {entry.runAt} · {entry.status} · {entry.error ?? "成功"}
+                    <StatusBadge status={contentStatus(entry.status)} />{" "}
+                    {entry.finishedAt ?? entry.startedAt} {entry.error ?? ""}
                   </p>
                 )}
               </For>
             </section>
-            <section class="card">
-              <h2>DLQ</h2>
-              <For each={value().dlq}>
+            <section class="course-card">
+              <h2>成员同步</h2>
+              <For each={value().roster} fallback={<p>尚无记录</p>}>
                 {(entry) => (
                   <p>
-                    {entry.operation} · {entry.error ?? "无错误"} · retries {entry.retries}
+                    <StatusBadge status={rosterStatus(entry.status)} /> {entry.runAt}{" "}
+                    {entry.error ?? ""}
                   </p>
+                )}
+              </For>
+            </section>
+            <section class="course-card">
+              <h2>DLQ（只读）</h2>
+              <p>恢复由运维人员通过 daemon 命令受控执行。Portal 不调度或执行重放。</p>
+              <For each={value().dlq} fallback={<p>无待处理条目</p>}>
+                {(entry) => (
+                  <div class="alert alert--warning">
+                    <strong>{entry.operation}</strong>
+                    <span>{failureCategory(entry.operation)}</span>
+                    <span>retries {entry.retries}</span>
+                    <span>next {entry.nextRetryAt}</span>
+                    <span>created {entry.createdAt}</span>
+                  </div>
                 )}
               </For>
             </section>
@@ -61,4 +119,10 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
       </Show>
     </main>
   );
+}
+
+function failureCategory(operation: string): string {
+  if (operation.includes("member") || operation.includes("roster")) return "成员收敛失败";
+  if (operation.includes("delete")) return "删除失败";
+  return "供给失败";
 }

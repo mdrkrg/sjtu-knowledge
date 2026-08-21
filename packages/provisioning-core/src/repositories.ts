@@ -1,4 +1,6 @@
 import type {
+  ContentSyncLogEntry,
+  ContentSyncStatus,
   CourseTeacher,
   DlqEntry,
   Enrollment,
@@ -67,6 +69,18 @@ export interface EnrollmentsRepository {
 export interface RosterSyncLogRepository {
   append(courseId: number, status: RosterSyncStatus, error?: string | null): Promise<void>;
   /** Drop log entries older than the cutoff, returning the number removed. */
+  deleteOlderThan(cutoff: Date): Promise<number>;
+}
+
+export interface ContentSyncLogRepository {
+  append(
+    courseId: number,
+    status: ContentSyncStatus,
+    error: string | null,
+    startedAt: Date,
+    finishedAt: Date | null,
+  ): Promise<void>;
+  latest(courseId: number): Promise<ContentSyncLogEntry | null>;
   deleteOlderThan(cutoff: Date): Promise<number>;
 }
 

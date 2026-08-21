@@ -209,16 +209,46 @@ describe("HttpWeKnoraGateway", () => {
     mockFetch({
       success: true,
       data: [
-        { status: "failed", error_message: "invalid access token" },
-        { status: "success", error_message: "" },
-        { status: "running", error_message: null },
+        {
+          status: "failed",
+          error_message: "invalid access token",
+          started_at: "2026-08-21T01:00:00Z",
+          finished_at: "2026-08-21T01:05:00Z",
+        },
+        {
+          status: "success",
+          error_message: "",
+          started_at: "2026-08-21T02:00:00Z",
+          finished_at: "2026-08-21T02:05:00Z",
+        },
+        {
+          status: "running",
+          error_message: null,
+          started_at: "2026-08-21T03:00:00Z",
+          finished_at: null,
+        },
       ],
     });
     const logs = await makeGateway().listSyncLogs("9", "ds-1", 3);
     expect(logs).toEqual([
-      { status: "failed", errorMessage: "invalid access token" },
-      { status: "success", errorMessage: null },
-      { status: "running", errorMessage: null },
+      {
+        status: "failed",
+        errorMessage: "invalid access token",
+        startedAt: new Date("2026-08-21T01:00:00Z"),
+        finishedAt: new Date("2026-08-21T01:05:00Z"),
+      },
+      {
+        status: "success",
+        errorMessage: null,
+        startedAt: new Date("2026-08-21T02:00:00Z"),
+        finishedAt: new Date("2026-08-21T02:05:00Z"),
+      },
+      {
+        status: "running",
+        errorMessage: null,
+        startedAt: new Date("2026-08-21T03:00:00Z"),
+        finishedAt: null,
+      },
     ]);
     const request = capturedRequest();
     expect(request.url).toBe(`${BASE}/api/v1/datasource/ds-1/logs?limit=3`);

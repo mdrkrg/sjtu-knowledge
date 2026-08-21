@@ -1,0 +1,190 @@
+# Provisioning Portal 统一课程中心规格
+
+## 目标
+
+教师在一个课程上下文中完成授权和日常管理，不再在 `/authorize` 与 `/courses` 之间切换。统一课程中心必须准确区分教师授权、课程空间、内容同步、成员同步和同步暂停，不能把任一局部成功描述为“课程已同步完成”。
+
+本规格扩展并取代 `provisioning-portal-spec.md` 中独立授权页、批量授权和 Portal DLQ 调度相关要求；课程撤销与暂停的领域规则仍以 `course-management-spec.md` 为准。
+
+## 角色与路由
+
+### 教师课程中心
+
+- `/courses` 是唯一 canonical route。
+- `/authorize` 只做兼容重定向到 `/courses`。
+- Canvas OAuth callback 返回 `/courses`。
+- 教师只能查看当前 Canvas 可见课程，或与自己存在本地授权/供给关系的课程。
+
+### 管理员课程中心
+
+- `/admin/courses` 保持独立路由和权限模型。
+- 管理员查看全部本地课程，可暂停或恢复任一符合条件的课程。
+- 管理员不能替教师授权或撤销教师 consent。
+- 管理员可查看内部供给诊断和只读 DLQ，但 Portal 不提供任何 DLQ 调度或执行操作。
+
+两个角色视图共享状态组件、图标、颜色和中文文案，不共享查询范围或授权规则。
+
+## 教师课程集合
+
+教师课程中心展示以下集合的并集：
+
+1. 当前 Canvas credential 可见、且教师具有 active `TeacherEnrollment` 的课程；
+2. 当前教师仍有本地 Teacher Course Authorization 或 Course Provisioning 状态的课程。
+
+课程按学期分组，最新学期优先。组内按“需处理、处理中、正常、未授权”排序。Canvas 当前不可见但本地仍存在的课程继续显示，标记“Canvas 中不可见”；教师只能撤销自己的 active authorization，不能授权、重新授权、重新同步或暂停/恢复，并应联系管理员。
+
+Canvas credential 不可用时，页面仍展示本地课程。页面顶部显示“Canvas 连接失效”，说明未授权课程暂不可见，并提供“重新连接 Canvas”；不得让整个课程中心崩溃或变为空白页。
+
+## 课程卡片
+
+每门课程独占一行或一张卡片，至少显示：
+
+- 课程名称、课程 code、Canvas `courseId` 和学期；
+- 我的授权；
+- 课程空间；
+- 内容同步；
+- 成员同步；
+- 同步控制；
+- 一个状态驱动的主操作；
+- 合法时可用的危险次级操作“撤销授权”。
+
+关键状态显示最近变更或完成时间：内容同步、成员同步显示最近完成时间；授权、暂停和供给显示最近变更时间。状态必须同时使用 Lucide 图标和中文文字，颜色仅作增强，不得作为唯一信号。
+
+### 我的授权
+
+- 未授权；
+- 权限开通中；
+- 已授权；
+- 撤销中。
+
+个人授权与课程空间必须分开。共享课程可能已经有可用 Course Workspace，但当前教师仍处于“权限开通中”；此时显示“课程空间可用；你的管理员权限正在开通”。
+
+### 课程空间
+
+- 尚未创建；
+- 创建中；
+- 可用；
+- 创建失败；
+- 需要恢复 Canvas 连接；
+- 删除中或删除失败。
+
+“可用”只表示达到 Provisioning Acceptance：WeKnora 资源和 credential 已接受，首次异步同步已提交；不得称为内容同步或索引完成。
+
+### 内容同步
+
+内容同步是 WeKnora Canvas Data Source 的任务状态，与成员同步分开显示。Portal 不持有 WeKnora platform credential；daemon 将其已经读取的最新 Data Source sync log 投影到 PostgreSQL，Portal 只读该投影。
+
+可见状态至少包括：尚未开始、运行中、成功、部分成功、失败，以及最近完成时间。“重新同步”只作用于内容同步。
+
+### 成员同步
+
+成员同步来自本地 roster sync log，表示 Canvas roster 健康检查与 WeKnora 成员收敛。可见状态至少包括：尚无记录、成功、部分成功、失败，以及最近完成时间。成员同步由 daemon 周期收敛，不向教师暴露 roster sweep 命令或手动重试。
+
+### 同步控制
+
+- 运行中；
+- 已暂停，并显示操作者、时间和可选原因。
+
+Course Sync Pause 同时阻止新的内容同步与成员收敛，但不删除既有 Workspace 或内容。
+
+## 状态驱动主操作
+
+每门课程只显示一个主操作：
+
+1. 未授权：`授权课程`；
+2. Reauthorization State：有新鲜临时 credential 时显示 `恢复课程`，否则显示 `重新连接 Canvas`；
+3. 已暂停：`恢复同步`；
+4. active、未暂停、内容同步失败：`重新同步`；
+5. active、健康：`暂停同步`；
+6. pending 或其他处理中状态：无主操作，只显示进度；
+7. 初始供给 error：无重试操作，显示联系管理员和支持信息；
+8. Canvas 当前不可见：无恢复、同步或暂停操作。
+
+操作中的按钮显示 spinner，并只禁用当前课程的相关操作，不锁定整个列表。成功或失败反馈内联显示在对应课程卡片，不放在页面底部。
+
+“撤销授权”始终是危险次级操作，只在当前教师 authorization 为 active 时可用。pending 或初始供给 error 时不允许直接撤销，以避免与部分创建或人工恢复并发。Canvas 当前不可见但 authorization 仍 active 时仍允许撤销 consent。
+
+## 单课程授权
+
+统一课程中心不提供批量 checkbox 或批量授权。教师逐门授权，每门 consent 独立、幂等。
+
+点击 `授权课程` 先打开组件库 Dialog，不立即写入授权。Dialog 必须显示：
+
+- 精确课程名称和 code；
+- 教师将获得 Course Workspace admin 权限；
+- Canvas credential 将用于课程内容同步和 roster convergence；
+- 当前 consent policy version；
+- 明确的确认与取消操作。
+
+确认后才创建 Teacher Course Authorization、Consent Record 和必要的 pending Course Provisioning 状态。已经授权的重复请求返回幂等结果，不应产生 503 或覆盖 daemon-owned resource mapping。
+
+## Credential 与 OAuth 续接
+
+Canvas token 始终在服务端加密保存，不进入 Portal cookie。Portal cookie 只标识 Portal session。
+
+课程授权按以下顺序选择 credential：
+
+1. 教师已有且可用的 durable Canvas Credential；
+2. 当前 Authorization Session 中仍有效的临时 credential；
+3. 两者均不可用时启动 Canvas OAuth。
+
+选择更多课程不要求重复 OAuth。Reauthorization State 不得再次使用已经被 daemon 判定不可用的 durable credential；优先使用当前新鲜临时 credential，不存在时才重新 OAuth。
+
+因某门课程授权而启动 OAuth 时，Authorization Session 保存 intended `courseId`。callback 返回 `/courses` 后定位该课程并恢复确认 Dialog，但不得自动创建 consent。
+
+## 初始供给失败与人工恢复
+
+初始 Course Provisioning 失败由管理员和运维人员受控处理，不向教师开放重试。
+
+教师卡片显示：
+
+- `课程空间创建失败`；
+- `请联系管理员`；
+- 可复制支持信息：课程名称/code + Canvas `courseId`；
+- 不显示 DLQ ID、pipeline operation、tenant/KB/Data Source ID、credential 或原始外部错误。
+
+管理员后台提供待处理失败摘要和课程详情，可查看：
+
+- Course Provisioning 状态和 `lastSyncError`；
+- DLQ operation、脱敏错误、retries、`nextRetryAt` 和创建时间；
+- 失败所属类别，例如供给、成员收敛或删除。
+
+DLQ 在 Portal 中完全只读。删除现有 DLQ retry API 和按钮。Portal 不声称已通知、已批准、已排队或已执行重放。运维人员继续使用 daemon 现有命令人工处理；本规格不修改 daemon watch、CLI 参数、DLQ handler、claim 或退避能力。恢复完成后，教师通过明确的页面刷新操作读取新状态。
+
+管理员应特别核对 `persist_tenant`、`persist_knowledge_base` 和 `persist_datasource` 等失败：外部资源可能已经创建而本地 mapping 尚未保存，盲目重放可能产生重复资源。
+
+## UI 基础
+
+`apps/provisioning-web` 独立配置与主应用相同的 UI 技术栈：
+
+- Ark UI Solid primitives；
+- Panda CSS 与 Park UI；
+- Lucide Solid 图标。
+
+不得从 `apps/web` 直接导入组件，也不为单一消费者创建共享 workspace package。课程卡片、Badge、Alert、Button、Dialog、Spinner、Tooltip 和筛选控件均使用该应用自己的组件层。
+
+## 明确不做
+
+- 教师触发初始供给重试；
+- Portal 调度或执行 DLQ；
+- daemon watch 自动消费 DLQ；
+- 修改 daemon CLI、DLQ handler、claim 或退避能力；
+- Portal 持有 WeKnora platform credential；
+- token 写入浏览器 cookie；
+- 向教师暴露内部步骤或原始基础设施错误；
+- 多 Canvas Instance 数据模型迁移；
+- 新建共享 UI workspace package；
+- 用一个综合“同步成功”状态合并内容同步与成员同步。
+
+## 验收场景
+
+1. 未授权教师登录后在 `/courses` 看到当前 Canvas 课程，并可逐门打开确认 Dialog 授权。
+2. 已有 durable credential 的教师授权新课程时不再次 OAuth。
+3. 需要 OAuth 时，callback 返回原课程并恢复确认 Dialog，不自动授权。
+4. 同一页面同时显示未授权、权限开通中、课程空间可用、供给失败、已暂停和 Canvas 不可见课程，操作均符合状态优先级。
+5. 共享课程的 Course Workspace 已 active、当前教师 authorization pending 时，页面显示“课程空间可用；你的管理员权限正在开通”。
+6. 内容同步与成员同步分别显示来源正确的状态和时间；roster success 不被描述为内容同步成功。
+7. 初始供给失败时教师只能复制支持信息并联系管理员；管理员看到只读诊断，页面不存在 DLQ retry 控件。
+8. Canvas credential 失效时，本地课程仍可查看；未授权课程暂不可见，顶部提供重新连接入口。
+9. `/authorize` 重定向到 `/courses`，所有导航和 OAuth callback 不再形成第二套教师课程视图。
+10. 教师与管理员均可对符合条件的课程 pause/resume，但管理员不能替教师创建或撤销 consent。

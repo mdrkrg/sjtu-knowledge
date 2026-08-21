@@ -347,7 +347,12 @@ describe("runRosterSweep", () => {
     // The sync log still reports the credential failure that triggered the
     // refresh; fresh credentials were just pushed, so the course stays active.
     deps.weknora.syncLogs.set("ds101", [
-      { status: "failed", errorMessage: "invalid access token" },
+      {
+        status: "failed",
+        errorMessage: "invalid access token",
+        startedAt: new Date(0),
+        finishedAt: new Date(1),
+      },
     ]);
 
     await runRosterSweep(deps);
@@ -473,7 +478,12 @@ describe("runRosterSweep", () => {
     seedCourse(101);
     seedCourse(202);
     deps.weknora.syncLogs.set("ds101", [
-      { status: "failed", errorMessage: "invalid access token" },
+      {
+        status: "failed",
+        errorMessage: "invalid access token",
+        startedAt: new Date(0),
+        finishedAt: new Date(1),
+      },
     ]);
 
     await runRosterSweep(deps);
@@ -489,7 +499,12 @@ describe("runRosterSweep", () => {
   it("ignores sync failures that are not credential related", async () => {
     seedCourse(101);
     deps.weknora.syncLogs.set("ds101", [
-      { status: "failed", errorMessage: "connector error: timeout" },
+      {
+        status: "failed",
+        errorMessage: "connector error: timeout",
+        startedAt: new Date(0),
+        finishedAt: new Date(1),
+      },
     ]);
 
     await runRosterSweep(deps);

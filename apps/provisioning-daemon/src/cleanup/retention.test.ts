@@ -69,6 +69,33 @@ describe("runRetentionCleanup", () => {
     expect(deps.rosterLog.entries.map((entry) => entry.id)).toEqual([2]);
   });
 
+  it("deletes only projected content sync logs older than the retention period", async () => {
+    deps.contentSyncLog.entries = [
+      {
+        id: 1,
+        courseId: 101,
+        status: "failed",
+        error: "boom",
+        startedAt: new Date("2025-01-01T00:00:00.000Z"),
+        finishedAt: new Date("2025-01-01T00:05:00.000Z"),
+        observedAt: new Date("2025-01-01T00:05:00.000Z"),
+      },
+      {
+        id: 2,
+        courseId: 101,
+        status: "success",
+        error: null,
+        startedAt: new Date("2025-12-01T00:00:00.000Z"),
+        finishedAt: new Date("2025-12-01T00:05:00.000Z"),
+        observedAt: new Date("2025-12-01T00:05:00.000Z"),
+      },
+    ];
+
+    await runRetentionCleanup(deps, POLICY);
+
+    expect(deps.contentSyncLog.entries.map((entry) => entry.id)).toEqual([2]);
+  });
+
   it("keeps every row when nothing is strictly older than the retention period", async () => {
     const leftBoundary = new Date(NOW.getTime() - 365 * 24 * 60 * 60 * 1000);
     const logBoundary = new Date(NOW.getTime() - 90 * 24 * 60 * 60 * 1000);

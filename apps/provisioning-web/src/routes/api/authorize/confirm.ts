@@ -12,6 +12,7 @@ import { PostgresAuthorizationStore } from "@/server/provisioning/postgres-store
 const inputSchema = z.object({
   courseIds: z.array(z.number().int().positive()).min(1),
   policyVersion: z.string().min(1).max(64),
+  recovery: z.boolean().optional(),
 });
 
 export async function POST({ request }: { request: Request }): Promise<Response> {
@@ -25,7 +26,15 @@ export async function POST({ request }: { request: Request }): Promise<Response>
     value: Awaited<ReturnType<typeof listCanvasTeacherCourses>>;
   };
   try {
-    selection = await selectCanvasCredential(candidates, listCanvasTeacherCourses);
+    if (input.data.recovery) {
+      if (!candidates.temporary) throw new Error("temporary credential required");
+      selection = {
+        candidate: candidates.temporary,
+        value: await listCanvasTeacherCourses(candidates.temporary.accessToken),
+      };
+    } else {
+      selection = await selectCanvasCredential(candidates, listCanvasTeacherCourses);
+    }
   } catch {
     return Response.json({ error: "CANVAS_AUTH_REQUIRED" }, { status: 409 });
   }

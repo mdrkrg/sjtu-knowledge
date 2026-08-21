@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ilike, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase, type PortalDatabase } from "./client";
 import {
+  contentSyncLog,
   courseTeachers,
   dlq,
   enrollments,
@@ -25,17 +26,32 @@ export async function listTeacherCourses(teacherEmail: string, db: PortalDatabas
     .orderBy(grants.courseId);
   return Promise.all(
     rows.map(async ({ grant, authorization }) => {
-      const latest = await db
-        .select({ status: rosterSyncLog.status, runAt: rosterSyncLog.runAt })
-        .from(rosterSyncLog)
-        .where(eq(rosterSyncLog.courseId, grant.courseId))
-        .orderBy(desc(rosterSyncLog.runAt))
-        .limit(1);
+      const [latestRoster, latestContent] = await Promise.all([
+        db
+          .select({ status: rosterSyncLog.status, runAt: rosterSyncLog.runAt })
+          .from(rosterSyncLog)
+          .where(eq(rosterSyncLog.courseId, grant.courseId))
+          .orderBy(desc(rosterSyncLog.runAt))
+          .limit(1),
+        db
+          .select({
+            status: contentSyncLog.status,
+            finishedAt: contentSyncLog.finishedAt,
+            observedAt: contentSyncLog.observedAt,
+          })
+          .from(contentSyncLog)
+          .where(eq(contentSyncLog.courseId, grant.courseId))
+          .orderBy(desc(contentSyncLog.observedAt))
+          .limit(1),
+      ]);
       return {
         ...grant,
         authorizationStatus: authorization.status,
-        lastSyncStatus: latest[0]?.status ?? null,
-        lastSyncAt: latest[0]?.runAt ?? null,
+        authorizationUpdatedAt: authorization.updatedAt,
+        rosterSyncStatus: latestRoster[0]?.status ?? null,
+        rosterSyncCompletedAt: latestRoster[0]?.runAt ?? null,
+        contentSyncStatus: latestContent[0]?.status ?? null,
+        contentSyncCompletedAt: latestContent[0]?.finishedAt ?? null,
       };
     }),
   );
@@ -111,38 +127,34 @@ export class PortalAdminRepository {
   }
 
   async detail(courseId: number) {
-    const grant = await this.db.select().from(grants).where(eq(grants.courseId, courseId)).limit(1);
-    const teachers = await this.db
-      .select()
-      .from(courseTeachers)
-      .where(eq(courseTeachers.courseId, courseId));
-    const roster = await this.db
-      .select()
-      .from(rosterSyncLog)
-      .where(eq(rosterSyncLog.courseId, courseId))
-      .orderBy(desc(rosterSyncLog.runAt))
-      .limit(10);
-    const failures = await this.db
-      .select({
-        id: dlq.id,
-        operation: dlq.operation,
-        error: dlq.error,
-        retries: dlq.retries,
-        nextRetryAt: dlq.nextRetryAt,
-      })
-      .from(dlq)
-      .where(eq(dlq.courseId, courseId))
-      .orderBy(desc(dlq.createdAt));
-    return { grant: grant[0] ?? null, teachers, roster, dlq: failures };
-  }
-
-  async retryDlq(id: number, expectedNextRetryAt: Date, now = new Date()): Promise<boolean> {
-    const rows = await this.db
-      .update(dlq)
-      .set({ nextRetryAt: now })
-      .where(and(eq(dlq.id, id), eq(dlq.nextRetryAt, expectedNextRetryAt)))
-      .returning({ id: dlq.id });
-    return rows.length === 1;
+    const [grant, teachers, roster, content, failures] = await Promise.all([
+      this.db.select().from(grants).where(eq(grants.courseId, courseId)).limit(1),
+      this.db.select().from(courseTeachers).where(eq(courseTeachers.courseId, courseId)),
+      this.db
+        .select()
+        .from(rosterSyncLog)
+        .where(eq(rosterSyncLog.courseId, courseId))
+        .orderBy(desc(rosterSyncLog.runAt))
+        .limit(10),
+      this.db
+        .select()
+        .from(contentSyncLog)
+        .where(eq(contentSyncLog.courseId, courseId))
+        .orderBy(desc(contentSyncLog.observedAt))
+        .limit(10),
+      this.db
+        .select({
+          id: dlq.id,
+          operation: dlq.operation,
+          retries: dlq.retries,
+          nextRetryAt: dlq.nextRetryAt,
+          createdAt: dlq.createdAt,
+        })
+        .from(dlq)
+        .where(eq(dlq.courseId, courseId))
+        .orderBy(desc(dlq.createdAt)),
+    ]);
+    return { grant: grant[0] ?? null, teachers, roster, content, dlq: failures };
   }
 
   async listAdmins() {

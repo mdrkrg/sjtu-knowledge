@@ -307,6 +307,7 @@ function tracedCanvas(target: CanvasClient, sink: TraceSink, reportOnly: boolean
 export function traceDeps(deps: DaemonDeps, sink: TraceSink, reportOnly: boolean): DaemonDeps {
   return {
     ...tracedRepositories(deps, sink, reportOnly),
+    contentSyncLog: deps.contentSyncLog,
     vault: deps.vault,
     weknora: tracedWeKnora(deps.weknora, sink, reportOnly),
     canvas: tracedCanvas(deps.canvas, sink, reportOnly),

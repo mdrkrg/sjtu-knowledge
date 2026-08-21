@@ -4,6 +4,7 @@ import type { DaemonDeps } from "../deps.ts";
 import { AesGcmVault } from "./aesgcm-vault.ts";
 import { HttpCanvasClient } from "./canvas-http.ts";
 import {
+  InMemoryContentSyncLogRepository,
   InMemoryCourseTeachersRepository,
   InMemoryDlqRepository,
   InMemoryEnrollmentsRepository,
@@ -57,6 +58,7 @@ export function buildDeps(
       courseTeachers,
       tokens: new InMemoryTokensRepository({ grants, courseTeachers }),
       enrollments: new InMemoryEnrollmentsRepository(),
+      contentSyncLog: new InMemoryContentSyncLogRepository(),
       rosterLog: new InMemoryRosterSyncLogRepository(),
       dlq: new InMemoryDlqRepository(),
       ...clients,

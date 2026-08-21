@@ -1,5 +1,7 @@
 export interface SelectedCanvasCourse {
   id: number;
+  name: string;
+  code: string;
   termId: string | null;
   termName: string | null;
 }
@@ -32,6 +34,8 @@ export interface AuthorizationStore {
     activeSyncTeacherSisUserId: string | null;
     status: "pending";
     termId: string | null;
+    courseName: string;
+    courseCode: string;
     termName: string | null;
   }): Promise<void>;
   addCourseTeacher(teacher: {
@@ -75,12 +79,6 @@ export async function authorizeCourses(
     const grants = await Promise.all(
       input.courses.map((course) => store.getGrantForUpdate(course.id)),
     );
-    for (const [index, grant] of grants.entries()) {
-      if (grant && grant.activeSyncTeacherEmail === email && grant.status !== "reauthorize")
-        throw new Error(
-          `Course ${input.courses[index]?.id ?? "unknown"} changed; refresh and retry`,
-        );
-    }
     if (input.credential) await store.saveToken(email, input.credential);
     for (const [index, grant] of grants.entries()) {
       const course = input.courses[index];
@@ -93,6 +91,8 @@ export async function authorizeCourses(
           status: "pending",
           termId: course.termId,
           termName: course.termName,
+          courseName: course.name,
+          courseCode: course.code,
         });
         await store.addCourseTeacher({
           courseId: course.id,

@@ -9,11 +9,13 @@ export interface CourseManagementActor {
 export type CourseManagementCommand =
   | { type: "pause"; courseId: number; reason?: string; now?: Date }
   | { type: "resume"; courseId: number; now?: Date }
+  | { type: "resync"; courseId: number; now?: Date }
   | { type: "revoke"; courseId: number; confirmDeletion?: boolean; now?: Date };
 
 export type CourseManagementResult =
   | { outcome: "paused" | "resumed" | "unchanged" }
   | { outcome: "revoking_access"; deletesWorkspace: false }
+  | { outcome: "resync_requested" }
   | { outcome: "deleting"; deletesWorkspace: true };
 
 export interface CourseManagementStore {
@@ -59,6 +61,19 @@ export async function manageCourse(
       throw new CourseManagementError("FORBIDDEN");
     }
     const now = command.now ?? new Date();
+    if (command.type === "resync") {
+      if (actor.kind !== "teacher" || !actorAuthorization || grant.syncPausedAt !== null) {
+        throw new CourseManagementError("INVALID_COURSE_STATE");
+      }
+      await store.saveGrant({ ...grant, syncRequestedAt: now, updatedAt: now });
+      await store.appendAudit({
+        actor,
+        action: "course.resync",
+        courseId: grant.courseId,
+        metadata: {},
+      });
+      return { outcome: "resync_requested" };
+    }
     if (command.type === "revoke") {
       if (actor.kind !== "teacher" || !actorAuthorization) {
         throw new CourseManagementError("FORBIDDEN");

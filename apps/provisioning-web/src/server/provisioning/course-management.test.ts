@@ -18,6 +18,8 @@ function grant(overrides: Partial<Grant> = {}): Grant {
     kbId: "kb-42",
     dsId: "ds-42",
     lastSyncError: null,
+    courseName: "Course 42",
+    courseCode: "CS42",
     termId: "2026",
     termName: "Fall",
     syncPausedAt: null,
@@ -157,5 +159,17 @@ describe("course management", () => {
     await expect(
       manageCourse(store, stranger, { type: "pause", courseId: 42, now: NOW }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("accepts a teacher content resync request without affecting roster state", async () => {
+    const target = new MemoryStore();
+    target.currentGrant.status = "active";
+    const result = await manageCourse(target, alice, {
+      type: "resync",
+      courseId: 42,
+      now: NOW,
+    });
+    expect(result).toEqual({ outcome: "resync_requested" });
+    expect(target.currentGrant.syncRequestedAt).toEqual(NOW);
   });
 });

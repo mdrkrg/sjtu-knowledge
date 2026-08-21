@@ -3,6 +3,9 @@
 > 本文描述首期交付边界。后续教师撤销、Course Sync Pause 和 Active Sync Teacher 自动接替由
 > [课程管理能力规格](./course-management-spec.md) 扩展并取代本文对应的排除项。
 
+> 教师授权与课程管理的信息架构、单课程授权、同步状态和 DLQ Portal 边界由
+> [统一课程中心规格](./unified-course-center-spec.md) 扩展并取代本文对应要求。
+
 ## 目标与边界
 
 Provisioning Portal 是独立 SSR 应用 `apps/provisioning-web`，与 `apps/provisioning-daemon` 独立运行，共享同一 Provisioning PostgreSQL。Portal 补齐浏览器入口，不替代 daemon；不得修改 daemon 的六张事实表语义、消费协议或执行职责。
@@ -17,9 +20,8 @@ Daemon 继续负责：
 Portal 负责：
 
 - Canvas OAuth 登录、Portal session 与教师课程授权；
-- 逐课选择和 consent；
-- 管理员状态查询；
-- DLQ 立即重试调度；
+- 单课程 consent；
+- 管理员状态查询与只读 DLQ 诊断；
 - 管理员 allowlist 维护；
 - Portal 自身操作审计。
 
@@ -30,31 +32,26 @@ Portal 负责：
 1. 教师通过 Canvas OAuth 登录。Authorization Session 使用一次性 state、10 分钟 TTL、原子消费和固定 callback。
 2. callback 获取 Canvas profile；`id` 建立 Portal session 身份，`primary_email` 作为教师 credential 和授权键。本部署假设二者稳定绑定。
 3. callback token 加密暂存于 Authorization Session；若已有可用正式 credential，后续课程操作优先复用正式 credential。
-4. Portal 读取 credential 可见课程，仅展示 active `TeacherEnrollment` 课程。`unpublished`/`claimed` 课程按 daemon 现有语义允许选择；`completed`/`deleted` 课程不可选择。
-5. 教师显式多选课程并逐课确认。未选择课程不创建正式 credential 或供给。
-6. 首次确认在同一事务中将 credential 写入现有 `tokens`，为每门课程创建或更新 pending grant、写入 pending `course_teachers` 和 consent，并清空临时 token；daemon 下轮继续执行供给。
+4. Portal 将 credential 当前可见的 active `TeacherEnrollment` 课程与本地授权/供给课程合并到 Teacher Course Center；Canvas 连接失效时仍展示本地课程。
+5. 教师逐门选择课程，并在确认 Dialog 中显式确认 consent；不提供批量授权。
+6. 首次确认将 credential 写入现有 `tokens`，为该课程创建或更新 pending grant、写入 pending `course_teachers` 和 consent，并清空已消费的临时 token；daemon 下轮继续执行供给。
 7. 每门课程写入 Portal 自有 consent 记录，记录教师、课程、授权时间、确认时间和条款版本。重复提交必须幂等。
 
-已有 grant 的课程：
-
-- primary teacher 不是当前教师：不创建第二个 grant，写入当前教师的 pending `admin` course teacher；保留原 primary。
-- grant 为 `reauthorize` 且当前教师是原 primary：更新加密 credential，并以条件更新恢复 `active`；保留 tenant、KB、data source 映射。
-- 其他已存在状态：不覆盖 daemon 已生成的资源字段或状态；冲突返回刷新提示。
+已有 grant 的课程按统一课程中心规格返回独立、面向课程的状态；重复授权不得覆盖 daemon 已生成的资源字段或状态，也不得以未处理异常形成 503 页面。
 
 首期不提供教师撤回课程授权或断开 Canvas；后续行为见课程管理能力规格。首期不得展示一个不会实际停止 daemon 同步的“撤回”按钮。
 
-## 管理员界面
+## 管理员界面（由统一课程中心规格扩展）
 
 管理员身份由 Canvas profile email 判定，不依赖 Canvas account role 或课程可见性。allowlist 存在 Portal 自有表，支持环境变量初始引导。管理员可：
 
 - 按 grant status、课程 ID、primary teacher、term 筛选；
 - 查看课程详情、tenant/KB/data source ID、最近同步错误；
-- 查看 teacher 状态、roster 最近结果和 DLQ 条目；
+- 查看 teacher 状态、roster 最近结果和只读 DLQ 条目；
 - 查看学生 active/left 数量，不显示学生 email、SIS ID 或完整名单；
-- 新增或移除管理员 allowlist 成员，但不得删除最后一名管理员；
-- 对仍存在且未成功的 DLQ 条目发起立即重试。
+- 新增或移除管理员 allowlist 成员，但不得删除最后一名管理员。
 
-DLQ 立即重试只将目标条目的 `next_retry_at` 提前到当前时间：不执行 payload、不修改 operation/error、不重置 `retries`。daemon 仍负责 claim、执行、退避和最终结果。更新必须带目标 ID 与预期状态/版本；并发处理导致更新无效时返回“条目已处理或不存在”。
+Portal 不提供 DLQ retry、提前到期、批准或执行操作。运维人员在 Portal 外使用 daemon 现有能力人工处理；Portal 不表示重放已排队或执行。
 
 以下能力不属于首期；其中教师撤销、Course Sync Pause、Active Sync Teacher 自动接替及其可靠删除协议已由课程管理能力规格定义：
 

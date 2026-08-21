@@ -96,7 +96,6 @@ _Avoid_: Canvas Primary Teacher, course owner, co-primary teacher
 A Course Provisioning state with no usable authorized teacher credential; existing indexed knowledge remains accessible during a 30-day recovery window, while Canvas synchronization and roster convergence stop, then the Course Workspace is permanently deleted if unrecovered.
 _Avoid_: Explicit revocation with a replacement authorization, indefinite archival, active synchronization
 
-
 **Authorized Teacher Admin**:
 A teacher with a valid Teacher Course Authorization who is a Course Workspace admin and may request synchronization, while never replacing the Active Sync Teacher directly.
 _Avoid_: Automatically imported teacher, credential owner
@@ -137,11 +136,6 @@ _Avoid_: Portal login token, role-specific token, per-course credential, uncondi
 A short-lived, one-time Canvas OAuth interaction that binds a browser, Canvas Instance, and callback state. It establishes the Portal Identity and may hold its encrypted token for at most ten minutes to create the first credential after course confirmation or replace a credential proven unusable; otherwise the temporary token is discarded at expiry.
 _Avoid_: separate identity provider login, durable login credential, browser-held token
 
-**Consent Record**:
-The durable record of a teacher's explicit course selection, consent wording/version, and confirmation time for a Canvas Course Reference.
-_Avoid_: OAuth login, inferred enrollment
-
-
 **Provisioning Step**:
 One persisted, retryable side effect in creating or updating a Course Workspace, with its external identifier and outcome recorded independently.
 _Avoid_: all-or-nothing provisioning transaction
@@ -170,7 +164,6 @@ _Avoid_: discovered courses, administrator course catalog
 The Canvas `/users/self/profile` result used after OAuth: Canvas user ID identifies the authenticated Portal session, while `primary_email` is the stable key for administrator authorization, credentials, course authorization, and WeKnora membership. The deployment assumes this binding does not change during normal operation.
 _Avoid_: jAccount identity, manually entered email, inferred instructor identity
 
-
 **Course Authorization Revocation**:
 A teacher's explicit withdrawal of consent for one course, immediately ending the authorization and asynchronously removing that teacher's WeKnora tenant `admin` membership with reliable retries. The person retains only access independently justified by another active course membership, such as a Canvas StudentEnrollment; if another valid Teacher Course Authorization exists it becomes Active Sync Teacher, otherwise the Course Workspace is permanently deleted after any in-progress synchronization finishes.
 _Avoid_: pause, retaining admin access, archival, recoverable reauthorization
@@ -191,9 +184,17 @@ _Avoid_: Teacher Sync Pause, Governance Pause, per-actor pause, authorization re
 A reversible administrator-controlled state that stops synchronization and roster convergence while retaining the Course Workspace, members, and read-only access.
 _Avoid_: deletion, teacher consent revocation
 
-**DLQ Retry Request**:
-An administrator's request to make one existing failed side effect eligible for the daemon's normal retry loop without executing the operation in the Portal or changing its retry outcome directly.
-_Avoid_: DLQ replay execution, manual operation, retry bypass
+**Controlled Provisioning Recovery**:
+An administrator-reviewed recovery of a failed initial Course Provisioning performed manually through daemon operations outside the Portal. The Portal exposes read-only diagnostic state; teachers receive a support-facing failure reference but cannot initiate recovery or inspect internal steps.
+_Avoid_: Teacher retry, Portal DLQ control, automatic DLQ consumption, reauthorization, resync
+
+**Course Resync Request**:
+An authorized teacher's request to submit a new Canvas content synchronization for an active Course Provisioning using its current Active Sync Teacher credential.
+_Avoid_: Provisioning retry, roster sweep, reauthorization
+
+**Teacher Course Center**:
+The single teacher-facing view of the union of current Canvas teacher-visible courses and courses with a local Teacher Course Authorization or Course Provisioning state. It presents authorization, Course Workspace availability, synchronization, and pause state together so actions remain grounded in one course context.
+_Avoid_: Separate authorization page, authorized-only course list, Canvas-only course list
 
 **Portal Reauthorization**:
 Any still-authorized teacher's successful Canvas reauthorization for a Course Provisioning in Reauthorization State. The new usable credential makes that teacher Active Sync Teacher and resumes the existing Course Provisioning without creating another one.

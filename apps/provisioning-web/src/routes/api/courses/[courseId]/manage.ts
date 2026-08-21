@@ -11,6 +11,7 @@ import { PostgresCourseManagementStore } from "@/server/provisioning/course-mana
 const bodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pause"), reason: z.string().trim().max(500).optional() }),
   z.object({ action: z.literal("resume") }),
+  z.object({ action: z.literal("resync") }),
   z.object({ action: z.literal("revoke"), confirmDeletion: z.boolean().optional() }),
 ]);
 
@@ -33,11 +34,13 @@ export async function POST({
         ? { type: "pause" as const, courseId: courseId.data, reason: body.data.reason }
         : body.data.action === "resume"
           ? { type: "resume" as const, courseId: courseId.data }
-          : {
-              type: "revoke" as const,
-              courseId: courseId.data,
-              confirmDeletion: body.data.confirmDeletion,
-            };
+          : body.data.action === "resync"
+            ? { type: "resync" as const, courseId: courseId.data }
+            : {
+                type: "revoke" as const,
+                courseId: courseId.data,
+                confirmDeletion: body.data.confirmDeletion,
+              };
     return Response.json(await manageCourse(new PostgresCourseManagementStore(), actor, command));
   } catch (error) {
     if (!(error instanceof CourseManagementError)) throw error;
@@ -60,7 +63,7 @@ async function resolveActor(request: Request, action: string): Promise<CourseMan
   }
   const identity = await resolvePortalSession(request);
   if (!identity) throw new Response("Authentication required", { status: 401 });
-  if (action === "revoke" || action === "pause" || action === "resume") {
+  if (action === "revoke" || action === "pause" || action === "resume" || action === "resync") {
     return { kind: "teacher", canvasUserId: identity.canvasUserId, email: identity.email };
   }
   throw new Response("Forbidden", { status: 403 });

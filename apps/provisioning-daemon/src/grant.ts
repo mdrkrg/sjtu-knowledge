@@ -41,6 +41,8 @@ export async function recordGrant(deps: DaemonDeps, input: GrantInput): Promise<
     lastSyncError: null,
     termId: existing?.termId ?? null,
     termName: existing?.termName ?? null,
+    courseName: existing?.courseName ?? `Canvas Course ${input.courseId}`,
+    courseCode: existing?.courseCode ?? `course-${input.courseId}`,
     syncPausedAt: existing?.syncPausedAt ?? null,
     syncPauseAppliedAt: existing?.syncPauseAppliedAt ?? null,
     syncPausedBy: existing?.syncPausedBy ?? null,

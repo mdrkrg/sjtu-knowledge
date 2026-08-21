@@ -1,7 +1,21 @@
-import { and, asc, eq, gte, inArray, lt, lte, ne, notExists, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  lt,
+  lte,
+  ne,
+  notExists,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type {
+  ContentSyncLogRepository,
   CourseTeachersRepository,
   DlqRepository,
   EnrollmentsRepository,
@@ -10,6 +24,8 @@ import type {
   TokensRepository,
 } from "../repositories.js";
 import type {
+  ContentSyncLogEntry,
+  ContentSyncStatus,
   CourseTeacher,
   CourseTeacherStatus,
   DlqEntry,
@@ -20,12 +36,21 @@ import type {
   RosterSyncStatus,
   TeacherToken,
 } from "../types.js";
-import { courseTeachers, dlq, enrollments, grants, rosterSyncLog, tokens } from "./schema.js";
+import {
+  contentSyncLog,
+  courseTeachers,
+  dlq,
+  enrollments,
+  grants,
+  rosterSyncLog,
+  tokens,
+} from "./schema.js";
 
 type GrantRow = typeof grants.$inferSelect;
 type CourseTeacherRow = typeof courseTeachers.$inferSelect;
 type TokenRow = typeof tokens.$inferSelect;
 type EnrollmentRow = typeof enrollments.$inferSelect;
+type ContentSyncRow = typeof contentSyncLog.$inferSelect;
 type DlqRow = typeof dlq.$inferSelect;
 
 function toGrant(row: GrantRow): Grant {
@@ -42,6 +67,10 @@ function toToken(row: TokenRow): TeacherToken {
 
 function toEnrollment(row: EnrollmentRow): Enrollment {
   return { ...row, status: row.status as EnrollmentStatus };
+}
+
+function toContentSyncEntry(row: ContentSyncRow): ContentSyncLogEntry {
+  return { ...row, status: row.status as ContentSyncStatus };
 }
 
 function toDlqEntry(row: DlqRow): DlqEntry {
@@ -61,6 +90,7 @@ export interface PostgresRepositories {
   tokens: TokensRepository;
   enrollments: EnrollmentsRepository;
   rosterLog: RosterSyncLogRepository;
+  contentSyncLog: ContentSyncLogRepository;
   dlq: DlqRepository;
 }
 
@@ -375,6 +405,39 @@ export class PostgresRosterSyncLogRepository implements RosterSyncLogRepository 
   }
 }
 
+export class PostgresContentSyncLogRepository implements ContentSyncLogRepository {
+  constructor(private readonly db: PostgresJsDatabase) {}
+
+  async append(
+    courseId: number,
+    status: ContentSyncStatus,
+    error: string | null,
+    startedAt: Date,
+    finishedAt: Date | null,
+  ): Promise<void> {
+    await this.db
+      .insert(contentSyncLog)
+      .values({ courseId, status, error, startedAt, finishedAt, observedAt: new Date() });
+  }
+
+  async latest(courseId: number): Promise<ContentSyncLogEntry | null> {
+    const rows = await this.db
+      .select()
+      .from(contentSyncLog)
+      .where(eq(contentSyncLog.courseId, courseId))
+      .orderBy(desc(contentSyncLog.id))
+      .limit(1);
+    return rows[0] ? toContentSyncEntry(rows[0]) : null;
+  }
+
+  async deleteOlderThan(cutoff: Date): Promise<number> {
+    const result = await this.db
+      .delete(contentSyncLog)
+      .where(lt(contentSyncLog.observedAt, cutoff));
+    return result.count;
+  }
+}
+
 export class PostgresDlqRepository implements DlqRepository {
   constructor(private readonly db: PostgresJsDatabase) {}
 
@@ -444,6 +507,7 @@ export function createPostgresRepositories(
       tokens: new PostgresTokensRepository(db),
       enrollments: new PostgresEnrollmentsRepository(db),
       rosterLog: new PostgresRosterSyncLogRepository(db),
+      contentSyncLog: new PostgresContentSyncLogRepository(db),
       dlq: new PostgresDlqRepository(db),
     },
     close: () => client.end(),

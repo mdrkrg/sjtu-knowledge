@@ -119,6 +119,8 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
       status: log.status as WeKnoraSyncLogEntry["status"],
       // WeKnora writes an empty string when a run succeeded.
       errorMessage: log.error_message === "" ? null : log.error_message,
+      startedAt: new Date(log.started_at),
+      finishedAt: log.finished_at ? new Date(log.finished_at) : null,
     }));
   }
 }

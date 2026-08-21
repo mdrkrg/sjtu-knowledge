@@ -26,11 +26,13 @@ export async function runRetentionCleanup(
 ): Promise<void> {
   const daysToMs = (days: number): number => days * 24 * 60 * 60 * 1000;
   const leftCutoff = new Date(Date.now() - daysToMs(policy.leftEnrollmentRetentionDays));
-  const logCutoff = new Date(Date.now() - daysToMs(policy.rosterLogRetentionDays));
+  const rosterLogCutoff = new Date(Date.now() - daysToMs(policy.rosterLogRetentionDays));
+  const contentSyncLogCutoff = rosterLogCutoff;
   const dlqCutoff = new Date(Date.now() - daysToMs(policy.dlqRetentionDays));
   const tokenCutoff = new Date(Date.now() - daysToMs(policy.tokenRetentionDays));
   await deps.enrollments.deleteLeftOlderThan(leftCutoff);
-  await deps.rosterLog.deleteOlderThan(logCutoff);
+  await deps.rosterLog.deleteOlderThan(rosterLogCutoff);
+  await deps.contentSyncLog.deleteOlderThan(contentSyncLogCutoff);
   await deps.dlq.deleteOlderThan(dlqCutoff);
   await deps.tokens.deleteInactiveOlderThan(tokenCutoff);
 }

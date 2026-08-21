@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 export {
+  contentSyncLog,
   courseTeachers,
   dlq,
   enrollments,
@@ -49,6 +50,7 @@ export const portalOauthTransactions = pgTable(
     accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
     authorizedAt: timestamp("authorized_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    intendedCourseId: bigint("intended_course_id", { mode: "number" }),
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

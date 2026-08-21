@@ -34,6 +34,8 @@ function makeGrant(courseId: number, overrides: Partial<Grant> = {}): Grant {
     lastSyncError: null,
     termId: null,
     termName: null,
+    courseName: "Course",
+    courseCode: "COURSE",
     syncPausedAt: null,
     syncPauseAppliedAt: null,
     syncPausedBy: null,

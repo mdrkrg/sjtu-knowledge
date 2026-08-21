@@ -9,6 +9,7 @@ import type { DaemonDeps } from "../deps.ts";
 import {
   type CallRecord,
   InMemoryCanvasClient,
+  InMemoryContentSyncLogRepository,
   InMemoryCourseTeachersRepository,
   InMemoryDlqRepository,
   InMemoryEnrollmentsRepository,
@@ -30,6 +31,7 @@ export interface TestDeps extends DaemonDeps {
   tokens: InMemoryTokensRepository;
   enrollments: InMemoryEnrollmentsRepository;
   rosterLog: InMemoryRosterSyncLogRepository;
+  contentSyncLog: InMemoryContentSyncLogRepository;
   dlq: InMemoryDlqRepository;
   vault: InMemoryVault;
   weknora: InMemoryWeKnoraGateway;
@@ -47,6 +49,7 @@ export function makeDeps(overrides: Partial<TestDeps> = {}): TestDeps {
       tokens ??
       new InMemoryTokensRepository({ grants: finalGrants, courseTeachers: finalCourseTeachers }),
     enrollments: new InMemoryEnrollmentsRepository(),
+    contentSyncLog: new InMemoryContentSyncLogRepository(),
     rosterLog: new InMemoryRosterSyncLogRepository(),
     dlq: new InMemoryDlqRepository(),
     vault: new InMemoryVault(),
@@ -66,6 +69,8 @@ export function makeGrant(overrides: Partial<Grant> = {}): Grant {
     kbId: null,
     dsId: null,
     lastSyncError: null,
+    courseName: "Course 101",
+    courseCode: "CS101",
     termId: null,
     termName: null,
     syncPausedAt: null,

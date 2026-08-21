@@ -10,4 +10,4 @@ The browser-facing Provisioning Portal is a separate SSR application and process
 
 ## Consequences
 
-The Portal and daemon require compatible migrations and shared database deployment coordination. The first Portal release supports only operations expressible without changing daemon behavior: teacher authorization and consent, original-primary reauthorization, DLQ retry scheduling, and administrator allowlist maintenance. It does not implement governance pause/resume/archive/delete, primary-teacher replacement, or DLQ abandonment.
+The Portal and daemon require compatible migrations and shared database deployment coordination. Later course-management and unified-course-center specifications add teacher revocation, pause/resume, Active Sync Teacher replacement, merged teacher course state, and read-only DLQ diagnostics without changing the independent process boundary. Provisioning execution, roster convergence, token refresh, and manual DLQ recovery remain daemon-owned; the Portal never schedules or executes DLQ work.

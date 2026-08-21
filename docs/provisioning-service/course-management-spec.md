@@ -23,8 +23,8 @@ Provisioning Application 增加两组课程级管理能力：
 Portal 负责身份与权限校验、条件事务、状态变更、二次确认信息和追加式审计。Daemon 继续独占 WeKnora
 副作用、任务领取、同步、删除和 DLQ 重试执行。所有外部副作用采用最终一致、可重试的命令协议。
 
-教师与管理员课程页展示课程、Course Provisioning 状态、同步状态、暂停详情、最近成功同步时间和授权摘要。
-教师还可看到自己的授权或访问撤销状态；管理员可看到有效授权教师数量、失败步骤及重试入口。
+教师与管理员课程页展示课程、Course Provisioning 状态、内容同步、成员同步、暂停详情、关键状态时间和授权摘要。
+教师还可看到自己的授权或访问撤销状态；管理员可看到有效授权教师数量、失败步骤及只读 DLQ 诊断。
 
 ## User Stories
 
@@ -65,8 +65,8 @@ Portal 负责身份与权限校验、条件事务、状态变更、二次确认�
 35. As an administrator, I want to see the number of valid teacher authorizations, so that I can assess continuity before investigating a course.
 36. As an administrator, I want to see Course Provisioning state, synchronization state, pause details, and last successful synchronization, so that actions are based on current facts.
 37. As an administrator, I want to see detailed access-removal and deletion failures, so that I can diagnose external side effects without exposing them to teachers.
-38. As an administrator, I want to request immediate retry of an existing failed revocation side effect, so that urgent access removal need not wait for backoff.
-39. As an administrator, I want retry requests to remain daemon-executed, so that Portal requests never perform WeKnora mutations directly.
+38. As an administrator, I want to see failed revocation side effects and their retry eligibility, so that I can coordinate manual daemon recovery without mistaking Portal state for execution.
+39. As an administrator, I want DLQ diagnostics to remain read-only in Portal, so that Portal requests never schedule or perform WeKnora mutations.
 40. As an administrator, I want failed access removal to keep the teacher authorization revoked, so that infrastructure failure cannot restore withdrawn consent.
 41. As an auditor, I want every effective authorization revocation recorded immutably, so that consent history remains available after resource deletion.
 42. As an auditor, I want every effective pause and resume recorded immutably, so that operational state changes are attributable.
@@ -100,7 +100,7 @@ Portal 负责身份与权限校验、条件事务、状态变更、二次确认�
 - Revocation immediately removes Portal management authority. WeKnora membership changes remain daemon-owned asynchronous side effects.
 - Teacher membership convergence distinguishes authorization-backed `admin` access from roster-backed `viewer` access. Removing teacher authorization removes or downgrades `admin`; an independently active StudentEnrollment retains `viewer` access.
 - Access removal has explicit pending, succeeded, and failed operational outcomes visible through course management queries. Failure never reactivates authorization.
-- Access-removal and Course Workspace deletion commands are idempotent, replayable, and represented in the existing failed-side-effect mechanism. Administrators may only make an existing failed command due now; they cannot execute its payload in Portal.
+- Access-removal and Course Workspace deletion commands are represented in the existing failed-side-effect mechanism. Portal exposes their diagnostic state read-only; administrator and operator recovery occurs outside Portal through existing daemon operations.
 - Course Workspace deletion begins only when no valid Teacher Course Authorization remains. It blocks new work, waits for an active synchronization lease to finish, then reliably removes the exact mapped WeKnora resources.
 - Completed Course Workspace deletion removes the course from the former teacher’s management list while retaining immutable audit records and the resource-mapping ledger required for reconciliation.
 - Course Sync Pause is one boolean course-level fact. Teacher and administrator operations write the same fact with identical effect; there are no per-actor or governance-specific pause flags.
@@ -115,7 +115,7 @@ Portal 负责身份与权限校验、条件事务、状态变更、二次确认�
 - Portal management commands use conditional database transactions and row locking. They never overwrite daemon-owned resource mappings, errors, leases, or unrelated lifecycle state.
 - Portal APIs return stable domain outcomes: success including idempotent success, forbidden actor, invalid lifecycle state, stale/conflicting transition, final-revocation confirmation required, and accepted asynchronous convergence.
 - Teacher course summaries include course identity and term metadata, Course Provisioning state, synchronization state, Course Sync Pause details, last successful synchronization, the actor’s authorization state, and revocation/deletion transition state.
-- Administrator summaries expose the same synchronization facts plus valid authorization count. Detailed views may expose failed operation, retries, and next retry time, but never token material, DLQ payload, or student PII.
+- Administrator summaries expose the same synchronization facts plus valid authorization count. Detailed views may expose failed operation, retries, and next retry time, but never retry controls, token material, DLQ payload, or student PII.
 - A dedicated immutable authorization-revocation history is retained even when the current authorization relation or Course Workspace disappears. Existing Portal audit storage remains the common audit boundary.
 - Shared schema and repository contracts are extended in the common provisioning core so Portal and daemon consume one definition. Portal-only identity and audit tables remain owned by Portal.
 - The existing independent-process boundary remains unchanged: Portal writes commands and state; daemon claims and executes external side effects.

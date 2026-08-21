@@ -19,6 +19,8 @@ export interface Grant {
   lastSyncError: string | null;
   termId: string | null;
   termName: string | null;
+  courseName: string;
+  courseCode: string;
   syncPausedAt: Date | null;
   syncPauseAppliedAt: Date | null;
   syncPausedBy: string | null;
@@ -70,6 +72,19 @@ export interface RosterSyncLogEntry {
   status: RosterSyncStatus;
   error: string | null;
   runAt: Date;
+}
+
+export type ContentSyncStatus = "running" | "success" | "partial" | "failed";
+
+/** Latest daemon-observed WeKnora Data Source synchronization state. */
+export interface ContentSyncLogEntry {
+  id: number;
+  courseId: number;
+  status: ContentSyncStatus;
+  error: string | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+  observedAt: Date;
 }
 
 /** One pending retry of a failed WeKnora side effect. */

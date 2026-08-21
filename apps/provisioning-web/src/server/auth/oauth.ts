@@ -26,7 +26,10 @@ function canvasBaseUrl(): URL {
   return url;
 }
 
-export async function createCanvasAuthorization(now = new Date()): Promise<CanvasAuthorization> {
+export async function createCanvasAuthorization(
+  now = new Date(),
+  intendedCourseId: number | null = null,
+): Promise<CanvasAuthorization> {
   const clientId = process.env.CANVAS_CLIENT_ID;
   if (!clientId) throw new Error("CANVAS_CLIENT_ID is required");
   const state = randomBytes(32).toString("base64url");
@@ -43,6 +46,7 @@ export async function createCanvasAuthorization(now = new Date()): Promise<Canva
       id: randomUUID(),
       stateHash: stateHash(state),
       expiresAt: new Date(now.getTime() + TRANSACTION_TTL_MS),
+      intendedCourseId,
       createdAt: now,
     });
   return { state, url };
@@ -51,7 +55,7 @@ export async function createCanvasAuthorization(now = new Date()): Promise<Canva
 export async function consumeCanvasAuthorization(
   state: string,
   now = new Date(),
-): Promise<{ id: string } | null> {
+): Promise<{ id: string; intendedCourseId: number | null } | null> {
   const rows = await getDatabase()
     .update(portalOauthTransactions)
     .set({ consumedAt: now })
@@ -62,6 +66,9 @@ export async function consumeCanvasAuthorization(
         gt(portalOauthTransactions.expiresAt, now),
       ),
     )
-    .returning({ id: portalOauthTransactions.id });
+    .returning({
+      id: portalOauthTransactions.id,
+      intendedCourseId: portalOauthTransactions.intendedCourseId,
+    });
   return rows[0] ?? null;
 }

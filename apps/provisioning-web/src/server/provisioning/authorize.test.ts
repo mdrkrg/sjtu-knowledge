@@ -28,7 +28,9 @@ describe("teacher course authorization transaction", () => {
       teacherEmail: "alice@sjtu.edu.cn",
       teacherSisUserId: "1001",
       credential,
-      courses: [{ id: 42, termId: "2026", termName: "Fall" }],
+      courses: [
+        { id: 42, name: "Data Structures", code: "CS101", termId: "2026", termName: "Fall" },
+      ],
       policyVersion: "2026-08",
       authorizedAt: new Date("2026-08-20T00:00:00Z"),
     });
@@ -37,6 +39,9 @@ describe("teacher course authorization transaction", () => {
     );
     expect(target.addCourseTeacher).toHaveBeenCalledWith(
       expect.objectContaining({ teacherEmail: "alice@sjtu.edu.cn", status: "pending" }),
+    );
+    expect(target.insertGrant).toHaveBeenCalledWith(
+      expect.objectContaining({ courseName: "Data Structures", courseCode: "CS101" }),
     );
   });
 
@@ -52,7 +57,7 @@ describe("teacher course authorization transaction", () => {
       teacherEmail: "alice@sjtu.edu.cn",
       teacherSisUserId: "1001",
       credential,
-      courses: [{ id: 42, termId: null, termName: null }],
+      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
       policyVersion: "2026-08",
       authorizedAt: new Date("2026-08-20T00:00:00Z"),
     });
@@ -76,10 +81,32 @@ describe("teacher course authorization transaction", () => {
       teacherEmail: "alice@sjtu.edu.cn",
       teacherSisUserId: null,
       credential,
-      courses: [{ id: 42, termId: null, termName: null }],
+      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
       policyVersion: "2026-08",
       authorizedAt: new Date("2026-08-20T00:00:00Z"),
     });
     expect(restorePrimary).toHaveBeenCalledWith(42, "alice@sjtu.edu.cn");
+  });
+
+  it("treats a repeated active authorization as idempotent", async () => {
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
+        status: "active",
+      }),
+    });
+    await expect(
+      authorizeCourses(target, {
+        teacherEmail: "alice@sjtu.edu.cn",
+        teacherSisUserId: null,
+        credential: null,
+        courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+        policyVersion: "2026-08",
+        authorizedAt: new Date("2026-08-20T00:00:00Z"),
+      }),
+    ).resolves.toBeUndefined();
+    expect(target.addCourseTeacher).not.toHaveBeenCalled();
+    expect(target.saveConsent).toHaveBeenCalledOnce();
   });
 });

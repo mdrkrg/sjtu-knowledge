@@ -1,4 +1,5 @@
 import type {
+  ContentSyncLogRepository,
   CourseTeachersRepository,
   DlqRepository,
   EnrollmentsRepository,
@@ -17,6 +18,7 @@ export interface DaemonDeps {
   tokens: TokensRepository;
   enrollments: EnrollmentsRepository;
   rosterLog: RosterSyncLogRepository;
+  contentSyncLog: ContentSyncLogRepository;
   dlq: DlqRepository;
   vault: Vault;
   weknora: WeKnoraGateway;

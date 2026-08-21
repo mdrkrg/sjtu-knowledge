@@ -41,14 +41,14 @@
    - 清空 Authorization Session 的临时 token并标记完成。
 7. 若正式 credential 调用 Canvas 返回 401，则允许在当前 10 分钟 Authorization Session 内使用本次 token完成请求，并在课程确认事务中替换失效 credential，避免再次 OAuth。
 8. 首次授权事务失败时不产生部分正式状态；临时 token 保留至 TTL，允许重试。
-9. 一次 Authorization Session 只允许成功确认一个所选课程集合；成功后不可再次追加。新增课程复用正式 credential，不要求新的 token。
+9. 一次 Authorization Session 只允许成功确认一门 intended course；新增课程复用正式 credential，不要求新的 token。OAuth 往返后恢复该课程的确认 Dialog，但不自动创建 consent。
 10. 登出只撤销当前 Portal session并清空该 session 关联的未完成临时 token；正式 credential 与 daemon 同步不受影响。
 
 ### 2.3 角色与路由
 
 - 首页只有“使用 Canvas 登录”入口。
-- callback 后按本地 allowlist 分流：管理员进入管理后台，其他用户进入课程选择页。
-- 管理员和教师不是互斥角色；管理员可导航到课程授权页，普通用户无权进入管理接口。
+- callback 后普通用户进入 `/courses`；管理员可进入管理后台或教师课程中心。
+- 管理员和教师不是互斥角色；普通用户无权进入管理接口。
 - 管理权限只由 Canvas profile email allowlist 决定，不读取 Canvas account role，也不从课程可见性推导。
 - 新增管理员输入 Canvas profile email；允许在目标用户首次登录前预授权。
 - 管理员列表展示规范化 email，不建立本地用户目录。
@@ -139,26 +139,20 @@
 
 验收：未登录用户可直接从 Canvas start 完成一次 OAuth 并获得 Portal session；callback 重放、过期 state、缺失 profile 字段均失败且不创建 session。
 
-### Phase B：credential 选择与原子课程确认
+### Phase B：credential 选择与单课程确认
 
-目标文件：
-
-- `apps/provisioning-web/src/routes/api/authorize/courses.ts`
-- `apps/provisioning-web/src/routes/api/authorize/confirm.ts`
-- `apps/provisioning-web/src/server/provisioning/authorize.ts`
-- `apps/provisioning-web/src/server/provisioning/postgres-store.ts`
-
+目标文件由统一课程中心规格确定，覆盖 `/courses` 聚合查询、单课程授权 route、credential 选择服务和授权事务 store；旧 `/api/authorize/*` 路径在 clean cutover 后移除或仅保留必要重定向。
 实现一个窄的 credential 选择模块，调用方只需请求“为当前 session 获取课程授权 credential”：
 
 1. 先按 session email 查正式 `tokens`。
 2. 有正式 credential时优先使用它。
 3. 没有正式 credential时，严格按当前 session ID + Canvas user ID + email 查未完成、未过期的 Authorization Session 临时 token。
 4. 正式 credential 请求返回 401 时，才回退当前临时 token；非 401 错误不得当作 credential 失效。
-5. `GET /api/authorize/courses` 只返回当前 token 可见且含 active teacher enrollment、非 completed/deleted 的课程。
-6. `POST /api/authorize/confirm` 在数据库事务内锁定并重新验证 Authorization Session、credential 来源和课程状态。
-7. 首次正式 credential、所选 grant/course teacher、逐课 consent、临时 token 清空必须在同一个数据库事务中提交；事务接口必须由 store 暴露，路由不得拼接跨模块半事务。
-8. 已有可用 credential 时新增课程复用原记录，不以登录 token 覆盖；课程确认仍使用现有 grant 锁与冲突规则。
-9. 只有当前请求已观察到正式 credential 返回 401，并在同一确认请求中用临时 token 成功重新读取和校验完整所选课程集合，才允许事务替换正式 credential。课程列表请求不得仅凭一次 401 提前持久化替换。
+5. 课程中心将当前 token 可见且含 active teacher enrollment、非 completed/deleted 的课程与当前教师本地授权/供给课程合并。
+6. 单课程确认 route 在数据库事务内锁定并重新验证 Authorization Session、credential 来源和课程状态。
+7. 首次正式 credential、目标 grant/course teacher、逐课 consent、临时 token 清空必须在同一个数据库事务中提交；事务接口必须由 store 暴露，路由不得拼接跨模块半事务。
+8. 已有可用 credential 时新增课程复用原记录，不以登录 token 覆盖；重复授权返回幂等结果，不覆盖 daemon-owned mapping。
+9. 只有当前请求已观察到正式 credential 返回 401，并在同一确认请求中用临时 token 成功重新读取和校验目标课程，才允许事务替换正式 credential。课程列表请求不得仅凭一次 401 提前持久化替换。
 
 验收：零课程确认不产生 `tokens`；首次确认只产生一条 email-keyed token；后续授权复用该行；普通重复登录不旋转正式 token；401 修复不要求第二次 OAuth；任一写入失败不留下半完成 grant/consent/token。
 
@@ -177,7 +171,7 @@
 2. bootstrap 从 `OPS_EMAIL_WHITELIST` 读取并规范化 email。
 3. 管理员 GET/POST/DELETE 的输入输出使用 `email`；继续禁止删除最后一名 enabled 管理员。
 4. 审计写 actor Canvas user ID 和 session email 快照。
-5. 首页和 callback 使用统一登录入口并按 allowlist 分流；后台保留进入课程授权页的导航。
+5. 首页和 callback 使用统一登录入口；后台保留进入教师 `/courses` 课程中心的导航。
 
 验收：预先配置但从未登录的 Canvas profile email 首次登录即成为管理员；email 不在 allowlist 的用户不可进入管理接口；管理员仍可授权课程。
 
