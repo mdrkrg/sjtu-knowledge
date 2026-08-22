@@ -18,7 +18,7 @@ services:
   web-migrate:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: apps/web/Dockerfile
     image: ${SJTU_KNOWLEDGE_IMAGE:-sjtu-knowledge-web:latest}
     init: true
     environment:
@@ -45,7 +45,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: apps/web/Dockerfile
     image: ${SJTU_KNOWLEDGE_IMAGE:-sjtu-knowledge-web:latest}
     volumes:
       - ${EXTRA_CA_CERT_PATH:-/dev/null}:/etc/ssl/certs/root.crt:ro

@@ -3,7 +3,7 @@
 ## Prerequisite
 
 - **Node.js**: 26.5.0
-- **pnpm**: 11.17.0
+- **pnpm**: 11.22.0
 - **Docker Compose**: required for local PostgreSQL
 - **just**: Optional. If unavailable, use the corresponding commands in `justfile`.
 

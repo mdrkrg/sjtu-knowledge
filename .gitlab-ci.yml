@@ -1,14 +1,15 @@
 ---
 workflow:
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH
     - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH
 
 stages:
   - verify
   - build
-  - publish
+
+variables:
+  PNPM_VERSION: "11.22.0"
 
 .node-job:
   image: node:26-bookworm-slim
@@ -25,39 +26,131 @@ stages:
   before_script:
     - for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do if [ -f "$f" ]; then sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' "$f"; fi; done
     - apt-get -o Acquire::Retries=3 update -qq && apt-get -o Acquire::Retries=3 install -y -qq python3 build-essential
-    - npm install --global pnpm@11.17.0
+    - npm install --global "pnpm@$PNPM_VERSION"
     - pnpm config set store-dir "$PNPM_STORE_DIR"
     - pnpm install --frozen-lockfile
 
-quality:
+.rules:web:
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^web\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
+    - if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+      changes:
+        paths: &web-changes
+          - apps/web/**/*
+          - packages/weknora-sdk/**/*
+          - package.json
+          - pnpm-lock.yaml
+          - pnpm-workspace.yaml
+          - .npmrc
+          - biome.json
+          - justfile
+          - .dockerignore
+          - .gitlab-ci.yml
+    - if: $CI_COMMIT_BRANCH
+      changes:
+        compare_to: refs/heads/$CI_DEFAULT_BRANCH
+        paths: *web-changes
+
+.rules:provisioning-web:
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^provisioning-web\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
+    - if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+      changes:
+        paths: &provisioning-web-changes
+          - apps/provisioning-web/**/*
+          - packages/provisioning-core/**/*
+          - package.json
+          - pnpm-lock.yaml
+          - pnpm-workspace.yaml
+          - .npmrc
+          - biome.json
+          - justfile
+          - .dockerignore
+          - .gitlab-ci.yml
+    - if: $CI_COMMIT_BRANCH
+      changes:
+        compare_to: refs/heads/$CI_DEFAULT_BRANCH
+        paths: *provisioning-web-changes
+
+.rules:provisioning-daemon:
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^provisioning-daemon\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
+    - if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+      changes:
+        paths: &provisioning-daemon-changes
+          - apps/provisioning-daemon/**/*
+          - packages/provisioning-core/**/*
+          - packages/weknora-sdk/**/*
+          - package.json
+          - pnpm-lock.yaml
+          - pnpm-workspace.yaml
+          - .npmrc
+          - biome.json
+          - justfile
+          - .dockerignore
+          - .gitlab-ci.yml
+    - if: $CI_COMMIT_BRANCH
+      changes:
+        compare_to: refs/heads/$CI_DEFAULT_BRANCH
+        paths: *provisioning-daemon-changes
+
+.invalid-release-tag:
+  rules:
+    - if: '$CI_COMMIT_TAG && $CI_COMMIT_TAG !~ /^(web|provisioning-web|provisioning-daemon)\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
+
+invalid-release-tag:
+  extends: .invalid-release-tag
+  stage: verify
+  image: alpine:3.22
+  script:
+    - 'echo "Unsupported release tag: $CI_COMMIT_TAG"'
+    - exit 1
+
+dependency-audit:
   extends: .node-job
   stage: verify
   script:
     - pnpm audit --prod --audit-level high
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^(web|provisioning-web|provisioning-daemon)\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
+    - if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+      changes:
+        paths: &dependency-changes
+          - package.json
+          - pnpm-lock.yaml
+          - pnpm-workspace.yaml
+          - apps/*/package.json
+          - packages/*/package.json
+    - if: $CI_COMMIT_BRANCH
+      changes:
+        compare_to: refs/heads/$CI_DEFAULT_BRANCH
+        paths: *dependency-changes
+
+verify:web:
+  extends:
+    - .node-job
+    - .rules:web
+  stage: verify
+  services:
+    - name: docker.io/library/postgres:18-alpine
+      alias: postgres
+  variables:
+    POSTGRES_DB: sjtu_knowledge_test
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    DATABASE_URL: postgres://postgres:postgres@postgres:5432/sjtu_knowledge_test
+    TEST_DATABASE_URL: postgres://postgres:postgres@postgres:5432/sjtu_knowledge_test
+  script:
     - pnpm --filter @sjtu-knowledge/weknora-sdk exec biome check .
     - pnpm --filter @sjtu-knowledge/weknora-sdk run typecheck
-    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
-    - pnpm --filter @sjtu-knowledge/provisioning-core exec biome check .
-    - pnpm --filter @sjtu-knowledge/provisioning-core run typecheck
-    - pnpm --filter @sjtu-knowledge/provisioning-core run build
-    - pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome check .
-    - pnpm --filter @sjtu-knowledge/provisioning-daemon run typecheck
-    - pnpm --filter @sjtu-knowledge/web run codegen
-    - pnpm --filter @sjtu-knowledge/web run cssgen
-    - pnpm --filter @sjtu-knowledge/web exec biome check .
-    - pnpm --filter @sjtu-knowledge/web run typecheck
-
-hermetic-tests:
-  extends: .node-job
-  stage: verify
-  script:
     - pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage
     - pnpm --filter @sjtu-knowledge/weknora-sdk run build
     - pnpm --filter @sjtu-knowledge/web run codegen
     - pnpm --filter @sjtu-knowledge/web run cssgen
+    - pnpm --filter @sjtu-knowledge/web exec biome check .
+    - pnpm --filter @sjtu-knowledge/web run typecheck
+    - pnpm --filter @sjtu-knowledge/web run db:migrate
     - pnpm --filter @sjtu-knowledge/web run test:coverage
-    - pnpm --filter @sjtu-knowledge/provisioning-core run build
-    - pnpm --filter @sjtu-knowledge/provisioning-daemon run test
   coverage: '/All files[^|]*\|[^|]*\s+([\d.]+)/'
   artifacts:
     when: always
@@ -81,8 +174,31 @@ database-tests:
     - pnpm --filter @sjtu-knowledge/weknora-sdk run build
     - pnpm --filter @sjtu-knowledge/web run test:db:ci
 
-provisioning-postgres-tests:
-  extends: .node-job
+browser-test:web:
+  extends:
+    - .node-job
+    - .rules:web
+  stage: verify
+  allow_failure: true
+  before_script:
+    - !reference [.node-job, before_script]
+    - DEBUG=pw:install pnpm --filter @sjtu-knowledge/web exec playwright install --with-deps firefox chrome msedge
+  script:
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    - pnpm --filter @sjtu-knowledge/web run codegen
+    - pnpm --filter @sjtu-knowledge/web run cssgen
+    - pnpm --filter @sjtu-knowledge/web run test:browser
+  artifacts:
+    when: on_failure
+    expire_in: 1 week
+    paths:
+      - apps/web/playwright-report/
+      - apps/web/test-results/
+
+verify:provisioning-web:
+  extends:
+    - .node-job
+    - .rules:provisioning-web
   stage: verify
   services:
     - name: docker.io/library/postgres:18-alpine
@@ -93,44 +209,98 @@ provisioning-postgres-tests:
     POSTGRES_PASSWORD: password
     TEST_DATABASE_URL: postgres://provisioning:password@postgres:5432/provisioning
   script:
+    - pnpm --filter @sjtu-knowledge/provisioning-core exec biome check .
+    - pnpm --filter @sjtu-knowledge/provisioning-core run typecheck
     - pnpm --filter @sjtu-knowledge/provisioning-core run test
+    - pnpm --filter @sjtu-knowledge/provisioning-core run build
+    - pnpm --filter @sjtu-knowledge/provisioning-web run codegen
+    - pnpm --filter @sjtu-knowledge/provisioning-web run cssgen
+    - pnpm --filter @sjtu-knowledge/provisioning-web exec biome check .
+    - pnpm --filter @sjtu-knowledge/provisioning-web run typecheck
+    - pnpm --filter @sjtu-knowledge/provisioning-web run test
 
-build:
-  extends: .node-job
-  stage: build
-  script:
-    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
-    - pnpm --filter @sjtu-knowledge/web run codegen
-    - pnpm --filter @sjtu-knowledge/web run cssgen
-    - pnpm --filter @sjtu-knowledge/web run build
-  artifacts:
-    expire_in: 1 week
-    paths:
-      - apps/web/.output/
-      - packages/weknora-sdk/dist/
-
-publish-image:
-  stage: publish
-  image: docker.io/library/docker:28.5.2-cli
+verify:provisioning-daemon:
+  extends:
+    - .node-job
+    - .rules:provisioning-daemon
+  stage: verify
   services:
-    - name: docker.io/library/docker:28.5.2-dind
-      alias: docker
+    - name: docker.io/library/postgres:18-alpine
+      alias: postgres
   variables:
-    DOCKER_HOST: tcp://docker:2375
-    DOCKER_TLS_CERTDIR: ""
-  before_script:
-    - echo "$CI_REGISTRY_PASSWORD" | docker login --username "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    POSTGRES_DB: provisioning
+    POSTGRES_USER: provisioning
+    POSTGRES_PASSWORD: password
+    TEST_DATABASE_URL: postgres://provisioning:password@postgres:5432/provisioning
   script:
-    - docker build --pull --tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" .
-    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+    - pnpm --filter @sjtu-knowledge/provisioning-core exec biome check .
+    - pnpm --filter @sjtu-knowledge/provisioning-core run typecheck
+    - pnpm --filter @sjtu-knowledge/provisioning-core run test
+    - pnpm --filter @sjtu-knowledge/provisioning-core run build
+    - pnpm --filter @sjtu-knowledge/weknora-sdk exec biome check .
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run typecheck
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run test
+    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
+    - pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome check .
+    - pnpm --filter @sjtu-knowledge/provisioning-daemon run typecheck
+    - pnpm --filter @sjtu-knowledge/provisioning-daemon run test
+
+.build-image:
+  allow_failure: true
+  stage: build
+  image: quay.io/podman/stable:v5.8.4
+  variables:
+    STORAGE_DRIVER: vfs
+  script:
+    - export IMAGE_NAME="$CI_REGISTRY_IMAGE/$APP_NAME"
+    - podman build --pull=always --platform linux/amd64 --file "$DOCKERFILE" --tag "$IMAGE_NAME:$CI_COMMIT_SHA" .
     - |
-      if [ -n "$CI_COMMIT_TAG" ]; then
-        docker tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG"
-        docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG"
-      else
-        docker tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE:latest"
-        docker push "$CI_REGISTRY_IMAGE:latest"
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ] || [ -n "$CI_COMMIT_TAG" ]; then
+        echo "$CI_REGISTRY_PASSWORD" | podman login --username "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+        podman push "$IMAGE_NAME:$CI_COMMIT_SHA"
       fi
-  rules:
-    - if: $CI_COMMIT_TAG
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+        podman tag "$IMAGE_NAME:$CI_COMMIT_SHA" "$IMAGE_NAME:latest"
+        podman push "$IMAGE_NAME:latest"
+      elif [ -n "$CI_COMMIT_TAG" ]; then
+        VERSION="${CI_COMMIT_TAG#*/v}"
+        podman tag "$IMAGE_NAME:$CI_COMMIT_SHA" "$IMAGE_NAME:$VERSION"
+        podman push "$IMAGE_NAME:$VERSION"
+      fi
+
+build-image:web:
+  extends:
+    - .build-image
+    - .rules:web
+  variables:
+    APP_NAME: web
+    DOCKERFILE: apps/web/Dockerfile
+  needs:
+    - job: verify:web
+    - job: dependency-audit
+      optional: true
+
+build-image:provisioning-web:
+  extends:
+    - .build-image
+    - .rules:provisioning-web
+  variables:
+    APP_NAME: provisioning-web
+    DOCKERFILE: apps/provisioning-web/Dockerfile
+  needs:
+    - job: verify:provisioning-web
+    - job: dependency-audit
+      optional: true
+
+build-image:provisioning-daemon:
+  extends:
+    - .build-image
+    - .rules:provisioning-daemon
+  variables:
+    APP_NAME: provisioning-daemon
+    DOCKERFILE: apps/provisioning-daemon/Dockerfile
+  needs:
+    - job: verify:provisioning-daemon
+    - job: dependency-audit
+      optional: true

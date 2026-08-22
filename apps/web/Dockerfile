@@ -1,4 +1,3 @@
-
 FROM node:26-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
@@ -6,7 +5,7 @@ RUN npm install --global pnpm@11.22.0
 WORKDIR /workspace
 
 FROM base AS dependencies
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
 COPY packages/weknora-sdk/package.json packages/weknora-sdk/package.json
 RUN pnpm install --frozen-lockfile
@@ -21,7 +20,7 @@ RUN pnpm --filter @sjtu-knowledge/weknora-sdk run build \
 
 FROM base AS production-dependencies
 ENV NODE_ENV=production
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
 COPY packages/weknora-sdk/package.json packages/weknora-sdk/package.json
 RUN pnpm install --prod --frozen-lockfile
@@ -41,7 +40,6 @@ COPY --from=build --chown=node:node /workspace/apps/web/drizzle ./apps/web/drizz
 COPY --from=build --chown=node:node /workspace/apps/web/scripts ./apps/web/scripts
 COPY --from=build --chown=node:node /workspace/apps/web/src/server/auth/maintenance.mjs ./apps/web/src/server/auth/maintenance.mjs
 COPY --from=build --chown=node:node /workspace/apps/web/server.mjs ./apps/web/server.mjs
-RUN chown -R node:node /app
 
 USER node
 WORKDIR /app/apps/web
