@@ -136,7 +136,7 @@ sweep 健康检查与开通流程中凡调用 Canvas 课程接口处携带 `incl
 
 ## 表盘点
 
-两侧均**零新增表**；provisioning 侧新增两列，直接修改既有 migration（当前无生产数据，一次到位）：
+两侧均**零新增表**；provisioning 侧新增两列，以手写迁移 `0004_lti_routing.sql` 追加（沿用 0001–0003 的手写模式，既有环境零漂移）；文件头注明上线前无生产数据时可整体压缩回 0000（删 0001–0004、由 schema 重新生成、重建 dev 库）：
 
 - web：完全复用既有会话表，handoff 不引入任何持久化新状态（ticket 状态由 WeKnora 管理）。
 - provisioning 新增列：`grants.lti_context_id`（唯一索引，daemon 回填，web 只读消费）、`enrollments.lti_binding_pushed_at`（绑定推送收敛状态）。

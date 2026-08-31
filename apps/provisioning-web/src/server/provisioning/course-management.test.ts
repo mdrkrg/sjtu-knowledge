@@ -17,6 +17,7 @@ function grant(overrides: Partial<Grant> = {}): Grant {
     tenantId: "tenant-42",
     kbId: "kb-42",
     dsId: "ds-42",
+    ltiContextId: null,
     lastSyncError: null,
     courseName: "Course 42",
     courseCode: "CS42",

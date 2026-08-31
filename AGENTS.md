@@ -18,7 +18,7 @@
 - Follow the existing SolidStart file-based routing and server/client module boundaries. Keep database and other server-only logic under `src/server`.
 - Reuse the project's existing patterns and dependencies; do not add abstractions or packages without a concrete need.
 - Keep changes scoped. Do not modify generated build output (`.output`, `.vinxi`) or local database files under `data`.
-- Never commit secrets. Copy `.env.example` to `.env` for local configuration; required values are `DATABASE_PATH`, `WEKNORA_BASE_URL`, and `WEKNORA_API_KEY`.
+- Never commit secrets. Copy `apps/web/.env.example` to `apps/web/.env` for local configuration; required values are `DATABASE_URL`, `APP_PUBLIC_ORIGIN`, `APP_SESSION_ENCRYPTION_KEY`, and `WEKNORA_BASE_URL`. LTI handoff additionally uses `LTI_HANDOFF_SHARED_SECRET` and `PROVISIONING_DATABASE_URL` (grants read-only); unset `LTI_HANDOFF_SHARED_SECRET` disables the LTI entry path.
 
 ## Formatting and linting
 

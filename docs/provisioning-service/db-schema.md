@@ -13,6 +13,7 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 | `tenant_id` | text | WeKnora 租户 id（供给成功后回填） |
 | `kb_id` | text | WeKnora 知识库 id |
 | `ds_id` | text | WeKnora 数据源 id |
+| `lti_context_id` | text | Canvas LTI context id（唯一索引；daemon 回填，web handoff 只读消费作课程路由键） |
 | `last_sync_error` | text | daemon 回写的同步 / 凭证异常原因（管理端展示用） |
 | `term_id` | text | Canvas 学期 id（管理端展示元数据） |
 | `term_name` | text | Canvas 学期名（管理端展示元数据） |
@@ -56,6 +57,7 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 | `student_email` | text | 联合主键，身份键（与 WeKnora 预建用户一致） |
 | `student_sis_user_id` | text | 学工号，可空参考列（read_sis 权限缺失时不影响名单功能） |
 | `weknora_user_id` | text | WeKnora 用户 id，加成员时从响应写入（退课移除成员用） |
+| `lti_binding_pushed_at` | timestamptz | 学工号→WeKnora 账户绑定推送收敛标记；upsert 时学工号变化即重置 |
 | `status` | text | `active` / `left` |
 | `updated_at` | timestamptz | |
 
