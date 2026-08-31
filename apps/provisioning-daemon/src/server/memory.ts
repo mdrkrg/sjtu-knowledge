@@ -373,6 +373,7 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
   private failNextOps = new Map<string, Error>();
   membersByTenant = new Map<string, WeKnoraMember[]>();
   syncLogs = new Map<string, WeKnoraSyncLogEntry[]>();
+  ltiBindings = new Map<string, string>();
   private ensured = new Map<string, string>();
   private emailToUsername = new Map<string, string>();
   private usernameToEmail = new Map<string, string>();
@@ -514,6 +515,12 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
     this.maybeFail("listSyncLogs");
     this.record("listSyncLogs", [tenantId, dataSourceId, limit]);
     return this.syncLogs.get(dataSourceId)?.slice(0, limit) ?? [];
+  }
+
+  async pushLtiBinding(registrationId: number, externalUid: string, userId: string): Promise<void> {
+    this.maybeFail("pushLtiBinding");
+    this.record("pushLtiBinding", [registrationId, externalUid, userId]);
+    this.ltiBindings.set(`${registrationId}:${externalUid}`, userId);
   }
 }
 

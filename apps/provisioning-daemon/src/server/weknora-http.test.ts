@@ -293,4 +293,40 @@ describe("HttpWeKnoraGateway", () => {
     expect(request.url).toBe(`${BASE}/api/v1/datasource/ds-1/logs?limit=3`);
     expect(request.headers.get("X-Tenant-ID")).toBe("9");
   });
+
+  it("pushes an lti binding with the registration reference", async () => {
+    mockFetch({
+      authority: "sis:https://canvas.test",
+      external_uid: "1001",
+      user_id: "u-9",
+      resolved_via: "existing",
+    });
+
+    await makeGateway().pushLtiBinding(1, "1001", "u-9");
+
+    expect(capturedRequest().url).toBe(`${BASE}/api/v1/lti/bindings`);
+    expect(capturedRequest().method).toBe("POST");
+    expect(capturedBody()).toEqual({ registration_id: 1, external_uid: "1001", user_id: "u-9" });
+  });
+
+  it("marks deterministic lti binding rejections as permanent", async () => {
+    mockFetch({ error: "unknown user" }, 400);
+    await expect(makeGateway().pushLtiBinding(1, "1001", "u-9")).rejects.toMatchObject({
+      name: "WeKnoraBindingError",
+      permanent: true,
+    });
+
+    mockFetch({ error: "user has no workspace" }, 422);
+    await expect(makeGateway().pushLtiBinding(1, "1001", "u-9")).rejects.toMatchObject({
+      permanent: true,
+    });
+  });
+
+  it("leaves server errors transient so the next sweep retries", async () => {
+    mockFetch({ error: "server error" }, 500);
+    await expect(makeGateway().pushLtiBinding(1, "1001", "u-9")).rejects.toMatchObject({
+      name: "WeKnoraApiError",
+      status: 500,
+    });
+  });
 });

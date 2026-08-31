@@ -1,5 +1,21 @@
 export type WeKnoraTenantRole = "owner" | "admin" | "contributor" | "viewer";
 
+/**
+ * Raised when WeKnora rejects an LTI binding push with a deterministic
+ * status (4xx). Retrying cannot change the outcome; only a corrected SIS
+ * id or account state can. Transient failures (5xx, network) are rethrown
+ * as-is so the convergence scan can retry them next sweep.
+ */
+export class WeKnoraBindingError extends Error {
+  readonly permanent: boolean;
+
+  constructor(message: string, permanent: boolean) {
+    super(message);
+    this.name = "WeKnoraBindingError";
+    this.permanent = permanent;
+  }
+}
+
 export interface WeKnoraMember {
   userId: string;
   email: string;
@@ -79,4 +95,10 @@ export interface WeKnoraGateway {
     dataSourceId: string,
     limit: number,
   ): Promise<WeKnoraSyncLogEntry[]>;
+  /**
+   * Upsert one directory binding (SIS id -> WeKnora account) referenced
+   * through an LTI registration row. WeKnora derives the binding namespace
+   * from the registration row itself.
+   */
+  pushLtiBinding(registrationId: number, externalUid: string, userId: string): Promise<void>;
 }

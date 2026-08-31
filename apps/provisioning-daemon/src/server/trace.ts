@@ -289,6 +289,11 @@ function tracedWeKnora(
       format: (args) =>
         `weknora.resumeDataSource(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
     },
+    pushLtiBinding: {
+      level: "info",
+      format: (args) =>
+        `weknora.pushLtiBinding(${arg<number>(args, 0)}, ${arg<string>(args, 1)} -> ${arg<string>(args, 2)})`,
+    },
   });
 }
 
