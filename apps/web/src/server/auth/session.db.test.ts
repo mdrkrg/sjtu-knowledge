@@ -17,6 +17,7 @@ const environmentKeys = [
   "APP_SESSION_ENCRYPTION_KEY",
   "APP_PUBLIC_ORIGIN",
   "NODE_ENV",
+  "SESSION_COOKIE_SAMESITE",
 ] as const;
 
 let previousEnvironment: Partial<Record<(typeof environmentKeys)[number], string | undefined>>;
@@ -138,7 +139,10 @@ describe("app sessions", () => {
     expect(clearAppSessionCookie()).toContain("Max-Age=0");
     process.env.NODE_ENV = "production";
     expect(appSessionCookie(token)).toBe(
-      `__Host-sjtu_session=${token}; Path=/; HttpOnly; SameSite=Lax; Secure`,
+      `__Host-sjtu_session=${token}; Path=/; HttpOnly; SameSite=None; Secure; Partitioned`,
+    );
+    expect(clearAppSessionCookie()).toBe(
+      "__Host-sjtu_session=; Path=/; HttpOnly; SameSite=None; Secure; Partitioned; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
     );
   });
 

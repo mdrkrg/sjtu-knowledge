@@ -78,6 +78,21 @@ function sessionCookieName(): string {
     : APP_SESSION_COOKIE_DEVELOPMENT;
 }
 
+const SESSION_COOKIE_SAMESITE_VALUES = new Set(["Lax", "None", "Strict"]);
+
+function sessionCookieSameSite(): string {
+  const override = process.env.SESSION_COOKIE_SAMESITE;
+  if (override && SESSION_COOKIE_SAMESITE_VALUES.has(override)) return override;
+  return process.env.NODE_ENV === "production" ? "None" : "Lax";
+}
+
+function sessionCookieAttributes(): string {
+  const sameSite = sessionCookieSameSite();
+  const secure = sameSite === "None" || process.env.NODE_ENV === "production";
+  const partitioned = sameSite === "None" && secure ? "; Partitioned" : "";
+  return `HttpOnly; SameSite=${sameSite}${secure ? "; Secure" : ""}${partitioned}`;
+}
+
 function parseCookieHeader(cookieHeader: string | null): Map<string, string> {
   const cookies = new Map<string, string>();
   if (!cookieHeader) return cookies;
@@ -98,11 +113,11 @@ export function readAppSessionToken(request: Request): string | null {
 
 export function appSessionCookie(token: string): string {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error("Invalid app session token");
-  return `${sessionCookieName()}=${token}; Path=/; HttpOnly; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
+  return `${sessionCookieName()}=${token}; Path=/; ${sessionCookieAttributes()}`;
 }
 
 export function clearAppSessionCookie(): string {
-  return `${sessionCookieName()}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
+  return `${sessionCookieName()}=; Path=/; ${sessionCookieAttributes()}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }
 
 export async function createAppSession(
