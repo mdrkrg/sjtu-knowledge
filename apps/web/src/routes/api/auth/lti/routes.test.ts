@@ -1,4 +1,20 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const fixture = vi.hoisted(() => ({
+  consume: vi.fn(),
+  createAppSession: vi.fn(),
+}));
+
+vi.mock("@/server/auth/lti/handoff", () => ({ consumeLtiTicket: fixture.consume }));
+vi.mock("@/server/auth/session", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/server/auth/session")>();
+  return {
+    ...original,
+    createAppSession: fixture.createAppSession,
+    appSessionCookie: (token: string) => `sjtu_session=${token}; Path=/; HttpOnly; SameSite=Lax`,
+  };
+});
+
 import { ltiHandoffEnabled } from "@/server/auth/lti/config";
 import {
   clearLtiProbeCookie,
@@ -8,11 +24,19 @@ import {
   readLtiProbeCookie,
 } from "@/server/auth/lti/probe";
 import { GET as cookieProbe } from "./cookie-probe";
+import { GET as handoff } from "./handoff";
 
 const probeRequest = (cookie?: string) =>
   new Request("http://localhost:3000/api/auth/lti/cookie-probe", {
     headers: cookie ? { cookie } : {},
   });
+
+const handoffRequest = (query: string) =>
+  new Request(`http://localhost:3000/api/auth/lti/handoff?${query}`);
+
+beforeEach(() => {
+  process.env.APP_PUBLIC_ORIGIN = "http://localhost:3000";
+});
 
 describe("LTI handoff feature flag", () => {
   afterEach(() => {
@@ -97,5 +121,86 @@ describe("probe cookie and page", () => {
 
   it("rejects non-root-relative confirm paths", () => {
     expect(() => ltiProbePageHtml("https://evil.test/open")).toThrow();
+  });
+});
+
+describe("handoff route", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  it("is closed entirely when the feature is disabled", async () => {
+    vi.stubEnv("LTI_HANDOFF_SHARED_SECRET", "");
+    const response = await handoff({ request: handoffRequest("ticket=abc&confirm=1") });
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("serves the relay page in stage one without consuming the ticket", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("LTI_HANDOFF_SHARED_SECRET", "secret-1");
+    const response = await handoff({ request: handoffRequest("ticket=abc") });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const html = await response.text();
+    expect(html).toContain("/api/auth/lti/cookie-probe");
+    expect(html).toContain("ticket=abc&confirm=1");
+    expect(fixture.consume).not.toHaveBeenCalled();
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("redirects with an error code when the ticket parameter is missing or duplicated", async () => {
+    vi.stubEnv("LTI_HANDOFF_SHARED_SECRET", "secret-1");
+    for (const query of ["", "ticket=abc&ticket=def&confirm=1"]) {
+      const response = await handoff({ request: handoffRequest(query) });
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(
+        "http://localhost:3000/?lti_error=lti_invalid_ticket",
+      );
+    }
+  });
+
+  it("establishes the app session in stage two", async () => {
+    vi.stubEnv("LTI_HANDOFF_SHARED_SECRET", "secret-1");
+    fixture.consume.mockResolvedValue({
+      userId: "user-1",
+      accessToken: "access-1",
+      refreshToken: "refresh-1",
+    });
+    fixture.createAppSession.mockResolvedValue({ token: "session-token" });
+    const response = await handoff({ request: handoffRequest("ticket=abc&confirm=1") });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("http://localhost:3000/");
+    expect(response.headers.get("set-cookie")).toContain("sjtu_session=session-token");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(fixture.consume).toHaveBeenCalledWith("abc");
+    expect(fixture.createAppSession).toHaveBeenCalledWith({
+      userId: "user-1",
+      accessToken: "access-1",
+      refreshToken: "refresh-1",
+    });
+  });
+
+  it("maps handoff failures onto the lti_error redirect", async () => {
+    vi.stubEnv("LTI_HANDOFF_SHARED_SECRET", "secret-1");
+    const { LtiHandoffError } = await import("@/server/auth/lti/errors");
+    fixture.consume.mockRejectedValue(new LtiHandoffError("lti_course_unmapped"));
+    const response = await handoff({ request: handoffRequest("ticket=abc&confirm=1") });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/?lti_error=lti_course_unmapped",
+    );
+  });
+
+  it("maps unexpected failures to provider unavailability", async () => {
+    vi.stubEnv("LTI_HANDOFF_SHARED_SECRET", "secret-1");
+    fixture.consume.mockRejectedValue(new Error("database unavailable"));
+    const response = await handoff({ request: handoffRequest("ticket=abc&confirm=1") });
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/?lti_error=lti_provider_unavailable",
+    );
   });
 });

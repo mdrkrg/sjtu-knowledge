@@ -1,0 +1,44 @@
+import { configuredOrigin } from "@/server/auth/csrf";
+import { ltiHandoffEnabled } from "@/server/auth/lti/config";
+import { LTI_NO_STORE_HEADERS, LtiHandoffError, ltiErrorRedirect } from "@/server/auth/lti/errors";
+import { consumeLtiTicket } from "@/server/auth/lti/handoff";
+import { ltiHandoffConfirmPath, ltiProbePageHtml } from "@/server/auth/lti/probe";
+import { appSessionCookie, createAppSession } from "@/server/auth/session";
+
+function singleTicket(url: URL): string | null {
+  const tickets = url.searchParams.getAll("ticket");
+  return tickets.length === 1 && tickets[0] ? tickets[0] : null;
+}
+
+export async function GET({ request }: { request: Request }): Promise<Response> {
+  if (!ltiHandoffEnabled()) {
+    return new Response(null, { status: 404, headers: LTI_NO_STORE_HEADERS });
+  }
+  const url = new URL(request.url);
+  const ticket = singleTicket(url);
+  if (!ticket) return ltiErrorRedirect("lti_invalid_ticket");
+
+  if (url.searchParams.get("confirm") !== "1") {
+    return new Response(ltiProbePageHtml(ltiHandoffConfirmPath(ticket)), {
+      headers: { ...LTI_NO_STORE_HEADERS, "Content-Type": "text/html; charset=utf-8" },
+    });
+  }
+
+  try {
+    const identity = await consumeLtiTicket(ticket);
+    const created = await createAppSession({
+      userId: identity.userId,
+      accessToken: identity.accessToken,
+      refreshToken: identity.refreshToken,
+    });
+    const headers = new Headers({
+      Location: new URL("/", configuredOrigin()).href,
+      ...LTI_NO_STORE_HEADERS,
+    });
+    headers.append("Set-Cookie", appSessionCookie(created.token));
+    return new Response(null, { status: 303, headers });
+  } catch (error) {
+    if (error instanceof LtiHandoffError) return ltiErrorRedirect(error.code);
+    return ltiErrorRedirect("lti_provider_unavailable");
+  }
+}
