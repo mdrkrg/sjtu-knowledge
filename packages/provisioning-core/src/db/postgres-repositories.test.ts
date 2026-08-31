@@ -31,6 +31,7 @@ function makeGrant(courseId: number, overrides: Partial<Grant> = {}): Grant {
     tenantId: null,
     kbId: null,
     dsId: null,
+    ltiContextId: null,
     lastSyncError: null,
     termId: null,
     termName: null,
@@ -76,6 +77,7 @@ function makeEnrollment(courseId: number, overrides: Partial<Enrollment> = {}): 
     studentEmail: "student@example.edu",
     studentSisUserId: null,
     weknoraUserId: null,
+    ltiBindingPushedAt: null,
     status: "active",
     updatedAt: new Date(0),
     ...overrides,
@@ -462,6 +464,88 @@ dbDescribe("postgres repositories", () => {
         "c@example.edu",
         "d@example.edu",
       ]);
+    });
+
+    it("scans pending binding pushes and records completion", async () => {
+      await backend.enrollments.upsert(
+        makeEnrollment(102, { studentSisUserId: "sis-2", weknoraUserId: "u2" }),
+      );
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentSisUserId: "sis-1", weknoraUserId: "u1" }),
+      );
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentEmail: "b@example.edu", studentSisUserId: "sis-b" }),
+      );
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentEmail: "c@example.edu", weknoraUserId: "u-c" }),
+      );
+      await backend.enrollments.upsert(
+        makeEnrollment(101, {
+          studentEmail: "d@example.edu",
+          studentSisUserId: "sis-d",
+          weknoraUserId: "u-d",
+          status: "left",
+        }),
+      );
+      await backend.enrollments.upsert(
+        makeEnrollment(101, {
+          studentEmail: "e@example.edu",
+          studentSisUserId: "sis-e",
+          weknoraUserId: "u-e",
+          ltiBindingPushedAt: new Date("2026-01-01T00:00:00Z"),
+        }),
+      );
+
+      const pending = await backend.enrollments.listPendingLtiBindingPushes(10);
+      expect(pending.map((row) => [row.courseId, row.studentEmail])).toEqual([
+        [101, "student@example.edu"],
+        [102, "student@example.edu"],
+      ]);
+
+      const pushedAt = new Date("2026-02-01T00:00:00Z");
+      await backend.enrollments.markLtiBindingPushed(101, "student@example.edu", pushedAt);
+      expect(await backend.enrollments.listPendingLtiBindingPushes(10)).toHaveLength(1);
+      const rows = await backend.enrollments.listByCourse(101);
+      expect(
+        rows.find((row) => row.studentEmail === "student@example.edu")?.ltiBindingPushedAt,
+      ).toEqual(pushedAt);
+    });
+
+    it("resets the binding marker when the sis id changes on upsert", async () => {
+      const pushedAt = new Date("2026-01-01T00:00:00Z");
+      await backend.enrollments.upsert(
+        makeEnrollment(101, {
+          studentSisUserId: "sis-1",
+          weknoraUserId: "u1",
+          ltiBindingPushedAt: pushedAt,
+        }),
+      );
+
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentSisUserId: "sis-1", weknoraUserId: "u1" }),
+      );
+      let rows = await backend.enrollments.listByCourse(101);
+      expect(rows[0]?.ltiBindingPushedAt).toEqual(pushedAt);
+
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentSisUserId: "sis-1b", weknoraUserId: "u1" }),
+      );
+      rows = await backend.enrollments.listByCourse(101);
+      expect(rows[0]?.ltiBindingPushedAt).toBeNull();
+      expect(rows[0]?.studentSisUserId).toBe("sis-1b");
+    });
+
+    it("keeps the routing context id unique per course", async () => {
+      await backend.grants.update(makeGrant(101, { ltiContextId: "ctx-shared" }));
+      await expect(
+        backend.grants.update(makeGrant(102, { ltiContextId: "ctx-shared" })),
+      ).rejects.toThrow();
+      await backend.grants.update(makeGrant(102, { ltiContextId: "ctx-102" }));
+      await backend.grants.update(makeGrant(103, { ltiContextId: null }));
+      await backend.grants.update(makeGrant(104, { ltiContextId: null }));
+      const rows = await sql<{ courseId: number; ltiContextId: string | null }[]>`
+        select course_id as "courseId", lti_context_id as "ltiContextId" from grants order by course_id`;
+      expect(rows.map((row) => row.ltiContextId)).toEqual(["ctx-shared", "ctx-102", null, null]);
     });
   });
 

@@ -7,6 +7,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export const grants = pgTable(
@@ -19,6 +20,7 @@ export const grants = pgTable(
     tenantId: text("tenant_id"),
     kbId: text("kb_id"),
     dsId: text("ds_id"),
+    ltiContextId: text("lti_context_id"),
     lastSyncError: text("last_sync_error"),
     termId: text("term_id"),
     termName: text("term_name"),
@@ -35,6 +37,7 @@ export const grants = pgTable(
   (table) => [
     index("ix_grants_status").on(table.status),
     index("ix_grants_active_sync_teacher_email").on(table.activeSyncTeacherEmail),
+    uniqueIndex("uq_grants_lti_context_id").on(table.ltiContextId),
   ],
 );
 
@@ -69,6 +72,7 @@ export const enrollments = pgTable(
     studentEmail: text("student_email").notNull(),
     studentSisUserId: text("student_sis_user_id"),
     weknoraUserId: text("weknora_user_id"),
+    ltiBindingPushedAt: timestamp("lti_binding_pushed_at", { withTimezone: true }),
     status: text("status").notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

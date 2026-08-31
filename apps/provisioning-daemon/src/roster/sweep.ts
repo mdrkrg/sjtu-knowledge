@@ -260,7 +260,7 @@ export async function ensureStudentActive(
   const existing = (await deps.enrollments.listByCourse(grant.courseId)).find(
     (row) => row.studentEmail === email,
   );
-  const username = email.split("@")[0];
+  const username = usernameFromEmail(email);
   await deps.weknora.ensureUser(email, username);
   const member = await deps.weknora.addMember(tenantId, { email, role: "viewer" });
   await deps.enrollments.upsert({
@@ -268,6 +268,7 @@ export async function ensureStudentActive(
     studentEmail: email,
     studentSisUserId: sisUserId ?? existing?.studentSisUserId ?? null,
     weknoraUserId: member.userId,
+    ltiBindingPushedAt: existing?.ltiBindingPushedAt ?? null,
     status: "active",
     updatedAt: new Date(),
   });
@@ -338,6 +339,7 @@ export async function removeStudent(deps: DaemonDeps, grant: Grant, email: strin
     studentEmail: email,
     studentSisUserId: row?.studentSisUserId ?? null,
     weknoraUserId: row?.weknoraUserId ?? null,
+    ltiBindingPushedAt: row?.ltiBindingPushedAt ?? null,
     status: "left",
     updatedAt: new Date(),
   });

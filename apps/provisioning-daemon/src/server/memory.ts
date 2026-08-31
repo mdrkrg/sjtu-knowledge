@@ -205,14 +205,46 @@ export class InMemoryEnrollmentsRepository implements EnrollmentsRepository {
     const index = this.rows.findIndex(
       (row) => row.courseId === enrollment.courseId && row.studentEmail === enrollment.studentEmail,
     );
-    if (index >= 0) this.rows[index] = enrollment;
-    else this.rows.push(enrollment);
+    if (index >= 0) {
+      const existing = this.rows[index];
+      const sisChanged = existing.studentSisUserId !== enrollment.studentSisUserId;
+      this.rows[index] = {
+        ...enrollment,
+        ltiBindingPushedAt: sisChanged ? null : existing.ltiBindingPushedAt,
+      };
+    } else {
+      this.rows.push(enrollment);
+    }
   }
 
   async deleteLeftOlderThan(cutoff: Date): Promise<number> {
     const before = this.rows.length;
     this.rows = this.rows.filter((row) => !(row.status === "left" && row.updatedAt < cutoff));
     return before - this.rows.length;
+  }
+
+  async listPendingLtiBindingPushes(limit: number): Promise<Enrollment[]> {
+    return this.rows
+      .filter(
+        (row) =>
+          row.status === "active" &&
+          row.studentSisUserId !== null &&
+          row.weknoraUserId !== null &&
+          row.ltiBindingPushedAt === null,
+      )
+      .sort((a, b) => a.courseId - b.courseId || a.studentEmail.localeCompare(b.studentEmail))
+      .slice(0, limit);
+  }
+
+  async markLtiBindingPushed(
+    courseId: number,
+    studentEmail: string,
+    pushedAt: Date,
+  ): Promise<void> {
+    const row = this.rows.find(
+      (candidate) => candidate.courseId === courseId && candidate.studentEmail === studentEmail,
+    );
+    if (row) row.ltiBindingPushedAt = pushedAt;
   }
 }
 

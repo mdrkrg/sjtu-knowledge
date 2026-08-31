@@ -64,6 +64,14 @@ export interface EnrollmentsRepository {
    * students who left), returning the number of rows removed.
    */
   deleteLeftOlderThan(cutoff: Date): Promise<number>;
+  /**
+   * Active students with a SIS id and WeKnora user id whose LTI binding has
+   * not been pushed yet, oldest course first. Upserts reset the marker when
+   * the SIS id changes; this scan is the retry path for failed pushes.
+   */
+  listPendingLtiBindingPushes(limit: number): Promise<Enrollment[]>;
+  /** Record that the LTI binding for one student was pushed to WeKnora. */
+  markLtiBindingPushed(courseId: number, studentEmail: string, pushedAt: Date): Promise<void>;
 }
 
 export interface RosterSyncLogRepository {

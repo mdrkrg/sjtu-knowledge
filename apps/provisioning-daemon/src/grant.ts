@@ -38,6 +38,7 @@ export async function recordGrant(deps: DaemonDeps, input: GrantInput): Promise<
     tenantId: existing?.tenantId ?? null,
     kbId: existing?.kbId ?? null,
     dsId: existing?.dsId ?? null,
+    ltiContextId: existing?.ltiContextId ?? null,
     lastSyncError: null,
     termId: existing?.termId ?? null,
     termName: existing?.termName ?? null,

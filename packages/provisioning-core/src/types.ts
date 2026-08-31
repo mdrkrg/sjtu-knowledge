@@ -17,6 +17,8 @@ export interface Grant {
   tenantId: string | null;
   kbId: string | null;
   dsId: string | null;
+  /** Canvas LTI context id, captured from the Courses API by the daemon. */
+  ltiContextId: string | null;
   lastSyncError: string | null;
   termId: string | null;
   termName: string | null;
@@ -60,6 +62,8 @@ export interface Enrollment {
   studentEmail: string;
   studentSisUserId: string | null;
   weknoraUserId: string | null;
+  /** Convergence marker for the LTI binding push to WeKnora. */
+  ltiBindingPushedAt: Date | null;
   status: EnrollmentStatus;
   updatedAt: Date;
 }
