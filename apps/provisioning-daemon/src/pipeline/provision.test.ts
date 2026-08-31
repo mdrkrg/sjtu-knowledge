@@ -56,6 +56,7 @@ beforeEach(() => {
   deps = makeDeps();
   deps.grants.grants = [makeGrant()];
   deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+  deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
 });
 
 describe("runProvisionPending", () => {
@@ -68,12 +69,16 @@ describe("runProvisionPending", () => {
 
   it("processes every claimed pending grant in one run", async () => {
     deps.grants.grants = [makeGrant({ courseId: 1 }), makeGrant({ courseId: 2 })];
+    deps.canvas.courses.set(1, { id: 1, workflowState: "available" });
+    deps.canvas.courses.set(2, { id: 2, workflowState: "available" });
     await runProvisionPending(deps);
     expect(deps.grants.grants.every((grant) => grant.status === "active")).toBe(true);
   });
 
   it("keeps provisioning the other grants when one course fails", async () => {
     deps.grants.grants = [makeGrant({ courseId: 1 }), makeGrant({ courseId: 2 })];
+    deps.canvas.courses.set(1, { id: 1, workflowState: "available" });
+    deps.canvas.courses.set(2, { id: 2, workflowState: "available" });
     deps.weknora.failNext("createKnowledgeBase", new Error("boom"));
 
     await runProvisionPending(deps);
@@ -223,6 +228,31 @@ describe("provisionGrant", () => {
     expect(deps.dlq.entries[0].operation).toBe("load_token");
   });
 
+  it("captures the canvas lti context id onto the grant", async () => {
+    deps.canvas.courses.set(101, {
+      id: 101,
+      workflowState: "available",
+      ltiContextId: "ctx-101",
+    });
+
+    await runProvisionPending(deps);
+
+    expect(deps.grants.grants[0]).toMatchObject({ status: "active", ltiContextId: "ctx-101" });
+    expect(deps.canvas.calls.some((call) => call.op === "getCourse")).toBe(true);
+  });
+
+  it("enqueues the context id backfill to the dlq when canvas fails", async () => {
+    deps.canvas.failNext("getCourse", new Error("canvas down"));
+
+    await runProvisionPending(deps);
+
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "backfill_lti_context_id",
+      error: "canvas down",
+    });
+    expect(deps.grants.grants[0].status).toBe("error");
+  });
+
   it("records the failing teacher in the membership step payload", async () => {
     deps.courseTeachers.rows = [makeCourseTeacher({ teacherEmail: "ta@sjtu.edu.cn" })];
     deps.weknora.failures.set("addMember", new Error("boom"));
@@ -256,6 +286,7 @@ describe("provisionGrant", () => {
     grants.grants = [makeGrant()];
     deps = makeDeps({ grants });
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
     grants.failNextUpdate();
 
     await runProvisionPending(deps);
@@ -280,6 +311,7 @@ describe("provisionGrant", () => {
     deps = makeDeps({ courseTeachers: teachers });
     deps.grants.grants = [makeGrant()];
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
     teachers.failNextUpdateStatus();
 
     await runProvisionPending(deps);
@@ -302,6 +334,7 @@ describe("provisionGrant", () => {
     grants.grants = [makeGrant()];
     deps = makeDeps({ grants });
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
     // The tenant, kb, and ds mappings persist; only the last write fails.
     grants.failNthUpdate(4);
 

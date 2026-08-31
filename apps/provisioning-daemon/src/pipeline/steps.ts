@@ -12,6 +12,8 @@ export const PipelineStep = {
   putCredentials: "put_credentials",
   resumeDatasource: "resume_datasource",
   triggerSync: "trigger_sync",
+  /** Capturing the Canvas LTI context id onto the grant for web routing. */
+  backfillLtiContextId: "backfill_lti_context_id",
   /** Persisting a completed step's mapping to the grants table. */
   persistTenant: "persist_tenant",
   persistKnowledgeBase: "persist_knowledge_base",

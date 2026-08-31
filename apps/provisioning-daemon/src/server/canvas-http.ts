@@ -90,9 +90,18 @@ export class HttpCanvasClient implements CanvasClient {
   async getCourse(courseId: number): Promise<CanvasCourse> {
     const url = new URL(`${API_PREFIX}/courses/${courseId}`, this.baseUrl);
     url.searchParams.append("include[]", "term");
+    url.searchParams.append("include[]", "lti_context_id");
     const response = await this.send(url);
-    const course = (await response.json()) as { id: number; workflow_state: string };
-    return { id: course.id, workflowState: course.workflow_state as CanvasCourse["workflowState"] };
+    const course = (await response.json()) as {
+      id: number;
+      workflow_state: string;
+      lti_context_id?: string;
+    };
+    return {
+      id: course.id,
+      workflowState: course.workflow_state as CanvasCourse["workflowState"],
+      ...(course.lti_context_id != null ? { ltiContextId: course.lti_context_id } : {}),
+    };
   }
 
   async listTeachers(courseId: number): Promise<CanvasEnrollment[]> {

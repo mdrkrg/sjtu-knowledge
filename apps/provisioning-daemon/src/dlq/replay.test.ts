@@ -24,6 +24,7 @@ beforeEach(() => {
   deps = makeDeps();
   deps.grants.grants = [makeActiveGrant()];
   deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+  deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
 });
 
 describe("runDlqReplay", () => {

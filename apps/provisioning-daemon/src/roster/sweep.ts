@@ -2,6 +2,7 @@ import type { Enrollment, Grant } from "@sjtu-knowledge/provisioning-core";
 import { CanvasApiError, type CanvasEnrollment } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { messageOf } from "../errors.ts";
+import { backfillLtiContextId } from "../lti.ts";
 import { PipelineStep } from "../pipeline/steps.ts";
 import { refreshTeacherToken } from "../tokens/refresh.ts";
 
@@ -107,6 +108,9 @@ async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
   if (outcome.kind === "reauthorized") return false;
   const course = outcome.value;
   if (course === null) return false;
+  // Keep the local grant in sync so a following archiveCourse write cannot
+  // clobber the just-captured context id with a stale copy.
+  grant = (await backfillLtiContextId(deps, grant, course)) ?? grant;
   // Unpublished is a transient pre-live state: provisioning, syncs, and the
   // roster stay active so nothing is needed when the course is published.
   if (ARCHIVED_COURSE_STATES.has(course.workflowState)) {

@@ -34,8 +34,20 @@ describe("HttpCanvasClient", () => {
 
     expect(course).toEqual({ id: 101, workflowState: "available" });
     const request = capturedRequest();
-    expect(request.url).toBe(`${BASE}/api/v1/courses/101?include%5B%5D=term`);
+    expect(request.url).toBe(
+      `${BASE}/api/v1/courses/101?include%5B%5D=term&include%5B%5D=lti_context_id`,
+    );
     expect(request.headers.get("authorization")).toBe("Bearer teacher-token");
+  });
+
+  it("captures the lti context id when Canvas returns one", async () => {
+    mockFetch({ id: 101, workflow_state: "available", lti_context_id: "abc123def456" });
+    const course = await makeClient().getCourse(101);
+    expect(course).toEqual({
+      id: 101,
+      workflowState: "available",
+      ltiContextId: "abc123def456",
+    });
   });
 
   it("maps a missing course to a CanvasApiError with status 404", async () => {

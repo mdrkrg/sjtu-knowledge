@@ -1,6 +1,7 @@
 import type { Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
 import { messageOf } from "../errors.ts";
+import { backfillLtiContextId } from "../lti.ts";
 import { ensureTeacherMember } from "../roster/sweep.ts";
 import { PipelineStep } from "./steps.ts";
 
@@ -131,6 +132,12 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
       throw new Error(`no token stored for ${current.activeSyncTeacherEmail}`);
     }
     return stored;
+  });
+
+  await runStep(PipelineStep.backfillLtiContextId, async () => {
+    deps.canvas.setAccessToken(await deps.vault.decrypt(token.encryptedAccessToken));
+    const course = await deps.canvas.getCourse(current.courseId);
+    current = (await backfillLtiContextId(deps, current, course)) ?? current;
   });
 
   // WeKnora syncs files with the plaintext tokens; the vault envelopes are

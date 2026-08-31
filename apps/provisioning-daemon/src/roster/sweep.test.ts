@@ -53,6 +53,28 @@ describe("runRosterSweep", () => {
     expect(ops.filter((op) => op === "refreshToken")).toHaveLength(0);
   });
 
+  it("recaptures the lti context id during the sweep", async () => {
+    deps.canvas.courses.set(101, {
+      id: 101,
+      workflowState: "available",
+      ltiContextId: "ctx-101",
+    });
+    deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn" }]);
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+
+    await runRosterSweep(deps);
+    expect(deps.grants.grants[0]?.ltiContextId).toBe("ctx-101");
+
+    // A corrected value from Canvas converges on the next sweep.
+    deps.canvas.courses.set(101, {
+      id: 101,
+      workflowState: "available",
+      ltiContextId: "ctx-101b",
+    });
+    await runRosterSweep(deps);
+    expect(deps.grants.grants[0]?.ltiContextId).toBe("ctx-101b");
+  });
+
   it("reauthorizes when no token is stored for the primary teacher", async () => {
     seedCourse(101);
     deps.tokens.tokens.clear();

@@ -15,6 +15,11 @@ export type CanvasCourseWorkflowState = "unpublished" | "available" | "completed
 export interface CanvasCourse {
   id: number;
   workflowState: CanvasCourseWorkflowState;
+  /**
+   * Opaque LTI context id (HMAC of the numeric course id), present when the
+   * request carries include[]=lti_context_id and Canvas exposes the value.
+   */
+  ltiContextId?: string;
 }
 
 export interface CanvasEnrollment {

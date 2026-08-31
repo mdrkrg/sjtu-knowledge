@@ -38,6 +38,7 @@ describe("traceDeps", () => {
     await deps.grants.update(makeGrant());
     await deps.tokens.save(makeToken());
     await deps.courseTeachers.upsert(makeCourseTeacher());
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
     const { sink, notes } = dryRunSink();
 
     await runProvisionPending(traceDeps(deps, sink, true));
@@ -95,6 +96,7 @@ describe("traceDeps", () => {
     const deps = makeDeps();
     await deps.grants.update(makeGrant({ status: "error" }));
     await deps.tokens.save(makeToken());
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
     await deps.dlq.enqueue({
       courseId: 101,
       operation: "create_tenant",
@@ -146,6 +148,7 @@ describe("traceDeps", () => {
     const deps = makeDeps();
     await deps.grants.update(makeGrant());
     await deps.tokens.save(makeToken());
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
     const notes: string[] = [];
     const debug: string[] = [];
     const sink: TraceSink = {
