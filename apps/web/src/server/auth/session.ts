@@ -86,14 +86,14 @@ function sessionCookieSameSite(): string {
   return process.env.NODE_ENV === "production" ? "None" : "Lax";
 }
 
-function sessionCookieAttributes(): string {
+export function sessionCookieAttributes(): string {
   const sameSite = sessionCookieSameSite();
   const secure = sameSite === "None" || process.env.NODE_ENV === "production";
   const partitioned = sameSite === "None" && secure ? "; Partitioned" : "";
   return `HttpOnly; SameSite=${sameSite}${secure ? "; Secure" : ""}${partitioned}`;
 }
 
-function parseCookieHeader(cookieHeader: string | null): Map<string, string> {
+export function parseCookieHeader(cookieHeader: string | null): Map<string, string> {
   const cookies = new Map<string, string>();
   if (!cookieHeader) return cookies;
   for (const part of cookieHeader.split(";")) {
