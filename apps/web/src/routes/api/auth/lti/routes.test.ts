@@ -138,7 +138,6 @@ describe("handoff route", () => {
   });
 
   it("serves the relay page in stage one without consuming the ticket", async () => {
-    vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("LTI_HANDOFF_SHARED_SECRET", "secret-1");
     const response = await handoff({ request: handoffRequest("ticket=abc") });
     expect(response.status).toBe(200);

@@ -197,4 +197,35 @@ describe("HomePage", () => {
     expect(window.location.pathname).toBe("/");
     expect(window.location.search).toBe("");
   });
+
+  it("shows LTI handoff failures and removes lti_error from the URL", async () => {
+    window.history.replaceState({}, "", "/?lti_error=lti_course_unmapped");
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            success: false,
+            error: { code: "AUTH_REQUIRED", message: "Sign in required", retryable: false },
+          },
+          { status: 401 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: { enabled: false },
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+
+    render(() => (
+      <Router>
+        <Route path="/" component={HomePage} />
+      </Router>
+    ));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("课程尚未开通知识库服务。");
+    expect(window.location.search).toBe("");
+  });
 });

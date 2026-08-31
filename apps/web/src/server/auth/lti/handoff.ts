@@ -3,6 +3,7 @@ import {
   WeKnoraApiError,
   WeKnoraAuthError,
   WeKnoraSession,
+  WeKnoraWorkspaceMismatchError,
 } from "@sjtu-knowledge/weknora-sdk";
 import { ltiHandoffSecret } from "./config";
 import { LtiHandoffError } from "./errors";
@@ -66,6 +67,9 @@ async function switchToCourseTenant(
     await session.switchWorkspace(workspaceId, refreshToken);
   } catch (error) {
     if (error instanceof WeKnoraApiError && error.status === 403) {
+      throw new LtiHandoffError("lti_membership_missing");
+    }
+    if (error instanceof WeKnoraWorkspaceMismatchError) {
       throw new LtiHandoffError("lti_membership_missing");
     }
     if (error instanceof WeKnoraAuthError || error instanceof WeKnoraApiError) {

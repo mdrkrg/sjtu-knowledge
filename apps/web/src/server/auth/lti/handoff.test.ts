@@ -10,11 +10,15 @@ vi.mock("./redeem", () => ({ redeemLtiTicket: fixture.redeem }));
 vi.mock("./routing", () => ({ lookupTenantIdByContextId: fixture.lookup }));
 vi.mock("@sjtu-knowledge/weknora-sdk", () => ({
   WeKnoraApiError: class extends Error {
-    constructor(public status: number) {
-      super("api error");
+    constructor(
+      public message: string,
+      public status: number,
+    ) {
+      super(message);
     }
   },
   WeKnoraAuthError: class extends Error {},
+  WeKnoraWorkspaceMismatchError: class extends Error {},
   WeKnoraSession: class {
     constructor(
       public config: {
@@ -111,9 +115,35 @@ describe("consumeLtiTicket", () => {
     vi.stubEnv("WEKNORA_BASE_URL", "https://weknora.test");
     fixture.redeem.mockResolvedValue(redeemed({ contextId: "ctx-1" }));
     fixture.lookup.mockResolvedValue("42");
-    fixture.switchWorkspace.mockRejectedValueOnce(new WeKnoraApiError(403));
+    fixture.switchWorkspace.mockRejectedValueOnce(new WeKnoraApiError("forbidden", 403));
     await expect(consumeLtiTicket("ticket-1")).rejects.toMatchObject({
       code: "lti_membership_missing",
+    });
+  });
+
+  it("maps switch verification failure to missing membership", async () => {
+    vi.stubEnv("WEKNORA_BASE_URL", "https://weknora.test");
+    fixture.redeem.mockResolvedValue(redeemed({ contextId: "ctx-1" }));
+    fixture.lookup.mockResolvedValue("42");
+    const { WeKnoraWorkspaceMismatchError } = await import("@sjtu-knowledge/weknora-sdk");
+    fixture.switchWorkspace.mockRejectedValueOnce(
+      new WeKnoraWorkspaceMismatchError("Workspace switch verification failed: 42"),
+    );
+    await expect(consumeLtiTicket("ticket-1")).rejects.toMatchObject({
+      code: "lti_membership_missing",
+    });
+  });
+
+  it("maps other auth switch failures to provider unavailability", async () => {
+    vi.stubEnv("WEKNORA_BASE_URL", "https://weknora.test");
+    fixture.redeem.mockResolvedValue(redeemed({ contextId: "ctx-1" }));
+    fixture.lookup.mockResolvedValue("42");
+    const { WeKnoraAuthError } = await import("@sjtu-knowledge/weknora-sdk");
+    fixture.switchWorkspace.mockRejectedValueOnce(
+      new WeKnoraAuthError("Workspace switch did not return tokens"),
+    );
+    await expect(consumeLtiTicket("ticket-1")).rejects.toMatchObject({
+      code: "lti_provider_unavailable",
     });
   });
 
@@ -121,7 +151,7 @@ describe("consumeLtiTicket", () => {
     vi.stubEnv("WEKNORA_BASE_URL", "https://weknora.test");
     fixture.redeem.mockResolvedValue(redeemed({ contextId: "ctx-1" }));
     fixture.lookup.mockResolvedValue("42");
-    fixture.switchWorkspace.mockRejectedValueOnce(new WeKnoraApiError(500));
+    fixture.switchWorkspace.mockRejectedValueOnce(new WeKnoraApiError("server error", 500));
     await expect(consumeLtiTicket("ticket-1")).rejects.toMatchObject({
       code: "lti_provider_unavailable",
     });

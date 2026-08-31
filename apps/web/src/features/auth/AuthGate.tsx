@@ -37,6 +37,16 @@ const oauthErrorMessages: Record<string, string> = {
   oauth_login_failed: "单点登录失败，请重试或使用账号密码登录。",
 };
 
+const ltiErrorMessages: Record<string, string> = {
+  lti_ticket_used: "进入链接已被使用，请从课程重新进入。",
+  lti_invalid_ticket: "进入链接已过期，请从课程重新进入。",
+  lti_course_unmapped: "课程尚未开通知识库服务。",
+  lti_membership_missing: "名单尚未同步，请稍后再试。",
+  lti_no_workspace: "账号尚未关联工作区，请联系管理员。",
+  lti_provider_unavailable: "服务暂时不可用，请稍后重试。",
+  lti_misconfigured: "服务配置异常，请联系管理员。",
+};
+
 export function AuthGate(props: AuthGateProps) {
   const [state, setState] = createSignal<AuthState>("checking");
   const [email, setEmail] = createSignal("");
@@ -52,11 +62,19 @@ export function AuthGate(props: AuthGateProps) {
     sessionAbort?.abort();
     sessionAbort = new AbortController();
     setState("checking");
-    const callbackError = new URL(window.location.href).searchParams.get("oauth_error");
+    const location = new URL(window.location.href);
+    const callbackError = location.searchParams.get("oauth_error");
+    const ltiError = location.searchParams.get("lti_error");
     const callbackMessage = callbackError
       ? (oauthErrorMessages[callbackError] ?? "单点登录失败，请重试。")
-      : "";
-    if (callbackError) window.history.replaceState(window.history.state, "", "/");
+      : ltiError
+        ? (ltiErrorMessages[ltiError] ?? "课程进入失败，请从课程重新进入。")
+        : "";
+    if (callbackError || ltiError) {
+      location.searchParams.delete("oauth_error");
+      location.searchParams.delete("lti_error");
+      window.history.replaceState(window.history.state, "", location.href);
+    }
     setError(callbackMessage);
     try {
       await fetchAuthSession(sessionAbort.signal);
