@@ -536,6 +536,20 @@ describe("DataSourcesApi", () => {
     });
   });
 
+  describe("clearCredentials", () => {
+    it("deletes the credentials subresource and tolerates an empty 204 body", async () => {
+      const { requests, client } = mockClient(() => new Response(null, { status: 204 }));
+
+      await client.dataSources.clearCredentials("ds-1");
+
+      const request = requests[0]!;
+      expect(request.method).toBe("DELETE");
+      expect(request.url).toBe(
+        "https://weknora.test/api/v1/datasource/ds-1/credentials/credentials",
+      );
+    });
+  });
+
   describe("pause and resume", () => {
     it("pauses a datasource", async () => {
       const { requests, client } = mockClient(() => json({ success: true, data: null }));

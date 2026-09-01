@@ -49,6 +49,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 - `DELETE /api/v1/workspaces/:id`：删租户；**仅删除租户行与成员表，不级联知识库/数据源/凭据**（源码 `tenantRepository.DeleteTenant` 证实）
 - `POST /api/v1/datasource`：建数据源，body `{type: canvas, name: "course-<id>", knowledge_base_id, config: {resource_ids: ["course:<id>"]}, sync_mode: "incremental", sync_schedule: "0 */6 * * *", sync_deletions: true}`
 - `PUT /datasource/:id/credentials`：注入 / 刷新后回写教师凭证，全量替换，明文（daemon 回写前解 vault 信封）
+- `DELETE /datasource/:id/credentials/credentials`：清空数据源凭证副本（子路径 `field` 固定为 `credentials`），幂等，无请求体，响应 204；结课归档时用于抹除教师 Canvas 凭证副本
 - `POST /datasource/:id/sync`：触发同步（响应为裸 SyncLog 对象）；`POST /datasource/:id/pause` / `resume`：暂停 / 恢复
 - `GET /datasource/:id`：详情（`latest_sync_log` 仅列表接口填充）
 - `GET /datasource/:id/logs`：同步日志，裸 SyncLog 数组；错误字段 `error_message`，成功写空字符串，按 `started_at` 倒序

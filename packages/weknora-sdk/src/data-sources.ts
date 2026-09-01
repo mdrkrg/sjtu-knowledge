@@ -165,6 +165,19 @@ export class DataSourcesApi {
     });
   }
 
+  /**
+   * Erase the stored credential map. Idempotent; the API answers 204 with
+   * an empty body, and clearing an already-empty map succeeds.
+   *
+   * @see https://github.com/Tencent/WeKnora/blob/main/website-docs/04-api/02-api-infra.md
+   */
+  clearCredentials(id: string, options?: RequestOptions): Promise<void> {
+    return this.http.void(`datasource/${encodePath(id)}/credentials/credentials`, {
+      method: "delete",
+      ...options,
+    });
+  }
+
   /** Pause sync runs, keeping the datasource and its data. */
   pause(id: string, options?: RequestOptions): Promise<void> {
     return this.http.void(`datasource/${encodePath(id)}/pause`, { method: "post", ...options });
