@@ -54,3 +54,12 @@
 - 现象：系统端点对"email 与 username 仅其一冲突"返回 409（见 api-reference.md）。本域内 username 恒为邮箱本地部分、同域邮箱一对一，正常数据流不可能触发；一旦触发即数据问题（如异构导入或手工建号），DLQ 会按退避重试到上限才停留 `error`。
 - 原因：DLQ 不区分失败类别（与 gap 4 同类）；409 无专用分流，复用既有的"持续失败保持 error 待人工"路径。
 - 后续：如需快速失败，可在 DLQ 增加不可重试类别（如按 `WeKnoraApiError.status === 409` 直接置 `error`），届时同步处理 gap 4 的退避节奏问题。
+
+## 8. ~~归档清理后，在途同步可复活 WeKnora 侧凭证副本~~
+
+> 由 WeKnora 部署侧解决 (commit 214a5b72cf1f8632162bb0a47dac746a35cbafe2)
+
+- 位置：`apps/provisioning-daemon/src/roster/sweep.ts`（`archiveCourse` 的 pause → clear 序列）与 WeKnora `internal/application/service/datasource_service.go`（`attachCredentialPersister` 的 `OnCredentialsUpdated` → `MergeDataSourceCredentials`）。
+- 现象：归档收敛先 pause 再 `DELETE /datasource/:id/credentials/credentials`，但 WeKnora 的 pause 不取消在途/已入队同步（`processSyncTask` 记录 `wasPaused` 后照常执行完）；同步过程中 Canvas connector 刷新 token 会经 `OnCredentialsUpdated` 无条件把 `{access_token, refresh_token}` 合并回 config——凭证 map 已被清空（nil）时也会先重建。若该回写落在清理之后，副本即复活。
+- 后果：grant 已 `archived`，sweep 与 course-management 只认领 active/deleting，没有任何路径再次擦除；副本静默留存至工作区 purge，绕过本地 tokens 的 90 天保留期，违背 Account Disconnect 语义。触发窗口 = 归档时刻恰有一次同步在途（cron `0 */6 * * *` 或归档前入队任务），单课程概率低，长期必然出现。
+- 修复方向：WeKnora 在凭证回写边界（`OnCredentialsUpdated` 闭包内现读状态）对 paused 数据源跳过持久化——Canvas refresh token 不轮换，丢弃 mid-run 刷新安全，resume 后以存量 refresh token 重刷；守卫不放在 `MergeDataSourceCredentials` 本体，OAuth Callback/Revoke 对 paused 数据源仍需可用。
