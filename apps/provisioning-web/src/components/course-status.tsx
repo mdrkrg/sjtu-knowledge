@@ -7,6 +7,7 @@ import {
   Clock3,
   LoaderCircle,
   PauseCircle,
+  Trash2,
   XCircle,
 } from "lucide-solid";
 import type { Component } from "solid-js";
@@ -51,8 +52,16 @@ export function workspaceStatus(
   status: GrantStatus | null,
   workspaceAvailable: boolean,
 ): StatusView {
-  if (workspaceAvailable && status !== "deleting" && status !== "delete_error")
+  // A purged workspace keeps its resource-mapping ledger, so the mapping
+  // availability shortcut must not report it as usable.
+  if (
+    workspaceAvailable &&
+    status !== "deleting" &&
+    status !== "delete_error" &&
+    status !== "purged"
+  ) {
     return { label: "可用", tone: "success", icon: CheckCircle2 };
+  }
   const states: Record<GrantStatus | "none", StatusView> = {
     none: { label: "尚未创建", tone: "neutral", icon: CircleDashed },
     pending: { label: "创建中", tone: "info", icon: LoaderCircle },
@@ -62,6 +71,7 @@ export function workspaceStatus(
     archived: { label: "不可用", tone: "neutral", icon: Ban },
     deleting: { label: "删除中", tone: "warning", icon: LoaderCircle },
     delete_error: { label: "删除失败", tone: "danger", icon: XCircle },
+    purged: { label: "已清除", tone: "neutral", icon: Trash2 },
   };
   return states[status ?? "none"];
 }

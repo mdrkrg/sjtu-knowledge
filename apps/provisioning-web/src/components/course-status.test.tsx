@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { syncControlStatus } from "./course-status";
+import { syncControlStatus, workspaceStatus } from "./course-status";
 
 const activeCourse = {
   authorizationStatus: "active",
@@ -32,5 +32,18 @@ describe("syncControlStatus", () => {
     expect(syncControlStatus({ ...activeCourse, syncPausedAt: "2026-08-21T00:00:00Z" }).label).toBe(
       "已暂停",
     );
+  });
+});
+
+describe("workspaceStatus", () => {
+  it("reports a purged workspace as cleared even when the ledger keeps mappings", () => {
+    const status = workspaceStatus("purged", true);
+    expect(status.label).toBe("已清除");
+    expect(status.tone).toBe("neutral");
+  });
+
+  it("keeps the frozen archive accessible while distinct from purged", () => {
+    expect(workspaceStatus("archived", true).label).toBe("可用");
+    expect(workspaceStatus("purged", true).label).toBe("已清除");
   });
 });

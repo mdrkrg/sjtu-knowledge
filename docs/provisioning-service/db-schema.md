@@ -9,7 +9,7 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 | `course_id` | bigint | 主键，Canvas 课程 id |
 | `primary_teacher_email` | text | 主教师邮箱（身份键，与 WeKnora 预建用户一致） |
 | `primary_teacher_sis_user_id` | text | 主教师学工号（参考键） |
-| `status` | text | `pending` / `active` / `error` / `reauthorize` / `archived` |
+| `status` | text | `pending` / `active` / `error` / `reauthorize` / `archived` / `deleting` / `delete_error` / `purged` |
 | `tenant_id` | text | WeKnora 租户 id（供给成功后回填） |
 | `kb_id` | text | WeKnora 知识库 id |
 | `ds_id` | text | WeKnora 数据源 id |
@@ -20,7 +20,7 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 索引：`status`（开通任务轮询）、`primary_teacher_email`（重授权扇出）。
 
-保留策略：`grants` 行永不清除——它是 WeKnora 资源（tenant/kb/ds）映射账本，删除即丢失资源回收与 `archived → active` 人工恢复的路径；archived 课程的主教师凭证由 tokens 保留策略负责回收。
+保留策略：`grants` 行永不清除——它是 WeKnora 资源（tenant/kb/ds）映射账本，删除即丢失资源回收与 `archived → active` 人工恢复的路径；archived 课程的主教师凭证由 tokens 保留策略负责回收。终态语义区分两类归档：结课归档（`archived`，`last_sync_error` 记录原因）保留 WeKnora 资源、可人工恢复；删除收敛（`purged`，`last_sync_error` 为空）已物理清除 WeKnora 资源，不可恢复，仅作对账账本。
 
 ## course_teachers — 课程教师成员关系（多教师）
 
@@ -46,7 +46,7 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 约束：凭证只由门户写入（授权回调），daemon 为唯一刷新者，每次刷新后回写 WeKnora `PUT /datasource/:id/credentials`。
 
-保留策略：教师名下全部课程归档且最后一次课程事件（grants/course_teachers 的 `updated_at`）距今超过 `TOKEN_RETENTION_DAYS`（默认 90）后，由 daemon `retention-cleanup` 删除该教师凭证；任一非 archived 课程或近期课程事件都保留。
+保留策略：教师名下全部课程归档且最后一次课程事件（grants/course_teachers 的 `updated_at`）距今超过 `TOKEN_RETENTION_DAYS`（默认 90）后，由 daemon `retention-cleanup` 删除该教师凭证；任一非 archived/purged 课程或近期课程事件都保留。
 
 ## enrollments — 名单快照
 

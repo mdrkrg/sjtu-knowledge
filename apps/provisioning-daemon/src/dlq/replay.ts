@@ -78,7 +78,7 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
       throw new UnreplayableEntryError("delete_workspace entry is missing course id");
     }
     const grant = await requireGrant(deps, courseId);
-    if (grant.status === "archived") return;
+    if (grant.status === "archived" || grant.status === "purged") return;
     if (grant.status !== "deleting" && grant.status !== "delete_error") {
       throw new UnreplayableEntryError(`course ${courseId} is not pending deletion`);
     }
@@ -96,7 +96,7 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
     if (grant === null) {
       throw new Error(`grant for course ${courseId} is missing or claimed by another run`);
     }
-    if (grant.status === "archived") {
+    if (grant.status === "archived" || grant.status === "purged") {
       // The course is gone; the failed provisioning is moot.
       return;
     }

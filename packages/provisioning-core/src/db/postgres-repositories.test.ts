@@ -307,6 +307,30 @@ dbDescribe("postgres repositories", () => {
       expect(await backend.tokens.get("old@example.edu")).toBeNull();
     });
 
+    it("treats purged grants like archived ones for token retention", async () => {
+      await backend.tokens.save(makeToken({ teacherEmail: "purged@example.edu" }));
+      await backend.grants.update(
+        makeGrant(101, {
+          activeSyncTeacherEmail: "purged@example.edu",
+          status: "purged",
+          updatedAt: new Date("2024-01-01T00:00:00Z"),
+        }),
+      );
+      await backend.tokens.save(makeToken({ teacherEmail: "fresh@example.edu" }));
+      await backend.grants.update(
+        makeGrant(102, {
+          activeSyncTeacherEmail: "fresh@example.edu",
+          status: "purged",
+          updatedAt: new Date("2026-06-01T00:00:00Z"),
+        }),
+      );
+
+      await backend.tokens.deleteInactiveOlderThan(new Date("2025-01-01T00:00:00Z"));
+
+      expect(await backend.tokens.get("purged@example.edu")).toBeNull();
+      expect(await backend.tokens.get("fresh@example.edu")).not.toBeNull();
+    });
+
     it("keeps tokens while any grant is live or was recently updated", async () => {
       await backend.tokens.save(makeToken({ teacherEmail: "live@example.edu" }));
       await backend.grants.update(

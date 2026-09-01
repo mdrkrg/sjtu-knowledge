@@ -5,7 +5,8 @@ export type GrantStatus =
   | "reauthorize"
   | "archived"
   | "deleting"
-  | "delete_error";
+  | "delete_error"
+  | "purged";
 
 /** One course's authorization, synchronization control, and resource mapping. */
 export interface Grant {

@@ -80,7 +80,9 @@ export async function deleteWorkspace(deps: DaemonDeps, grant: Grant): Promise<v
   if (grant.tenantId) await deps.weknora.deleteTenant(grant.tenantId);
   await deps.grants.update({
     ...grant,
-    status: "archived",
+    // Deletion convergence lands in its own terminal state so it never
+    // merges with the recoverable course-completion archive.
+    status: "purged",
     lastSyncError: null,
     updatedAt: new Date(),
   });

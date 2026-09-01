@@ -49,9 +49,9 @@ export interface TokensRepository {
   save(token: TeacherToken): Promise<void>;
   /**
    * Drop tokens whose teacher has no live course involvement (no non-archived
-   * grant, no pending/active teacher role on a non-archived course) and whose
-   * last involvement predates the cutoff (credential retention), returning
-   * the number of rows removed.
+   * or purged grant, no pending/active teacher role on a non-archived or
+   * purged course) and whose last involvement predates the cutoff (credential
+   * retention), returning the number of rows removed.
    */
   deleteInactiveOlderThan(cutoff: Date): Promise<number>;
 }

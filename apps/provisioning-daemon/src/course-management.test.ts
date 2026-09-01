@@ -40,7 +40,7 @@ describe("course management convergence", () => {
     expect(deps.courseTeachers.rows[0]?.status).toBe("revoked");
   });
 
-  it("deletes the knowledge base before the tenant and archives its ledger", async () => {
+  it("deletes the knowledge base before the tenant and purges its ledger", async () => {
     deps.grants.grants = [makeActiveGrant({ status: "deleting" })];
 
     await runCourseManagement(deps);
@@ -51,7 +51,7 @@ describe("course management convergence", () => {
     );
     expect(deps.weknora.calls).toContainEqual({ op: "deleteKnowledgeBase", args: ["t1", "kb1"] });
     expect(deps.weknora.calls).toContainEqual({ op: "deleteTenant", args: ["t1"] });
-    expect(deps.grants.grants[0]?.status).toBe("archived");
+    expect(deps.grants.grants[0]?.status).toBe("purged");
     expect(deps.grants.grants[0]?.tenantId).toBe("t1");
   });
 
@@ -61,7 +61,7 @@ describe("course management convergence", () => {
     await runCourseManagement(deps);
 
     expect(deps.weknora.calls.map((call) => call.op)).toEqual(["deleteTenant"]);
-    expect(deps.grants.grants[0]?.status).toBe("archived");
+    expect(deps.grants.grants[0]?.status).toBe("purged");
   });
 
   it("keeps the tenant when knowledge base deletion fails and retries from the KB", async () => {
@@ -81,7 +81,7 @@ describe("course management convergence", () => {
       "deleteKnowledgeBase",
       "deleteTenant",
     ]);
-    expect(deps.grants.grants[0]?.status).toBe("archived");
+    expect(deps.grants.grants[0]?.status).toBe("purged");
   });
 
   it("retries a failed workspace deletion on the next management run", async () => {
@@ -94,7 +94,7 @@ describe("course management convergence", () => {
     await runCourseManagement(deps);
 
     expect(deps.weknora.calls.filter((call) => call.op === "deleteTenant")).toHaveLength(1);
-    expect(deps.grants.grants[0]?.status).toBe("archived");
+    expect(deps.grants.grants[0]?.status).toBe("purged");
   });
 
   it("applies one requested resume sync and clears the demand only after success", async () => {

@@ -1,17 +1,4 @@
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gte,
-  inArray,
-  lt,
-  lte,
-  ne,
-  notExists,
-  notInArray,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, notExists, notInArray, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type {
@@ -312,7 +299,7 @@ export class PostgresTokensRepository implements TokensRepository {
             .where(
               and(
                 eq(grants.activeSyncTeacherEmail, tokens.teacherEmail),
-                ne(grants.status, "archived"),
+                notInArray(grants.status, ["archived", "purged"]),
               ),
             ),
         ),
@@ -325,7 +312,7 @@ export class PostgresTokensRepository implements TokensRepository {
               and(
                 eq(courseTeachers.teacherEmail, tokens.teacherEmail),
                 inArray(courseTeachers.status, ["pending", "active"]),
-                ne(grants.status, "archived"),
+                notInArray(grants.status, ["archived", "purged"]),
               ),
             ),
         ),

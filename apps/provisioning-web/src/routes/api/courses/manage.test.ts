@@ -7,7 +7,7 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock("@/server/auth/session", () => ({ resolvePortalSession: fixture.resolveSession }));
 vi.mock("@/server/provisioning/course-management-store", () => ({
-  PostgresCourseManagementStore: class { },
+  PostgresCourseManagementStore: class {},
 }));
 vi.mock("@/server/provisioning/course-management", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/provisioning/course-management")>();

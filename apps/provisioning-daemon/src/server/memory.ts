@@ -168,14 +168,19 @@ export class InMemoryTokensRepository implements TokensRepository {
     const before = this.tokens.size;
     for (const email of [...this.tokens.keys()]) {
       const teacherGrants = grants.grants.filter((grant) => grant.activeSyncTeacherEmail === email);
-      const hasLiveGrant = teacherGrants.some((grant) => grant.status !== "archived");
+      const hasLiveGrant = teacherGrants.some(
+        (grant) => grant.status !== "archived" && grant.status !== "purged",
+      );
       const hasRecentGrant = teacherGrants.some((grant) => grant.updatedAt >= cutoff);
       const hasLiveCourseRole = courseTeachers.rows.some(
         (row) =>
           row.teacherEmail === email &&
           (row.status === "pending" || row.status === "active") &&
           grants.grants.some(
-            (grant) => grant.courseId === row.courseId && grant.status !== "archived",
+            (grant) =>
+              grant.courseId === row.courseId &&
+              grant.status !== "archived" &&
+              grant.status !== "purged",
           ),
       );
       const hasRecentCourseRole = courseTeachers.rows.some(
