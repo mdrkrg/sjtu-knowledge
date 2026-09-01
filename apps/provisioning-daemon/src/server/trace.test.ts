@@ -21,6 +21,7 @@ const WEKNORA_WRITE_OPS = new Set([
   "createKnowledgeBase",
   "createDataSource",
   "putCredentials",
+  "clearCredentials",
   "triggerSync",
   "pauseDataSource",
   "resumeDataSource",

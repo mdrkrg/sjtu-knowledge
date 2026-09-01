@@ -64,6 +64,12 @@ export interface WeKnoraGateway {
     dataSourceId: string,
     credentials: Record<string, unknown>,
   ): Promise<void>;
+  /**
+   * Erases the datasource's stored credential copy. The upstream wipe is
+   * idempotent, and a missing datasource (404) resolves as success since
+   * credentials cannot outlive it, so retries converge.
+   */
+  clearCredentials(tenantId: string, dataSourceId: string): Promise<void>;
   triggerSync(tenantId: string, dataSourceId: string): Promise<void>;
   pauseDataSource(tenantId: string, dataSourceId: string): Promise<void>;
   resumeDataSource(tenantId: string, dataSourceId: string): Promise<void>;

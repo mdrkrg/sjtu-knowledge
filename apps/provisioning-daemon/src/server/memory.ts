@@ -454,6 +454,11 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
     this.record("putCredentials", [tenantId, dataSourceId, credentials]);
   }
 
+  async clearCredentials(tenantId: string, dataSourceId: string): Promise<void> {
+    this.maybeFail("clearCredentials");
+    this.record("clearCredentials", [tenantId, dataSourceId]);
+  }
+
   async triggerSync(tenantId: string, dataSourceId: string): Promise<void> {
     this.maybeFail("triggerSync");
     this.record("triggerSync", [tenantId, dataSourceId]);

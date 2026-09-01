@@ -201,6 +201,23 @@ describe("HttpWeKnoraGateway", () => {
     mockFetch({ success: true, data: null });
     await gateway.resumeDataSource("9", "ds-1");
     expect(capturedRequest().url).toBe(`${BASE}/api/v1/datasource/ds-1/resume`);
+
+    mockFetch({ success: true, data: null });
+    await gateway.clearCredentials("9", "ds-1");
+    request = capturedRequest();
+    expect(request.method).toBe("DELETE");
+    expect(request.url).toBe(`${BASE}/api/v1/datasource/ds-1/credentials/credentials`);
+    expect(request.headers.get("X-Tenant-ID")).toBe("9");
+  });
+
+  it("treats clearing credentials of a missing datasource as done and propagates other errors", async () => {
+    mockFetch({ success: false, message: "data source not found" }, 404);
+    await expect(makeGateway().clearCredentials("9", "ds-ghost")).resolves.toBeUndefined();
+
+    mockFetch({ success: false, message: "forbidden" }, 403);
+    await expect(makeGateway().clearCredentials("9", "ds-1")).rejects.toMatchObject({
+      status: 403,
+    });
   });
 
   it("keeps the credentials write pending for up to 120 seconds", async () => {

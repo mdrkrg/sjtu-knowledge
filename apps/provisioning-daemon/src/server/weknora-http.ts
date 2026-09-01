@@ -105,6 +105,16 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
       );
   }
 
+  async clearCredentials(tenantId: string, dataSourceId: string): Promise<void> {
+    try {
+      await this.client.withWorkspace(Number(tenantId)).dataSources.clearCredentials(dataSourceId);
+    } catch (error) {
+      // A missing datasource cannot hold credentials; treat the wipe as done.
+      if (error instanceof WeKnoraApiError && error.status === 404) return;
+      throw error;
+    }
+  }
+
   async triggerSync(tenantId: string, dataSourceId: string): Promise<void> {
     await this.client.withWorkspace(Number(tenantId)).dataSources.triggerSync(dataSourceId);
   }

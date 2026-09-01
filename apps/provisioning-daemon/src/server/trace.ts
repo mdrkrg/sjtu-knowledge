@@ -262,6 +262,11 @@ function tracedWeKnora(
       level: "info",
       format: (args) => `weknora.putCredentials(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
     },
+    clearCredentials: {
+      level: "info",
+      format: (args) =>
+        `weknora.clearCredentials(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
+    },
     triggerSync: {
       level: "info",
       format: (args) => `weknora.triggerSync(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
