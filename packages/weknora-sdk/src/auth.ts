@@ -123,6 +123,14 @@ export class WeKnoraAuthError extends Error {
   }
 }
 
+/** switch-tenant 完成但校验发现会话不在目标租户时抛出，应用层据此判定成员资格缺失。 */
+export class WeKnoraWorkspaceMismatchError extends WeKnoraAuthError {
+  constructor(message: string) {
+    super(message);
+    this.name = "WeKnoraWorkspaceMismatchError";
+  }
+}
+
 /** AuthApi covers `/auth/*` endpoints. See docs/auth-spec.md section 4. */
 export class AuthApi {
   private readonly http: HttpClient;
@@ -359,7 +367,9 @@ export class WeKnoraSession {
       !current.memberships.some(({ tenant_id }) => tenant_id === workspaceId)
     ) {
       await this.tokenStore.clear();
-      throw new WeKnoraAuthError(`Workspace switch verification failed: ${workspaceId}`);
+      throw new WeKnoraWorkspaceMismatchError(
+        `Workspace switch verification failed: ${workspaceId}`,
+      );
     }
     return scoped;
   }

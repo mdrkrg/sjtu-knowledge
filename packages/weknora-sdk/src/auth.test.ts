@@ -5,6 +5,7 @@ import {
   WeKnoraAuthError,
   WeKnoraClient,
   WeKnoraSession,
+  WeKnoraWorkspaceMismatchError,
 } from "./index.js";
 
 function json(data: unknown, init?: ResponseInit): Response {
@@ -428,7 +429,7 @@ describe("WeKnoraSession + AuthApi", () => {
         });
       });
       await expect(mismatch.session.switchWorkspace(7)).rejects.toEqual(
-        new WeKnoraAuthError("Workspace switch verification failed: 7"),
+        new WeKnoraWorkspaceMismatchError("Workspace switch verification failed: 7"),
       );
       expect(mismatch.tokenStore.cleared).toBe(true);
     });
