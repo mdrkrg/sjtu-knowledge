@@ -40,6 +40,7 @@ export default function TeacherCourses() {
   const [submitting, setSubmitting] = createSignal(false);
   const [pendingCourse, setPendingCourse] = createSignal<TeacherCourseSummary>();
   const [pendingAction, setPendingAction] = createSignal<CourseAction>();
+  const [deletionNotice, setDeletionNotice] = createSignal<{ activeStudentCount: number }>();
   const [feedback, setFeedback] = createSignal<
     Record<number, { tone: "info" | "danger"; text: string }>
   >({});
@@ -74,6 +75,27 @@ export default function TeacherCourses() {
     return [...terms.entries()];
   });
 
+  const confirmDialog = createMemo(() => {
+    const course = pendingCourse();
+    if (!course) return null;
+    const action = pendingAction();
+    const notice = deletionNotice();
+    if (notice) {
+      return {
+        title: `永久删除 ${course.name} 的课程知识空间？`,
+        description: deletionDescription(course, notice.activeStudentCount),
+        confirmLabel: "确认永久删除",
+        dangerous: true,
+      };
+    }
+    return {
+      title: action === "authorize" ? `授权 ${course.name}` : `${actionLabel(action)}？`,
+      description: dialogDescription(course, action),
+      confirmLabel: action === "authorize" ? "确认授权" : `确认${actionLabel(action)}`,
+      dangerous: action === "revoke",
+    };
+  });
+
   createEffect(() => {
     const courseId = intendedCourseId();
     const value = center();
@@ -91,9 +113,13 @@ export default function TeacherCourses() {
     }
     setPendingCourse(course);
     setPendingAction(action);
+    setDeletionNotice(undefined);
   };
   const closeDialog = () => {
-    if (!submitting()) setPendingCourse(undefined);
+    if (!submitting()) {
+      setPendingCourse(undefined);
+      setDeletionNotice(undefined);
+    }
   };
   const submit = async () => {
     const course = pendingCourse();
@@ -119,18 +145,40 @@ export default function TeacherCourses() {
       response = await fetch(`/api/courses/${course.courseId}/manage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({
+          action,
+          confirmDeletion: deletionNotice() === undefined ? undefined : true,
+        }),
       });
+      if (response.status === 409 && action === "revoke") {
+        const body = (await response.json().catch(() => null)) as {
+          error?: string;
+          activeStudentCount?: number | null;
+        } | null;
+        if (body?.error === "DELETION_CONFIRMATION_REQUIRED") {
+          setSubmitting(false);
+          setDeletionNotice({ activeStudentCount: body.activeStudentCount ?? 0 });
+          return;
+        }
+      }
     }
     setSubmitting(false);
     setPendingAction(undefined);
     setPendingCourse(undefined);
+    setDeletionNotice(undefined);
+    const result = response.ok
+      ? ((await response.json().catch(() => null)) as {
+          outcome?: string;
+        } | null)
+      : null;
     const message = response.ok
       ? action === "authorize" || action === "recover"
         ? action === "recover"
           ? "课程恢复请求已接受。"
           : "授权请求已接受。"
-        : "操作已接受。"
+        : result?.outcome === "deleting"
+          ? "撤销已接受；课程知识空间将永久删除。"
+          : "操作已接受。"
       : await errorMessage(response);
     setFeedback((current) => ({
       ...current,
@@ -179,20 +227,14 @@ export default function TeacherCourses() {
           )}
         </For>
       </Show>
-      <Show when={pendingCourse()} keyed>
-        {(course) => (
+      <Show when={confirmDialog()} keyed>
+        {(dialog) => (
           <ConfirmDialog
             open
-            title={
-              pendingAction() === "authorize"
-                ? `授权 ${course.name}`
-                : `${actionLabel(pendingAction())}？`
-            }
-            description={dialogDescription(course, pendingAction())}
-            confirmLabel={
-              pendingAction() === "authorize" ? "确认授权" : `确认${actionLabel(pendingAction())}`
-            }
-            dangerous={pendingAction() === "revoke"}
+            title={dialog.title}
+            description={dialog.description}
+            confirmLabel={dialog.confirmLabel}
+            dangerous={dialog.dangerous}
             loading={submitting()}
             onConfirm={() => void submit()}
             onClose={closeDialog}
@@ -361,6 +403,21 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
           {" "}
           <small>当前 consent policy version：{CONSENT_POLICY_VERSION}</small>
         </li>
+      </ul>
+    </div>
+  );
+}
+
+function deletionDescription(course: TeacherCourseSummary, activeStudentCount: number) {
+  return (
+    <div class="consent-copy">
+      <p>
+        <strong>{course.name}</strong>（{course.code}）是这门课最后一份有效授权。
+      </p>
+      <ul>
+        <li>撤销后课程知识空间与全部已索引内容将被永久删除，不可恢复。</li>
+        <li>{activeStudentCount} 名学生成员将立即失去访问。</li>
+        <li>若教师重新授权，需要重新同步全部课程内容。</li>
       </ul>
     </div>
   );

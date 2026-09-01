@@ -24,12 +24,18 @@ export interface CourseManagementStore {
   listTeachersForUpdate(courseId: number): Promise<CourseTeacher[]>;
   saveGrant(grant: Grant): Promise<void>;
   saveTeacher(teacher: CourseTeacher): Promise<void>;
+  /** Active student enrollments for the deletion-impact warning. */
+  countActiveStudents(courseId: number): Promise<number>;
   appendAudit(input: {
     actor: CourseManagementActor;
     action: string;
     courseId: number;
     metadata: Record<string, unknown>;
   }): Promise<void>;
+}
+
+export interface CourseManagementErrorDetails {
+  activeStudentCount?: number;
 }
 
 export class CourseManagementError extends Error {
@@ -39,6 +45,7 @@ export class CourseManagementError extends Error {
       | "FORBIDDEN"
       | "INVALID_COURSE_STATE"
       | "DELETION_CONFIRMATION_REQUIRED",
+    readonly details?: CourseManagementErrorDetails,
   ) {
     super(code);
   }
@@ -141,7 +148,8 @@ async function revokeAuthorization(
         left.teacherEmail.localeCompare(right.teacherEmail),
     );
   if (remaining.length === 0 && command.confirmDeletion !== true) {
-    throw new CourseManagementError("DELETION_CONFIRMATION_REQUIRED");
+    const activeStudentCount = await store.countActiveStudents(grant.courseId);
+    throw new CourseManagementError("DELETION_CONFIRMATION_REQUIRED", { activeStudentCount });
   }
   await store.saveTeacher({ ...authorization, status: "revoking", updatedAt: now });
   const replacement = remaining[0];

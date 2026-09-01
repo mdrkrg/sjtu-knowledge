@@ -1,7 +1,7 @@
 import { MetaProvider } from "@solidjs/meta";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TeacherCourseCenterResponse } from "@/shared/course-center";
+import type { TeacherCourseCenterResponse, TeacherCourseSummary } from "@/shared/course-center";
 import TeacherCourses from "./courses/index";
 
 const course = {
@@ -62,5 +62,71 @@ describe("TeacherCourses OAuth recovery", () => {
 
     expect(await screen.findByRole("heading", { name: "授权 Recovered Course" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "确认授权" })).toBeTruthy();
+  });
+});
+
+describe("TeacherCourses revocation confirmation", () => {
+  const revocableCourse: TeacherCourseSummary = {
+    ...course,
+    authorizationStatus: "active",
+    authorizationUpdatedAt: "2026-08-01T00:00:00Z",
+    provisioningStatus: "active",
+    provisioningUpdatedAt: "2026-08-01T00:00:00Z",
+    workspaceAvailable: true,
+  };
+
+  function stubFetch(respond: (url: string) => Response): { bodies: unknown[] } {
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | URL | string, init?: RequestInit) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        if (body !== undefined) bodies.push(body);
+        return respond(String(input));
+      }),
+    );
+    return { bodies };
+  }
+
+  it("warns about student impact before confirming permanent workspace deletion", async () => {
+    let manageCalls = 0;
+    const { bodies } = stubFetch((url) => {
+      if (!url.endsWith("/manage")) {
+        return Response.json({
+          courses: [revocableCourse],
+          canvasConnection: "available",
+          resumedCourseId: null,
+        } satisfies TeacherCourseCenterResponse);
+      }
+      manageCalls += 1;
+      if (manageCalls === 1) {
+        return Response.json(
+          { error: "DELETION_CONFIRMATION_REQUIRED", activeStudentCount: 24 },
+          { status: 409 },
+        );
+      }
+      return Response.json({ outcome: "deleting", deletesWorkspace: true });
+    });
+    render(() => (
+      <MetaProvider>
+        <TeacherCourses />
+      </MetaProvider>
+    ));
+
+    expect(await screen.findByRole("button", { name: "撤销授权" })).toBeTruthy();
+    screen.getByRole("button", { name: "撤销授权" }).click();
+
+    expect(await screen.findByRole("heading", { name: "撤销授权？" })).toBeTruthy();
+    screen.getByRole("button", { name: "确认撤销授权" }).click();
+
+    expect(await screen.findByRole("heading", { name: /永久删除 Recovered Course/ })).toBeTruthy();
+    expect(screen.getByText("24 名学生成员将立即失去访问。")).toBeTruthy();
+    screen.getByRole("button", { name: "确认永久删除" }).click();
+
+    expect(await screen.findByText("撤销已接受；课程知识空间将永久删除。")).toBeTruthy();
+    const manage = bodies.filter((entry) => (entry as { action?: string }).action);
+    expect(manage).toHaveLength(2);
+    expect(manage[0]).toEqual({ action: "revoke" });
+    expect(manage[1]).toEqual({ action: "revoke", confirmDeletion: true });
   });
 });

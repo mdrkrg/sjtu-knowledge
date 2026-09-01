@@ -48,6 +48,7 @@ class MemoryStore implements CourseManagementStore {
   currentGrant = grant();
   teachers = [teacher("alice@sjtu.edu.cn", new Date("2026-01-01T00:00:00Z"))];
   audits: { action: string; metadata: Record<string, unknown> }[] = [];
+  activeStudents = 12;
 
   async transact<T>(work: () => Promise<T>): Promise<T> {
     return work();
@@ -69,6 +70,10 @@ class MemoryStore implements CourseManagementStore {
     this.teachers = this.teachers.map((row) =>
       row.teacherEmail === next.teacherEmail ? next : row,
     );
+  }
+
+  async countActiveStudents(): Promise<number> {
+    return this.activeStudents;
   }
 
   async appendAudit(input: { action: string; metadata: Record<string, unknown> }): Promise<void> {
@@ -139,7 +144,10 @@ describe("course management", () => {
 
     await expect(
       manageCourse(store, alice, { type: "revoke", courseId: 42, now: NOW }),
-    ).rejects.toMatchObject({ code: "DELETION_CONFIRMATION_REQUIRED" });
+    ).rejects.toMatchObject({
+      code: "DELETION_CONFIRMATION_REQUIRED",
+      details: { activeStudentCount: 12 },
+    });
 
     expect(
       await manageCourse(store, alice, {

@@ -1,7 +1,7 @@
 import type { CourseTeacher, Grant } from "@sjtu-knowledge/provisioning-core";
 import { and, asc, eq } from "drizzle-orm";
 import { getDatabase, type PortalDatabase } from "../db/client";
-import { courseTeachers, grants, portalAuditEvents } from "../db/schema";
+import { courseTeachers, enrollments, grants, portalAuditEvents } from "../db/schema";
 import type { CourseManagementActor, CourseManagementStore } from "./course-management";
 
 export class PostgresCourseManagementStore implements CourseManagementStore {
@@ -59,6 +59,13 @@ export class PostgresCourseManagementStore implements CourseManagementStore {
           eq(courseTeachers.teacherEmail, teacher.teacherEmail),
         ),
       );
+  }
+
+  async countActiveStudents(courseId: number): Promise<number> {
+    return this.activeDb().$count(
+      enrollments,
+      and(eq(enrollments.courseId, courseId), eq(enrollments.status, "active")),
+    );
   }
 
   async appendAudit(input: {

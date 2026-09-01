@@ -44,14 +44,13 @@ export async function POST({
     return Response.json(await manageCourse(new PostgresCourseManagementStore(), actor, command));
   } catch (error) {
     if (!(error instanceof CourseManagementError)) throw error;
-    const status =
-      error.code === "COURSE_NOT_FOUND"
-        ? 404
-        : error.code === "FORBIDDEN"
-          ? 403
-          : error.code === "DELETION_CONFIRMATION_REQUIRED"
-            ? 409
-            : 422;
+    if (error.code === "DELETION_CONFIRMATION_REQUIRED") {
+      return Response.json(
+        { error: error.code, activeStudentCount: error.details?.activeStudentCount ?? null },
+        { status: 409 },
+      );
+    }
+    const status = error.code === "COURSE_NOT_FOUND" ? 404 : error.code === "FORBIDDEN" ? 403 : 422;
     return Response.json({ error: error.code }, { status });
   }
 }
