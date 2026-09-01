@@ -119,6 +119,10 @@ async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
 async function archiveCourse(deps: DaemonDeps, grant: Grant, reason: string): Promise<void> {
   if (grant.dsId !== null && grant.tenantId !== null) {
     await deps.weknora.pauseDataSource(grant.tenantId, grant.dsId);
+    // Erase the teacher credential copy WeKnora holds; the local vault copy
+    // is retired later by token retention. Both calls are idempotent, so a
+    // failure keeps the grant active and the next sweep retries the archive.
+    await deps.weknora.clearCredentials(grant.tenantId, grant.dsId);
   }
   await deps.grants.update({
     ...grant,

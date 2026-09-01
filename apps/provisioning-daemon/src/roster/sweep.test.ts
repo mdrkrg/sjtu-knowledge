@@ -224,11 +224,17 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries[0].error).toContain("identity");
   });
 
-  it("archives the grant and pauses the datasource when the course is gone", async () => {
+  it("archives the grant, pauses the datasource, and clears credentials when the course is gone", async () => {
     await runRosterSweep(deps);
 
     expect(deps.grants.grants[0].status).toBe("archived");
-    expect(deps.weknora.calls.filter((call) => call.op === "pauseDataSource")).toHaveLength(1);
+    const ops = deps.weknora.calls.map((call) => call.op);
+    expect(ops.filter((op) => op === "pauseDataSource")).toHaveLength(1);
+    expect(ops.indexOf("clearCredentials")).toBeGreaterThan(ops.indexOf("pauseDataSource"));
+    expect(deps.weknora.calls.find((call) => call.op === "clearCredentials")?.args).toEqual([
+      "t1",
+      "ds101",
+    ]);
     expect(deps.rosterLog.entries[0].status).toBe("failed");
     // No roster is pulled for a course that no longer exists.
     expect(deps.canvas.calls.some((call) => call.op === "listEnrollments")).toBe(false);
@@ -240,6 +246,19 @@ describe("runRosterSweep", () => {
     await runRosterSweep(deps);
 
     expect(deps.grants.grants[0].status).toBe("archived");
+    expect(deps.weknora.calls.some((call) => call.op === "pauseDataSource")).toBe(true);
+    expect(deps.weknora.calls.some((call) => call.op === "clearCredentials")).toBe(true);
+  });
+
+  it("keeps the grant active when clearing credentials fails so the archive retries", async () => {
+    deps.weknora.failNext("clearCredentials", new Error("wipe rejected"));
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.rosterLog.entries[0].status).toBe("failed");
+    expect(deps.rosterLog.entries[0].error).toContain("wipe rejected");
+    // The pause landed, but the incomplete archive must not be recorded.
     expect(deps.weknora.calls.some((call) => call.op === "pauseDataSource")).toBe(true);
   });
 

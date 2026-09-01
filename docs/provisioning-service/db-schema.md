@@ -20,7 +20,7 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 索引：`status`（开通任务轮询）、`primary_teacher_email`（重授权扇出）。
 
-保留策略：`grants` 行永不清除——它是 WeKnora 资源（tenant/kb/ds）映射账本，删除即丢失资源回收与 `archived → active` 人工恢复的路径；archived 课程的主教师凭证由 tokens 保留策略负责回收。终态语义区分两类归档：结课归档（`archived`，`last_sync_error` 记录原因）保留 WeKnora 资源、可人工恢复；删除收敛（`purged`，`last_sync_error` 为空）已物理清除 WeKnora 资源，不可恢复，仅作对账账本。
+保留策略：`grants` 行永不清除——它是 WeKnora 资源（tenant/kb/ds）映射账本，删除即丢失资源回收与 `archived → active` 人工恢复的路径；archived 课程的主教师凭证：WeKnora 侧副本在归档收敛时即被清除（pause 后 `DELETE /datasource/:id/credentials/credentials`），本地 vault 副本由 tokens 保留策略负责回收。终态语义区分两类归档：结课归档（`archived`，`last_sync_error` 记录原因）保留 WeKnora 资源、可人工恢复；删除收敛（`purged`，`last_sync_error` 为空）已物理清除 WeKnora 资源，不可恢复，仅作对账账本。人工 `archived → active` 恢复后，数据源仍处 paused 且凭证已被清除：需人工 resume 并等待教师 token 下次刷新回写凭证，或直接触发一次同步请求（`convergeSyncRequests` 会回写凭证并 resume），否则课程表面恢复而内容同步保持停摆。
 
 ## course_teachers — 课程教师成员关系（多教师）
 
