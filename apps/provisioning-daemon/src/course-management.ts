@@ -71,6 +71,12 @@ async function convergeDeletions(deps: DaemonDeps): Promise<void> {
 }
 
 export async function deleteWorkspace(deps: DaemonDeps, grant: Grant): Promise<void> {
+  // The knowledge base must go first: WeKnora stops its datasource schedules
+  // and in-flight syncs when the KB is deleted, while tenant deletion alone
+  // cascades to nothing and would orphan a still-scheduled datasource.
+  if (grant.kbId && grant.tenantId) {
+    await deps.weknora.deleteKnowledgeBase(grant.tenantId, grant.kbId);
+  }
   if (grant.tenantId) await deps.weknora.deleteTenant(grant.tenantId);
   await deps.grants.update({
     ...grant,

@@ -429,6 +429,11 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
     return { id: `kb-${this.nextKbId++}` };
   }
 
+  async deleteKnowledgeBase(tenantId: string, kbId: string): Promise<void> {
+    this.maybeFail("deleteKnowledgeBase");
+    this.record("deleteKnowledgeBase", [tenantId, kbId]);
+  }
+
   async createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }> {
     this.maybeFail("createDataSource");
     this.record("createDataSource", [tenantId, input]);

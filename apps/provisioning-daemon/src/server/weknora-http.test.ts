@@ -127,6 +127,28 @@ describe("HttpWeKnoraGateway", () => {
     expect(capturedBody()).toEqual({ name: "course-101" });
   });
 
+  it("deletes a knowledge base scoped to the tenant", async () => {
+    mockFetch({ success: true });
+    await expect(makeGateway().deleteKnowledgeBase("9", "kb-1")).resolves.toBeUndefined();
+    const request = capturedRequest();
+    expect(request.method).toBe("DELETE");
+    expect(request.url).toBe(`${BASE}/api/v1/knowledge-bases/kb-1`);
+    expect(request.headers.get("X-Tenant-ID")).toBe("9");
+  });
+
+  it("treats deleting a missing knowledge base as converged", async () => {
+    mockFetch({ success: false }, 404);
+    await expect(makeGateway().deleteKnowledgeBase("9", "kb-1")).resolves.toBeUndefined();
+  });
+
+  it("propagates knowledge base deletion failures other than 404", async () => {
+    mockFetch({ success: false }, 500);
+    await expect(makeGateway().deleteKnowledgeBase("9", "kb-1")).rejects.toMatchObject({
+      name: "WeKnoraApiError",
+      status: 500,
+    });
+  });
+
   it("creates a canvas datasource with the documented body", async () => {
     mockFetch({ success: true, data: { id: "ds-1", name: "course-101" } });
     const ds = await makeGateway().createDataSource("9", {

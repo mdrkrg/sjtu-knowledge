@@ -51,6 +51,13 @@ export interface WeKnoraGateway {
   listMembers(tenantId: string): Promise<WeKnoraMember[]>;
   removeMember(tenantId: string, userId: string): Promise<void>;
   createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }>;
+  /**
+   * Deletes the knowledge base and resolves once it is gone, including when
+   * it was already deleted (upstream 404), so deletion retries converge.
+   * WeKnora stops the bound datasources: cron schedules are removed,
+   * in-flight syncs are canceled, and heavy content cleanup runs async.
+   */
+  deleteKnowledgeBase(tenantId: string, kbId: string): Promise<void>;
   createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }>;
   putCredentials(
     tenantId: string,

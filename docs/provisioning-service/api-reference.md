@@ -45,11 +45,15 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 ### 3.2 知识库与数据源
 
 - `POST /api/v1/knowledge-bases`：建知识库（名称参数）
+- `DELETE /api/v1/knowledge-bases/:id`：删知识库；WeKnora 同步停止其下数据源（移除 cron 计划、取消 in-flight 同步、软删数据源）并异步清理向量/文件；对不存在的知识库返回错误（daemon 网关将 404 归一为成功以支持删除重试）
+- `DELETE /api/v1/workspaces/:id`：删租户；**仅删除租户行与成员表，不级联知识库/数据源/凭据**（源码 `tenantRepository.DeleteTenant` 证实）
 - `POST /api/v1/datasource`：建数据源，body `{type: canvas, name: "course-<id>", knowledge_base_id, config: {resource_ids: ["course:<id>"]}, sync_mode: "incremental", sync_schedule: "0 */6 * * *", sync_deletions: true}`
 - `PUT /datasource/:id/credentials`：注入 / 刷新后回写教师凭证，全量替换，明文（daemon 回写前解 vault 信封）
 - `POST /datasource/:id/sync`：触发同步（响应为裸 SyncLog 对象）；`POST /datasource/:id/pause` / `resume`：暂停 / 恢复
 - `GET /datasource/:id`：详情（`latest_sync_log` 仅列表接口填充）
 - `GET /datasource/:id/logs`：同步日志，裸 SyncLog 数组；错误字段 `error_message`，成功写空字符串，按 `started_at` 倒序
+
+> 注：清理知识空间的删除顺序应为**先删知识库、再删租户**：先删知识库才能停掉数据源同步与 admin 凭证副本；顺序颠倒会留下仍在按 cron 同步的孤儿数据源。
 
 ### 3.3 系统用户预建
 

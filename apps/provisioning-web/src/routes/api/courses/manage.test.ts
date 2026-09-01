@@ -1,0 +1,67 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const fixture = vi.hoisted(() => ({
+  resolveSession: vi.fn(),
+  manage: vi.fn(),
+}));
+
+vi.mock("@/server/auth/session", () => ({ resolvePortalSession: fixture.resolveSession }));
+vi.mock("@/server/provisioning/course-management-store", () => ({
+  PostgresCourseManagementStore: class { },
+}));
+vi.mock("@/server/provisioning/course-management", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/provisioning/course-management")>();
+  return { ...actual, manageCourse: fixture.manage };
+});
+
+import { CourseManagementError } from "@/server/provisioning/course-management";
+import { POST } from "./[courseId]/manage";
+
+const identity = { id: "session", canvasUserId: "7", email: "teacher@example.edu" };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  fixture.resolveSession.mockResolvedValue(identity);
+});
+
+function manageRequest(courseId: string, body: unknown): Parameters<typeof POST>[0] {
+  return {
+    request: new Request("http://localhost/api/courses/42/manage", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+    params: { courseId },
+  };
+}
+
+describe("Course manage route", () => {
+  it("serializes the student impact into the deletion confirmation response", async () => {
+    fixture.manage.mockRejectedValue(
+      new CourseManagementError("DELETION_CONFIRMATION_REQUIRED", { activeStudentCount: 24 }),
+    );
+
+    const response = await POST(
+      manageRequest("42", { action: "revoke", confirmDeletion: undefined }),
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "DELETION_CONFIRMATION_REQUIRED",
+      activeStudentCount: 24,
+    });
+  });
+
+  it("passes the confirmed deletion intent through to the command", async () => {
+    fixture.manage.mockResolvedValue({ outcome: "deleting", deletesWorkspace: true });
+
+    const response = await POST(manageRequest("42", { action: "revoke", confirmDeletion: true }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ outcome: "deleting", deletesWorkspace: true });
+    expect(fixture.manage).toHaveBeenCalledWith(
+      expect.anything(),
+      { kind: "teacher", canvasUserId: "7", email: "teacher@example.edu" },
+      { type: "revoke", courseId: 42, confirmDeletion: true },
+    );
+  });
+});

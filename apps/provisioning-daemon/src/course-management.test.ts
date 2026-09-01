@@ -40,14 +40,48 @@ describe("course management convergence", () => {
     expect(deps.courseTeachers.rows[0]?.status).toBe("revoked");
   });
 
-  it("deletes a workspace for a deleting course and archives its ledger", async () => {
+  it("deletes the knowledge base before the tenant and archives its ledger", async () => {
     deps.grants.grants = [makeActiveGrant({ status: "deleting" })];
 
     await runCourseManagement(deps);
 
+    expect(deps.weknora.calls.map((call) => call.op)).toContain("deleteKnowledgeBase");
+    expect(deps.weknora.calls.findIndex((call) => call.op === "deleteKnowledgeBase")).toBeLessThan(
+      deps.weknora.calls.findIndex((call) => call.op === "deleteTenant"),
+    );
+    expect(deps.weknora.calls).toContainEqual({ op: "deleteKnowledgeBase", args: ["t1", "kb1"] });
     expect(deps.weknora.calls).toContainEqual({ op: "deleteTenant", args: ["t1"] });
     expect(deps.grants.grants[0]?.status).toBe("archived");
     expect(deps.grants.grants[0]?.tenantId).toBe("t1");
+  });
+
+  it("deletes a workspace without a knowledge base mapping", async () => {
+    deps.grants.grants = [makeActiveGrant({ status: "deleting", kbId: null, dsId: null })];
+
+    await runCourseManagement(deps);
+
+    expect(deps.weknora.calls.map((call) => call.op)).toEqual(["deleteTenant"]);
+    expect(deps.grants.grants[0]?.status).toBe("archived");
+  });
+
+  it("keeps the tenant when knowledge base deletion fails and retries from the KB", async () => {
+    deps.grants.grants = [makeActiveGrant({ status: "deleting" })];
+    deps.weknora.failNext("deleteKnowledgeBase", new Error("temporary"));
+
+    await runCourseManagement(deps);
+
+    expect(deps.grants.grants[0]?.status).toBe("delete_error");
+    expect(deps.weknora.calls.filter((call) => call.op === "deleteTenant")).toHaveLength(0);
+
+    await runCourseManagement(deps);
+
+    // The failed attempt throws before the fake records it; the retry records
+    // one converged KB deletion followed by the tenant deletion.
+    expect(deps.weknora.calls.map((call) => call.op)).toEqual([
+      "deleteKnowledgeBase",
+      "deleteTenant",
+    ]);
+    expect(deps.grants.grants[0]?.status).toBe("archived");
   });
 
   it("retries a failed workspace deletion on the next management run", async () => {

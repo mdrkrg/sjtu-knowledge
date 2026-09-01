@@ -1,4 +1,4 @@
-import { WeKnoraClient } from "@sjtu-knowledge/weknora-sdk";
+import { WeKnoraApiError, WeKnoraClient } from "@sjtu-knowledge/weknora-sdk";
 import type {
   WeKnoraDataSourceInput,
   WeKnoraGateway,
@@ -28,6 +28,16 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
   }
   async deleteTenant(tenantId: string): Promise<void> {
     await this.client.withWorkspace(Number(tenantId)).workspaces.delete();
+  }
+
+  async deleteKnowledgeBase(tenantId: string, kbId: string): Promise<void> {
+    try {
+      await this.client.withWorkspace(Number(tenantId)).knowledgeBases.delete(kbId);
+    } catch (error) {
+      // Deleting a missing knowledge base is the success case for a retry.
+      if (error instanceof WeKnoraApiError && error.status === 404) return;
+      throw error;
+    }
   }
 
   async ensureUser(email: string, username: string): Promise<{ userId: string }> {
