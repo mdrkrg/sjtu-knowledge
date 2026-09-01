@@ -163,7 +163,7 @@ database-tests:
   extends: .node-job
   stage: verify
   services:
-    - name: postgres:18-alpine
+    - name: docker.io/library/postgres:18-alpine
       alias: postgres
   variables:
     POSTGRES_USER: postgres
