@@ -46,7 +46,10 @@ Run the complete single-host stack:
 docker compose up -d
 ```
 
-The complete stack starts the Web and Provisioning PostgreSQL 18 Alpine services, runs the one-shot Web migration service, and starts Web after its migration succeeds. Named volumes retain database state.
+The complete stack starts both PostgreSQL 18 Alpine services, runs the Web and Provisioning
+one-shot migrations, then starts Web, Provisioning Portal, and Provisioning daemon after their
+respective migrations succeed. The Portal is exposed on port `3001` by default. Named volumes
+retain database state.
 
 The merge gate runs only Hermetic Tests. These tests reject process-external connections,
 including loopback connections:

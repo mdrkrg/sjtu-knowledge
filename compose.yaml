@@ -32,6 +32,7 @@ services:
 
   provisioning-db:
     image: postgres:18-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${PROVISIONING_DB_NAME:-provisioning}
       POSTGRES_USER: ${PROVISIONING_DB_USER:-provisioning}
@@ -41,6 +42,21 @@ services:
     volumes:
       - provisioning-pg-data:/var/lib/postgresql
     healthcheck: *pg-healthcheck
+
+  provisioning-migrate:
+    build:
+      context: .
+      dockerfile: apps/provisioning-daemon/Dockerfile
+    image: ${PROVISIONING_DAEMON_IMAGE:-sjtu-knowledge-provisioning-daemon:latest}
+    init: true
+    environment:
+      DATABASE_URL: postgresql://${PROVISIONING_DB_USER:-provisioning}:${PROVISIONING_DB_PASSWORD}@provisioning-db:5432/${PROVISIONING_DB_NAME:-provisioning}
+      NODE_ENV: production
+    depends_on:
+      provisioning-db:
+        condition: service_healthy
+    command: ["node", "../../packages/provisioning-core/dist/db/migrate-cli.js"]
+    restart: "no"
 
   web:
     build:
@@ -73,6 +89,78 @@ services:
           "node",
           "-e",
           "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  provisioning-web:
+    build:
+      context: .
+      dockerfile: apps/provisioning-web/Dockerfile
+    image: ${PROVISIONING_WEB_IMAGE:-sjtu-knowledge-provisioning-web:latest}
+    volumes:
+      - ${EXTRA_CA_CERT_PATH:-/dev/null}:/etc/ssl/certs/root.crt:ro
+    extra_hosts:
+      - "${EXTRA_HOST_DOMAIN:-dummy.local}:${EXTRA_HOST_IP:-127.0.0.1}"
+    init: true
+    restart: unless-stopped
+    env_file:
+      - path: ./apps/provisioning-web/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://${PROVISIONING_DB_USER:-provisioning}:${PROVISIONING_DB_PASSWORD}@provisioning-db:5432/${PROVISIONING_DB_NAME:-provisioning}
+      NODE_ENV: production
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/root.crt
+      PORT: 3000
+    ports:
+      - "${PROVISIONING_WEB_PORT:-3001}:3000"
+    depends_on:
+      provisioning-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  provisioning-daemon:
+    build:
+      context: .
+      dockerfile: apps/provisioning-daemon/Dockerfile
+    image: ${PROVISIONING_DAEMON_IMAGE:-sjtu-knowledge-provisioning-daemon:latest}
+    volumes:
+      - ${EXTRA_CA_CERT_PATH:-/dev/null}:/etc/ssl/certs/root.crt:ro
+    extra_hosts:
+      - "${EXTRA_HOST_DOMAIN:-dummy.local}:${EXTRA_HOST_IP:-127.0.0.1}"
+    init: true
+    restart: unless-stopped
+    env_file:
+      - path: ./apps/provisioning-daemon/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://${PROVISIONING_DB_USER:-provisioning}:${PROVISIONING_DB_PASSWORD}@provisioning-db:5432/${PROVISIONING_DB_NAME:-provisioning}
+      NODE_ENV: production
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/root.crt
+      HEALTH_PORT: 8080
+    depends_on:
+      provisioning-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
         ]
       interval: 30s
       timeout: 5s
