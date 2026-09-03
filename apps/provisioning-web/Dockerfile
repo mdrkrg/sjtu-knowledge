@@ -36,8 +36,9 @@ COPY --from=production-dependencies --chown=node:node /workspace/packages/provis
 COPY --from=build --chown=node:node /workspace/packages/provisioning-core/dist ./packages/provisioning-core/dist
 COPY --from=build --chown=node:node /workspace/packages/provisioning-core/package.json ./packages/provisioning-core/package.json
 COPY --from=build --chown=node:node /workspace/apps/provisioning-web/.output ./apps/provisioning-web/.output
+COPY --from=build --chown=node:node /workspace/apps/provisioning-web/server.mjs ./apps/provisioning-web/server.mjs
 
 USER node
 WORKDIR /app/apps/provisioning-web
 EXPOSE 3000
-CMD ["node", ".output/server/index.mjs"]
+CMD ["node", "server.mjs"]

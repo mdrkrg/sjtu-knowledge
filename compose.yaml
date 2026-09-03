@@ -4,9 +4,9 @@ services:
     image: postgres:18-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      POSTGRES_DB: ${POSTGRES_DB:-sjtu_knowledge}
+      POSTGRES_USER: ${SJTU_KNOWLEDGE_DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${SJTU_KNOWLEDGE_DB_PASSWORD:-postgres}
+      POSTGRES_DB: ${SJTU_KNOWLEDGE_DB_NAME:-sjtu_knowledge}
     volumes:
       - web-pg-data:/var/lib/postgresql
     healthcheck: &pg-healthcheck
@@ -22,7 +22,7 @@ services:
     image: ${SJTU_KNOWLEDGE_IMAGE:-sjtu-knowledge-web:latest}
     init: true
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@web-db:5432/${POSTGRES_DB:-sjtu_knowledge}
+      DATABASE_URL: postgresql://${SJTU_KNOWLEDGE_DB_USER:-postgres}:${SJTU_KNOWLEDGE_DB_PASSWORD:-postgres}@web-db:5432/${SJTU_KNOWLEDGE_DB_NAME:-sjtu_knowledge}
       NODE_ENV: production
     depends_on:
       web-db:
@@ -71,7 +71,7 @@ services:
       - path: ./apps/web/.env
         required: false
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-sjtu_knowledge}
+      DATABASE_URL: postgresql://${SJTU_KNOWLEDGE_DB_USER:-postgres}:${SJTU_KNOWLEDGE_DB_PASSWORD:-postgres}@web-db:5432/${SJTU_KNOWLEDGE_DB_NAME:-sjtu_knowledge}
       NODE_ENV: production
       NODE_EXTRA_CA_CERTS: /etc/ssl/certs/root.crt
       PORT: 3000

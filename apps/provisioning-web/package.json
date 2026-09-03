@@ -11,7 +11,7 @@
     "cssgen": "panda cssgen --outfile styled-system/styles.css",
     "dev": "vinxi dev --host 0.0.0.0",
     "build": "vinxi build",
-    "start": "node .output/server/index.mjs",
+    "start": "node server.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
