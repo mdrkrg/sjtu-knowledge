@@ -44,7 +44,7 @@ Canvas 内点击入口后，WeKnora 完成 OIDC 三方登录与 `id_token` 验�
   {"user_id": "…", "context_id": "…", "roles": "[\"…\"]", "access_token": "…", "refresh_token": "…"}
   ```
 
-  token 对签发的是**默认租户**（用户主工作区）。`roles` 是**原始角色 URI 数组的 JSON 字符串**（与 design doc 的防御性解析提示一致）。
+  token 对签发的是**默认租户**（用户主工作区）。默认租户解析与登录路径一致，含 tenantless 自愈：`users.tenant_id` 为 0 但存在活跃成员资格（provisioning daemon 在 tenantless 模式建号的稳定态：只写 `tenant_members`、不回写 `users.tenant_id`）时，取最早活跃成员资格所在租户签发，并尽力回填主工作区；确无任何可用租户（无成员资格，或成员资格对应租户均已不存在）才返回 403 `no_workspace`。`roles` 是**原始角色 URI 数组的 JSON 字符串**（与 design doc 的防御性解析提示一致）。
 - 错误契约：
 
   | 状态 | 场景 | body |
@@ -58,6 +58,8 @@ Canvas 内点击入口后，WeKnora 完成 OIDC 三方登录与 `id_token` 验�
   | 500 | 服务内部错误 | `{"error":"server error"}` |
 
   403 的 `code` 字段是加法契约（web 当前流程不会触发这两种：名单同步覆盖的无主工作区用户极少，且 web 不做定向换票）；保留原 `error` 文案，向后兼容。
+
+  409 语义仅对**已成功签发或显式消费**的票据生效。redeem 保持 consume-first（防并发双发），但随后的签发失败（500，或 403 `no_workspace`/`not_a_member`）会 best-effort 退票（`consumed_at` 置回 NULL），同一票据可立即重试成功，不会被锁死在 409 而被迫回 Canvas 重新 launch。
 
 ### 4.2 `POST /api/v1/auth/switch-tenant`
 
@@ -75,7 +77,7 @@ Canvas 内点击入口后，WeKnora 完成 OIDC 三方登录与 `id_token` 验�
 ```
 
 - **引用式**：`registration_id` 必须对应 `lti_registrations` 已有行；绑定命名空间 `sis:<该注册行的 issuer>` 由服务端从注册行推导，daemon 不拼装 issuer——查不到注册行 → 400 `unknown registration`。
-- **写入时校验目标账号**：不存在 → 400 `unknown user`；已停用 → 422 `user inactive`；无主工作区 → 422 `user has no workspace`。第三条是硬校验：tenantless 账号本就无法完成 LTI handoff，拒绝在写入时暴露矛盾。
+- **写入时校验目标账号**：不存在 → 400 `unknown user`；已停用 → 422 `user inactive`；无主工作区（`users.tenant_id == 0`）→ 422 `user has no workspace`。第三条是**写入时刻**的硬校验：绑定目标必须已有主工作区。tenantless 但有活跃成员资格的账号经一次成功登录/兑换即由默认路径自愈回填主工作区（见 [4.1](#41-post-ltiticketsredeem)），此后 daemon 幂等重推即可预置目录绑定；回填前该账号的 launch 认领走 email/launch 绑定路径。
 - upsert 幂等：同一 `(authority, external_uid)` 重推只更新映射，不产生重复行；成功 200 返回落库值 `{authority, external_uid, user_id, resolved_via}`。
 - 持久化错误 → 500 `server error`。
 - 审计：`lti.binding_pushed`。
