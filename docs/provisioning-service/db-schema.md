@@ -7,8 +7,8 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 | 列 | 类型 | 说明 |
 |---|---|---|
 | `course_id` | bigint | 主键，Canvas 课程 id |
-| `primary_teacher_email` | text | 主教师邮箱（身份键，与 WeKnora 预建用户一致） |
-| `primary_teacher_sis_user_id` | text | 主教师学工号（参考键） |
+| `primary_teacher_email` | text | 主教师邮箱（Portal 授权与凭证键；非 WeKnora 账号键） |
+| `primary_teacher_sis_user_id` | text | 主教师学工号（教师 WeKnora 账号键：合成邮箱 `<sis>@users.lti.invalid`） |
 | `status` | text | `pending` / `active` / `error` / `reauthorize` / `archived` / `deleting` / `delete_error` / `purged` |
 | `tenant_id` | text | WeKnora 租户 id（供给成功后回填） |
 | `kb_id` | text | WeKnora 知识库 id |
@@ -54,14 +54,13 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 | 列 | 类型 | 说明 |
 |---|---|---|
 | `course_id` | bigint | 联合主键 |
-| `student_email` | text | 联合主键，身份键（与 WeKnora 预建用户一致） |
-| `student_sis_user_id` | text | 学工号，可空参考列（read_sis 权限缺失时不影响名单功能） |
-| `weknora_user_id` | text | WeKnora 用户 id，加成员时从响应写入（退课移除成员用） |
-| `lti_binding_pushed_at` | timestamptz | 学工号→WeKnora 账户绑定推送收敛标记；upsert 时学工号变化即重置 |
+| `student_sis_user_id` | text | 学工号，联合主键，身份键（WeKnora 账号邮箱 `<sis>@users.lti.invalid`；无学工号的用户不可入列，known-gaps "无学工号的用户不入列、不建号、不授成员资格"） |
+| `student_email` | text | 邮箱，可空展示列（非身份键，不发给 WeKnora） |
+| `weknora_user_id` | text | WeKnora 用户 id，加成员时从响应写入（移除成员用；运维对照留痕） |
 | `status` | text | `active` / `left` |
 | `updated_at` | timestamptz | |
 
-刷新策略：每 6h 拉取后按 email diff 收敛——新增置 `active` 并加成员（写入 `weknora_user_id`），消失置 `left` 并移除成员（按存储的 user_id 删除；缺失时先 `GET /tenants/:id/members` 按 email 补映射）。
+刷新策略：每 6h 拉取后按学工号 diff 收敛——新增置 `active` 并以合成邮箱 `<sis>@users.lti.invalid`（username = 学工号）加成员（写入 `weknora_user_id`），消失置 `left` 并移除成员（按存储的 user_id 删除；缺失时先 `GET /tenants/:id/members` 按合成邮箱补映射）。远端学生行存在但均无学工号时视为数据质量故障而非名单真相，本轮不移除（防全量误撤销）。
 
 保留策略：`left` 行保留 `ENROLLMENT_LEFT_RETENTION_DAYS`（默认 365）天后由 daemon `retention-cleanup` 删除（以 `updated_at` 为起点，即退课时刻）；`active` 行永不清除。
 

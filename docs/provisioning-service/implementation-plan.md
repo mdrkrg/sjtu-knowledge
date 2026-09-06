@@ -6,7 +6,7 @@
 
 - Canvas OAuth 同时确认 Portal 身份并取得课程访问凭证；
 - Canvas `/api/v1/users/self/profile.id` 是 Portal session 的身份键；
-- Canvas profile `primary_email` 作为管理员 allowlist、`tokens`、`grants`、`course_teachers`、consent 与 WeKnora 成员匹配的稳定键；
+- Canvas profile `primary_email` 作为管理员 allowlist、`tokens`、`grants`、`course_teachers`、consent 的稳定键（Portal 授权侧）；WeKnora 账号与成员键为学工号合成邮箱（见 [2.1](#21-两种身份键各自职责固定)）；
 - 管理员由本地 Canvas profile email allowlist 判定，Canvas 中可见课程不影响 Portal 管理权限；
 - 未确认课程的 OAuth token 仅在 Authorization Session 中加密暂存 10 分钟，不写正式 `tokens`；
 - 已有正式 credential 时继续复用；普通登录不替换可用 credential；
@@ -24,9 +24,10 @@
 | 管理员 allowlist | 规范化 `primary_email` | Portal 治理权限 |
 | 管理审计主体 | Canvas user ID + 操作时 email 快照 | 稳定归属与人工可读性 |
 | Canvas credential | 规范化 `primary_email` | 与现有 daemon/core token 模型一致 |
-| grant / course teacher / consent | 规范化 `primary_email` | 课程授权与 WeKnora 成员匹配 |
+| grant / course teacher / consent | 规范化 `primary_email` | 课程授权（Portal 侧判定） |
+| WeKnora 账号与成员资格 | 学工号 `sis_user_id`（合成邮箱 `<sis>@users.lti.invalid`，username = sis） | LTI 身份权威，学生与教师同路径 |
 
-部署假设：一个 Canvas user ID 在正常运行期间绑定稳定的 `primary_email`。若 callback 后同一 user ID 返回新 email，当前 session 使用新 email，并按新 email 视为新的教师身份；旧 email 下的授权和 credential 不自动迁移。
+部署假设：一个 Canvas user ID 在正常运行期间绑定稳定的 `primary_email`。若 callback 后同一 user ID 返回新 email，当前 session 使用新 email，并按新 email 视为新的教师身份；旧 email 下的授权和 credential 不自动迁移。教师 email 变更仅影响 Portal 授权身份（视为新教师、授权重走），不影响其 LTI WeKnora 账号（键为学工号）。
 
 ### 2.2 OAuth 与 credential 生命周期
 

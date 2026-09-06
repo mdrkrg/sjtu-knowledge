@@ -4,18 +4,18 @@
 
 ## 1. Canvas（身份与主数据源）
 
-Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access token 调用 `GET /api/v1/users/self/profile`；`id` 是 Portal session 的身份键，`primary_email` 是管理员 allowlist、daemon-compatible 教师、credential 和 WeKnora 成员键，`name` 用于显示。
+Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access token 调用 `GET /api/v1/users/self/profile`；`id` 是 Portal session 的身份键，`primary_email` 是管理员 allowlist、daemon-compatible 教师与 credential 键（Portal 授权侧），`name` 用于显示；WeKnora 建号/成员键与 Portal 键分离——为学工号合成邮箱 `<sis_user_id>@users.lti.invalid`（username ≡ 学工号），学生与教师同路径。
 
 已核实事实（源码）：confidential client **不轮换 refresh token**（刷新响应亦不含 `refresh_token` 字段）；dev key 移除 scope 会自动吊销已发 token（生产环境经 delayed job 异步执行）；`require_scopes` 开启时授权链接必须带 scope；token 响应含 `user` 对象，`expires_in` 仅在 dev key 开启自动过期时返回；授权码存 Redis 10 分钟、一次性；`state` 仅原样回显，一次性 state 校验由 Portal 承担。
 
 | 端点 | 用途 |
 |---|---|
 | Canvas OAuth 授权 / token 端点（`/login/oauth2/auth`、`/login/oauth2/token`，以部署实例为准） | 教师授权码流程；回调后得 access/refresh token，加密入库 |
-| `GET /api/v1/users/self/profile` | OAuth callback 后确认 Canvas user ID、profile email 和显示名称 |
+| `GET /api/v1/users/self/profile` | OAuth callback 后确认 Canvas user ID、profile email 和显示名称；`sis_user_id` 在调用者凭当前/已结课教师选修获 `read_sis` 时返回（不可读则静默省略），consent 时捕获写入 `grants.active_sync_teacher_sis_user_id` |
 | `GET /courses?enrollment_state=active&include[]=term` | 教师本人当前 Canvas 课程列表（Teacher Course Center 的 Canvas 侧来源，教师 token 仅见本人课程） |
 | `GET /courses/:id?include[]=term` | 单课程详情（健康检查：404 或 `workflow_state` 为 `completed`/`deleted` → 归档；`unpublished`/`claimed` 为**临时待发布态，不归档**——供给、同步与名单保持 active，发布后自动接续） |
-| `GET /courses/:id/enrollments?type[]=TeacherEnrollment&include[]=email` | 教师列表（注意参数为 `type[]`，`enrollment_type[]` 仅 POST 创建用；健康检查：不再含主教师即触发换主教师 / 重授权） |
-| `GET /courses/:id/enrollments?include[]=email` | 选课名单（名单刷新，每 6h；**默认 10 条/页、上限 100**，需处理分页；邮箱需 `include[]=email` 且具备 `read_email_addresses` 权限，邮箱缺失时身份键降级为学工号，仍不可读则无法匹配） |
+| `GET /courses/:id/enrollments?type[]=TeacherEnrollment&include[]=email&include[]=sis_user_id` | 教师列表（注意参数为 `type[]`，`enrollment_type[]` 仅 POST 创建用；`include[]=sis_user_id` 取教师学工号，作教师 WeKnora 账号合成邮箱键，学工号可见性受 `read_sis` 约束——默认对 TeacherEnrollment 开启，实例可覆写；健康检查：不再含主教师即触发换主教师 / 重授权，判定仍按 email） |
+| `GET /courses/:id/enrollments?include[]=email&include[]=sis_user_id` | 选课名单（名单刷新，每 6h；**默认 10 条/页、上限 100**，需处理分页；学工号经 `include[]=sis_user_id` 显式追加取得，为身份键，可见性同样受 `read_sis` 约束，缺失即 fail-closed 不入列（known-gaps "无学工号的用户不入列、不建号、不授成员资格"）；`include[]=email` 拉取邮箱仅作展示列、非必填，需 `read_email_addresses` 权限） |
 
 文件同步由 WeKnora 数据源承担，daemon 不直接拉取文件。刷新策略：调用返回 401 → refresh → 重试一次 → 仍失败置 `reauthorize` 并回写失败原因。
 
@@ -39,7 +39,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 
 - `POST /api/v1/tenants`：建租户（不要求 `X-Tenant-ID`）
 - `POST /tenants/:id/members` `{email, role}`：加成员，用户须已存在；响应含用户 id，写入 `enrollments.weknora_user_id`
-- `GET /tenants/:id/members`：成员列表（`weknora_user_id` 缺失按 email 补映射）；默认 20 条/页、上限 100，须翻页
+- `GET /tenants/:id/members`：成员列表（`weknora_user_id` 缺失按合成邮箱补映射）；默认 20 条/页、上限 100，须翻页
 - `DELETE /tenants/:id/members/:user_id`：移除成员（退课）
 
 ### 3.2 知识库与数据源
@@ -58,7 +58,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 
 ### 3.3 系统用户预建
 
-- `POST /api/v1/system/admin/users/create`：预建用户（教师 / 学生），加成员前置步骤；需 `system_users_manage`，不要求 `X-Tenant-ID`
+- `POST /api/v1/system/admin/users/create`：预建用户（教师 / 学生），加成员前置步骤；需 `system_users_manage`，不要求 `X-Tenant-ID`；LTI 供给统一约定 `email = <sis_user_id>@users.lti.invalid`、`username = sis_user_id`
 - body：`username` + `email` 必填，`password` 可选——省略或 null 则自动生成随机密码仅一次性返回（`generated_password`），显式传值（含空串）走策略校验，弱密码 400
 - 幂等：**仅当 email 与 username 都命中同一现有用户 → 200**（`idempotent=true`）；**仅其一冲突 → 409**（不返回用户、不记审计）
 - username/email 服务端 trim + 日志脱敏；`tenantless` 模式不建个人空间
