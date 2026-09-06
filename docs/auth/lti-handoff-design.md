@@ -1,17 +1,18 @@
 # LTI 免登进入：web 与 provisioning 侧设计
 
-用户在 Canvas 课程内点击入口即可免登进入知识库应用。整条链路的角色分工：Canvas 是平台方（iframe 宿主、签名身份的权威来源）；WeKnora 是工具方，独自承担全部 LTI 协议逻辑；web（sjtu-knowledge）保持替代前端的定位，只新增「换票 + 课程路由 + 会话建立」的 handoff 职责；provisioning-daemon 延续课程开通与名单同步的本职，新增身份绑定预推。本文设计 web 与 provisioning 两侧，并在开篇收口三项关键取舍：
+用户在 Canvas 课程内点击入口即可免登进入知识库应用。整条链路的角色分工：Canvas 是平台方（iframe 宿主、签名身份的权威来源）；WeKnora 是工具方，独自承担全部 LTI 协议逻辑；web（sjtu-knowledge）保持替代前端的定位，只新增「换票 + 课程路由 + 会话建立」的 handoff 职责；provisioning-daemon 延续课程开通与名单同步的本职，并以学工号（`sis_user_id`）为唯一身份权威确定性预建账号与成员资格。本文设计 web 与 provisioning 两侧，并在开篇收口四项关键取舍：
 
 - 课程→租户映射取**只读直查**：web 以只读连接直接查 provisioning `grants` 表，不做同步副本。
 - iframe 兼容采用 **CHIPS 分区 cookie**，配逃逸页兜底。
 - 成员资格**仅校验**：未入册用户不做即席补成员，渲染失败页；web 侧不出现任何 LTI 角色语义。
+- 身份解析为**确定性键查找**：WeKnora 账号邮箱 = `<sis_user_id>@users.lti.invalid`、username = `sis_user_id`，学工号是跨服务唯一身份权威，email 即其确定性编码；不建映射存储，launch 路径零建号。
 
 ## 背景与前件事实
 
 本设计依赖的身份事实，全部来自 Canvas 与 LTI 协议的固有行为：
 
 1. launch 凭证中 Canvas 签名的用户标识是 `sub`——每用户一个 UUID，同一 Canvas 实例内跨课程稳定，但与任何目录数据（email、学工号）**均不可互相推导**；学工号（SIS id）只有在 Canvas 管理员配置了自定义参数注入时才会出现在 launch claim 中。
-2. launch 时 WeKnora 按序解析「这位用户对应哪个账户」：已知绑定 → 目录标识符（学工号）绑定 → email 完全一致 → 新建账号，命中即止。由此产生一个结构性风险：名单预建的用户若没有绑定、且 Canvas 邮箱与建号邮箱不一致，解析会落到新建账号——新账号在课程租户没有任何成员资格。这是 daemon 侧预推绑定的根本动机（见下文）。
+2. Canvas 自定义参数注入 `sis_user_id=$Canvas.user.sisSourceId` 将学工号送入签名 custom claim，学生与教师同一接口可得；解析语义（确定性键查找、fail-closed、launch 零建号）见下文「[身份键决策](#身份键决策学工号单键全景)」。
 3. launch 成功的终点是一个**一次性短时 ticket**：单次使用、有效期约两分钟、仅携带用户标识与标准课程 context 声明（不预判租户归属），WeKnora 随即 302 浏览器至 web 的 handoff 端点。
 
 ```
@@ -19,7 +20,7 @@ Canvas iframe
   │ 点击 Course Navigation 入口
   ▼
 WeKnora（Tool，LTI 协议唯一承担方）
-  │ OIDC 第三方登录 → launch 验签 → 身份解析（绑定 → 目录 → email → 建号）
+  │ OIDC 第三方登录 → launch 验签 → 身份解析（学工号合成邮箱确定性查找，fail-closed）
   │ 签发一次性短时 ticket
   │ 302 → web /api/auth/lti/handoff?ticket=…
   ▼
@@ -29,12 +30,11 @@ web（handoff：探测 cookie → S2S 换票 → 课程路由 → 定向签发 �
 此后与密码/OIDC 登录完全同一套会话体系，业务路由零改动
 ```
 
-web 侧需要消费的 WeKnora 对外交互面仅四个（只描述行为，不涉内部实现）：
+web 侧需要消费的 WeKnora 对外交互面仅三个（只描述行为，不涉内部实现）：
 
 1. launch 成功后 302 到 `handoff 地址?ticket=…`；
 2. `POST /lti/tickets/redeem`——凭专用共享密钥（Bearer 头）S2S 换票，返回用户标识、context 声明与**默认租户**的 token 对；409 表示票据已被使用、410 表示不存在或过期；
-3. 既有 `switch-tenant` 能力——凭默认租户 token 对目标租户重签，内部校验活跃成员资格；
-4. 目录绑定写接口——供 provisioning 预推「学工号 → 账户」映射，幂等 upsert。
+3. 既有 `switch-tenant` 能力——凭默认租户 token 对目标租户重签，内部校验活跃成员资格。
 
 一个协议约束决定了换票顺序：`context_id` 只能从 redeem 的**响应**里拿到，而定向重签必须先知道目标租户——因此「默认租户换票、再按课程路由结果 switch-tenant 重签」是唯一可行次序，单次往返的定向换票不成立。
 
@@ -69,6 +69,8 @@ switch-tenant 重签顺带更新 WeKnora 侧的最近活跃租户——从课程
 | `lti_provider_unavailable` | redeem/重签网络或服务故障 | 服务暂时不可用 |
 | `lti_misconfigured` | 共享密钥或路由数据源缺失 | 服务配置错误（面向运维） |
 
+WeKnora 侧 launch 另有两个不换票、由其自身页面渲染的失败态，与上表语义对齐：学工号 claim 缺失（DirectoryUID 为空）渲染「服务配置错误」（同 `lti_misconfigured` 文案，该失败率突增即 claim 链路断了）；账号未命中渲染「名单尚未同步」（同 `lti_membership_missing` 文案）。
+
 handoff 属 GET 导航，不触发现有 CSRF 拦截（后者只管非 GET），无需特判。
 
 ### 课程路由（只读直查 grants）
@@ -91,7 +93,7 @@ SELECT tenant_id FROM grants WHERE lti_context_id = $1 AND tenant_id IS NOT NULL
 
 ### 会话 cookie
 
-由 `SameSite=Lax` 改为 `SameSite=None; Secure; Partitioned`（生产环境）：
+会话 cookie 使用 `SameSite=None; Secure; Partitioned`（生产环境）：
 
 - iframe 是第三方上下文，Lax cookie 不会被附带，LTI 进入后应用不可用——这是改动的根本原因；
 - `Partitioned`（CHIPS）使 Chrome 在逐步封禁第三方 cookie 的趋势下仍能在 iframe 内建立可用会话；Firefox 以自动分区达到同类效果；Safari 等不支持的浏览器忽略该属性，回落到逃逸页路径，行为正确；
@@ -114,34 +116,39 @@ SELECT tenant_id FROM grants WHERE lti_context_id = $1 AND tenant_id IS NOT NULL
 
 sweep 健康检查与开通流程中凡调用 Canvas 课程接口处携带 `include[]=lti_context_id`，把捕获值写入 `grants.lti_context_id`：课程开通时即完成首次回填（与租户创建同处一个收敛流程），此后每轮 sweep 顺带校正值。web 的课程路由完全依赖这一列（见上文）。
 
-### 为什么必须由 daemon 预推（身份链闭环）
+### 身份键决策：学工号单键全景
 
-名单预配在时刻上把课程成员资格授予了「按 email 建出的 WeKnora 账户」，而 launch 时身份解析的输入是 Canvas 签名的 `sub` / 目录标识符——两者之间唯一的桥是**建号时刻就已知的学工号 ↔ userId 对应关系**。把这张映射提前固化进 WeKnora 的绑定表，launch 匹配才不必依赖「两边邮箱恰好一致」这一脆弱假设（缺绑定的具体失败模式见「背景与前件事实」第 2 条）。
+张力：WeKnora 账号以 email 为身份键（建号、幂等认领、登录都绕不开它），但 Canvas 无法稳定给出 email——`user.email` 可被用户自行改成个人邮箱、可能缺失、也可能是不合格后缀；唯一对所有角色（学生与教师）稳定的标识是 `sis_user_id`。
 
-运行期也无从补救：handoff 的全部工作限定在两次连续的 S2S 调用（换票与定向重签）内完成，不做跨服务身份查询；daemon 在 sweep 时同时握有学工号与建号返回的 userId，是唯一能补齐这层映射的角色。
+决策：**不为映射建存储，而把映射变成可推导的约定**——
 
-### 推送流程与自愈
+> WeKnora 账号邮箱 = `<sis_user_id>@users.lti.invalid`，username = `sis_user_id`
 
-- 名单 sweep 完成 ensureUser + addMember 后，凡学工号可得，即向 WeKnora 推送一条绑定（LTI 注册引用 + 学工号 → userId）。WeKnora 侧按注册信息自行推导命名空间并 upsert，幂等重推不产生重复。
-- **自愈依赖状态收敛而非差分触发**：ensureUser/addMember 只在名单变化时执行，学生一旦 active 后续 sweep 不会再走该路径——绑定失败若只记日志，将永远没有重试机会；学工号后到（仅更新 enrollments 行、不触发推送动作）同理。因此 `enrollments` 新增 `lti_binding_pushed_at`（可空时间戳）：sweep 每轮对「学工号非空 ∧ weknora_user_id 非空 ∧ 标记为空」的行执行推送，成功置位，失败保留空值留给下一轮；学工号变化时重置标记，使 Canvas 侧修正后能重新绑定。
-- 推送失败**只记日志、不阻断 sweep**，配合上述状态收敛即构成完整的重试语义。
-- 鉴权复用现有平台 API key（能力清单已覆盖所需），无新增凭证。
-- 已知缺口如实记录：教师侧学工号在当前流程中始终缺失，教师暂无法预推绑定，靠 WeKnora 的 email 匹配兜底；未来教师标识补齐后同一路径即可覆盖。
+daemon 建号用合成邮箱，launch 用签名 claim 里的学工号查同一个邮箱，学工号到账号的对应关系不需要任何表维护；**email 仅是其确定性编码，不承载身份语义**。
 
-### 配置
+键的属性：
 
-| 变量 | 语义 |
-|---|---|
-| `LTI_REGISTRATION_ID` | WeKnora 侧 LTI 注册记录主键；未设置即推送禁用 |
+- **信任**：claim 由 Canvas 签名，不可伪造；查找为精确等值查询，无注入面。
+- **作用域**：`sis_user_id` 单 issuer 内唯一；当前单 Canvas 实例直接用裸值，多 issuer 时键需加前缀（演进项记录，现在不实现）。
+- **隔离**：`users.lti.invalid` 为保留域（RFC 2606），常规注册/OIDC 个人账号不得使用；matcher 对该域后缀的邮箱不做任何真实邮箱语义处理。
+- **最终一致**：解析与名单同步天然一致——任一侧先到都是正确态（账号先建只是等成员资格，成员资格先建只是等账号），无任何事件互等。
+
+sweep 据此确定性建号：
+
+- 本地名册：`enrollments` 行以 `sis_user_id` 为身份键，email 非必填；email 列为**非身份展示列**，不发给 WeKnora。
+- 新增成员：`ensureUser("<sis>@users.lti.invalid", username=<sis>)` 幂等建号（`ErrUserEmailExists` 时认领既有行、从不改写邮箱），随后 `addMember`（viewer/admin）；移除成员 `removeMember` 不变。
+- 建号时机不变：账号与成员资格均在 sweep 完成、先于任何 launch；学生首次 launch 时成员资格已就绪，首 redeem 即完成 tenantless 主工作区回填。
+- 失败语义：`ensureUser` 409（email/username 与不同账号部分冲突）在确定性键下正常数据流不可触发，触发即数据异常，走既有 DLQ 人工路径。
 
 ## 表盘点
 
-两侧均**零新增表**；provisioning 侧新增两列，以手写迁移 `0004_lti_routing.sql` 追加（沿用 0001–0003 的手写模式，既有环境零漂移）；文件头注明上线前无生产数据时可整体压缩回 0000（删 0001–0004、由 schema 重新生成、重建 dev 库）：
+两侧均**零新增表**；provisioning 侧以手写迁移 `0004_lti_routing.sql` 承载（沿用 0001–0003 的手写模式，既有环境零漂移）；文件头注明上线前无生产数据时可整体压缩回 0000（删 0001–0004、由 schema 重新生成、重建 dev 库）：
 
 - web：完全复用既有会话表，handoff 不引入任何持久化新状态（ticket 状态由 WeKnora 管理）。
-- provisioning 新增列：`grants.lti_context_id`（唯一索引，daemon 回填，web 只读消费）、`enrollments.lti_binding_pushed_at`（绑定推送收敛状态）。
-- provisioning 既有字段消费：`enrollments.student_sis_user_id` + `weknora_user_id`（绑定推送的数据源）。
-- WeKnora 侧的绑定表等新增存储属于该系统，此处不展开。
+- provisioning 新增列：`grants.lti_context_id`（唯一索引，daemon 回填，web 只读消费）。
+- provisioning 迁移（0004，与上列同批）：`enrollments` 行身份键由 `studentEmail` 改为 `sis_user_id`，email 非必填；email 列为**非身份展示列**（不发给 WeKnora）；迁移仅新增 `grants.lti_context_id` 并容纳本键变更。
+- provisioning 字段：`enrollments.student_sis_user_id` 为合成邮箱与 username 的唯一来源；`weknora_user_id` 为留痕列（运维对照用，如学号变更后人工合并账号）。
+- WeKnora 侧零新增存储：身份映射可推导，launch 零新增读写。
 
 ## 安全要点
 
