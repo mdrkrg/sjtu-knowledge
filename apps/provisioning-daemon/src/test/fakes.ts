@@ -124,10 +124,9 @@ export function makeToken(overrides: Partial<TeacherToken> = {}): TeacherToken {
 export function makeEnrollment(overrides: Partial<Enrollment> = {}): Enrollment {
   return {
     courseId: 101,
+    studentSisUserId: "2001",
     studentEmail: "student@sjtu.edu.cn",
-    studentSisUserId: null,
     weknoraUserId: null,
-    ltiBindingPushedAt: null,
     status: "active",
     updatedAt: new Date(0),
     ...overrides,

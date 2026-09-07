@@ -90,7 +90,10 @@ describe("runRosterSweep", () => {
     seedCourse(101);
     deps.canvas.enrollmentPages.set(101, [
       {
-        items: [{ email: "s1@sjtu.edu.cn" }, { email: "s2@sjtu.edu.cn", sisUserId: "2002" }],
+        items: [
+          { email: "s1@sjtu.edu.cn", sisUserId: "2001" },
+          { email: "s2@sjtu.edu.cn", sisUserId: "2002" },
+        ],
         nextPage: null,
       },
     ]);
@@ -99,13 +102,19 @@ describe("runRosterSweep", () => {
 
     const rows = deps.enrollments.rows;
     expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.studentSisUserId)).toEqual(["2001", "2002"]);
     expect(rows.map((row) => row.studentEmail)).toEqual(["s1@sjtu.edu.cn", "s2@sjtu.edu.cn"]);
     expect(rows.every((row) => row.status === "active")).toBe(true);
     expect(rows.every((row) => row.weknoraUserId !== null)).toBe(true);
 
-    // Students are pre-created and then added to the course tenant as viewers.
+    // Students are pre-created under their deterministic account identity
+    // (synthetic email, username = sis id) and then added to the course
+    // tenant as viewers.
     const ensureCalls = deps.weknora.calls.filter((call) => call.op === "ensureUser");
-    expect(ensureCalls.map((call) => call.args[0])).toEqual(["s1@sjtu.edu.cn", "s2@sjtu.edu.cn"]);
+    expect(ensureCalls.map((call) => call.args)).toEqual([
+      ["2001@users.lti.invalid", "2001"],
+      ["2002@users.lti.invalid", "2002"],
+    ]);
     const memberCalls = deps.weknora.calls.filter((call) => call.op === "addMember");
     expect(memberCalls).toHaveLength(2);
     expect(
@@ -113,6 +122,10 @@ describe("runRosterSweep", () => {
         (call) => call.args[0] === "t1" && (call.args[1] as { role: string }).role === "viewer",
       ),
     ).toBe(true);
+    expect(memberCalls.map((call) => (call.args[1] as { email: string }).email)).toEqual([
+      "2001@users.lti.invalid",
+      "2002@users.lti.invalid",
+    ]);
 
     expect(deps.rosterLog.entries[0].status).toBe("success");
   });
@@ -123,7 +136,7 @@ describe("runRosterSweep", () => {
       {
         items: [
           { email: "teacher@sjtu.edu.cn", type: "TeacherEnrollment" },
-          { email: "s1@sjtu.edu.cn", type: "StudentEnrollment" },
+          { email: "s1@sjtu.edu.cn", sisUserId: "2001", type: "StudentEnrollment" },
         ],
         nextPage: null,
       },
@@ -133,9 +146,9 @@ describe("runRosterSweep", () => {
 
     const memberCalls = deps.weknora.calls.filter((call) => call.op === "addMember");
     expect(memberCalls.map((call) => call.args[1])).toEqual([
-      { email: "s1@sjtu.edu.cn", role: "viewer" },
+      { email: "2001@users.lti.invalid", role: "viewer" },
     ]);
-    expect(deps.enrollments.rows.map((row) => row.studentEmail)).toEqual(["s1@sjtu.edu.cn"]);
+    expect(deps.enrollments.rows.map((row) => row.studentSisUserId)).toEqual(["2001"]);
     expect(deps.rosterLog.entries[0].status).toBe("success");
   });
 
@@ -143,15 +156,15 @@ describe("runRosterSweep", () => {
     seedCourse(101);
     deps.canvas.enrollmentPages.set(101, [
       {
-        items: Array.from({ length: 10 }, (_, i) => ({ email: `s${i}@sjtu.edu.cn` })),
+        items: Array.from({ length: 10 }, (_, i) => ({ sisUserId: String(100 + i) })),
         nextPage: "1",
       },
       {
-        items: Array.from({ length: 10 }, (_, i) => ({ email: `s${i + 10}@sjtu.edu.cn` })),
+        items: Array.from({ length: 10 }, (_, i) => ({ sisUserId: String(110 + i) })),
         nextPage: "2",
       },
       {
-        items: Array.from({ length: 5 }, (_, i) => ({ email: `s${i + 20}@sjtu.edu.cn` })),
+        items: Array.from({ length: 5 }, (_, i) => ({ sisUserId: String(120 + i) })),
         nextPage: null,
       },
     ]);
@@ -177,19 +190,27 @@ describe("runRosterSweep", () => {
   it("marks departed students left and removes them from the tenant", async () => {
     seedCourse(101);
     deps.enrollments.rows = [
-      makeEnrollment({ studentEmail: "s1@sjtu.edu.cn", weknoraUserId: "u1" }),
-      makeEnrollment({ studentEmail: "s2@sjtu.edu.cn", weknoraUserId: "u2" }),
+      makeEnrollment({
+        studentSisUserId: "2001",
+        studentEmail: "s1@sjtu.edu.cn",
+        weknoraUserId: "u1",
+      }),
+      makeEnrollment({
+        studentSisUserId: "2002",
+        studentEmail: "s2@sjtu.edu.cn",
+        weknoraUserId: "u2",
+      }),
     ];
     deps.canvas.enrollmentPages.set(101, [
-      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+      { items: [{ sisUserId: "2001", email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);
 
     await runRosterSweep(deps);
 
-    expect(deps.enrollments.rows.find((row) => row.studentEmail === "s1@sjtu.edu.cn")?.status).toBe(
+    expect(deps.enrollments.rows.find((row) => row.studentSisUserId === "2001")?.status).toBe(
       "active",
     );
-    expect(deps.enrollments.rows.find((row) => row.studentEmail === "s2@sjtu.edu.cn")?.status).toBe(
+    expect(deps.enrollments.rows.find((row) => row.studentSisUserId === "2002")?.status).toBe(
       "left",
     );
     expect(deps.weknora.calls.filter((call) => call.op === "removeMember")).toEqual([
@@ -201,13 +222,13 @@ describe("runRosterSweep", () => {
   it("falls back to a member lookup when the stored user id is missing", async () => {
     seedCourse(101);
     deps.enrollments.rows = [
-      makeEnrollment({ studentEmail: "s2@sjtu.edu.cn", weknoraUserId: null }),
+      makeEnrollment({ studentSisUserId: "2002", studentEmail: null, weknoraUserId: null }),
     ];
     deps.weknora.membersByTenant.set("t1", [
-      { userId: "u9", email: "s2@sjtu.edu.cn", role: "viewer" },
+      { userId: "u9", email: "2002@users.lti.invalid", role: "viewer" },
     ]);
     deps.canvas.enrollmentPages.set(101, [
-      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+      { items: [{ sisUserId: "2001", email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);
 
     await runRosterSweep(deps);
@@ -243,7 +264,23 @@ describe("runRosterSweep", () => {
 
     expect(deps.enrollments.rows).toHaveLength(0);
     expect(deps.rosterLog.entries[0].status).toBe("partial");
-    expect(deps.rosterLog.entries[0].error).toContain("identity");
+    expect(deps.rosterLog.entries[0].error).toContain("sis user id");
+  });
+
+  it("fails closed when a student row has an email but no sis user id", async () => {
+    seedCourse(101);
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+    ]);
+
+    await runRosterSweep(deps);
+
+    // The email is display-only and cannot identify a WeKnora account, so an
+    // enrollment without a sis id is neither matched nor enrolled.
+    expect(deps.enrollments.rows).toHaveLength(0);
+    expect(deps.weknora.calls.some((call) => call.op === "ensureUser")).toBe(false);
+    expect(deps.rosterLog.entries[0].status).toBe("partial");
+    expect(deps.rosterLog.entries[0].error).toContain("sis user id");
   });
 
   it("archives the grant, pauses the datasource, and clears credentials when the course is gone", async () => {
@@ -288,7 +325,7 @@ describe("runRosterSweep", () => {
     deps.canvas.courses.set(101, { id: 101, workflowState: "unpublished" });
     deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn" }]);
     deps.canvas.enrollmentPages.set(101, [
-      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+      { items: [{ sisUserId: "2001", email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);
 
     await runRosterSweep(deps);
@@ -298,7 +335,7 @@ describe("runRosterSweep", () => {
     // needed when the course is finally published.
     expect(deps.grants.grants[0].status).toBe("active");
     expect(deps.weknora.calls.some((call) => call.op === "pauseDataSource")).toBe(false);
-    expect(deps.enrollments.rows.map((row) => row.studentEmail)).toEqual(["s1@sjtu.edu.cn"]);
+    expect(deps.enrollments.rows.map((row) => row.studentSisUserId)).toEqual(["2001"]);
     expect(deps.rosterLog.entries[0].status).toBe("success");
   });
 
@@ -338,7 +375,7 @@ describe("runRosterSweep", () => {
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     if (op === "listEnrollments") {
       deps.canvas.enrollmentPages.set(101, [
-        { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+        { items: [{ sisUserId: "2001", email: "s1@sjtu.edu.cn" }], nextPage: null },
       ]);
     }
     deps.canvas.failNext(op, new CanvasApiError("Expired access token.", 401));
@@ -382,7 +419,7 @@ describe("runRosterSweep", () => {
     seedCourse(101);
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
     deps.canvas.enrollmentPages.set(101, [
-      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+      { items: [{ sisUserId: "2001", email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);
     deps.canvas.failNext("listEnrollments", new CanvasApiError("Expired access token.", 401));
     // The sync log still reports the credential failure that triggered the
@@ -416,6 +453,10 @@ describe("runRosterSweep", () => {
 
   it("adds pending teachers to the tenant as admin members", async () => {
     seedCourse(101);
+    deps.canvas.teachers.set(101, [
+      { email: "teacher@sjtu.edu.cn" },
+      { email: "co@sjtu.edu.cn", sisUserId: "9001" },
+    ]);
     deps.courseTeachers.rows = [
       makeCourseTeacher({
         courseId: 101,
@@ -428,16 +469,20 @@ describe("runRosterSweep", () => {
 
     await runRosterSweep(deps);
 
-    // The co-teacher is pre-created and granted admin membership in the
+    // The co-teacher is pre-created under the deterministic account identity
+    // from the Canvas teacher list and granted admin membership in the
     // course tenant, then the pending row is consumed.
     expect(
       deps.weknora.calls.some(
-        (call) => call.op === "ensureUser" && call.args[0] === "co@sjtu.edu.cn",
+        (call) =>
+          call.op === "ensureUser" &&
+          call.args[0] === "9001@users.lti.invalid" &&
+          call.args[1] === "9001",
       ),
     ).toBe(true);
     const memberCalls = deps.weknora.calls.filter((call) => call.op === "addMember");
     expect(memberCalls.map((call) => call.args[1])).toContainEqual({
-      email: "co@sjtu.edu.cn",
+      email: "9001@users.lti.invalid",
       role: "admin",
     });
     expect(deps.courseTeachers.rows[0].status).toBe("active");
@@ -446,6 +491,10 @@ describe("runRosterSweep", () => {
 
   it("enqueues failed teacher member additions and reports partial", async () => {
     seedCourse(101);
+    deps.canvas.teachers.set(101, [
+      { email: "teacher@sjtu.edu.cn" },
+      { email: "co@sjtu.edu.cn", sisUserId: "9001" },
+    ]);
     deps.courseTeachers.rows = [
       makeCourseTeacher({
         courseId: 101,
@@ -473,6 +522,10 @@ describe("runRosterSweep", () => {
 
   it("logs teacher member failures when a reauthorization cuts the run short", async () => {
     seedCourse(101);
+    deps.canvas.teachers.set(101, [
+      { email: "teacher@sjtu.edu.cn" },
+      { email: "co@sjtu.edu.cn", sisUserId: "9001" },
+    ]);
     deps.courseTeachers.rows = [
       makeCourseTeacher({
         courseId: 101,
@@ -508,7 +561,7 @@ describe("runRosterSweep", () => {
     expect(deps.dlq.entries).toHaveLength(1);
     expect(deps.dlq.entries[0]).toMatchObject({
       operation: "add_member",
-      payload: { courseId: 101, email: "s1@sjtu.edu.cn" },
+      payload: { courseId: 101, sisUserId: "2001", email: "s1@sjtu.edu.cn" },
       error: "boom",
     });
     expect(deps.rosterLog.entries[0].status).toBe("partial");
@@ -557,10 +610,14 @@ describe("runRosterSweep", () => {
   it("enqueues failed member removals and reports partial", async () => {
     seedCourse(101);
     deps.enrollments.rows = [
-      makeEnrollment({ studentEmail: "s2@sjtu.edu.cn", weknoraUserId: "u2" }),
+      makeEnrollment({
+        studentSisUserId: "2002",
+        studentEmail: "s2@sjtu.edu.cn",
+        weknoraUserId: "u2",
+      }),
     ];
     deps.canvas.enrollmentPages.set(101, [
-      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+      { items: [{ sisUserId: "2001", email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);
     deps.weknora.failures.set("removeMember", new Error("boom"));
 
@@ -569,7 +626,7 @@ describe("runRosterSweep", () => {
     expect(deps.dlq.entries).toHaveLength(1);
     expect(deps.dlq.entries[0]).toMatchObject({
       operation: "remove_member",
-      payload: { courseId: 101, email: "s2@sjtu.edu.cn" },
+      payload: { courseId: 101, sisUserId: "2002" },
       error: "boom",
     });
     expect(deps.rosterLog.entries[0].status).toBe("partial");
@@ -580,10 +637,10 @@ describe("runRosterSweep", () => {
     seedCourse(101);
     seedCourse(202);
     deps.canvas.enrollmentPages.set(101, [
-      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+      { items: [{ sisUserId: "2001", email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);
     deps.canvas.enrollmentPages.set(202, [
-      { items: [{ email: "s2@sjtu.edu.cn" }], nextPage: null },
+      { items: [{ sisUserId: "2002", email: "s2@sjtu.edu.cn" }], nextPage: null },
     ]);
     deps.canvas.failNext("listEnrollments", new Error("network down"));
 
@@ -591,7 +648,7 @@ describe("runRosterSweep", () => {
 
     // Course 101 lost its first pull to the transient error, course 202
     // converged normally.
-    expect(deps.enrollments.rows.map((row) => row.studentEmail)).toEqual(["s2@sjtu.edu.cn"]);
+    expect(deps.enrollments.rows.map((row) => row.studentSisUserId)).toEqual(["2002"]);
     expect(deps.rosterLog.entries.map((entry) => entry.status).sort()).toEqual([
       "failed",
       "success",

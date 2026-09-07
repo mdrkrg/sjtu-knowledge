@@ -111,8 +111,6 @@ describe("provisionGrant", () => {
       "createTenant",
       "ensureUser",
       "addMember",
-      "ensureUser",
-      "addMember",
       "createKnowledgeBase",
       "createDataSource",
       "putCredentials",
@@ -126,13 +124,22 @@ describe("provisionGrant", () => {
     expect(grant.dsId).toMatch(/^ds-\d+$/);
     expect(grant.lastSyncError).toBeNull();
 
-    // Both teachers are added as admins of the new tenant, keyed by email.
+    // Provisioning runs without a Canvas token, so teacher accounts are
+    // keyed by the SIS id the Portal captured at consent time. The
+    // authorising teacher is pre-created under the deterministic identity
+    // and added as an admin of the new tenant.
+    expect(
+      deps.weknora.calls.filter((call) => call.op === "ensureUser").map((call) => call.args),
+    ).toEqual([["1001@users.lti.invalid", "1001"]]);
     const memberCalls = deps.weknora.calls.filter((call) => call.op === "addMember");
     expect(memberCalls.map((call) => call.args[1])).toEqual([
-      { email: "teacher@sjtu.edu.cn", role: "admin" },
-      { email: "ta@sjtu.edu.cn", role: "admin" },
+      { email: "1001@users.lti.invalid", role: "admin" },
     ]);
     expect(memberCalls.every((call) => call.args[0] === grant.tenantId)).toBe(true);
+
+    // Any other pending teacher row is not consumable without a Canvas
+    // token; the first authenticated sweep converges it.
+    expect(deps.courseTeachers.rows[1]?.status).toBe("pending");
 
     // The datasource covers the whole course and syncs every six hours.
     const dsCall = deps.weknora.calls.find((call) => call.op === "createDataSource");
@@ -254,14 +261,14 @@ describe("provisionGrant", () => {
   });
 
   it("records the failing teacher in the membership step payload", async () => {
-    deps.courseTeachers.rows = [makeCourseTeacher({ teacherEmail: "ta@sjtu.edu.cn" })];
+    deps.courseTeachers.rows = [makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn" })];
     deps.weknora.failures.set("addMember", new Error("boom"));
 
     await runProvisionPending(deps);
 
     expect(deps.dlq.entries[0]).toMatchObject({
       operation: "add_teacher_member",
-      payload: { courseId: 101, teacherEmail: "ta@sjtu.edu.cn" },
+      payload: { courseId: 101, teacherEmail: "teacher@sjtu.edu.cn" },
     });
   });
 

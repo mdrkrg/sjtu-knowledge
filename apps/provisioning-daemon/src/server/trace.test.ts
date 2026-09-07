@@ -52,8 +52,8 @@ describe("traceDeps", () => {
     expect(deps.weknora.calls).toEqual([]);
     const trace = notes.join("\n");
     expect(trace).toContain("weknora.createTenant(course-101)");
-    expect(trace).toContain("weknora.ensureUser(teacher@sjtu.edu.cn)");
-    expect(trace).toContain("weknora.addMember(tenant-1, teacher@sjtu.edu.cn, admin)");
+    expect(trace).toContain("weknora.ensureUser(1001@users.lti.invalid)");
+    expect(trace).toContain("weknora.addMember(tenant-1, 1001@users.lti.invalid, admin)");
     expect(trace).toContain("weknora.createKnowledgeBase");
     expect(trace).toContain("weknora.createDataSource");
     expect(trace).toContain("weknora.putCredentials");
@@ -71,24 +71,28 @@ describe("traceDeps", () => {
     deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
     deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn" }]);
     deps.canvas.enrollmentPages.set(101, [
-      { items: [{ email: "new@example.edu" }], nextPage: null },
+      { items: [{ sisUserId: "2002", email: "new@example.edu" }], nextPage: null },
     ]);
     await deps.enrollments.upsert(
-      makeEnrollment({ studentEmail: "old@example.edu", weknoraUserId: "u1" }),
+      makeEnrollment({
+        studentSisUserId: "2001",
+        studentEmail: "old@example.edu",
+        weknoraUserId: "u1",
+      }),
     );
     const { sink, notes } = dryRunSink();
 
     await runRosterSweep(traceDeps(deps, sink, true));
 
     const rows = await deps.enrollments.listByCourse(101);
-    expect(rows.map((row) => row.studentEmail)).toEqual(["old@example.edu"]);
+    expect(rows.map((row) => row.studentSisUserId)).toEqual(["2001"]);
     expect(rows[0]?.status).toBe("active");
     expect(deps.weknora.calls.filter((call) => WEKNORA_WRITE_OPS.has(call.op))).toEqual([]);
     const trace = notes.join("\n");
-    expect(trace).toContain("weknora.ensureUser(new@example.edu)");
-    expect(trace).toContain("weknora.addMember(t1, new@example.edu, viewer)");
+    expect(trace).toContain("weknora.ensureUser(2002@users.lti.invalid)");
+    expect(trace).toContain("weknora.addMember(t1, 2002@users.lti.invalid, viewer)");
     expect(trace).toContain("weknora.removeMember(t1, u1)");
-    expect(trace).toContain("enrollments.upsert(course 101, old@example.edu -> left)");
+    expect(trace).toContain("enrollments.upsert(course 101, 2001 -> left)");
     expect(trace).toContain("rosterLog.append(course 101, success)");
   });
 

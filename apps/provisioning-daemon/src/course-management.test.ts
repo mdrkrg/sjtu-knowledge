@@ -36,6 +36,24 @@ describe("course management convergence", () => {
 
     await runCourseManagement(deps);
 
+    // A teacher without a resolvable sis id still matches her pre-rekey
+    // account by its real email.
+    expect(deps.weknora.calls).toContainEqual({ op: "removeMember", args: ["t1", "user-1"] });
+    expect(deps.courseTeachers.rows[0]?.status).toBe("revoked");
+  });
+
+  it("removes a revoking active sync teacher by the synthetic account email", async () => {
+    deps.courseTeachers.rows = [
+      makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn", status: "revoking" }),
+    ];
+    await deps.weknora.ensureUser("1001@users.lti.invalid", "1001");
+    await deps.weknora.addMember("t1", { email: "1001@users.lti.invalid", role: "admin" });
+    deps.weknora.calls = [];
+
+    await runCourseManagement(deps);
+
+    // The active sync teacher's WeKnora account is keyed by the synthetic
+    // email derived from the grant's sis id.
     expect(deps.weknora.calls).toContainEqual({ op: "removeMember", args: ["t1", "user-1"] });
     expect(deps.courseTeachers.rows[0]?.status).toBe("revoked");
   });

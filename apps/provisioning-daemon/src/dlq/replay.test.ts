@@ -88,7 +88,7 @@ describe("runDlqReplay", () => {
     deps.dlq.entries = [
       makeDlqEntry({
         operation: "add_member",
-        payload: { courseId: 101, email: "s1@sjtu.edu.cn" },
+        payload: { courseId: 101, sisUserId: "2001", email: "s1@sjtu.edu.cn" },
         nextRetryAt: NOW,
       }),
     ];
@@ -97,6 +97,7 @@ describe("runDlqReplay", () => {
 
     expect(deps.weknora.calls.some((call) => call.op === "addMember")).toBe(true);
     expect(deps.enrollments.rows[0]).toMatchObject({
+      studentSisUserId: "2001",
       studentEmail: "s1@sjtu.edu.cn",
       status: "active",
       weknoraUserId: expect.stringMatching(/^user-/),
@@ -106,12 +107,17 @@ describe("runDlqReplay", () => {
 
   it("replays membership removal entries", async () => {
     deps.enrollments.rows = [
-      makeEnrollment({ studentEmail: "s1@sjtu.edu.cn", weknoraUserId: "u1", status: "left" }),
+      makeEnrollment({
+        studentSisUserId: "2001",
+        studentEmail: "s1@sjtu.edu.cn",
+        weknoraUserId: "u1",
+        status: "left",
+      }),
     ];
     deps.dlq.entries = [
       makeDlqEntry({
         operation: "remove_member",
-        payload: { courseId: 101, email: "s1@sjtu.edu.cn" },
+        payload: { courseId: 101, sisUserId: "2001" },
         nextRetryAt: NOW,
       }),
     ];
