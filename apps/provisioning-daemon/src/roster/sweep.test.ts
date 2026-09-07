@@ -283,6 +283,61 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries[0].error).toContain("sis user id");
   });
 
+  it("skips removals when every remote student row lacks a sis user id", async () => {
+    seedCourse(101);
+    deps.enrollments.rows = [
+      makeEnrollment({ studentSisUserId: "2001", studentEmail: "s1@sjtu.edu.cn" }),
+    ];
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }, { email: "s2@sjtu.edu.cn" }], nextPage: null },
+    ]);
+
+    await runRosterSweep(deps);
+
+    // Zero identifiable student rows is a data-quality fault (read_sis off,
+    // SIS gap), not roster truth: removals are deferred so memberships
+    // survive until Canvas supplies the ids again.
+    expect(deps.enrollments.rows[0]?.status).toBe("active");
+    expect(deps.weknora.calls.some((call) => call.op === "removeMember")).toBe(false);
+    expect(deps.rosterLog.entries[0].status).toBe("partial");
+    expect(deps.rosterLog.entries[0].error).toContain(
+      "all 2 remote student rows lack sis user ids; removals deferred",
+    );
+  });
+
+  it("still removes departed students when the roster also has identifiable rows", async () => {
+    seedCourse(101);
+    deps.enrollments.rows = [
+      makeEnrollment({ studentSisUserId: "2001", studentEmail: "s1@sjtu.edu.cn" }),
+      makeEnrollment({
+        studentSisUserId: "2002",
+        studentEmail: "s2@sjtu.edu.cn",
+        weknoraUserId: "u2",
+      }),
+    ];
+    deps.canvas.enrollmentPages.set(101, [
+      {
+        items: [{ sisUserId: "2001", email: "s1@sjtu.edu.cn" }, { email: "s3@sjtu.edu.cn" }],
+        nextPage: null,
+      },
+    ]);
+
+    await runRosterSweep(deps);
+
+    // Partial identifiability converges removals normally: 2001 stays, 2002
+    // is removed as departed, the unidentifiable row only fails to enroll.
+    expect(deps.enrollments.rows.find((row) => row.studentSisUserId === "2001")?.status).toBe(
+      "active",
+    );
+    expect(deps.enrollments.rows.find((row) => row.studentSisUserId === "2002")?.status).toBe(
+      "left",
+    );
+    expect(deps.weknora.calls.filter((call) => call.op === "removeMember")).toEqual([
+      { op: "removeMember", args: ["t1", "u2"] },
+    ]);
+    expect(deps.rosterLog.entries[0].status).toBe("partial");
+  });
+
   it("archives the grant, pauses the datasource, and clears credentials when the course is gone", async () => {
     await runRosterSweep(deps);
 

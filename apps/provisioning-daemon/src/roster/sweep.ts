@@ -453,19 +453,34 @@ async function convergeRoster(
     }
   }
 
-  for (const row of activeLocal) {
-    if (matched.has(row)) continue;
-    try {
-      await removeStudent(deps, grant, row.studentSisUserId);
-    } catch (error) {
-      const message = messageOf(error);
-      errors.push(message);
-      await deps.dlq.enqueue({
-        courseId: grant.courseId,
-        operation: "remove_member",
-        payload: { courseId: grant.courseId, sisUserId: row.studentSisUserId },
-        error: message,
-      });
+  // Symmetric fail-closed guard: a roster where student rows exist but none
+  // carries a sis id is a data-quality fault (read_sis overridden off, SIS
+  // import gap, or a broken endpoint), not evidence that everyone left.
+  // Removing on it would revoke every membership before the partial log is
+  // ever read. Empty and teacher-only rosters are roster truth, and a roster
+  // with at least one identifiable row still converges removals normally.
+  const studentRows = remote.filter(
+    (item) => item.type === undefined || item.type === "StudentEnrollment",
+  );
+  if (studentRows.length > 0 && studentRows.every((item) => item.sisUserId === undefined)) {
+    errors.push(
+      `all ${studentRows.length} remote student rows lack sis user ids; removals deferred to the next sweep`,
+    );
+  } else {
+    for (const row of activeLocal) {
+      if (matched.has(row)) continue;
+      try {
+        await removeStudent(deps, grant, row.studentSisUserId);
+      } catch (error) {
+        const message = messageOf(error);
+        errors.push(message);
+        await deps.dlq.enqueue({
+          courseId: grant.courseId,
+          operation: "remove_member",
+          payload: { courseId: grant.courseId, sisUserId: row.studentSisUserId },
+          error: message,
+        });
+      }
     }
   }
 
