@@ -124,7 +124,7 @@ describe("HttpCanvasClient", () => {
     const second = await client.listEnrollments(101, first.nextPage);
     expect(second.items).toEqual([{ email: "s2@sjtu.edu.cn" }]);
     expect(second.nextPage).toBeNull();
-    expect(capturedRequest().url).toBe(`${BASE}/api/v1/courses/101/enrollments?page=2`);
+    expect(capturedRequest().url).toBe(first.nextPage);
   });
 
   it("surfaces unauthorized responses as 401 CanvasApiErrors", async () => {

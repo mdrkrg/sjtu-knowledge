@@ -108,6 +108,7 @@ export class HttpCanvasClient implements CanvasClient {
     const url = new URL(`${API_PREFIX}/courses/${courseId}/enrollments`, this.baseUrl);
     url.searchParams.append("type[]", "TeacherEnrollment");
     url.searchParams.append("include[]", "email");
+    url.searchParams.append("include[]", "sis_user_id");
     const response = await this.send(url);
     const records = (await response.json()) as CanvasEnrollmentRecord[];
     return records.map(toEnrollment);
@@ -127,6 +128,7 @@ export class HttpCanvasClient implements CanvasClient {
     const url = new URL(`${API_PREFIX}/courses/${courseId}/enrollments`, this.baseUrl);
     url.searchParams.append("per_page", String(PAGE_SIZE));
     url.searchParams.append("include[]", "email");
+    url.searchParams.append("include[]", "sis_user_id");
     return url;
   }
 
