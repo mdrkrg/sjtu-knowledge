@@ -74,10 +74,9 @@ function makeToken(overrides: Partial<TeacherToken> = {}): TeacherToken {
 function makeEnrollment(courseId: number, overrides: Partial<Enrollment> = {}): Enrollment {
   return {
     courseId,
+    studentSisUserId: "sis-student",
     studentEmail: "student@example.edu",
-    studentSisUserId: null,
     weknoraUserId: null,
-    ltiBindingPushedAt: null,
     status: "active",
     updatedAt: new Date(0),
     ...overrides,
@@ -428,42 +427,50 @@ dbDescribe("postgres repositories", () => {
       expect(rows[0]?.weknoraUserId).toBe("u1");
     });
 
+    it("keys rows by sis id and allows a missing email", async () => {
+      await backend.enrollments.upsert(makeEnrollment(101, { studentEmail: null }));
+      await backend.enrollments.upsert(makeEnrollment(101, { studentEmail: "new@example.edu" }));
+
+      const rows = await backend.enrollments.listByCourse(101);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.studentSisUserId).toBe("sis-student");
+      expect(rows[0]?.studentEmail).toBe("new@example.edu");
+    });
+
     it("lists only the rows of one course", async () => {
       await backend.enrollments.upsert(makeEnrollment(101));
-      await backend.enrollments.upsert(makeEnrollment(101, { studentEmail: "b@example.edu" }));
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentSisUserId: "sis-b", studentEmail: null }),
+      );
       await backend.enrollments.upsert(makeEnrollment(102));
 
       const rows = await backend.enrollments.listByCourse(101);
 
-      expect(rows.map((row) => row.studentEmail).sort()).toEqual([
-        "b@example.edu",
-        "student@example.edu",
-      ]);
+      expect(rows.map((row) => row.studentSisUserId).sort()).toEqual(["sis-b", "sis-student"]);
+      expect(rows.find((row) => row.studentSisUserId === "sis-b")?.studentEmail).toBeNull();
     });
 
     it("deletes only left rows older than the cutoff", async () => {
       const old = new Date("2024-01-01T00:00:00Z");
       const recent = new Date("2026-01-01T00:00:00Z");
       const cutoff = new Date("2025-01-01T00:00:00Z");
-      await backend.enrollments.upsert(makeEnrollment(101, { status: "left", updatedAt: old }));
       await backend.enrollments.upsert(
-        makeEnrollment(101, { studentEmail: "b@example.edu", status: "left", updatedAt: recent }),
+        makeEnrollment(101, { studentEmail: null, status: "left", updatedAt: old }),
       );
       await backend.enrollments.upsert(
-        makeEnrollment(101, { studentEmail: "c@example.edu", status: "active", updatedAt: old }),
+        makeEnrollment(101, { studentSisUserId: "sis-b", status: "left", updatedAt: recent }),
       );
       await backend.enrollments.upsert(
-        makeEnrollment(101, { studentEmail: "d@example.edu", status: "left", updatedAt: cutoff }),
+        makeEnrollment(101, { studentSisUserId: "sis-c", status: "active", updatedAt: old }),
+      );
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentSisUserId: "sis-d", status: "left", updatedAt: cutoff }),
       );
 
       expect(await backend.enrollments.deleteLeftOlderThan(cutoff)).toBe(1);
 
       const rows = await backend.enrollments.listByCourse(101);
-      expect(rows.map((row) => row.studentEmail).sort()).toEqual([
-        "b@example.edu",
-        "c@example.edu",
-        "d@example.edu",
-      ]);
+      expect(rows.map((row) => row.studentSisUserId).sort()).toEqual(["sis-b", "sis-c", "sis-d"]);
     });
 
     it("keeps the routing context id unique per course", async () => {
