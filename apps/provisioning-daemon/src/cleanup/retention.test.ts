@@ -28,13 +28,28 @@ describe("runRetentionCleanup", () => {
     const old = new Date("2025-11-01T00:00:00.000Z");
     const recent = new Date("2025-12-15T00:00:00.000Z");
     await deps.enrollments.upsert(
-      makeEnrollment({ studentEmail: "old@example.edu", status: "left", updatedAt: old }),
+      makeEnrollment({
+        studentSisUserId: "2001",
+        studentEmail: "old@example.edu",
+        status: "left",
+        updatedAt: old,
+      }),
     );
     await deps.enrollments.upsert(
-      makeEnrollment({ studentEmail: "recent@example.edu", status: "left", updatedAt: recent }),
+      makeEnrollment({
+        studentSisUserId: "2002",
+        studentEmail: "recent@example.edu",
+        status: "left",
+        updatedAt: recent,
+      }),
     );
     await deps.enrollments.upsert(
-      makeEnrollment({ studentEmail: "active@example.edu", status: "active", updatedAt: old }),
+      makeEnrollment({
+        studentSisUserId: "2003",
+        studentEmail: "active@example.edu",
+        status: "active",
+        updatedAt: old,
+      }),
     );
 
     await runRetentionCleanup(deps, POLICY);

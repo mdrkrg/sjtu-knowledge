@@ -256,41 +256,53 @@ async function fanOutReauthorize(
 export async function ensureStudentActive(
   deps: DaemonDeps,
   grant: Grant,
-  email: string,
-  sisUserId: string | null = null,
+  sisUserId: string,
+  email: string | null,
 ): Promise<{ userId: string }> {
   const tenantId = grant.tenantId;
   if (tenantId === null) throw new Error("grant has no tenant mapping");
+  const accountEmail = syntheticEmail(sisUserId);
   const existing = (await deps.enrollments.listByCourse(grant.courseId)).find(
-    (row) => row.studentEmail === email,
+    (row) => row.studentSisUserId === sisUserId,
   );
-  const username = usernameFromEmail(email);
-  await deps.weknora.ensureUser(email, username);
-  const member = await deps.weknora.addMember(tenantId, { email, role: "viewer" });
+  await deps.weknora.ensureUser(accountEmail, sisUserId);
+  const member = await deps.weknora.addMember(tenantId, { email: accountEmail, role: "viewer" });
   await deps.enrollments.upsert({
     courseId: grant.courseId,
-    studentEmail: email,
-    studentSisUserId: sisUserId ?? existing?.studentSisUserId ?? null,
+    studentSisUserId: sisUserId,
+    studentEmail: email ?? existing?.studentEmail ?? null,
     weknoraUserId: member.userId,
-    ltiBindingPushedAt: existing?.ltiBindingPushedAt ?? null,
     status: "active",
     updatedAt: new Date(),
   });
   return member;
 }
 
-/** Pre-create the teacher and add them to the course tenant as an admin. */
+/**
+ * Pre-create the teacher account under the deterministic sis identity and
+ * add it to the course tenant as an admin. Callers resolve the teacher's
+ * sis id (consent-time grant field or the Canvas teacher list).
+ */
 export async function ensureTeacherMember(
   deps: DaemonDeps,
   tenantId: string,
-  teacherEmail: string,
+  teacherSisUserId: string,
 ): Promise<void> {
-  await deps.weknora.ensureUser(teacherEmail, usernameFromEmail(teacherEmail));
-  await deps.weknora.addMember(tenantId, { email: teacherEmail, role: "admin" });
+  const accountEmail = syntheticEmail(teacherSisUserId);
+  await deps.weknora.ensureUser(accountEmail, teacherSisUserId);
+  await deps.weknora.addMember(tenantId, { email: accountEmail, role: "admin" });
 }
 
-function usernameFromEmail(email: string): string {
-  return email.split("@")[0];
+/**
+ * Reserved domain of the deterministic LTI account identity: the WeKnora
+ * account for a Canvas user is `<sis_user_id>@users.lti.invalid` with
+ * username = sis_user_id. The domain must match WeKnora's
+ * LTI_PLACEHOLDER_DOMAIN.
+ */
+const LTI_ACCOUNT_EMAIL_DOMAIN = "users.lti.invalid";
+
+export function syntheticEmail(sisUserId: string): string {
+  return `${sisUserId}@${LTI_ACCOUNT_EMAIL_DOMAIN}`;
 }
 
 /**
@@ -303,10 +315,37 @@ async function convergeCourseTeachers(deps: DaemonDeps, grant: Grant): Promise<s
   if (pending.length === 0) return [];
   const tenantId = grant.tenantId;
   if (tenantId === null) throw new Error("grant has no tenant mapping");
+  // Teacher accounts are keyed by the teacher's sis id; the authenticated
+  // Canvas teacher list provides it for every course teacher.
+  const teachers = await retryHealthCall(deps, grant, () =>
+    deps.canvas.listTeachers(grant.courseId),
+  );
   const errors: string[] = [];
+  if (teachers.kind === "reauthorized") {
+    return ["teacher membership deferred: token reauthorization"];
+  }
+  const sisByTeacherEmail = new Map(
+    teachers.value.flatMap((teacher) =>
+      teacher.email !== undefined && teacher.sisUserId !== undefined
+        ? [[teacher.email, teacher.sisUserId] as const]
+        : [],
+    ),
+  );
   for (const teacher of pending) {
+    const sisUserId = sisByTeacherEmail.get(teacher.teacherEmail);
+    if (sisUserId === undefined) {
+      const message = `teacher ${teacher.teacherEmail} has no sis user id in Canvas; membership deferred`;
+      errors.push(message);
+      await deps.dlq.enqueue({
+        courseId: grant.courseId,
+        operation: PipelineStep.addTeacherMember,
+        payload: { courseId: grant.courseId, teacherEmail: teacher.teacherEmail },
+        error: message,
+      });
+      continue;
+    }
     try {
-      await ensureTeacherMember(deps, tenantId, teacher.teacherEmail);
+      await ensureTeacherMember(deps, tenantId, sisUserId);
     } catch (error) {
       const message = messageOf(error);
       errors.push(message);
@@ -324,39 +363,43 @@ async function convergeCourseTeachers(deps: DaemonDeps, grant: Grant): Promise<s
 }
 
 /** Remove the student's tenant membership and mark them left. */
-export async function removeStudent(deps: DaemonDeps, grant: Grant, email: string): Promise<void> {
+export async function removeStudent(
+  deps: DaemonDeps,
+  grant: Grant,
+  sisUserId: string,
+): Promise<void> {
   const tenantId = grant.tenantId;
   if (tenantId === null) throw new Error("grant has no tenant mapping");
   const row = (await deps.enrollments.listByCourse(grant.courseId)).find(
-    (candidate) => candidate.studentEmail === email,
+    (candidate) => candidate.studentSisUserId === sisUserId,
   );
   let userId = row?.weknoraUserId ?? null;
   if (userId === null) {
     const members = await deps.weknora.listMembers(tenantId);
-    userId = members.find((member) => member.email === email)?.userId ?? null;
+    // The deterministic account email matches post-rekey accounts; the
+    // stored display email matches accounts created before the rekey.
+    userId =
+      members.find(
+        (member) =>
+          member.email === syntheticEmail(sisUserId) || member.email === row?.studentEmail,
+      )?.userId ?? null;
   }
   if (userId !== null) {
     await deps.weknora.removeMember(tenantId, userId);
   }
   await deps.enrollments.upsert({
     courseId: grant.courseId,
-    studentEmail: email,
-    studentSisUserId: row?.studentSisUserId ?? null,
+    studentSisUserId: sisUserId,
+    studentEmail: row?.studentEmail ?? null,
     weknoraUserId: row?.weknoraUserId ?? null,
-    ltiBindingPushedAt: row?.ltiBindingPushedAt ?? null,
     status: "left",
     updatedAt: new Date(),
   });
 }
 
 function findLocalMatch(remoteItem: CanvasEnrollment, local: Enrollment[]): Enrollment | undefined {
-  if (remoteItem.email !== undefined) {
-    return local.find((row) => row.studentEmail === remoteItem.email);
-  }
-  if (remoteItem.sisUserId !== undefined) {
-    return local.find((row) => row.studentSisUserId === remoteItem.sisUserId);
-  }
-  return undefined;
+  if (remoteItem.sisUserId === undefined) return undefined;
+  return local.find((row) => row.studentSisUserId === remoteItem.sisUserId);
 }
 
 async function convergeRoster(
@@ -380,24 +423,24 @@ async function convergeRoster(
     // tenant membership.
     if (remoteItem.type !== undefined && remoteItem.type !== "StudentEnrollment") continue;
     if (findLocalMatch(remoteItem, activeLocal)) continue;
-    const email = remoteItem.email;
-    if (email === undefined) {
+    const sisUserId = remoteItem.sisUserId;
+    if (sisUserId === undefined) {
+      // The email is display-only and cannot identify a WeKnora account, so
+      // an enrollment without a sis id fails closed (known-gaps "无学工号的用户不入列、不建号、不授成员资格").
       errors.push(
-        remoteItem.sisUserId === undefined
-          ? "enrollment missing identity (no email or sis user id)"
-          : `enrollment with sis user id ${remoteItem.sisUserId} has no email`,
+        `enrollment missing sis user id (email: ${remoteItem.email ?? "none"}); not enrolled`,
       );
       continue;
     }
     try {
-      await ensureStudentActive(deps, grant, email, remoteItem.sisUserId ?? null);
+      await ensureStudentActive(deps, grant, sisUserId, remoteItem.email ?? null);
     } catch (error) {
       const message = messageOf(error);
       errors.push(message);
       await deps.dlq.enqueue({
         courseId: grant.courseId,
         operation: "add_member",
-        payload: { courseId: grant.courseId, email },
+        payload: { courseId: grant.courseId, sisUserId, email: remoteItem.email ?? null },
         error: message,
       });
     }
@@ -406,14 +449,14 @@ async function convergeRoster(
   for (const row of activeLocal) {
     if (matched.has(row)) continue;
     try {
-      await removeStudent(deps, grant, row.studentEmail);
+      await removeStudent(deps, grant, row.studentSisUserId);
     } catch (error) {
       const message = messageOf(error);
       errors.push(message);
       await deps.dlq.enqueue({
         courseId: grant.courseId,
         operation: "remove_member",
-        payload: { courseId: grant.courseId, email: row.studentEmail },
+        payload: { courseId: grant.courseId, sisUserId: row.studentSisUserId },
         error: message,
       });
     }

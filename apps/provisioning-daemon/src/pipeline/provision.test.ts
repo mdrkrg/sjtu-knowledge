@@ -160,8 +160,10 @@ describe("provisionGrant", () => {
     expect(credsCall?.args[1]).toBe(grant.dsId);
     expect(credsCall?.args[2]).toEqual({ access_token: "access", refresh_token: "refresh" });
 
-    // Pending teacher rows become active after their membership is granted.
-    expect(deps.courseTeachers.rows.every((row) => row.status === "active")).toBe(true);
+    // The authorising teacher's pending row becomes active after the
+    // membership is granted; other pending rows stay for the first sweep.
+    expect(deps.courseTeachers.rows[0]?.status).toBe("active");
+    expect(deps.courseTeachers.rows[1]?.status).toBe("pending");
   });
 
   it("pushes decrypted tokens to WeKnora, never the vault envelopes", async () => {

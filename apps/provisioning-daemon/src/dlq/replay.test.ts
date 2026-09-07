@@ -134,7 +134,7 @@ describe("runDlqReplay", () => {
     deps.courseTeachers.rows = [
       makeCourseTeacher({
         courseId: 101,
-        teacherEmail: "co@sjtu.edu.cn",
+        teacherEmail: "teacher@sjtu.edu.cn",
 
         status: "pending",
       }),
@@ -142,19 +142,21 @@ describe("runDlqReplay", () => {
     deps.dlq.entries = [
       makeDlqEntry({
         operation: "add_teacher_member",
-        payload: { courseId: 101, teacherEmail: "co@sjtu.edu.cn" },
+        payload: { courseId: 101, teacherEmail: "teacher@sjtu.edu.cn" },
         nextRetryAt: NOW,
       }),
     ];
 
     await runDlqReplay(deps, BACKOFF);
 
-    // The entry replays through the pipeline, which pre-creates the teacher,
-    // grants the admin membership, and retires the entry.
+    // The entry replays through the pipeline, which pre-creates the teacher
+    // under the consent-time sis identity, grants the admin membership, and
+    // retires the entry.
     expect(
       deps.weknora.calls.some(
         (call) =>
-          call.op === "addMember" && (call.args[1] as { email: string }).email === "co@sjtu.edu.cn",
+          call.op === "addMember" &&
+          (call.args[1] as { email: string }).email === "1001@users.lti.invalid",
       ),
     ).toBe(true);
     expect(deps.courseTeachers.rows[0].status).toBe("active");
@@ -263,7 +265,7 @@ describe("runDlqReplay", () => {
     await runDlqReplay(deps, BACKOFF);
 
     expect(deps.dlq.entries[0].error).toContain("unreplayable");
-    expect(deps.dlq.entries[0].error).toContain("email");
+    expect(deps.dlq.entries[0].error).toContain("sis user id");
   });
 
   it("leaves parked entries out of later replays", async () => {

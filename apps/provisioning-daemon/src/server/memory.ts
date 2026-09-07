@@ -203,7 +203,9 @@ export class InMemoryEnrollmentsRepository implements EnrollmentsRepository {
 
   async upsert(enrollment: Enrollment): Promise<void> {
     const index = this.rows.findIndex(
-      (row) => row.courseId === enrollment.courseId && row.studentEmail === enrollment.studentEmail,
+      (row) =>
+        row.courseId === enrollment.courseId &&
+        row.studentSisUserId === enrollment.studentSisUserId,
     );
     if (index >= 0) {
       this.rows[index] = enrollment;

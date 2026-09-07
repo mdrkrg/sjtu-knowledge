@@ -55,22 +55,24 @@ export async function runDlqReplay(deps: DaemonDeps, backoff: DlqBackoff): Promi
 }
 
 async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
-  const payload = entry.payload as { courseId?: number; email?: string } | undefined;
+  const payload = entry.payload as
+    | { courseId?: number; sisUserId?: string; email?: string }
+    | undefined;
   const courseId = payload?.courseId ?? entry.courseId;
   if (entry.operation === "add_member") {
-    const { email } = payload ?? {};
-    if (courseId === undefined || email === undefined) {
-      throw new UnreplayableEntryError(`add_member entry is missing course id or email`);
+    const { sisUserId, email } = payload ?? {};
+    if (courseId === undefined || sisUserId === undefined) {
+      throw new UnreplayableEntryError(`add_member entry is missing course id or sis user id`);
     }
-    await ensureStudentActive(deps, await requireGrant(deps, courseId), email);
+    await ensureStudentActive(deps, await requireGrant(deps, courseId), sisUserId, email ?? null);
     return;
   }
   if (entry.operation === "remove_member") {
-    const { email } = payload ?? {};
-    if (courseId === undefined || email === undefined) {
-      throw new UnreplayableEntryError(`remove_member entry is missing course id or email`);
+    const { sisUserId } = payload ?? {};
+    if (courseId === undefined || sisUserId === undefined) {
+      throw new UnreplayableEntryError(`remove_member entry is missing course id or sis user id`);
     }
-    await removeStudent(deps, await requireGrant(deps, courseId), email);
+    await removeStudent(deps, await requireGrant(deps, courseId), sisUserId);
     return;
   }
   if (entry.operation === "delete_workspace") {

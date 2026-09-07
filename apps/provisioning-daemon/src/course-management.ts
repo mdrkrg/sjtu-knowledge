@@ -1,6 +1,7 @@
 import type { Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "./deps.ts";
 import { messageOf } from "./errors.ts";
+import { syntheticEmail } from "./roster/sweep.ts";
 
 const LIMIT = 100;
 
@@ -35,14 +36,26 @@ async function convergeRevocations(deps: DaemonDeps): Promise<void> {
     if (!grant?.tenantId) continue;
     try {
       const members = await deps.weknora.listMembers(grant.tenantId);
-      const member = members.find((candidate) => candidate.email === teacher.teacherEmail);
+      // Teacher memberships are addressed by the deterministic account
+      // email when the teacher's sis id is known (the active sync teacher
+      // via the grant); the real email matches accounts created before the
+      // identity rekey.
+      const teacherSisUserId =
+        teacher.teacherEmail === grant.activeSyncTeacherEmail
+          ? grant.activeSyncTeacherSisUserId
+          : null;
+      const memberEmails = new Set<string>([teacher.teacherEmail]);
+      if (teacherSisUserId !== null) memberEmails.add(syntheticEmail(teacherSisUserId));
+      const member = members.find((candidate) => memberEmails.has(candidate.email));
       const enrollment = (await deps.enrollments.listByCourse(teacher.courseId)).find(
         (candidate) =>
-          candidate.studentEmail === teacher.teacherEmail && candidate.status === "active",
+          candidate.status === "active" &&
+          (candidate.studentEmail === teacher.teacherEmail ||
+            (teacherSisUserId !== null && candidate.studentSisUserId === teacherSisUserId)),
       );
       if (member && enrollment) {
         await deps.weknora.addMember(grant.tenantId, {
-          email: teacher.teacherEmail,
+          email: member.email,
           role: "viewer",
         });
       } else if (member) {

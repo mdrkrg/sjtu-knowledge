@@ -147,7 +147,7 @@ function tracedRepositories(
       level: "info",
       format: (args) => {
         const enrollment = arg<Enrollment>(args, 0);
-        return `enrollments.upsert(course ${enrollment.courseId}, ${enrollment.studentEmail} -> ${enrollment.status})`;
+        return `enrollments.upsert(course ${enrollment.courseId}, ${enrollment.studentSisUserId} -> ${enrollment.status})`;
       },
     },
     deleteLeftOlderThan: {

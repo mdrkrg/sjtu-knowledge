@@ -85,9 +85,16 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
 
   const pendingTeachers = await deps.courseTeachers.listPendingByCourse(current.courseId);
   for (const teacher of pendingTeachers) {
+    // Provisioning runs without a Canvas token: teacher WeKnora accounts are
+    // keyed by the teacher's sis id, which the Portal captured at consent
+    // time for the authorising teacher. Any other pending row (or a missing
+    // sis id) stays pending and converges at the first authenticated sweep.
+    if (teacher.teacherEmail !== current.activeSyncTeacherEmail) continue;
+    const teacherSisUserId = current.activeSyncTeacherSisUserId;
+    if (teacherSisUserId === null) continue;
     await runStep(
       PipelineStep.addTeacherMember,
-      () => ensureTeacherMember(deps, tenantId, teacher.teacherEmail),
+      () => ensureTeacherMember(deps, tenantId, teacherSisUserId),
       { teacherEmail: teacher.teacherEmail },
     );
     await runStep(

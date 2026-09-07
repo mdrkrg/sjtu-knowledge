@@ -552,7 +552,7 @@ describe("runRosterSweep", () => {
   it("enqueues member operations that fail and reports partial", async () => {
     seedCourse(101);
     deps.canvas.enrollmentPages.set(101, [
-      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+      { items: [{ sisUserId: "2001", email: "s1@sjtu.edu.cn" }], nextPage: null },
     ]);
     deps.weknora.failures.set("addMember", new Error("boom"));
 
