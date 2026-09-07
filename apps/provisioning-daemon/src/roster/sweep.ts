@@ -57,9 +57,16 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
 
   if (!(await checkCourse(deps, current))) return;
   await projectContentSync(deps, current);
-  if (!(await checkPrimaryTeacher(deps, current))) return;
 
-  const teacherErrors = await convergeCourseTeachers(deps, current);
+  // One Canvas teacher list read serves both the primary-teacher health
+  // check and teacher-membership convergence.
+  const teachers = await retryHealthCall(deps, current, () =>
+    deps.canvas.listTeachers(current.courseId),
+  );
+  if (teachers.kind === "reauthorized") return;
+  if (!(await checkPrimaryTeacher(deps, current, teachers.value))) return;
+
+  const teacherErrors = await convergeCourseTeachers(deps, current, teachers.value);
 
   const pull = await pullRoster(deps, current);
   if (pull.kind === "reauthorized") {
@@ -137,12 +144,11 @@ async function archiveCourse(deps: DaemonDeps, grant: Grant, reason: string): Pr
   await deps.rosterLog.append(grant.courseId, "failed", reason);
 }
 
-async function checkPrimaryTeacher(deps: DaemonDeps, grant: Grant): Promise<boolean> {
-  const outcome = await retryHealthCall(deps, grant, () =>
-    deps.canvas.listTeachers(grant.courseId),
-  );
-  if (outcome.kind === "reauthorized") return false;
-  const teachers = outcome.value;
+async function checkPrimaryTeacher(
+  deps: DaemonDeps,
+  grant: Grant,
+  teachers: CanvasEnrollment[],
+): Promise<boolean> {
   if (teachers.some((teacher) => teacher.email === grant.activeSyncTeacherEmail)) return true;
   await reauthorizeWithLog(deps, grant, "primary teacher no longer enrolled");
   return false;
@@ -313,22 +319,21 @@ export function syntheticEmail(sisUserId: string): string {
  * missing key and cannot succeed either, so the sweep itself is the retry
  * mechanism and converges once Canvas supplies the id.
  */
-async function convergeCourseTeachers(deps: DaemonDeps, grant: Grant): Promise<string[]> {
+async function convergeCourseTeachers(
+  deps: DaemonDeps,
+  grant: Grant,
+  teachers: CanvasEnrollment[],
+): Promise<string[]> {
   const pending = await deps.courseTeachers.listPendingByCourse(grant.courseId);
   if (pending.length === 0) return [];
   const tenantId = grant.tenantId;
   if (tenantId === null) throw new Error("grant has no tenant mapping");
   // Teacher accounts are keyed by the teacher's sis id; the authenticated
-  // Canvas teacher list provides it for every course teacher.
-  const teachers = await retryHealthCall(deps, grant, () =>
-    deps.canvas.listTeachers(grant.courseId),
-  );
+  // Canvas teacher list (fetched once per sweep by the caller) provides it
+  // for every course teacher.
   const errors: string[] = [];
-  if (teachers.kind === "reauthorized") {
-    return ["teacher membership deferred: token reauthorization"];
-  }
   const sisByTeacherEmail = new Map(
-    teachers.value.flatMap((teacher) =>
+    teachers.flatMap((teacher) =>
       teacher.email !== undefined && teacher.sisUserId !== undefined
         ? [[teacher.email, teacher.sisUserId] as const]
         : [],
