@@ -69,14 +69,13 @@ export const enrollments = pgTable(
   "enrollments",
   {
     courseId: bigint("course_id", { mode: "number" }).notNull(),
-    studentEmail: text("student_email").notNull(),
-    studentSisUserId: text("student_sis_user_id"),
+    studentSisUserId: text("student_sis_user_id").notNull(),
+    studentEmail: text("student_email"),
     weknoraUserId: text("weknora_user_id"),
-    ltiBindingPushedAt: timestamp("lti_binding_pushed_at", { withTimezone: true }),
     status: text("status").notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.courseId, table.studentEmail] })],
+  (table) => [primaryKey({ columns: [table.courseId, table.studentSisUserId] })],
 );
 
 export const rosterSyncLog = pgTable(

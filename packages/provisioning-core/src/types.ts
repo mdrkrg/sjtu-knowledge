@@ -59,11 +59,14 @@ export type EnrollmentStatus = "active" | "left";
 /** Snapshot row of one student in one course. */
 export interface Enrollment {
   courseId: number;
-  studentEmail: string;
-  studentSisUserId: string | null;
+  /**
+   * Canvas SIS id: the identity key of the row and the sole input to the
+   * WeKnora account email (`<sis>@users.lti.invalid`) and username.
+   */
+  studentSisUserId: string;
+  /** Display-only email from Canvas; never sent to WeKnora. */
+  studentEmail: string | null;
   weknoraUserId: string | null;
-  /** Convergence marker for the LTI binding push to WeKnora. */
-  ltiBindingPushedAt: Date | null;
   status: EnrollmentStatus;
   updatedAt: Date;
 }

@@ -358,9 +358,9 @@ export class PostgresEnrollmentsRepository implements EnrollmentsRepository {
       .insert(enrollments)
       .values(enrollment)
       .onConflictDoUpdate({
-        target: [enrollments.courseId, enrollments.studentEmail],
+        target: [enrollments.courseId, enrollments.studentSisUserId],
         set: {
-          studentSisUserId: enrollment.studentSisUserId,
+          studentEmail: enrollment.studentEmail,
           weknoraUserId: enrollment.weknoraUserId,
           status: enrollment.status,
           updatedAt: enrollment.updatedAt,
