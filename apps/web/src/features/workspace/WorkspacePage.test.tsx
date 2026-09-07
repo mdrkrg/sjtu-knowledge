@@ -844,7 +844,7 @@ describe("WorkspacePage", () => {
             },
           ],
         });
-      if (url.pathname.endsWith("/status")) return new Response("offline", { status: 503 });
+      if (url.pathname.endsWith("/status")) return new Response("offline", { status: 400 });
       return fallbackFetch(input, init);
     });
     vi.stubGlobal("fetch", fetchMock);
