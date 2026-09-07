@@ -1,8 +1,8 @@
 export type RosterMemberStatus = "active" | "left";
 
 export interface RosterMemberSummary {
-  email: string;
-  sisId: string | null;
+  email: string | null;
+  sisId: string;
   status: RosterMemberStatus;
 }
 

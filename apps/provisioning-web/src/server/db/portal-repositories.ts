@@ -137,7 +137,7 @@ export async function readRosterSnapshot(
       })
       .from(enrollments)
       .where(and(...memberConditions))
-      .orderBy(asc(enrollments.studentEmail))
+      .orderBy(asc(enrollments.studentSisUserId))
       .limit(query.pageSize)
       .offset((query.page - 1) * query.pageSize),
     db.$count(

@@ -16,7 +16,7 @@ const snapshot = (overrides: Partial<RosterSnapshotResponse> = {}): RosterSnapsh
   latestError: null,
   members: [
     { email: "active@example.edu", sisId: "S100", status: "active" },
-    { email: "another@example.edu", sisId: null, status: "active" },
+    { email: null, sisId: "S101", status: "active" },
   ],
   page: 1,
   pageSize: 2,
@@ -52,7 +52,7 @@ describe("RosterSnapshotView", () => {
       if (url.includes("page=2")) {
         return Response.json(
           snapshot({
-            members: [{ email: "third@example.edu", sisId: null, status: "active" }],
+            members: [{ email: "third@example.edu", sisId: "S300", status: "active" }],
             page: 2,
           }),
         );
@@ -75,13 +75,13 @@ describe("RosterSnapshotView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "在读 2" }));
     await screen.findByText("active@example.edu");
-    fireEvent.input(screen.getByLabelText("按邮箱或 SIS ID 搜索"), {
+    fireEvent.input(screen.getByLabelText("按 SIS ID 或邮箱搜索"), {
       target: { value: "S100" },
     });
     fireEvent.click(screen.getByRole("button", { name: "搜索" }));
     await waitFor(() => expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain("search=S100"));
 
-    fireEvent.input(screen.getByLabelText("按邮箱或 SIS ID 搜索"), {
+    fireEvent.input(screen.getByLabelText("按 SIS ID 或邮箱搜索"), {
       target: { value: "" },
     });
     fireEvent.click(screen.getByRole("button", { name: "搜索" }));

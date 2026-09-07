@@ -117,14 +117,14 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                   </fieldset>
                   <search>
                     <form class="roster-search" onSubmit={submitSearch}>
-                      <label for="roster-search">按邮箱或 SIS ID 搜索</label>
+                      <label for="roster-search">按 SIS ID 或邮箱搜索</label>
                       <div>
                         <input
                           id="roster-search"
                           type="search"
                           value={searchInput()}
                           onInput={(event) => setSearchInput(event.currentTarget.value)}
-                          placeholder="输入邮箱或 SIS ID"
+                          placeholder="输入 SIS ID 或邮箱"
                         />
                         <Button type="submit" tone="quiet">
                           搜索
@@ -147,8 +147,8 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                     <table>
                       <thead>
                         <tr>
-                          <th scope="col">邮箱</th>
                           <th scope="col">SIS ID</th>
+                          <th scope="col">邮箱</th>
                           <th scope="col">状态</th>
                         </tr>
                       </thead>
@@ -156,8 +156,8 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                         <For each={value().members}>
                           {(member) => (
                             <tr>
-                              <td>{member.email}</td>
-                              <td>{member.sisId ?? "—"}</td>
+                              <td>{member.sisId}</td>
+                              <td>{member.email ?? "—"}</td>
                               <td>{member.status === "active" ? "在读" : "已离课"}</td>
                             </tr>
                           )}
