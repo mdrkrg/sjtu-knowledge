@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const fixture = vi.hoisted(() => ({
+  resolveSession: vi.fn(),
+  loadCredentialCandidates: vi.fn(),
+  selectCanvasCredential: vi.fn(),
+  getCanvasTeacherProfile: vi.fn(),
+  listCanvasTeacherCourses: vi.fn(),
+  authorizeCourses: vi.fn(),
+}));
+
+vi.mock("@/server/auth/session", () => ({ resolvePortalSession: fixture.resolveSession }));
+vi.mock("@/server/auth/canvas-credential", () => ({
+  loadCredentialCandidates: fixture.loadCredentialCandidates,
+  selectCanvasCredential: fixture.selectCanvasCredential,
+}));
+vi.mock("@/server/canvas/client", () => ({
+  getCanvasTeacherProfile: fixture.getCanvasTeacherProfile,
+  listCanvasTeacherCourses: fixture.listCanvasTeacherCourses,
+}));
+vi.mock("@/server/provisioning/authorize", () => ({ authorizeCourses: fixture.authorizeCourses }));
+vi.mock("@/server/provisioning/postgres-store", () => ({
+  PostgresAuthorizationStore: class {},
+}));
+
+import { POST } from "./confirm";
+
+const identity = { id: "session-1", canvasUserId: "7", email: "teacher@sjtu.edu.cn" };
+const candidate = {
+  source: "temporary" as const,
+  accessToken: "token",
+  refreshToken: "refresh",
+  expiresAt: null,
+  transactionId: "tx-1",
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  fixture.resolveSession.mockResolvedValue(identity);
+  fixture.loadCredentialCandidates.mockResolvedValue({
+    durable: null,
+    temporary: candidate,
+    authorizationTransactionId: "tx-1",
+  });
+  fixture.selectCanvasCredential.mockResolvedValue({
+    candidate,
+    value: [{ id: 42, name: "Course", code: "C", termId: "1", termName: "Term" }],
+  });
+  fixture.authorizeCourses.mockResolvedValue(undefined);
+});
+
+function confirmRequest(): Parameters<typeof POST>[0] {
+  return {
+    request: new Request("http://localhost/api/authorize/confirm", {
+      method: "POST",
+      body: JSON.stringify({ courseIds: [42], policyVersion: "policy-1" }),
+    }),
+  };
+}
+
+describe("Authorize confirm route", () => {
+  it("seeds the consent-time sis user id into the authorization input", async () => {
+    fixture.getCanvasTeacherProfile.mockResolvedValue({
+      id: 7,
+      primaryEmail: "teacher@sjtu.edu.cn",
+      displayName: "Teacher",
+      sisUserId: "1001",
+    });
+
+    const response = await POST(confirmRequest());
+
+    expect(response.status).toBe(202);
+    expect(fixture.getCanvasTeacherProfile).toHaveBeenCalledWith("token");
+    expect(fixture.authorizeCourses).toHaveBeenCalledTimes(1);
+    const input = fixture.authorizeCourses.mock.calls[0][1];
+    expect(input.teacherSisUserId).toBe("1001");
+    expect(input.teacherEmail).toBe("teacher@sjtu.edu.cn");
+    expect(input.portalIdentity.sessionId).toBe("session-1");
+  });
+
+  it("degrades to a null sis user id when Canvas omits the field", async () => {
+    fixture.getCanvasTeacherProfile.mockResolvedValue({
+      id: 7,
+      primaryEmail: "teacher@sjtu.edu.cn",
+      displayName: "Teacher",
+      sisUserId: null,
+    });
+
+    const response = await POST(confirmRequest());
+
+    expect(response.status).toBe(202);
+    expect(fixture.authorizeCourses.mock.calls[0][1].teacherSisUserId).toBeNull();
+  });
+
+  it("does not block authorization when the profile call fails", async () => {
+    fixture.getCanvasTeacherProfile.mockRejectedValue(new Error("canvas down"));
+
+    const response = await POST(confirmRequest());
+
+    expect(response.status).toBe(202);
+    expect(fixture.authorizeCourses.mock.calls[0][1].teacherSisUserId).toBeNull();
+  });
+});

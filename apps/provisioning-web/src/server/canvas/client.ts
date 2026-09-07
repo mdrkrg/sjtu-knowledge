@@ -9,6 +9,9 @@ const profileSchema = z.object({
   id: z.number(),
   primary_email: z.string().email(),
   name: z.string().min(1).optional(),
+  // Present when any current/concluded teacher enrollment grants read_sis;
+  // silently omitted when SIS data is not readable for the caller.
+  sis_user_id: z.string().min(1).optional(),
 });
 const courseSchema = z.object({
   id: z.number(),
@@ -31,6 +34,8 @@ export interface CanvasTeacherProfile {
   id: number;
   primaryEmail: string;
   displayName: string;
+  /** Canvas SIS id of the caller; null when Canvas does not supply it. */
+  sisUserId: string | null;
 }
 
 export interface CanvasTeacherCourse {
@@ -96,7 +101,12 @@ export async function getCanvasTeacherProfile(accessToken: string): Promise<Canv
     await canvasJson(canvasUrl("api/v1/users/self/profile"), accessToken),
   );
   const primaryEmail = profile.primary_email.trim().toLowerCase();
-  return { id: profile.id, primaryEmail, displayName: profile.name ?? primaryEmail };
+  return {
+    id: profile.id,
+    primaryEmail,
+    displayName: profile.name ?? primaryEmail,
+    sisUserId: profile.sis_user_id ?? null,
+  };
 }
 
 export async function listCanvasTeacherCourses(

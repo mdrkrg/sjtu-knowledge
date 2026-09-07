@@ -5,7 +5,7 @@ import {
   selectCanvasCredential,
 } from "@/server/auth/canvas-credential";
 import { resolvePortalSession } from "@/server/auth/session";
-import { listCanvasTeacherCourses } from "@/server/canvas/client";
+import { getCanvasTeacherProfile, listCanvasTeacherCourses } from "@/server/canvas/client";
 import { authorizeCourses } from "@/server/provisioning/authorize";
 import { PostgresAuthorizationStore } from "@/server/provisioning/postgres-store";
 
@@ -42,9 +42,21 @@ export async function POST({ request }: { request: Request }): Promise<Response>
   const selected = allowed.filter((course) => input.data.courseIds.includes(course.id));
   if (selected.length !== new Set(input.data.courseIds).size)
     return Response.json({ error: "COURSE_NOT_AUTHORIZED" }, { status: 403 });
+  // Consent-time SIS capture seeds the deterministic WeKnora account key
+  // (<sis>@users.lti.invalid). The profile endpoint returns the caller's
+  // own sis_user_id when a current/concluded teacher enrollment grants
+  // read_sis. Capture is best-effort: the daemon sweep re-resolves the
+  // sis id from the Canvas teacher list, so a failure here degrades to
+  // null and must not block authorization.
+  let teacherSisUserId: string | null = null;
+  try {
+    teacherSisUserId = (await getCanvasTeacherProfile(selection.candidate.accessToken)).sisUserId;
+  } catch {
+    teacherSisUserId = null;
+  }
   await authorizeCourses(new PostgresAuthorizationStore(), {
     teacherEmail: session.email,
-    teacherSisUserId: null,
+    teacherSisUserId,
     credential:
       selection.candidate.source === "temporary"
         ? {
