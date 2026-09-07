@@ -1,6 +1,8 @@
 # 已知 Gap 记录
 
-本文件记录评审中识别、经评估后暂不处理的七项 gap，避免后续重复评估。
+本文件记录评审中识别、经评估后暂不处理的 gap，避免后续重复评估。已关闭条目（原 #2/#7/#8/#9）随身份键转为 `sis_user_id` 而删除。
+
+条目请以标题而非编号引用，编号保留历史空洞。
 
 ## 1. DLQ `add_member` 重放不复查当前名单
 
@@ -8,13 +10,6 @@
 - 现象：学生已退课后，积压的 `add_member` 条目重放会把学生重新置 `active` 加回租户，下一轮 sweep 再移除；撤销窗口多一轮。
 - 原因：重放语义是"重放已记录操作"而非"重算当前状态"；若重放前复查名单，与并存的 `remove_member` 条目产生顺序竞态，反而引入不确定性。
 - 后续：若需要，可在重放前以 `enrollments` 当前状态为准收敛，届时同步处理相反操作共存的排序问题。
-
-## 2. 邮箱缺失的新学生无法供给
-
-- 位置：`apps/provisioning-daemon/src/roster/sweep.ts`（`convergeRoster` 新增路径要求 email）
-- 现象：远端新学生只有 sis id 无 email 时记 `partial` 且不消费（`roster_sync_log` 有原因）；sis id 降级只用于匹配已有行，不用于新增。
-- 原因：文档已声明该边界（api-reference.md "邮箱缺失时身份键降级为学工号，仍不可读则无法匹配"）；成员建立链路以 email 为入参，且 `weknora_user_id` 约定取加成员响应。
-- 后续：等确认 Canvas `read_email_addresses` 权限结果后再定。
 
 ## 3. abort 不等待 in-flight tick
 
@@ -48,18 +43,17 @@
 - 原因：均不阻塞试点功能闭环，属于上线后打磨项。
 - 后续：上线排期排入后再逐项处理。
 
-## 7. 预建用户 409 身份冲突属永久性失败，仍走全量 DLQ 退避
+## 10. 无学工号的用户不入列、不建号、不授成员资格（fail-closed）
 
-- 位置：`apps/provisioning-daemon/src/roster/sweep.ts`（`ensureUser` 调用链）、`src/pipeline/provision.ts`
-- 现象：系统端点对"email 与 username 仅其一冲突"返回 409（见 api-reference.md）。本域内 username 恒为邮箱本地部分、同域邮箱一对一，正常数据流不可能触发；一旦触发即数据问题（如异构导入或手工建号），DLQ 会按退避重试到上限才停留 `error`。
-- 原因：DLQ 不区分失败类别（与 gap 4 同类）；409 无专用分流，复用既有的"持续失败保持 error 待人工"路径。
-- 后续：如需快速失败，可在 DLQ 增加不可重试类别（如按 `WeKnoraApiError.status === 409` 直接置 `error`），届时同步处理 gap 4 的退避节奏问题。
+- 位置：`apps/provisioning-daemon/src/roster/sweep.ts`（`convergeRoster` 无 sis 学生跳过、`convergeCourseTeachers` 无 sis 教师仅记 partial 不入 DLQ）、`src/pipeline/provision.ts`（consent-time sis 缺失时跳过教师供给）、`apps/provisioning-web/src/routes/api/authorize/confirm.ts`（profile 未返回 sis_user_id 时落 null）
+- 现象：Canvas 侧无 `sis_user_id` 的学生不入 `enrollments`（远端行记 `partial`：`enrollment missing sis user id`）；无 sis id 的教师不建 WeKnora 账号、不授成员资格，sweep 每轮记 `teacher ... has no sis user id in Canvas; membership deferred`，行保持 pending。移除侧对称护栏：远端学生行存在但无一可识别时，本轮移除整体跳过并记 `partial`（视为数据质量故障而非名单真相，防全量误撤销成员资格）；空名单、仅教师行、或至少一行可识别时移除照常收敛。两类用户的 LTI launch 均渲染「名单尚未同步」失败页（或 claim 缺失时落「服务配置错误」页）。
+- 原因：`sis_user_id` 是唯一身份键，WeKnora 账号邮箱为其确定性编码（`<sis>@users.lti.invalid`，见 ADR 0003 `docs/adr/0003-lti-sis-identity-key.md`）；launch 解析只做该合成邮箱的精确等值查找、fail-closed 不建号。以真实 email 降级建号不可行：email 账号对 launch 解析不可达，且 sis 后到时会产生双账号、无清理路径。外部协作者、访客等无 SIS pseudonym 的账号属于此类。
+- 影响面：仅 LTI 免登（及租户内以该账号身份的操作）；Portal 授权（primary_email 键）、credential、供给、文件同步、常规注册/邀请路径不受影响，LTI 入口仅面向有学工号身份的师生。暂态缺失（Canvas 侧数据/权限后到）由 sweep 收敛自愈——教师经 Canvas 教师列表（`include[]=sis_user_id`），学生经名单刷新；永久缺失（SIS 未覆盖该用户、账号策略关闭 read_sis）持续 partial 日志，即为观测面。
+- 后续：若部署侧出现大面积缺失，先核对 Canvas `read_sis` 对 TeacherEnrollment/StudentEnrollment 的账号级开关与 SIS 导入覆盖；不引入 email 兜底建号。若外部协作者场景出现，再议第二命名空间或拒登页文案分流。
 
-## 8. ~~归档清理后，在途同步可复活 WeKnora 侧凭证副本~~
+## 11. 学号变更需人工运维合并账号，不做自愈
 
-> 由 WeKnora 部署侧解决 (commit 214a5b72cf1f8632162bb0a47dac746a35cbafe2)
-
-- 位置：`apps/provisioning-daemon/src/roster/sweep.ts`（`archiveCourse` 的 pause → clear 序列）与 WeKnora `internal/application/service/datasource_service.go`（`attachCredentialPersister` 的 `OnCredentialsUpdated` → `MergeDataSourceCredentials`）。
-- 现象：归档收敛先 pause 再 `DELETE /datasource/:id/credentials/credentials`，但 WeKnora 的 pause 不取消在途/已入队同步（`processSyncTask` 记录 `wasPaused` 后照常执行完）；同步过程中 Canvas connector 刷新 token 会经 `OnCredentialsUpdated` 无条件把 `{access_token, refresh_token}` 合并回 config——凭证 map 已被清空（nil）时也会先重建。若该回写落在清理之后，副本即复活。
-- 后果：grant 已 `archived`，sweep 与 course-management 只认领 active/deleting，没有任何路径再次擦除；副本静默留存至工作区 purge，绕过本地 tokens 的 90 天保留期，违背 Account Disconnect 语义。触发窗口 = 归档时刻恰有一次同步在途（cron `0 */6 * * *` 或归档前入队任务），单课程概率低，长期必然出现。
-- 修复方向：WeKnora 在凭证回写边界（`OnCredentialsUpdated` 闭包内现读状态）对 paused 数据源跳过持久化——Canvas refresh token 不轮换，丢弃 mid-run 刷新安全，resume 后以存量 refresh token 重刷；守卫不放在 `MergeDataSourceCredentials` 本体，OAuth Callback/Revoke 对 paused 数据源仍需可用。
+- 位置：身份键方案全局（确定性邮箱 `<sis>@users.lti.invalid` 以学工号为根）
+- 现象：升学、转专业、SIS re-key 等导致 `sis_user_id` 变更后，下一轮 sweep 以新键建新账号并加成员；旧账号成为孤儿（知识库、会话留存但不可达）。身份映射无跨键连续性（原绑定推送方案的唯一优势场景）。
+- 决定：**不做自愈**。处置：人工运维合并——将旧账号邮箱/username 改写为新键合成值（`<新 sis>@users.lti.invalid`），使新键确定性查找命中旧账号，按需迁移/留存 KB 数据。必要时以 enrollments 历史行（旧 sis id ↔ weknora_user_id）为对照表。
+- 后续：若变更频率可观测且非零，再议批量迁移脚本或账号改名自愈（WeKnora admin 改邮箱能力待确认，若无则直改数据库）；当前按低频事件接受。
