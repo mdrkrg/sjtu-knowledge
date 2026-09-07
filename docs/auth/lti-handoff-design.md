@@ -147,7 +147,7 @@ sweep 据此确定性建号：
 - web：完全复用既有会话表，handoff 不引入任何持久化新状态（ticket 状态由 WeKnora 管理）。
 - provisioning 新增列：`grants.lti_context_id`（唯一索引，daemon 回填，web 只读消费）。
 - provisioning 迁移（0004，与上列同批）：`enrollments` 行身份键由 `studentEmail` 改为 `sis_user_id`，email 非必填；email 列为**非身份展示列**（不发给 WeKnora）；迁移仅新增 `grants.lti_context_id` 并容纳本键变更。
-- provisioning 字段：`enrollments.student_sis_user_id` 为合成邮箱与 username 的唯一来源；`weknora_user_id` 为留痕列（运维对照用，如学号变更后人工合并账号）。
+- provisioning 字段：`enrollments.student_sis_user_id` 为合成邮箱与 username 的唯一来源；`weknora_user_id` 在加成员时写入、移除成员时消费，兼作运维对照留痕（如学号变更后人工合并账号）。
 - WeKnora 侧零新增存储：身份映射可推导，launch 零新增读写。
 
 ## 安全要点

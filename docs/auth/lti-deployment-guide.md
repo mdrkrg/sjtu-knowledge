@@ -10,13 +10,15 @@ LTI 全部能力由环境变量门控，未设置即关闭，可灰度上线：
 |---|---|---|
 | web | `LTI_HANDOFF_SHARED_SECRET` | handoff 端点 404，LTI 入口关闭 |
 | web | `PROVISIONING_DATABASE_URL` | handoff 报 `lti_misconfigured` |
-| daemon | `LTI_REGISTRATION_ID`（正整数） | 绑定推送禁用，其余 sweep 行为不变 |
+
+身份键为学工号（`sis_user_id`）：WeKnora 账号邮箱 = `<sis_user_id>@users.lti.invalid`、username = 学工号，由 daemon sweep 确定性预建；launch 零建号，绑定推送与映射存储不存在。
 
 ## 上线步骤
 
-### 1. 数据库迁移（增量，不动现存数据）
+### 1. 数据库迁移（增量，不动现存资源映射）
 
-- provisioning 库：执行一次 `pnpm --filter @sjtu-knowledge/provisioning-core run db:migrate`，应用 `0004_lti_routing.sql`（`grants.lti_context_id` 可空列 + 唯一索引、`enrollments.lti_binding_pushed_at` 可空列）。幂等，可先迁后部署。
+- provisioning 库：执行一次 `pnpm --filter @sjtu-knowledge/provisioning-core run db:migrate`，应用 `0004_lti_routing.sql`（`grants.lti_context_id` 可空列 + 唯一索引；`enrollments` 身份键改为 `student_sis_user_id`，`student_email` 转可空展示列）。幂等，可先迁后部署。
+- 键变更要求 `enrollments` 现存行的学工号非空：无生产数据的环境按 0004 文件头决策整体压缩回 0000 重建；有留存数据的开发库先人工补齐学工号或清空名单表。
 - web 库：无 schema 变更，compose 的 `web-migrate` 照常自动执行。
 
 ### 2. provisioning 库只读角色（供 web 课程路由）
@@ -30,18 +32,13 @@ GRANT SELECT ON grants TO web_lti_readonly;
 
 只授 `grants` 的 SELECT，杜绝误写。
 
-### 3. daemon 配置与先行部署
+### 3. daemon 部署
 
-在 daemon 环境中设置：
-
-| 变量 | 值 |
-|---|---|
-| `LTI_REGISTRATION_ID` | WeKnora `lti_registrations` 注册行主键 |
-
-绑定推送复用现有平台 API key，该 key 需含 `manage_members` 能力（无新增凭证）。部署后等待一轮 sweep，确认：
+daemon 无 LTI 专属配置：建号与加成员复用现有平台 API key（需含 `system_users_manage` 与 `manage_members` 能力，无新增凭证）。部署后等待一轮 sweep，确认：
 
 - `grants.lti_context_id` 已回填（Canvas 课程接口 `include[]=lti_context_id`）；
-- 日志中出现绑定推送成功记录（学工号非空的学生）。
+- 日志中出现 `ensureUser`（合成邮箱）与加成员成功记录（名单内学生）；
+- Canvas 侧 `read_sis` 未被实例覆写关闭且用户有 SIS pseudonym：教师/学生行的学工号随 `include[]=sis_user_id` 返回；缺失即 fail-closed（名单 partial、教师成员 deferred、LTI 渲染「名单尚未同步」）。
 
 ### 4. WeKnora 侧核对（工具方）
 
@@ -49,7 +46,8 @@ GRANT SELECT ON grants TO web_lti_readonly;
 - `LTI_HANDOFF_URL` 指向 web 的 handoff 端点：`https://<web 域名>/api/auth/lti/handoff`；
 - `LTI_HANDOFF_SHARED_SECRET` 与 web 侧**同值成对**；
 - `LTI_FRAME_ANCESTORS` 包含 Canvas origin；
-- 注册行（iss / client_id / JWKS 等）已 SQL 写入；需启用学工号目录绑定时，注册行 `directory_claim` 列配置为 Canvas 自定义注入的 claim 键名。
+- 注册行（iss / client_id / JWKS 等）已 SQL 写入；注册行 `directory_claim` 列配置为 Canvas 自定义注入的 claim 键名（身份解析必配，缺失即 launch 渲染「服务配置错误」）；
+- `LTI_PLACEHOLDER_DOMAIN` 为 `users.lti.invalid`，与 daemon 侧合成邮箱域同值。
 
 ### 5. web 配置与最后部署
 
@@ -79,7 +77,7 @@ GRANT SELECT ON grants TO web_lti_readonly;
 3. 课程外入口：落到默认（主）工作区。
 4. Safari 中出现「在完整界面打开」逃逸按钮，新标签页可完成进入。
 5. 名单外的用户：出现「名单尚未同步」失败页而非报错。
-6. daemon 日志无持续的绑定推送失败。
+6. daemon sweep 日志无持续的建号/加成员失败；`ensureUser` 409 属数据异常，入 DLQ 待人工处理。
 
 ## 故障对照
 
@@ -87,11 +85,11 @@ GRANT SELECT ON grants TO web_lti_readonly;
 |---|---|
 | `lti_misconfigured` | web 缺 `LTI_HANDOFF_SHARED_SECRET` 或 `PROVISIONING_DATABASE_URL`；只读账号权限 |
 | `lti_course_unmapped` | 该课程 `grants.lti_context_id` 为空 → 确认 daemon 已部署新版本并跑过 sweep |
-| `lti_membership_missing` | 名单未同步或绑定推送失败 → 查 daemon sweep 日志 |
+| `lti_membership_missing` | 名单尚未同步（Canvas 名单未拉到，或该用户无学工号而未入列）→ 查 daemon sweep 日志 |
 | `lti_no_workspace` | WeKnora 账号无主工作区 → 联系 WeKnora 侧管理员 |
 | `lti_provider_unavailable` | web → WeKnora 网络连通性 / WeKnora 存活 |
 | `lti_ticket_used` / `lti_invalid_ticket` | 用户重复点击或超 2 分钟未完成 → 引导从 Canvas 重新进入 |
 
 ## 回滚
 
-web 侧清掉 `LTI_HANDOFF_SHARED_SECRET` 即关闭整条 LTI 入口（404），无需回滚镜像；daemon 清掉 `LTI_REGISTRATION_ID` 即停止绑定推送。数据库迁移为纯增量列，旧版本代码忽略新列，无需回滚 DDL。
+web 侧清掉 `LTI_HANDOFF_SHARED_SECRET` 即关闭整条 LTI 入口（404），无需回滚镜像。迁移非纯增量（含 enrollments 键变更）：回滚需还原 DDL，无生产数据时按 0004 文件头决策删 0001–0004 压缩回重建的 0000。
