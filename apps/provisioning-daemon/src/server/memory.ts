@@ -206,12 +206,7 @@ export class InMemoryEnrollmentsRepository implements EnrollmentsRepository {
       (row) => row.courseId === enrollment.courseId && row.studentEmail === enrollment.studentEmail,
     );
     if (index >= 0) {
-      const existing = this.rows[index];
-      const sisChanged = existing.studentSisUserId !== enrollment.studentSisUserId;
-      this.rows[index] = {
-        ...enrollment,
-        ltiBindingPushedAt: sisChanged ? null : existing.ltiBindingPushedAt,
-      };
+      this.rows[index] = enrollment;
     } else {
       this.rows.push(enrollment);
     }
@@ -221,30 +216,6 @@ export class InMemoryEnrollmentsRepository implements EnrollmentsRepository {
     const before = this.rows.length;
     this.rows = this.rows.filter((row) => !(row.status === "left" && row.updatedAt < cutoff));
     return before - this.rows.length;
-  }
-
-  async listPendingLtiBindingPushes(limit: number): Promise<Enrollment[]> {
-    return this.rows
-      .filter(
-        (row) =>
-          row.status === "active" &&
-          row.studentSisUserId !== null &&
-          row.weknoraUserId !== null &&
-          row.ltiBindingPushedAt === null,
-      )
-      .sort((a, b) => a.courseId - b.courseId || a.studentEmail.localeCompare(b.studentEmail))
-      .slice(0, limit);
-  }
-
-  async markLtiBindingPushed(
-    courseId: number,
-    studentEmail: string,
-    pushedAt: Date,
-  ): Promise<void> {
-    const row = this.rows.find(
-      (candidate) => candidate.courseId === courseId && candidate.studentEmail === studentEmail,
-    );
-    if (row) row.ltiBindingPushedAt = pushedAt;
   }
 }
 
@@ -373,7 +344,6 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
   private failNextOps = new Map<string, Error>();
   membersByTenant = new Map<string, WeKnoraMember[]>();
   syncLogs = new Map<string, WeKnoraSyncLogEntry[]>();
-  ltiBindings = new Map<string, string>();
   private ensured = new Map<string, string>();
   private emailToUsername = new Map<string, string>();
   private usernameToEmail = new Map<string, string>();
@@ -516,14 +486,7 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
     this.record("listSyncLogs", [tenantId, dataSourceId, limit]);
     return this.syncLogs.get(dataSourceId)?.slice(0, limit) ?? [];
   }
-
-  async pushLtiBinding(registrationId: number, externalUid: string, userId: string): Promise<void> {
-    this.maybeFail("pushLtiBinding");
-    this.record("pushLtiBinding", [registrationId, externalUid, userId]);
-    this.ltiBindings.set(`${registrationId}:${externalUid}`, userId);
-  }
 }
-
 export class InMemoryCanvasClient implements CanvasClient {
   calls: CallRecord[] = [];
   courses = new Map<number, CanvasCourse>();

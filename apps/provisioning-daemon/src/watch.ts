@@ -10,8 +10,6 @@ export interface WatchOptions {
   signal: AbortSignal;
   /** Port for the /healthz liveness endpoint; the server is skipped when omitted. */
   healthPort?: number;
-  /** WeKnora LTI registration id for binding pushes; omitted disables pushes. */
-  ltiRegistrationId?: number;
 }
 
 /** Start the liveness endpoint; rejects when the port cannot be bound. */
@@ -44,7 +42,7 @@ async function startHealthServer(port: number): Promise<ReturnType<typeof create
  * loop is alive.
  */
 export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise<void> {
-  const { pollIntervalMs, sweepIntervalHours, signal, healthPort, ltiRegistrationId } = options;
+  const { pollIntervalMs, sweepIntervalHours, signal, healthPort } = options;
   const sweepIntervalMs = sweepIntervalHours * 60 * 60 * 1000;
   const healthServer = healthPort === undefined ? null : await startHealthServer(healthPort);
 
@@ -91,7 +89,7 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
   const sweepTick = (): void => {
     if (sweepRunning || stopped) return;
     sweepRunning = true;
-    void runSafely(() => runRosterSweep(deps, { ltiRegistrationId })).finally(() => {
+    void runSafely(() => runRosterSweep(deps)).finally(() => {
       sweepRunning = false;
     });
   };

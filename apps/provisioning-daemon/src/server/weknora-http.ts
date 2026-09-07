@@ -6,7 +6,6 @@ import type {
   WeKnoraSyncLogEntry,
   WeKnoraTenantRole,
 } from "../weknora.ts";
-import { WeKnoraBindingError } from "../weknora.ts";
 
 /**
  * WeKnora control-plane gateway over the SDK, driven by the platform API
@@ -143,32 +142,5 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
       startedAt: new Date(log.started_at),
       finishedAt: log.finished_at ? new Date(log.finished_at) : null,
     }));
-  }
-
-  async pushLtiBinding(registrationId: number, externalUid: string, userId: string): Promise<void> {
-    try {
-      await this.client.lti.pushBinding({
-        registration_id: registrationId,
-        external_uid: externalUid,
-        user_id: userId,
-      });
-    } catch (error) {
-      if (error instanceof WeKnoraApiError) {
-        // Auth/capability and throttling failures heal once the operator or
-        // WeKnora recovers, so they retry like 5xx instead of being marked.
-        const transient =
-          error.status >= 500 ||
-          error.status === 401 ||
-          error.status === 403 ||
-          error.status === 408 ||
-          error.status === 429;
-        if (transient) throw error;
-        throw new WeKnoraBindingError(
-          `lti binding rejected with ${error.status}: ${error.message}`,
-          true,
-        );
-      }
-      throw error;
-    }
   }
 }

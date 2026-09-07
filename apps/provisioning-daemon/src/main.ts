@@ -56,11 +56,9 @@ async function main(): Promise<void> {
         sweepIntervalHours: config.rosterSweepIntervalHours,
         signal: controller.signal,
         healthPort: config.healthPort,
-        ltiRegistrationId: config.ltiRegistrationId ?? undefined,
       }),
     provisionPending: () => runProvisionPending(runDeps),
-    rosterSweep: () =>
-      runRosterSweep(runDeps, { ltiRegistrationId: config.ltiRegistrationId ?? undefined }),
+    rosterSweep: () => runRosterSweep(runDeps),
     dlqReplay: () =>
       runDlqReplay(runDeps, {
         baseBackoffMs: config.dlqBaseBackoffMs,

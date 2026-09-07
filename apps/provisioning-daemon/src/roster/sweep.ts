@@ -5,7 +5,6 @@ import { messageOf } from "../errors.ts";
 import { backfillLtiContextId } from "../lti.ts";
 import { PipelineStep } from "../pipeline/steps.ts";
 import { refreshTeacherToken } from "../tokens/refresh.ts";
-import { pushPendingLtiBindings } from "./bindings.ts";
 
 function isUnauthorized(error: unknown): error is CanvasApiError {
   return error instanceof CanvasApiError && error.status === 401;
@@ -26,13 +25,9 @@ async function loadTeacherToken(deps: DaemonDeps, teacherEmail: string): Promise
 
 /**
  * Sweep every active course: run health checks, refresh the roster, and
- * converge membership, then push any pending LTI bindings. One failing
- * course does not stop the others.
+ * converge membership. One failing course does not stop the others.
  */
-export async function runRosterSweep(
-  deps: DaemonDeps,
-  options: { ltiRegistrationId?: number } = {},
-): Promise<void> {
+export async function runRosterSweep(deps: DaemonDeps): Promise<void> {
   const grants = await deps.grants.claimActiveForSweep(100);
   for (const grant of grants) {
     try {
@@ -41,7 +36,6 @@ export async function runRosterSweep(
       await deps.rosterLog.append(grant.courseId, "failed", messageOf(error));
     }
   }
-  await pushPendingLtiBindings(deps, options.ltiRegistrationId ?? null);
 }
 
 /**

@@ -154,15 +154,6 @@ function tracedRepositories(
       level: "info",
       format: (args) => `enrollments.deleteLeftOlderThan(${arg<Date>(args, 0).toISOString()})`,
     },
-    listPendingLtiBindingPushes: {
-      level: "debug",
-      format: (args) => `enrollments.listPendingLtiBindingPushes(${arg<number>(args, 0)})`,
-    },
-    markLtiBindingPushed: {
-      level: "info",
-      format: (args) =>
-        `enrollments.markLtiBindingPushed(course ${arg<number>(args, 0)}, ${arg<string>(args, 1)})`,
-    },
   });
   const rosterLog: RosterSyncLogRepository = traced(deps.rosterLog, sink, reportOnly, {
     append: {
@@ -288,11 +279,6 @@ function tracedWeKnora(
       level: "info",
       format: (args) =>
         `weknora.resumeDataSource(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
-    },
-    pushLtiBinding: {
-      level: "info",
-      format: (args) =>
-        `weknora.pushLtiBinding(${arg<number>(args, 0)}, ${arg<string>(args, 1)} -> ${arg<string>(args, 2)})`,
     },
   });
 }

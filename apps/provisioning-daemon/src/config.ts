@@ -33,8 +33,6 @@ export interface DaemonConfig {
   dlqRetentionDays: number;
   /** Port for the watch liveness endpoint. */
   healthPort: number;
-  /** WeKnora LTI registration row id for binding pushes; null disables pushes. */
-  ltiRegistrationId: number | null;
 }
 
 const DEFAULTS = {
@@ -153,17 +151,5 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
     tokenRetentionDays: positiveInt(env, "TOKEN_RETENTION_DAYS", DEFAULTS.tokenRetentionDays),
     dlqRetentionDays: positiveInt(env, "DLQ_RETENTION_DAYS", DEFAULTS.dlqRetentionDays),
     healthPort: positiveInt(env, "HEALTH_PORT", DEFAULTS.healthPort),
-    ltiRegistrationId: optionalPositiveInt(env, "LTI_REGISTRATION_ID"),
   };
-}
-
-/** Parse an optional positive integer env var; unset or empty yields null. */
-function optionalPositiveInt(env: NodeJS.ProcessEnv, name: string): number | null {
-  const raw = env[name];
-  if (raw === undefined || raw === "") return null;
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new ConfigError(`${name} must be a positive integer, got ${raw}`);
-  }
-  return value;
 }

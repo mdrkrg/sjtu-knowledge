@@ -1,18 +1,4 @@
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gte,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  lte,
-  notExists,
-  notInArray,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, lte, notExists, notInArray, sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type {
@@ -378,13 +364,6 @@ export class PostgresEnrollmentsRepository implements EnrollmentsRepository {
           weknoraUserId: enrollment.weknoraUserId,
           status: enrollment.status,
           updatedAt: enrollment.updatedAt,
-          // A changed SIS id means Canvas corrected the directory value; the
-          // stale binding marker must reset so the push re-converges.
-          ltiBindingPushedAt: sql`case
-            when ${enrollments.studentSisUserId} is distinct from ${enrollment.studentSisUserId}
-            then null
-            else ${enrollments.ltiBindingPushedAt}
-          end`,
         },
       });
   }
@@ -394,34 +373,6 @@ export class PostgresEnrollmentsRepository implements EnrollmentsRepository {
       .delete(enrollments)
       .where(and(eq(enrollments.status, "left"), lt(enrollments.updatedAt, cutoff)));
     return result.count;
-  }
-
-  async listPendingLtiBindingPushes(limit: number): Promise<Enrollment[]> {
-    const rows = await this.db
-      .select()
-      .from(enrollments)
-      .where(
-        and(
-          eq(enrollments.status, "active"),
-          isNotNull(enrollments.studentSisUserId),
-          isNotNull(enrollments.weknoraUserId),
-          isNull(enrollments.ltiBindingPushedAt),
-        ),
-      )
-      .orderBy(asc(enrollments.courseId), asc(enrollments.studentEmail))
-      .limit(limit);
-    return rows.map(toEnrollment);
-  }
-
-  async markLtiBindingPushed(
-    courseId: number,
-    studentEmail: string,
-    pushedAt: Date,
-  ): Promise<void> {
-    await this.db
-      .update(enrollments)
-      .set({ ltiBindingPushedAt: pushedAt })
-      .where(and(eq(enrollments.courseId, courseId), eq(enrollments.studentEmail, studentEmail)));
   }
 }
 
