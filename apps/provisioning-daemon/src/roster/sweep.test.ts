@@ -489,6 +489,33 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries[0].status).toBe("success");
   });
 
+  it("defers teachers without a sis user id without enqueueing the DLQ", async () => {
+    seedCourse(101);
+    deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn" }, { email: "co@sjtu.edu.cn" }]);
+    deps.courseTeachers.rows = [
+      makeCourseTeacher({
+        courseId: 101,
+        teacherEmail: "co@sjtu.edu.cn",
+
+        status: "pending",
+      }),
+    ];
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+
+    await runRosterSweep(deps);
+
+    // Without the identity key the membership cannot be keyed and replay
+    // cannot succeed either, so the deferral only logs; the next sweep
+    // retries the Canvas teacher list instead of a DLQ entry.
+    expect(deps.dlq.entries).toHaveLength(0);
+    expect(deps.weknora.calls.some((call) => call.op === "ensureUser")).toBe(false);
+    expect(deps.courseTeachers.rows[0].status).toBe("pending");
+    expect(deps.rosterLog.entries[0].status).toBe("partial");
+    expect(deps.rosterLog.entries[0].error).toContain(
+      "teacher co@sjtu.edu.cn has no sis user id in Canvas; membership deferred",
+    );
+  });
+
   it("enqueues failed teacher member additions and reports partial", async () => {
     seedCourse(101);
     deps.canvas.teachers.set(101, [

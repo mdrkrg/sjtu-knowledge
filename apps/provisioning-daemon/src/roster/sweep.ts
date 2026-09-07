@@ -309,6 +309,9 @@ export function syntheticEmail(sisUserId: string): string {
  * Grant every pending teacher of an active course their admin membership.
  * Failures are enqueued for replay through the provisioning pipeline while
  * the teacher row stays pending; a non-empty result is a partial failure.
+ * A missing Canvas sis user id is not enqueued: replay consumes the same
+ * missing key and cannot succeed either, so the sweep itself is the retry
+ * mechanism and converges once Canvas supplies the id.
  */
 async function convergeCourseTeachers(deps: DaemonDeps, grant: Grant): Promise<string[]> {
   const pending = await deps.courseTeachers.listPendingByCourse(grant.courseId);
@@ -334,14 +337,13 @@ async function convergeCourseTeachers(deps: DaemonDeps, grant: Grant): Promise<s
   for (const teacher of pending) {
     const sisUserId = sisByTeacherEmail.get(teacher.teacherEmail);
     if (sisUserId === undefined) {
-      const message = `teacher ${teacher.teacherEmail} has no sis user id in Canvas; membership deferred`;
-      errors.push(message);
-      await deps.dlq.enqueue({
-        courseId: grant.courseId,
-        operation: PipelineStep.addTeacherMember,
-        payload: { courseId: grant.courseId, teacherEmail: teacher.teacherEmail },
-        error: message,
-      });
+      // The sis id is the identity key; without it the teacher cannot be
+      // keyed into WeKnora and the membership is deferred, not enqueued.
+      // Every sweep retries the Canvas teacher list, so a later-supplied
+      // id converges without a DLQ entry that could never replay.
+      errors.push(
+        `teacher ${teacher.teacherEmail} has no sis user id in Canvas; membership deferred`,
+      );
       continue;
     }
     try {
