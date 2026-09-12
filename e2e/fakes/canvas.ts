@@ -13,6 +13,6 @@ export async function startFakeCanvas(options: FakeCanvasOptions): Promise<FakeS
   return startFakeServer({
     name: "canvas",
     port: options.port,
-    handle: () => Promise.resolve(false),
+    handle: async () => undefined,
   });
 }

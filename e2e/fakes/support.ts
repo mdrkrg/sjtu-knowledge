@@ -78,8 +78,8 @@ export interface FakeServer {
 export interface FakeServerOptions {
   name: string;
   port: number;
-  /** Return true when the request was handled; false falls through to 404. */
-  handle: (request: IncomingMessage, res: ServerResponse, body: unknown) => Promise<boolean>;
+  /** Respond to the request; anything left unanswered falls through to 404. */
+  handle: (request: IncomingMessage, res: ServerResponse, body: unknown) => Promise<void>;
   /** Extra hook when tests POST /__test/reset (clear seeded state). */
   onReset?: () => void;
 }
@@ -87,22 +87,28 @@ export interface FakeServerOptions {
 /**
  * Shared skeleton for the fake upstreams: request recording, health, and
  * test-control endpoints, plus a 404 for anything the fake does not model
- * (whitelist semantics — new upstream calls must be added explicitly).
+ * (whitelist semantics: new upstream calls must be added explicitly).
  */
 export async function startFakeServer(options: FakeServerOptions): Promise<FakeServer> {
   const recorder = new RequestRecorder();
   const server: Server = createServer((request, response) => {
     void (async () => {
       const body = await readBody(request);
-      recorder.record(request, body);
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      // Test-control traffic is harness plumbing, not upstream evidence.
+      if (!url.pathname.startsWith("/__test")) recorder.record(request, body);
       try {
         if (url.pathname === "/__test/health") {
           json(response, 200, { ok: true, fake: options.name });
           return;
         }
         if (url.pathname === "/__test/requests") {
-          json(response, 200, recorder.list());
+          if (request.method === "DELETE") {
+            recorder.clear();
+            json(response, 200, { ok: true });
+          } else {
+            json(response, 200, recorder.list());
+          }
           return;
         }
         if (url.pathname === "/__test/reset" && request.method === "POST") {
@@ -111,8 +117,8 @@ export async function startFakeServer(options: FakeServerOptions): Promise<FakeS
           json(response, 200, { ok: true });
           return;
         }
-        const handled = await options.handle(request, response, body);
-        if (!handled) {
+        await options.handle(request, response, body);
+        if (!response.writableEnded) {
           json(response, 404, {
             error: `${options.name} fake: unhandled ${request.method} ${url.pathname}`,
           });
