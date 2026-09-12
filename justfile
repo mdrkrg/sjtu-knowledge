@@ -46,6 +46,7 @@ verify: sync
     pnpm --filter @sjtu-knowledge/provisioning-web run test
     pnpm exec biome check e2e
     pnpm --filter @sjtu-knowledge/e2e run typecheck
+    pnpm --filter @sjtu-knowledge/e2e run test:fakes
 
 verify-local: verify
     pnpm --filter @sjtu-knowledge/web run test:local

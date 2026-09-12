@@ -1,0 +1,281 @@
+import { expect, test } from "@playwright/test";
+import { startFakeCanvas } from "../fakes/canvas";
+import { startFakeWeknora } from "../fakes/weknora";
+
+const PORT = 4390;
+const SECRET = "smoke-secret";
+const API_KEY = "smoke-api-key";
+
+test("fake weknora + canvas behave per contract", async () => {
+  const weknora = await startFakeWeknora({
+    port: PORT,
+    ltiSharedSecret: SECRET,
+    platformApiKey: API_KEY,
+  });
+  const canvas = await startFakeCanvas({ port: PORT + 1 });
+  try {
+    const tenant = await post(
+      `http://127.0.0.1:${PORT}/api/v1/tenants`,
+      { name: "ws-a" },
+      { "X-API-Key": API_KEY },
+    );
+    expect(tenant.status).toBe(201);
+    expect(tenant.body.data.id).toBe("1");
+
+    const user = await post(
+      `http://127.0.0.1:${PORT}/api/v1/system/admin/users/create`,
+      { username: "S1", email: "S1@users.lti.invalid" },
+      { "X-API-Key": API_KEY },
+    );
+    expect(user.status).toBe(201);
+    expect(user.body.data.user.id).toBe("1001");
+
+    const noop = await post(
+      `http://127.0.0.1:${PORT}/api/v1/system/admin/users/create`,
+      { username: "S1", email: "S1@users.lti.invalid" },
+      { "X-API-Key": API_KEY },
+    );
+    expect(noop.status).toBe(200);
+    expect(noop.body.data.user.id).toBe("1001");
+
+    const member = await post(
+      `http://127.0.0.1:${PORT}/api/v1/tenants/1/members`,
+      { email: "S1@users.lti.invalid", role: "admin" },
+      { "X-API-Key": API_KEY, "X-Tenant-ID": "1" },
+    );
+    expect(member.status).toBe(201);
+    expect(member.body.data.user_id).toBe("1001");
+
+    // Fork semantics: re-adding an existing member is a conflict, not a noop.
+    const memberDup = await post(
+      `http://127.0.0.1:${PORT}/api/v1/tenants/1/members`,
+      { email: "S1@users.lti.invalid", role: "viewer" },
+      { "X-API-Key": API_KEY, "X-Tenant-ID": "1" },
+    );
+    expect(memberDup.status).toBe(409);
+
+    const mint = await post(`http://127.0.0.1:${PORT}/__test/tickets`, {
+      user_id: "1001",
+      context_id: "c".repeat(40),
+      roles: ["Learner"],
+    });
+    const ticket = mint.body.ticket as string;
+    expect(typeof ticket).toBe("string");
+
+    const redeem = await post(
+      `http://127.0.0.1:${PORT}/lti/tickets/redeem`,
+      { ticket },
+      { Authorization: `Bearer ${SECRET}` },
+    );
+    expect(redeem.status).toBe(200);
+    expect(redeem.body.user_id).toBe("1001");
+    expect(redeem.body.context_id).toBe("c".repeat(40));
+    expect(typeof redeem.body.access_token).toBe("string");
+
+    const replay = await post(
+      `http://127.0.0.1:${PORT}/lti/tickets/redeem`,
+      { ticket },
+      { Authorization: `Bearer ${SECRET}` },
+    );
+    expect(replay.status).toBe(409);
+
+    const unknown = await post(
+      `http://127.0.0.1:${PORT}/lti/tickets/redeem`,
+      { ticket: "nope" },
+      { Authorization: `Bearer ${SECRET}` },
+    );
+    expect(unknown.status).toBe(410);
+
+    const noSecret = await post(`http://127.0.0.1:${PORT}/lti/tickets/redeem`, { ticket }, {});
+    expect(noSecret.status).toBe(401);
+
+    // The fork binds tenant_id as *uint64; negatives fail the JSON binding
+    // before the ticket is touched.
+    const badTenant = await post(
+      `http://127.0.0.1:${PORT}/lti/tickets/redeem`,
+      { ticket, tenant_id: -1 },
+      { Authorization: `Bearer ${SECRET}` },
+    );
+    expect(badTenant.status).toBe(400);
+
+    const switchOk = await post(
+      `http://127.0.0.1:${PORT}/api/v1/auth/switch-tenant`,
+      { tenant_id: 1, refresh_token: redeem.body.refresh_token },
+      { Authorization: `Bearer ${redeem.body.access_token}` },
+    );
+    expect(switchOk.status).toBe(200);
+    expect(switchOk.body.active_tenant.id).toBe(1);
+
+    const me = await fetch(`http://127.0.0.1:${PORT}/api/v1/auth/me`, {
+      headers: { Authorization: `Bearer ${switchOk.body.token}` },
+    });
+    const meBody = (await me.json()) as { data: { tenant: { id: number } } };
+    expect(meBody.data.tenant.id).toBe(1);
+
+    await post(
+      `http://127.0.0.1:${PORT}/api/v1/tenants`,
+      { name: "ws-b" },
+      { "X-API-Key": API_KEY },
+    );
+    const mint2 = await post(`http://127.0.0.1:${PORT}/__test/tickets`, { user_id: "1001" });
+    const redeem2 = await post(
+      `http://127.0.0.1:${PORT}/lti/tickets/redeem`,
+      { ticket: mint2.body.ticket },
+      { Authorization: `Bearer ${SECRET}` },
+    );
+    const denied = await post(
+      `http://127.0.0.1:${PORT}/api/v1/auth/switch-tenant`,
+      { tenant_id: 2 },
+      { Authorization: `Bearer ${redeem2.body.access_token}` },
+    );
+    expect(denied.status).toBe(403);
+
+    // The fork binds tenant_id as required uint64; an explicit 0 passes the
+    // bind but the service rejects it, surfacing as 403 (not 400).
+    const zeroTenant = await post(
+      `http://127.0.0.1:${PORT}/api/v1/auth/switch-tenant`,
+      { tenant_id: 0 },
+      { Authorization: `Bearer ${redeem2.body.access_token}` },
+    );
+    expect(zeroTenant.status).toBe(403);
+
+    const seeded = await post(`http://127.0.0.1:${PORT + 1}/__test/seed`, {
+      users: [
+        { name: "Teacher", email: "teacher@sjtu.edu.cn", loginId: "teacher", sisUserId: "1001" },
+        { name: "Student", email: "student@sjtu.edu.cn", loginId: "student", sisUserId: "2001" },
+      ],
+      terms: [{ key: "term", name: "2026 Autumn", sisTermId: "2026-autumn" }],
+      courses: [
+        {
+          key: "cs101",
+          name: "Data Structures",
+          code: "PW-CS101",
+          termKey: "term",
+          teacherEmails: ["teacher@sjtu.edu.cn"],
+          studentEmails: ["student@sjtu.edu.cn"],
+        },
+      ],
+    });
+    expect(seeded.status).toBe(200);
+    expect(seeded.body.courses[0].ltiContextId).toMatch(/^[0-9a-f]{40}$/);
+
+    const authorize = await fetch(
+      `http://127.0.0.1:${PORT + 1}/login/oauth2/auth?client_id=portal&response_type=code&redirect_uri=http%3A%2F%2Fportal%2Fcb&state=st1`,
+      { redirect: "manual" },
+    );
+    const location = authorize.headers.get("location") ?? "";
+    const code = new URL(location).searchParams.get("code") ?? "";
+    expect(authorize.status).toBe(302);
+    expect(location).toContain("state=st1");
+
+    const token = await post(
+      `http://127.0.0.1:${PORT + 1}/login/oauth2/token`,
+      new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: "portal",
+        client_secret: "secret",
+        code,
+        redirect_uri: "http://portal/cb",
+      }),
+      { "Content-Type": "application/x-www-form-urlencoded" },
+    );
+    expect(token.status).toBe(200);
+    expect(typeof token.body.access_token).toBe("string");
+
+    const reused = await post(
+      `http://127.0.0.1:${PORT + 1}/login/oauth2/token`,
+      new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: "portal",
+        client_secret: "secret",
+        code,
+        redirect_uri: "http://portal/cb",
+      }),
+      { "Content-Type": "application/x-www-form-urlencoded" },
+    );
+    expect(reused.status).toBe(400);
+
+    const auth = { Authorization: `Bearer ${token.body.access_token}` };
+    const profile = await fetch(`http://127.0.0.1:${PORT + 1}/api/v1/users/self/profile`, {
+      headers: auth,
+    });
+    const profileBody = (await profile.json()) as { sis_user_id?: string };
+    expect(profileBody.sis_user_id).toBe("1001");
+
+    const course = await fetch(
+      `http://127.0.0.1:${PORT + 1}/api/v1/courses/1?include[]=lti_context_id&include[]=term`,
+      { headers: auth },
+    );
+    const courseBody = (await course.json()) as { lti_context_id?: string; term: { name: string } };
+    expect(typeof courseBody.lti_context_id).toBe("string");
+    expect(courseBody.term.name).toBe("2026 Autumn");
+
+    const plainCourse = await fetch(`http://127.0.0.1:${PORT + 1}/api/v1/courses/1`, {
+      headers: auth,
+    });
+    const plainBody = (await plainCourse.json()) as { lti_context_id?: string };
+    expect(plainBody.lti_context_id).toBeUndefined();
+
+    const sisCourse = await fetch(
+      `http://127.0.0.1:${PORT + 1}/api/v1/courses/sis_course_id:PW-CS101?include[]=lti_context_id`,
+      { headers: auth },
+    );
+    expect(((await sisCourse.json()) as { id: number }).id).toBe(1);
+
+    const enrollments = await fetch(
+      `http://127.0.0.1:${PORT + 1}/api/v1/courses/1/enrollments?type[]=StudentEnrollment&include[]=email&include[]=sis_user_id`,
+      { headers: auth },
+    );
+    const enrollmentsBody = (await enrollments.json()) as Array<{
+      user: { sis_user_id?: string; email: string };
+    }>;
+    expect(enrollmentsBody.length).toBe(1);
+    expect(enrollmentsBody[0].user.sis_user_id).toBe("2001");
+    expect(enrollmentsBody[0].user.email).toBe("student@sjtu.edu.cn");
+
+    const courseList = await fetch(
+      `http://127.0.0.1:${PORT + 1}/api/v1/courses?enrollment_state=active`,
+      { headers: auth },
+    );
+    const courseListBody = (await courseList.json()) as Array<{
+      enrollments: Array<{ type: string }>;
+    }>;
+    expect(courseListBody.length).toBe(1);
+    expect(courseListBody[0].enrollments[0].type).toBe("teacher");
+
+    const refresh = await post(
+      `http://127.0.0.1:${PORT + 1}/login/oauth2/token`,
+      new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: "portal",
+        client_secret: "secret",
+        refresh_token: token.body.refresh_token,
+      }),
+      { "Content-Type": "application/x-www-form-urlencoded" },
+    );
+    expect(refresh.status).toBe(200);
+    expect(refresh.body.refresh_token).toBeUndefined();
+
+    const badBearer = await fetch(`http://127.0.0.1:${PORT + 1}/api/v1/users/self/profile`, {
+      headers: { Authorization: "Bearer bogus" },
+    });
+    expect(badBearer.status).toBe(401);
+  } finally {
+    await weknora.close();
+    await canvas.close();
+  }
+});
+
+async function post(
+  url: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+  // biome-ignore lint/suspicious/noExplicitAny: smoke assertions poke arbitrary payloads
+): Promise<{ status: number; body: any }> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: typeof body === "string" || body instanceof URLSearchParams ? body : JSON.stringify(body),
+  });
+  return { status: response.status, body: await response.json() };
+}

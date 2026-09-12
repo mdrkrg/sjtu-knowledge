@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "test:fakes": "playwright test --config playwright.fakes.config.ts",
     "browsers:install": "playwright install chromium",
     "typecheck": "tsc --noEmit"
   },
