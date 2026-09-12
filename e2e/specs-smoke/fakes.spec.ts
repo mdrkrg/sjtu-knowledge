@@ -71,6 +71,39 @@ test("fake weknora + canvas behave per contract", async () => {
     );
     expect(memberDup.status).toBe(409);
 
+    // The fork binds email as required,email and role as required, so a
+    // missing or malformed identity is a 400 before anything is looked up.
+    const missingEmail = await post(
+      `http://127.0.0.1:${PORT}/api/v1/tenants/1/members`,
+      { role: "viewer" },
+      { "X-API-Key": API_KEY, "X-Tenant-ID": "1" },
+    );
+    expect(missingEmail.status).toBe(400);
+
+    const malformedEmail = await post(
+      `http://127.0.0.1:${PORT}/api/v1/tenants/1/members`,
+      { email: "not-an-email", role: "viewer" },
+      { "X-API-Key": API_KEY, "X-Tenant-ID": "1" },
+    );
+    expect(malformedEmail.status).toBe(400);
+
+    // A well-formed email with no account is a 404, not a binding failure.
+    const unknownEmail = await post(
+      `http://127.0.0.1:${PORT}/api/v1/tenants/1/members`,
+      { email: "nobody@users.lti.invalid", role: "viewer" },
+      { "X-API-Key": API_KEY, "X-Tenant-ID": "1" },
+    );
+    expect(unknownEmail.status).toBe(404);
+
+    // The handler re-checks TenantRole.IsValid(), so an unknown role is a 400
+    // even when the body binds.
+    const badRole = await post(
+      `http://127.0.0.1:${PORT}/api/v1/tenants/1/members`,
+      { email: "S1@users.lti.invalid", role: "member" },
+      { "X-API-Key": API_KEY, "X-Tenant-ID": "1" },
+    );
+    expect(badRole.status).toBe(400);
+
     const mint = await post(`http://127.0.0.1:${PORT}/__test/tickets`, {
       user_id: "1001",
       context_id: "c".repeat(40),

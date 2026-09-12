@@ -33,6 +33,12 @@ export interface FakeWeknoraMember {
   role: string;
 }
 
+/** The four roles the fork's addMemberRequest accepts (types.TenantRole). */
+export const TENANT_ROLES = ["owner", "admin", "contributor", "viewer"] as const;
+
+/** Permissive stand-in for go-playground/validator's `email` binding tag. */
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+$/;
+
 export interface FakeWeknoraTicket {
   userId: string;
   contextId: string | null;
@@ -797,6 +803,24 @@ function handleTenantRoutes(
     if (method === "POST") {
       const input = (body ?? {}) as { email?: string; role?: string };
       const email = (input.email ?? "").trim();
+      const role = (input.role ?? "").trim();
+      // addMemberRequest binds email as required,email and role as required;
+      // a missing or malformed identity fails the bind before the handler's
+      // TenantRole.IsValid() re-check and before any membership lookup.
+      if (email.length === 0 || !EMAIL_PATTERN.test(email) || role.length === 0) {
+        const error = envelopeError(400, "invalid request body", ForkErrorCode.validation);
+        json(response, error.status, error.body);
+        return;
+      }
+      if (!(TENANT_ROLES as readonly string[]).includes(role)) {
+        const error = envelopeError(
+          400,
+          "role must be one of owner/admin/contributor/viewer",
+          ForkErrorCode.validation,
+        );
+        json(response, error.status, error.body);
+        return;
+      }
       const user = [...state.users.values()].find((candidate) => candidate.email === email);
       if (!user) {
         const error = envelopeError(404, "user not found by email", ForkErrorCode.notFound);
@@ -818,7 +842,7 @@ function handleTenantRoutes(
       const member: FakeWeknoraMember = {
         userId: user.id,
         email,
-        role: input.role ?? "member",
+        role,
       };
       members.set(user.id, member);
       const result = envelope(
