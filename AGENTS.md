@@ -2,7 +2,7 @@
 
 ## Project layout
 
-- pnpm workspace (`pnpm@11.17.0`); Node.js `>=26.5.0 <27`.
+- pnpm workspace (`pnpm@11.22.0`); Node.js `>=26.7.0 <27`.
 - Deployable applications live in `apps/*`. The current application is `apps/web` (`@sjtu-knowledge/web`).
 - `apps/web` is a SolidStart TypeScript SSR application.
   - `src/routes`: file-based UI routes and same-origin API routes.
@@ -10,6 +10,7 @@
   - `src/components`, `src/features`, `src/pages`, `src/shared`: UI and shared application code.
   - `drizzle`: generated and committed database migrations.
   - `styled-system`: generated Panda CSS output; change Panda configuration/source styles, then regenerate instead of hand-editing generated output.
+- `e2e` (`@sjtu-knowledge/e2e`) is the Playwright LTI end-to-end workspace: `specs/` (full rig), `specs-smoke/` (fake contract), `harness/` (rig, fakes, seeding), `fakes/` (fake WeKnora and Canvas).
 - Do not introduce a shared workspace package until at least a second application consumes it.
 
 ## Code conventions
@@ -51,5 +52,18 @@ Will run `biome` `write` and `format` with `--write` for quick fix
 - Run the narrowest relevant test for behavioral changes.
 - Run `pnpm typecheck` after TypeScript changes.
 - Before considering a substantial change complete, run: `just verify`, which runs Panda code generation, Biome checks, TypeScript checking, Vitest, and a production build.
+- Run `just test-e2e` when LTI entry, handoff, roster sweep, or provisioning change; it is opt-in and not part of `just verify`.
 
 - After a feature added, run `just fix` for lint
+
+## E2E tests
+
+```sh
+just e2e-browsers                                 # once: install chromium
+pnpm --filter @sjtu-knowledge/e2e run test:fakes  # fake contract only, no compose needed
+just test-e2e                                     # full rig: test Postgres + fakes + real web dev server
+```
+
+- `just test-e2e` brings up the `test` compose profile itself; it prefers `docker compose`, falls back to `podman compose`, and accepts `LTI_E2E_COMPOSE_COMMAND` for another provider.
+- Ports derive from `LTI_E2E_PORT_BASE` (default `4300`: web 4300, portal 4301, fake WeKnora 4302, fake Canvas 4303); raise it when local ports are occupied, otherwise the rig aborts with a port-in-use error.
+- Each run drops and recreates the `sjtu_knowledge_e2e` and `provisioning_e2e` databases, then migrates them. Case inventory: `e2e/CASES.md`.
