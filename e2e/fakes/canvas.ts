@@ -1,18 +1,582 @@
-import { type FakeServer, startFakeServer } from "./support";
+import { createHmac } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { type FakeServer, json, startFakeServer } from "./support";
 
 export interface FakeCanvasOptions {
   port: number;
 }
 
+export interface FakeCanvasUserSeed {
+  name: string;
+  email: string;
+  loginId: string;
+  sisUserId?: string;
+}
+
+export interface FakeCanvasTermSeed {
+  key: string;
+  name: string;
+  sisTermId?: string;
+}
+
+export interface FakeCanvasCourseSeed {
+  key: string;
+  name: string;
+  code: string;
+  termKey?: string;
+  workflowState?: "unpublished" | "available" | "completed";
+  teacherEmails: string[];
+  studentEmails: string[];
+}
+
+/** Fixture world for seedCanvas, posted to /__test/seed. */
+export interface FakeCanvasSeedSpec {
+  users: FakeCanvasUserSeed[];
+  terms?: FakeCanvasTermSeed[];
+  courses: FakeCanvasCourseSeed[];
+}
+
+export interface FakeCanvasSeedResult {
+  users: Array<{ id: number; email: string; sisUserId: string | null }>;
+  terms: Array<{ id: number; key: string; name: string }>;
+  courses: Array<{
+    id: number;
+    key: string;
+    code: string;
+    ltiContextId: string | null;
+  }>;
+}
+
+interface FakeCanvasUser {
+  id: number;
+  name: string;
+  email: string;
+  loginId: string;
+  sisUserId: string | null;
+}
+
+interface FakeCanvasCourse {
+  id: number;
+  name: string;
+  courseCode: string;
+  workflowState: string;
+  ltiContextId: string | null;
+  termId: number | null;
+}
+
+interface FakeCanvasTerm {
+  id: number;
+  key: string;
+  name: string;
+  sisTermId: string | null;
+}
+
+interface FakeCanvasEnrollment {
+  id: number;
+  courseId: number;
+  userId: number;
+  type: "TeacherEnrollment" | "StudentEnrollment";
+  enrollmentState: "active" | "inactive";
+}
+
 /**
- * Canvas stand-in. Scaffold version records requests and answers nothing:
- * OAuth, profile, courses, and enrollments endpoints land with the
- * fake-canvas commit; until then every non-control route answers 404.
+ * In-memory Canvas stand-in: OAuth provider (authorization_code +
+ * refresh_token grants), profile, courses, and enrollments endpoints used by
+ * the portal and daemon. Login auto-approves as the currently configured
+ * user (settable via POST /__test/config).
  */
+class FakeCanvasState {
+  private userSeq = 0;
+  private courseSeq = 0;
+  private termSeq = 0;
+  private enrollmentSeq = 0;
+  private tokenSeq = 0;
+
+  readonly users = new Map<number, FakeCanvasUser>();
+  readonly courses = new Map<number, FakeCanvasCourse>();
+  readonly terms = new Map<number, FakeCanvasTerm>();
+  readonly enrollments = new Map<number, FakeCanvasEnrollment>();
+  readonly oauthCodes = new Map<
+    string,
+    { userId: number; clientId: string; redirectUri: string }
+  >();
+  readonly accessTokens = new Map<string, number>();
+  readonly refreshTokens = new Map<string, number>();
+  loginAsUserId: number | null = null;
+
+  reset(): void {
+    this.userSeq = 0;
+    this.courseSeq = 0;
+    this.termSeq = 0;
+    this.enrollmentSeq = 0;
+    this.tokenSeq = 0;
+    this.users.clear();
+    this.courses.clear();
+    this.terms.clear();
+    this.enrollments.clear();
+    this.oauthCodes.clear();
+    this.accessTokens.clear();
+    this.refreshTokens.clear();
+    this.loginAsUserId = null;
+  }
+
+  /** Append the fixture world (seed does not replace); returns the created ids. */
+  seed(spec: FakeCanvasSeedSpec): FakeCanvasSeedResult {
+    const userIdByEmail = new Map<string, number>();
+    const users: FakeCanvasSeedResult["users"] = [];
+    for (const seed of spec.users) {
+      const id = ++this.userSeq;
+      const user: FakeCanvasUser = {
+        id,
+        name: seed.name,
+        email: seed.email,
+        loginId: seed.loginId,
+        sisUserId: seed.sisUserId ?? null,
+      };
+      this.users.set(id, user);
+      userIdByEmail.set(seed.email, id);
+      users.push({ id, email: user.email, sisUserId: user.sisUserId });
+    }
+
+    const termIdByKey = new Map<string, number>();
+    const terms: FakeCanvasSeedResult["terms"] = [];
+    for (const seed of spec.terms ?? []) {
+      const id = ++this.termSeq;
+      this.terms.set(id, {
+        id,
+        key: seed.key,
+        name: seed.name,
+        sisTermId: seed.sisTermId ?? null,
+      });
+      termIdByKey.set(seed.key, id);
+      terms.push({ id, key: seed.key, name: seed.name });
+    }
+
+    const courses: FakeCanvasSeedResult["courses"] = [];
+    for (const seed of spec.courses) {
+      const id = ++this.courseSeq;
+      const course: FakeCanvasCourse = {
+        id,
+        name: seed.name,
+        courseCode: seed.code,
+        workflowState: seed.workflowState ?? "available",
+        ltiContextId: ltiContextIdFor(id),
+        termId: seed.termKey ? (termIdByKey.get(seed.termKey) ?? null) : null,
+      };
+      this.courses.set(id, course);
+      for (const email of seed.teacherEmails)
+        this.addEnrollment(id, userIdByEmail, email, "TeacherEnrollment");
+      for (const email of seed.studentEmails)
+        this.addEnrollment(id, userIdByEmail, email, "StudentEnrollment");
+      courses.push({ id, key: seed.key, code: seed.code, ltiContextId: course.ltiContextId });
+    }
+
+    if (this.loginAsUserId === null) {
+      this.loginAsUserId = this.firstTeacherId() ?? this.firstUserId();
+    }
+    return { users, terms, courses };
+  }
+
+  private addEnrollment(
+    courseId: number,
+    userIdByEmail: Map<string, number>,
+    email: string,
+    type: FakeCanvasEnrollment["type"],
+  ): void {
+    const userId = userIdByEmail.get(email);
+    if (userId === undefined) {
+      throw new Error(`seed references unknown user email ${email}`);
+    }
+    const id = ++this.enrollmentSeq;
+    this.enrollments.set(id, { id, courseId, userId, type, enrollmentState: "active" });
+  }
+
+  private firstTeacherId(): number | null {
+    for (const enrollment of this.enrollments.values()) {
+      if (enrollment.type === "TeacherEnrollment") return enrollment.userId;
+    }
+    return null;
+  }
+
+  private firstUserId(): number | null {
+    return this.users.keys().next().value ?? null;
+  }
+
+  enrollmentsOfUser(userId: number): FakeCanvasEnrollment[] {
+    return [...this.enrollments.values()].filter(
+      (enrollment) => enrollment.userId === userId && enrollment.enrollmentState === "active",
+    );
+  }
+
+  enrollmentsOfCourse(courseId: number, types: string[] | null): FakeCanvasEnrollment[] {
+    return [...this.enrollments.values()].filter(
+      (enrollment) =>
+        enrollment.courseId === courseId && (types === null || types.includes(enrollment.type)),
+    );
+  }
+
+  issueTokens(userId: number): { accessToken: string; refreshToken: string } {
+    this.tokenSeq += 1;
+    const accessToken = `fake-canvas-at-${this.tokenSeq}`;
+    const refreshToken = `fake-canvas-rt-${this.tokenSeq}`;
+    this.accessTokens.set(accessToken, userId);
+    this.refreshTokens.set(refreshToken, userId);
+    return { accessToken, refreshToken };
+  }
+
+  userFromBearer(request: IncomingMessage): FakeCanvasUser | null {
+    const header = request.headers.authorization;
+    if (typeof header !== "string" || !header.startsWith("Bearer ")) return null;
+    const userId = this.accessTokens.get(header.slice("Bearer ".length));
+    if (userId === undefined) return null;
+    return this.users.get(userId) ?? null;
+  }
+}
+
+/** Mirror Canvas: HMAC-SHA1 of the asset string under the shard encryption key. */
+function ltiContextIdFor(courseId: number): string {
+  return createHmac("sha1", "lti-e2e-shard-encryption-key")
+    .update(`course_${courseId}`)
+    .digest("hex");
+}
+
+function searchParamsArray(url: URL, key: string): string[] {
+  return url.searchParams.getAll(key);
+}
+
+/** Start the fake Canvas server: OAuth provider and the REST surface the portal and daemon call. */
 export async function startFakeCanvas(options: FakeCanvasOptions): Promise<FakeServer> {
+  const state = new FakeCanvasState();
+
   return startFakeServer({
     name: "canvas",
     port: options.port,
-    handle: async () => undefined,
+    onReset: () => state.reset(),
+    handle: async (request: IncomingMessage, response: ServerResponse, body) => {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      const pathname = url.pathname;
+      const method = request.method ?? "GET";
+
+      if (pathname === "/__test/seed" && method === "POST") {
+        try {
+          const result = state.seed((body ?? {}) as FakeCanvasSeedSpec);
+          json(response, 200, result);
+        } catch (error) {
+          json(response, 400, { error: String(error) });
+        }
+        return;
+      }
+
+      if (pathname === "/__test/config" && method === "POST") {
+        const input = (body ?? {}) as { loginAsUserId?: number | null };
+        state.loginAsUserId = input.loginAsUserId ?? null;
+        json(response, 200, { ok: true, loginAsUserId: state.loginAsUserId });
+        return;
+      }
+
+      if (pathname === "/__test/state" && method === "GET") {
+        json(response, 200, {
+          users: [...state.users.values()],
+          courses: [...state.courses.values()],
+          enrollments: [...state.enrollments.values()],
+        });
+        return;
+      }
+
+      if (pathname === "/login/oauth2/auth" && method === "GET") {
+        handleAuthorize(state, response, url);
+        return;
+      }
+
+      if (pathname === "/login/oauth2/token" && method === "POST") {
+        handleTokenEndpoint(state, response, body);
+        return;
+      }
+
+      if (pathname.startsWith("/api/v1/")) {
+        handleApi(state, request, response, pathname, method, url);
+        return;
+      }
+    },
   });
+}
+
+function handleAuthorize(state: FakeCanvasState, response: ServerResponse, url: URL): void {
+  const redirectUri = url.searchParams.get("redirect_uri");
+  const oauthState = url.searchParams.get("state") ?? "";
+  const userId = state.loginAsUserId;
+  if (!redirectUri || userId === null || !state.users.has(userId)) {
+    json(response, 500, { error: "fake canvas: no logged-in user configured" });
+    return;
+  }
+  const code = `fake-code-${state.oauthCodes.size + 1}`;
+  state.oauthCodes.set(code, {
+    userId,
+    clientId: url.searchParams.get("client_id") ?? "",
+    redirectUri,
+  });
+  const separator = redirectUri.includes("?") ? "&" : "?";
+  const location = `${redirectUri}${separator}code=${encodeURIComponent(code)}&state=${encodeURIComponent(oauthState)}`;
+  response.writeHead(302, { Location: location, "Cache-Control": "no-store" });
+  response.end();
+}
+
+function handleTokenEndpoint(
+  state: FakeCanvasState,
+  response: ServerResponse,
+  body: unknown,
+): void {
+  const input = (body ?? {}) as Record<string, string>;
+  const grantType = input.grant_type;
+  if (grantType === "authorization_code") {
+    const issued = state.oauthCodes.get(input.code ?? "");
+    if (
+      !issued ||
+      (input.client_id !== undefined && issued.clientId !== input.client_id) ||
+      (input.redirect_uri !== undefined && issued.redirectUri !== input.redirect_uri)
+    ) {
+      json(response, 400, { error: "invalid_grant" });
+      return;
+    }
+    state.oauthCodes.delete(input.code ?? "");
+    const tokens = state.issueTokens(issued.userId);
+    const user = state.users.get(issued.userId);
+    json(response, 200, {
+      access_token: tokens.accessToken,
+      refresh_token: tokens.refreshToken,
+      token_type: "Bearer",
+      expires_in: 3600,
+      user: user ? { id: user.id, name: user.name } : null,
+    });
+    return;
+  }
+  if (grantType === "refresh_token") {
+    const userId = state.refreshTokens.get(input.refresh_token ?? "");
+    if (userId === undefined) {
+      json(response, 400, { error: "invalid_grant" });
+      return;
+    }
+    // Confidential clients do not rotate the refresh token.
+    const tokens = state.issueTokens(userId);
+    json(response, 200, {
+      access_token: tokens.accessToken,
+      token_type: "Bearer",
+      expires_in: 3600,
+    });
+    return;
+  }
+  json(response, 400, { error: "unsupported_grant_type" });
+}
+
+function handleApi(
+  state: FakeCanvasState,
+  request: IncomingMessage,
+  response: ServerResponse,
+  pathname: string,
+  method: string,
+  url: URL,
+): void {
+  if (method !== "GET") {
+    json(response, 404, { error: "fake canvas: unhandled method" });
+    return;
+  }
+  const user = state.userFromBearer(request);
+  if (!user) {
+    json(response, 401, { errors: [{ message: "Invalid access token" }] });
+    return;
+  }
+  const segments = pathname
+    .replace(/^\/api\/v1\//, "")
+    .split("/")
+    .filter(Boolean);
+
+  if (pathname === "/api/v1/users/self/profile") {
+    json(response, 200, {
+      id: user.id,
+      name: user.name,
+      primary_email: user.email,
+      login_id: user.loginId,
+      ...(user.sisUserId ? { sis_user_id: user.sisUserId } : {}),
+    });
+    return;
+  }
+
+  if (segments[0] === "courses" && segments.length === 1) {
+    handleCourseList(state, response, user, url);
+    return;
+  }
+
+  if (segments[0] === "courses" && segments.length === 2) {
+    const course = findCourse(state, decodeURIComponent(segments[1]));
+    if (!course) {
+      json(response, 404, { errors: [{ message: "Course not found" }] });
+      return;
+    }
+    json(response, 200, courseJson(state, course, url));
+    return;
+  }
+
+  if (segments[0] === "courses" && segments.length === 3 && segments[2] === "enrollments") {
+    const course = findCourse(state, decodeURIComponent(segments[1]));
+    if (!course) {
+      json(response, 404, { errors: [{ message: "Course not found" }] });
+      return;
+    }
+    handleEnrollmentList(state, response, course, url);
+    return;
+  }
+
+  if (segments[0] === "users" && segments.length === 2 && segments[1].startsWith("sis_user_id:")) {
+    const sis = decodeURIComponent(segments[1].slice("sis_user_id:".length));
+    const found = [...state.users.values()].find((candidate) => candidate.sisUserId === sis);
+    if (!found) {
+      json(response, 404, { errors: [{ message: "User not found" }] });
+      return;
+    }
+    json(response, 200, userJson(found));
+    return;
+  }
+}
+
+function handleCourseList(
+  state: FakeCanvasState,
+  response: ServerResponse,
+  user: FakeCanvasUser,
+  url: URL,
+): void {
+  const enrollmentState = url.searchParams.get("enrollment_state");
+  const includes = searchParamsArray(url, "include[]");
+  const courses: unknown[] = [];
+  for (const enrollment of state.enrollmentsOfUser(user.id)) {
+    if (enrollmentState && enrollment.enrollmentState !== enrollmentState) continue;
+    const course = state.courses.get(enrollment.courseId);
+    if (!course) continue;
+    courses.push(courseListJson(state, course, user, includes));
+  }
+  response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+  response.end(JSON.stringify(courses));
+}
+
+function courseListJson(
+  state: FakeCanvasState,
+  course: FakeCanvasCourse,
+  user: FakeCanvasUser,
+  includes: string[],
+): Record<string, unknown> {
+  const enrollments = state
+    .enrollmentsOfUser(user.id)
+    .filter((enrollment) => enrollment.courseId === course.id);
+  return {
+    id: course.id,
+    name: course.name,
+    course_code: course.courseCode,
+    workflow_state: course.workflowState,
+    ...(includes.includes("term") && course.termId
+      ? { term: termJson(state.terms.get(course.termId)) }
+      : {}),
+    enrollments: enrollments.map((enrollment) => ({
+      id: enrollment.id,
+      // Canvas course JSON uses the lowercase enrollment type here.
+      type: enrollment.type === "TeacherEnrollment" ? "teacher" : "student",
+      role: enrollment.type,
+      enrollment_state: enrollment.enrollmentState,
+    })),
+  };
+}
+
+function courseJson(
+  state: FakeCanvasState,
+  course: FakeCanvasCourse,
+  url: URL,
+): Record<string, unknown> {
+  const includes = searchParamsArray(url, "include[]");
+  return {
+    id: course.id,
+    name: course.name,
+    course_code: course.courseCode,
+    workflow_state: course.workflowState,
+    ...(includes.includes("term") && course.termId
+      ? { term: termJson(state.terms.get(course.termId)) }
+      : {}),
+    // Generic attribute passthrough, like the real courses API.
+    ...(includes.includes("lti_context_id") && course.ltiContextId
+      ? { lti_context_id: course.ltiContextId }
+      : {}),
+  };
+}
+
+function termJson(term: FakeCanvasTerm | undefined): Record<string, unknown> | null {
+  if (!term) return null;
+  return {
+    id: term.id,
+    name: term.name,
+    ...(term.sisTermId ? { sis_term_id: term.sisTermId } : {}),
+  };
+}
+
+function userJson(user: FakeCanvasUser): Record<string, unknown> {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    login_id: user.loginId,
+    ...(user.sisUserId ? { sis_user_id: user.sisUserId } : {}),
+  };
+}
+
+function findCourse(state: FakeCanvasState, idOrSis: string): FakeCanvasCourse | null {
+  if (idOrSis.startsWith("sis_course_id:")) {
+    const code = idOrSis.slice("sis_course_id:".length);
+    return [...state.courses.values()].find((course) => course.courseCode === code) ?? null;
+  }
+  const id = Number(idOrSis);
+  return Number.isSafeInteger(id) ? (state.courses.get(id) ?? null) : null;
+}
+
+function handleEnrollmentList(
+  state: FakeCanvasState,
+  response: ServerResponse,
+  course: FakeCanvasCourse,
+  url: URL,
+): void {
+  const types = searchParamsArray(url, "type[]");
+  const includes = searchParamsArray(url, "include[]");
+  const perPage = Number(url.searchParams.get("per_page") ?? "100");
+  const page = Number(url.searchParams.get("page") ?? "1");
+  const matched = state.enrollmentsOfCourse(course.id, types.length > 0 ? types : null);
+  const pageSize = Number.isSafeInteger(perPage) && perPage > 0 ? perPage : 100;
+  const currentPage = Number.isSafeInteger(page) && page > 0 ? page : 1;
+  const slice = matched.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const records = slice.map((enrollment) => {
+    const enrolled = state.users.get(enrollment.userId);
+    return {
+      id: enrollment.id,
+      course_id: course.id,
+      user_id: enrollment.userId,
+      type: enrollment.type,
+      role: enrollment.type,
+      enrollment_state: enrollment.enrollmentState,
+      user: enrolled
+        ? {
+            id: enrolled.id,
+            name: enrolled.name,
+            login_id: enrolled.loginId,
+            ...(includes.includes("email") ? { email: enrolled.email } : {}),
+            ...(includes.includes("sis_user_id") && enrolled.sisUserId
+              ? { sis_user_id: enrolled.sisUserId }
+              : {}),
+          }
+        : null,
+    };
+  });
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json; charset=utf-8",
+  };
+  if (currentPage * pageSize < matched.length) {
+    const nextUrl = new URL(url.href);
+    nextUrl.searchParams.set("page", String(currentPage + 1));
+    headers.Link = `<${nextUrl.href}>; rel="next"`;
+  }
+  response.writeHead(200, headers);
+  response.end(JSON.stringify(records));
 }
