@@ -218,6 +218,14 @@ test("fake weknora + canvas behave per contract", async () => {
           teacherEmails: ["teacher@sjtu.edu.cn"],
           studentEmails: ["student@sjtu.edu.cn"],
         },
+        {
+          key: "cs102",
+          name: "Algorithms",
+          code: "PW-CS102",
+          termKey: "term",
+          teacherEmails: ["teacher@sjtu.edu.cn"],
+          studentEmails: [],
+        },
       ],
     });
     expect(seeded.status).toBe(200);
@@ -304,8 +312,24 @@ test("fake weknora + canvas behave per contract", async () => {
     const courseListBody = (await courseList.json()) as Array<{
       enrollments: Array<{ type: string }>;
     }>;
-    expect(courseListBody.length).toBe(1);
+    expect(courseListBody.length).toBe(2);
     expect(courseListBody[0].enrollments[0].type).toBe("teacher");
+
+    // Canvas paginates the course index and pages are chased through Link.
+    const firstPage = await fetch(
+      `http://127.0.0.1:${PORT + 1}/api/v1/courses?enrollment_state=active&per_page=1`,
+      { headers: auth },
+    );
+    const firstPageBody = (await firstPage.json()) as Array<{ id: number }>;
+    expect(firstPageBody).toHaveLength(1);
+    const nextHref =
+      (firstPage.headers.get("link") ?? "").match(/<([^>]+)>;\s*rel="next"/i)?.[1] ?? "";
+    expect(nextHref).not.toBe("");
+    const secondPage = await fetch(nextHref, { headers: auth });
+    const secondPageBody = (await secondPage.json()) as Array<{ id: number }>;
+    expect(secondPageBody).toHaveLength(1);
+    expect(secondPageBody[0]?.id).not.toBe(firstPageBody[0]?.id);
+    expect(secondPage.headers.get("link")).toBeNull();
 
     const refresh = await post(
       `http://127.0.0.1:${PORT + 1}/login/oauth2/token`,

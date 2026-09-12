@@ -253,7 +253,10 @@ export async function startFakeCanvas(options: FakeCanvasOptions): Promise<FakeS
     port: options.port,
     onReset: () => state.reset(),
     handle: async (request: IncomingMessage, response: ServerResponse, body) => {
-      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      // Build URLs against the request's Host so pagination Link headers carry
+      // the real host:port; callers resolve them as absolute next-page URLs.
+      const host = request.headers.host ?? `127.0.0.1:${options.port}`;
+      const url = new URL(request.url ?? "/", `http://${host}`);
       const pathname = url.pathname;
       const method = request.method ?? "GET";
 
@@ -382,6 +385,7 @@ function handleTokenEndpoint(
       return;
     }
     // Confidential clients do not rotate the refresh token.
+    // Evidence: canvas-lms lib/canvas/oauth/token.rb:143, grant_types/refresh_token.rb:36.
     const tokens = state.issueTokens(userId);
     json(response, 200, {
       access_token: tokens.accessToken,
@@ -471,14 +475,30 @@ function handleCourseList(
 ): void {
   const enrollmentState = url.searchParams.get("enrollment_state");
   const includes = searchParamsArray(url, "include[]");
-  const courses: unknown[] = [];
+  const matched: FakeCanvasCourse[] = [];
   for (const enrollment of state.enrollmentsOfUser(user.id)) {
     if (enrollmentState && enrollment.enrollmentState !== enrollmentState) continue;
     const course = state.courses.get(enrollment.courseId);
-    if (!course) continue;
-    courses.push(courseListJson(state, course, user, includes));
+    if (course) matched.push(course);
   }
-  response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+  // Canvas paginates this endpoint like every other index (default 10 per
+  // page) and advertises the next page through the Link header.
+  const perPageRaw = Number(url.searchParams.get("per_page") ?? "10");
+  const pageRaw = Number(url.searchParams.get("page") ?? "1");
+  const perPage = Number.isSafeInteger(perPageRaw) && perPageRaw > 0 ? perPageRaw : 10;
+  const page = Number.isSafeInteger(pageRaw) && pageRaw > 0 ? pageRaw : 1;
+  const courses = matched
+    .slice((page - 1) * perPage, page * perPage)
+    .map((course) => courseListJson(state, course, user, includes));
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json; charset=utf-8",
+  };
+  if (page * perPage < matched.length) {
+    const nextUrl = new URL(url.href);
+    nextUrl.searchParams.set("page", String(page + 1));
+    headers.Link = `<${nextUrl.href}>; rel="next"`;
+  }
+  response.writeHead(200, headers);
   response.end(JSON.stringify(courses));
 }
 
