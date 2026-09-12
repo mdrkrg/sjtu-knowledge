@@ -1,0 +1,99 @@
+# LTI e2e 用例速览
+
+本文速览本地 e2e 用例：怎么跑、每个用例测什么；远端真环境用例（真 iframe、真 Canvas 等）延后，不在本仓库。
+
+## 运行
+
+```sh
+just e2e-browsers   # 首次：安装 chromium
+just test-e2e       # docker 或 podman compose 可用；自动起 test PG + fake + web dev server
+pnpm --filter @sjtu-knowledge/e2e run test:fakes   # 仅验证两个 fake 的契约（无需 docker）
+```
+
+无 docker 时 harness 自动回退 `podman compose`（`LTI_E2E_COMPOSE_COMMAND` 可指定自定义 argv）。
+
+端口基线 `4300`（`LTI_E2E_PORT_BASE` 覆盖）：web=4300、portal=4301、fake-weknora=4302、fake-canvas=4303。每次运行 drop/recreate `sjtu_knowledge_e2e` 与 `provisioning_e2e` 两个库后迁移。
+
+## 架构
+
+```
+Playwright ──浏览器──> web (真实 dev server)
+                        │ redeem / switch-tenant / auth-me / 平台 API
+                        ▼
+                   fake-weknora   <──平台 API── daemon（后续用例以 CLI run-once 调用）
+provisioning-web (portal) ──OAuth/REST──> fake-canvas
+两库：web e2e 库 + provisioning e2e 库（断言直查）
+```
+
+入口方式：不走 Canvas iframe，测试直接 `GET /api/auth/lti/handoff?ticket=<铸票>`；票据由 fake-weknora 的 `POST /__test/tickets` 铸造。假件未建模的请求一律 404（白名单语义）。
+
+rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个 fake 尚未收到任何请求（防杂散上游流量；失败即整个 run 失败，不依赖 spec 文件顺序）。
+
+## 用例
+
+### T0 开关门控（specs/lti-gating.spec.ts，纯 web）
+
+| ID | 场景 | 关键断言 |
+|---|---|---|
+| T0.1 | 未设 `LTI_HANDOFF_SHARED_SECRET` 启动 web（env override 重启实例） | handoff 与 cookie-probe 均 **404** |
+| T0.2 | 设 secret 后第一段 | 200 探测页含 `/api/auth/lti/cookie-probe`；**无** Set-Cookie（探测阶段不开 session；fake 请求日志暂未断言） |
+| T0.3 | `PROVISIONING_DATABASE_URL` 缺失 | confirm 后 `303 /?lti_error=lti_misconfigured`（AuthGate 文案「服务配置异常，请联系管理员。」） |
+| T0.4 | ticket 参数缺失/重复 | `303 /?lti_error=lti_invalid_ticket` |
+
+### T1 教师授权 + 开通（specs/teacher-provisioning.spec.ts，portal + daemon + fake ×2）
+
+前置：`seedCanvas`（教师含学工号 + 课程）；portal 以 OAuth 自动同意进入课程中心。
+
+| ID | 场景 | 关键断言 |
+|---|---|---|
+| T1.1 | Portal Canvas OAuth 登录 | 落在 `/courses`，课程列表来自 fake-canvas |
+| T1.2 | 对课授权确认 | `portal_consents` 出现行；`grants` 出现 pending 行 |
+| T1.3 | daemon `provision-pending` 收敛 | `grants.status='active'`、`tenant_id/kb_id/ds_id` 非空、`lti_context_id` = fake-canvas 值；fake-weknora 收到建租户 + 教师建号（`<sis>@users.lti.invalid`）+ addMember(admin) |
+| T1.4 | 幂等：重复收敛 | 无新租户/新成员、无 DLQ 新行 |
+| T1.5 | 教师无学工号 | 名单 partial 落 `roster_sync_log`，不静默成功 |
+| T1.6 | 合成 username 被既有真实用户占用 | fake 409 部分身份冲突（对齐上游 ba03be7），步骤进 DLQ、grant 置 error，不误认领 |
+
+### T2 handoff 路由与失败语义（specs/lti-handoff.spec.ts，web + fake-weknora + provisioning 库）
+
+前置：直写 provisioning 库一条 active grant（`lti_context_id=C1` → tenant N），或复用 T1。
+
+| ID | 场景 | 关键断言 |
+|---|---|---|
+| T2.1 | 教师票 `context_id=C1` 进课 | 探测→confirm→`303 /`；fake 记录 redeem 200(C1) + switch-tenant(N)；UI 当前工作区=课程工作区；web 库有会话行 |
+| T2.2 | 双课回归 | 第二门课票进入后工作区切换 |
+| T2.3 | context 无 grant（含 Account opaque id 形态） | `lti_course_unmapped`「课程尚未开通知识库服务。」；redeem 仍 200 |
+| T2.4 | 非该租户成员（fake switch-tenant 403） | `lti_membership_missing`「名单尚未同步」；redeem 200 与 switch 403 分离 |
+| T2.5 | 票据重放（同 confirm URL 二次提交） | 第二次 redeem 409 → `lti_ticket_used` |
+| T2.6 | 票据过期/不存在（fake 410） | `lti_invalid_ticket` |
+| T2.7 | redeem 403 `code=no_workspace`（`/__test/config` 注入） | `lti_no_workspace`「账号尚未关联工作区」 |
+| T2.8 | fake-weknora 停机/5xx | `lti_provider_unavailable` |
+| T2.9 | 空 `context_id`（课程外正向路径） | 落默认租户；无 switch-tenant 调用 |
+| T2.10 | 非法 confirm 路径/多 ticket | 拒绝或 `lti_invalid_ticket`（多 ticket 场景在 lti-gating 的 T0.4 覆盖） |
+
+### T3 名单 sweep 与学生（specs/roster-sweep.spec.ts，daemon `roster-sweep`）
+
+| ID | 场景 | 关键断言 |
+|---|---|---|
+| T3.1 | roster sweep 入列 | `enrollments` active 且 `weknora_user_id` 非空（替代已废弃的「绑定推送」断言）；fake 收到学生建号 + addMember(viewer) |
+| T3.2 | 名单内学生 handoff 正例 | 落课程工作区、身份为学生（username=学工号）、非 admin |
+| T3.3 | 名单外（账号在、非成员） | `lti_membership_missing`，不进工作区 |
+| T3.4 | 退课收敛 | 行置 `left`，fake 收到 removeMember |
+| T3.5 | 学生全列无学工号 | 防全量误撤销：本轮不移除，`roster_sync_log` partial |
+
+不自动化的：Safari 逃逸、真 iframe/CHIPS 分区、真 launch 验签（WeKnora fork 职责）→ 延后到远端真环境用例。
+
+## fake-weknora 面（`e2e/fakes/weknora.ts`，行为对齐 fork 源码）
+
+- **LTI**：`POST /lti/tickets/redeem`（Bearer 共享密钥；401/400/410/409/403 `no_workspace`/`not_a_member`；consume-first + 失败退票）；`POST /api/v1/auth/switch-tenant`（成员校验 403；LoginResult 响应）。
+- **平台 API**（envelope `{success,data}` + `X-API-Key`，错误走 fork ErrorHandler envelope `{success:false,error:{code,message,details}}`，数字错误码 1001/1002/1003/1005/1010）：tenants（建/查/删，**新建 201**、成员增删查分页，**加成员 201、重复加 409；email 缺失/格式非法 → 400 绑定错误、role 非白名单 → 400、未注册 email → 404**）、`system/admin/users/create`（**新建 201**；email+username 双标识一致才 **200-noop**，部分身份冲突 **409**，对齐上游 ba03be7（`deploy/260912` 已含同语义的 `adminCreateUserOnDuplicate`）；**响应为裸体** `{user[,generated_password]}` / `{error}`，不经 envelope）、knowledge-bases、datasource（创建/凭证/pause/resume/sync/logs）、`auth/me`。redeem 的 `tenant_id` 按 fork 的 `*uint64` 绑定语义校验（null/缺省 → 默认工作区；负数/非整数 → 400）；switch-tenant 按 `uint64 binding:"required"` 校验（0/缺省/负数/非整数 → 400）。未建模路径一律 404（白名单）。
+- **测试端点**：`POST /__test/tickets` 铸票、`POST /__test/config` 注入失败响应、`GET /__test/state|requests`、`POST /__test/reset`。
+
+## fake-canvas 面（`e2e/fakes/canvas.ts`）
+
+- OAuth：`GET /login/oauth2/auth` 先校验 `client_id`（未知 → 401 `invalid_client` / `unknown client`）再自动同意回跳 code；`POST /login/oauth2/token` 先校验 `client_id` + `client_secret`（两者可经 body 或 HTTP Basic，错配 → 401 `invalid_client` + `WWW-Authenticate`），再做 authorization_code 单次使用 / refresh_token 不轮换。凭据由 `FakeCanvasOptions.clientId/clientSecret` 配置（harness 传 `E2E_CANVAS_CLIENT_ID/SECRET`）。
+- REST：`users/self/profile`（含 `sis_user_id`）、`GET /api/v1/courses`（enrollments.type=teacher 供 portal 过滤；per_page/page + Link 分页，默认 10）、`GET /api/v1/courses/:id`（`include[]=lti_context_id` 直通）、`courses/:id/enrollments`（`type[]`/`include[]=email|sis_user_id`、Link 分页）、`sis_course_id:`/`sis_user_id:` 查找。已建模简化：种子的 `code` 同时充当展示 `course_code` 与 SIS id（真实 Canvas 两者独立，需要区分时扩展 seed spec）。
+- 测试端点：`POST /__test/seed`（harness `seedCanvas()`）、`POST /__test/config`（切 OAuth 登录用户）、reset/state。
+
+## 断言证据口径
+
+沿用「用户可见结果 + 一条对应证据」：UI 文案/重定向之外，配 fake 请求记录、`/__test/state`、或 provisioning 库直查（`harness/db.ts withClient`）。
