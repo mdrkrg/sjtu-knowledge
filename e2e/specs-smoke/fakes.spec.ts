@@ -5,6 +5,8 @@ import { startFakeWeknora } from "../fakes/weknora";
 const PORT = 4390;
 const SECRET = "smoke-secret";
 const API_KEY = "smoke-api-key";
+const CANVAS_CLIENT_ID = "smoke-canvas-client";
+const CANVAS_CLIENT_SECRET = "smoke-canvas-secret";
 
 test("fake weknora + canvas behave per contract", async () => {
   const weknora = await startFakeWeknora({
@@ -12,7 +14,11 @@ test("fake weknora + canvas behave per contract", async () => {
     ltiSharedSecret: SECRET,
     platformApiKey: API_KEY,
   });
-  const canvas = await startFakeCanvas({ port: PORT + 1 });
+  const canvas = await startFakeCanvas({
+    port: PORT + 1,
+    clientId: CANVAS_CLIENT_ID,
+    clientSecret: CANVAS_CLIENT_SECRET,
+  });
   try {
     const tenant = await post(
       `http://127.0.0.1:${PORT}/api/v1/tenants`,
@@ -231,8 +237,20 @@ test("fake weknora + canvas behave per contract", async () => {
     expect(seeded.status).toBe(200);
     expect(seeded.body.courses[0].ltiContextId).toMatch(/^[0-9a-f]{40}$/);
 
+    // Canvas validates client_id at authorize time; an unknown client is a
+    // 401 invalid_client before any code is issued.
+    const unknownClient = await fetch(
+      `http://127.0.0.1:${PORT + 1}/login/oauth2/auth?client_id=other&response_type=code&redirect_uri=http%3A%2F%2Fportal%2Fcb`,
+      { redirect: "manual" },
+    );
+    expect(unknownClient.status).toBe(401);
+    expect((await unknownClient.json()) as { error_description?: string }).toMatchObject({
+      error: "invalid_client",
+      error_description: "unknown client",
+    });
+
     const authorize = await fetch(
-      `http://127.0.0.1:${PORT + 1}/login/oauth2/auth?client_id=portal&response_type=code&redirect_uri=http%3A%2F%2Fportal%2Fcb&state=st1`,
+      `http://127.0.0.1:${PORT + 1}/login/oauth2/auth?client_id=${CANVAS_CLIENT_ID}&response_type=code&redirect_uri=http%3A%2F%2Fportal%2Fcb&state=st1`,
       { redirect: "manual" },
     );
     const location = authorize.headers.get("location") ?? "";
@@ -240,12 +258,28 @@ test("fake weknora + canvas behave per contract", async () => {
     expect(authorize.status).toBe(302);
     expect(location).toContain("state=st1");
 
+    // The confidential key's secret is checked before the grant type; a
+    // mismatch is a 401 invalid_client and must leave the code unconsumed.
+    const badSecret = await post(
+      `http://127.0.0.1:${PORT + 1}/login/oauth2/token`,
+      new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: CANVAS_CLIENT_ID,
+        client_secret: "wrong",
+        code,
+        redirect_uri: "http://portal/cb",
+      }),
+      { "Content-Type": "application/x-www-form-urlencoded" },
+    );
+    expect(badSecret.status).toBe(401);
+    expect(badSecret.body.error_description).toBe("invalid client");
+
     const token = await post(
       `http://127.0.0.1:${PORT + 1}/login/oauth2/token`,
       new URLSearchParams({
         grant_type: "authorization_code",
-        client_id: "portal",
-        client_secret: "secret",
+        client_id: CANVAS_CLIENT_ID,
+        client_secret: CANVAS_CLIENT_SECRET,
         code,
         redirect_uri: "http://portal/cb",
       }),
@@ -258,14 +292,37 @@ test("fake weknora + canvas behave per contract", async () => {
       `http://127.0.0.1:${PORT + 1}/login/oauth2/token`,
       new URLSearchParams({
         grant_type: "authorization_code",
-        client_id: "portal",
-        client_secret: "secret",
+        client_id: CANVAS_CLIENT_ID,
+        client_secret: CANVAS_CLIENT_SECRET,
         code,
         redirect_uri: "http://portal/cb",
       }),
       { "Content-Type": "application/x-www-form-urlencoded" },
     );
     expect(reused.status).toBe(400);
+
+    // HTTP Basic carries the same credentials (Canvas reads basic_user/
+    // basic_pass when the body params are absent).
+    const basicAuthorize = await fetch(
+      `http://127.0.0.1:${PORT + 1}/login/oauth2/auth?client_id=${CANVAS_CLIENT_ID}&response_type=code&redirect_uri=http%3A%2F%2Fportal%2Fcb`,
+      { redirect: "manual" },
+    );
+    const basicCode =
+      new URL(basicAuthorize.headers.get("location") ?? "").searchParams.get("code") ?? "";
+    const basicToken = await post(
+      `http://127.0.0.1:${PORT + 1}/login/oauth2/token`,
+      new URLSearchParams({
+        grant_type: "authorization_code",
+        code: basicCode,
+        redirect_uri: "http://portal/cb",
+      }),
+      {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: `Basic ${Buffer.from(`${CANVAS_CLIENT_ID}:${CANVAS_CLIENT_SECRET}`).toString("base64")}`,
+      },
+    );
+    expect(basicToken.status).toBe(200);
+    expect(typeof basicToken.body.access_token).toBe("string");
 
     const auth = { Authorization: `Bearer ${token.body.access_token}` };
     const profile = await fetch(`http://127.0.0.1:${PORT + 1}/api/v1/users/self/profile`, {
@@ -335,8 +392,8 @@ test("fake weknora + canvas behave per contract", async () => {
       `http://127.0.0.1:${PORT + 1}/login/oauth2/token`,
       new URLSearchParams({
         grant_type: "refresh_token",
-        client_id: "portal",
-        client_secret: "secret",
+        client_id: CANVAS_CLIENT_ID,
+        client_secret: CANVAS_CLIENT_SECRET,
         refresh_token: token.body.refresh_token,
       }),
       { "Content-Type": "application/x-www-form-urlencoded" },

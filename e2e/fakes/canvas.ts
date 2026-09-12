@@ -4,6 +4,10 @@ import { type FakeServer, json, startFakeServer } from "./support";
 
 export interface FakeCanvasOptions {
   port: number;
+  /** OAuth client id of the single confidential developer key the fake models. */
+  clientId: string;
+  /** Secret Canvas compares against the presented client_secret. */
+  clientSecret: string;
 }
 
 export interface FakeCanvasUserSeed {
@@ -312,12 +316,12 @@ export async function startFakeCanvas(options: FakeCanvasOptions): Promise<FakeS
       }
 
       if (pathname === "/login/oauth2/auth" && method === "GET") {
-        handleAuthorize(state, response, url);
+        handleAuthorize(state, options, response, url);
         return;
       }
 
       if (pathname === "/login/oauth2/token" && method === "POST") {
-        handleTokenEndpoint(state, response, body);
+        handleTokenEndpoint(state, options, request, response, body);
         return;
       }
 
@@ -329,7 +333,42 @@ export async function startFakeCanvas(options: FakeCanvasOptions): Promise<FakeS
   });
 }
 
-function handleAuthorize(state: FakeCanvasState, response: ServerResponse, url: URL): void {
+/**
+ * 401 with the Canvas OAuth challenge, mirroring
+ * Canvas::OAuth::RequestError#to_render_data for invalid_client_id
+ * ("unknown client") and invalid_client_secret ("invalid client").
+ */
+function invalidClient(response: ServerResponse, description: string): void {
+  response.writeHead(401, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "WWW-Authenticate": "Canvas OAuth 2.0",
+  });
+  response.end(JSON.stringify({ error: "invalid_client", error_description: description }));
+}
+
+/** HTTP Basic credentials, split on the first colon like Canvas does. */
+function basicCredentials(request: IncomingMessage): { user: string; password: string } | null {
+  const header = request.headers.authorization;
+  if (typeof header !== "string" || !header.startsWith("Basic ")) return null;
+  const decoded = Buffer.from(header.slice("Basic ".length), "base64").toString("utf8");
+  const separator = decoded.indexOf(":");
+  if (separator < 0) return null;
+  return { user: decoded.slice(0, separator), password: decoded.slice(separator + 1) };
+}
+
+function handleAuthorize(
+  state: FakeCanvasState,
+  options: FakeCanvasOptions,
+  response: ServerResponse,
+  url: URL,
+): void {
+  // Canvas::OAuth::GrantTypes::BaseType#validate_client_id_and_secret runs
+  // for the whole provider, so an unknown client dies at the authorize step.
+  if ((url.searchParams.get("client_id") ?? "") !== options.clientId) {
+    invalidClient(response, "unknown client");
+    return;
+  }
   const redirectUri = url.searchParams.get("redirect_uri");
   const oauthState = url.searchParams.get("state") ?? "";
   const userId = state.loginAsUserId;
@@ -351,10 +390,25 @@ function handleAuthorize(state: FakeCanvasState, response: ServerResponse, url: 
 
 function handleTokenEndpoint(
   state: FakeCanvasState,
+  options: FakeCanvasOptions,
+  request: IncomingMessage,
   response: ServerResponse,
   body: unknown,
 ): void {
   const input = (body ?? {}) as Record<string, string>;
+  // Canvas validates client_id + client_secret before the grant type and
+  // accepts either body params or HTTP Basic (oauth2_provider_controller.rb).
+  const basic = basicCredentials(request);
+  const clientId = input.client_id || basic?.user || "";
+  const clientSecret = input.client_secret || basic?.password;
+  if (clientId !== options.clientId) {
+    invalidClient(response, "unknown client");
+    return;
+  }
+  if (clientSecret !== options.clientSecret) {
+    invalidClient(response, "invalid client");
+    return;
+  }
   const grantType = input.grant_type;
   if (grantType === "authorization_code") {
     const issued = state.oauthCodes.get(input.code ?? "");
