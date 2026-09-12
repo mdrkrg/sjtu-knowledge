@@ -1,10 +1,11 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { startFakeCanvas } from "./fakes/canvas";
 import { startFakeWeknora } from "./fakes/weknora";
 import { startWeb } from "./harness/apps";
 import { resolveConfig } from "./harness/config";
 import {
+  buildWorkspacePackages,
   migrateProvisioningDatabase,
   migrateWebDatabase,
   resetE2eDatabases,
@@ -26,6 +27,7 @@ export default async function globalSetup(): Promise<void> {
   mkdirSync(config.logDir, { recursive: true });
 
   await upTestDatabases(config);
+  await buildWorkspacePackages(config);
   await resetE2eDatabases(config);
   await migrateWebDatabase(config);
   await migrateProvisioningDatabase(config);
@@ -40,11 +42,21 @@ export default async function globalSetup(): Promise<void> {
   const web = await startWeb(config);
 
   // The state file lands before the canaries so teardown can stop web even
-  // when a canary throws.
+  // when a canary throws. startProcess already recorded the web pid; merge
+  // instead of overwriting so teardown can kill every run process.
+  const statePath = path.join(config.repoRoot, "e2e", "test-results", "harness-state.json");
+  const existing = existsSync(statePath)
+    ? (JSON.parse(readFileSync(statePath, "utf8")) as Record<string, unknown>)
+    : {};
   writeFileSync(
-    path.join(config.repoRoot, "e2e", "test-results", "harness-state.json"),
+    statePath,
     JSON.stringify(
-      { webPid: web.pid, weknoraPort: weknora.port, canvasPort: canvas.port },
+      {
+        ...existing,
+        webPid: web.pid,
+        weknoraPort: weknora.port,
+        canvasPort: canvas.port,
+      },
       null,
       2,
     ),

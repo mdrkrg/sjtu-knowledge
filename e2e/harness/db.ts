@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
 import type { E2eConfig } from "./config";
@@ -30,6 +30,50 @@ async function resolveComposeCommand(config: E2eConfig): Promise<string[]> {
   throw new Error(
     "no compose provider found; install docker compose or podman compose, or set LTI_E2E_COMPOSE_COMMAND",
   );
+}
+
+/**
+ * Rebuild the workspace packages the daemon runs against when their dist
+ * output is stale. A stale provisioning-core silently drops newer columns
+ * (e.g. lti_context_id) from every write, so this must never be skipped
+ * while sources are newer than dist; when dist is current, the build is
+ * skipped so vite's dependency cache (and cold dev boots) stay warm.
+ */
+export async function buildWorkspacePackages(config: E2eConfig): Promise<void> {
+  await buildIfStale(config, "@sjtu-knowledge/weknora-sdk", "packages/weknora-sdk");
+  await buildIfStale(config, "@sjtu-knowledge/provisioning-core", "packages/provisioning-core");
+}
+
+function newestMtimeBelow(root: string, relative: string): number {
+  const newest = (current: string): number => {
+    let latest = statSync(current).mtimeMs;
+    if (!statSync(current).isDirectory()) return latest;
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      latest = Math.max(latest, newest(path.join(current, entry.name)));
+    }
+    return latest;
+  };
+  return newest(path.join(root, relative));
+}
+
+async function buildIfStale(
+  config: E2eConfig,
+  packageName: string,
+  packageDir: string,
+): Promise<void> {
+  const distDir = path.join(config.repoRoot, packageDir, "dist");
+  const marker = path.join(distDir, ".e2e-built");
+  const sourceNewest = Math.max(
+    newestMtimeBelow(config.repoRoot, path.join(packageDir, "src")),
+    newestMtimeBelow(config.repoRoot, path.join(packageDir, "package.json")),
+  );
+  if (existsSync(marker) && statSync(marker).mtimeMs > sourceNewest) return;
+  await run("pnpm", ["--filter", packageName, "run", "build"], {
+    cwd: config.repoRoot,
+    timeoutMs: 300_000,
+  });
+  mkdirSync(distDir, { recursive: true });
+  writeFileSync(marker, "");
 }
 
 /** Bring up the two throwaway Postgres instances from compose.dev.yaml. */
@@ -92,9 +136,9 @@ export async function migrateProvisioningDatabase(config: E2eConfig): Promise<vo
     "migrate-cli.js",
   );
   if (!existsSync(migrateCli)) {
-    await run("pnpm", ["--filter", "@sjtu-knowledge/provisioning-core", "run", "build"], {
-      cwd: config.repoRoot,
-    });
+    throw new Error(
+      "provisioning-core migrate-cli missing; buildWorkspacePackages must run before migrations",
+    );
   }
   await run(process.execPath, [migrateCli], {
     cwd: path.join(config.repoRoot, "apps", "provisioning-daemon"),

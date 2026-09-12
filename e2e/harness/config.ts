@@ -37,6 +37,14 @@ const DEFAULT_PROVISIONING_DB_ADMIN_URL =
 export const LTI_E2E_SHARED_SECRET = "lti-e2e-handoff-secret";
 export const LTI_E2E_PLATFORM_API_KEY = "lti-e2e-platform-api-key";
 
+/**
+ * Budget for specs that cold-boot a dev server or run the daemon. Applied via
+ * describe.configure for tests and test.setTimeout for hooks: describe.configure
+ * only lifts the per-test budget, so hooks keep the 90s project timeout unless
+ * they set their own.
+ */
+export const SPEC_TIMEOUT_MS = 240_000;
+
 function requireIntegerEnv(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw === "") return fallback;

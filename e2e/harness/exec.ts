@@ -1,5 +1,5 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, existsSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { Client } from "pg";
@@ -58,7 +58,9 @@ export function startProcess(
   args: string[],
   options: { cwd: string; env?: NodeJS.ProcessEnv; logDir: string },
 ): ProcessHandle {
-  const logPath = path.join(options.logDir, `${name}.log`);
+  // A run may start several instances of the same app (spec beforeAll
+  // hooks); unique names keep each instance's log intact.
+  const logPath = path.join(options.logDir, `${name}-${Date.now()}.log`);
   const log = createWriteStream(logPath);
   const child: ChildProcess = spawn(command, args, {
     cwd: options.cwd,
@@ -69,6 +71,7 @@ export function startProcess(
   if (!child.pid) throw new Error(`failed to start ${name}: ${command} ${args.join(" ")}`);
   child.stdout?.pipe(log);
   child.stderr?.pipe(log);
+  recordStartedProcess(options.logDir, child.pid);
   const exitCode = new Promise<number | null>((resolve) => {
     child.once("exit", (code) => {
       log.end();
@@ -76,6 +79,20 @@ export function startProcess(
     });
   });
   return { name, pid: child.pid, logPath, exitCode };
+}
+
+/**
+ * Append every started pid to the harness state file so global teardown can
+ * kill leaked dev servers even when a beforeAll times out before the handle
+ * is returned to its caller.
+ */
+function recordStartedProcess(logDir: string, pid: number): void {
+  const statePath = path.join(logDir, "..", "harness-state.json");
+  const state = existsSync(statePath)
+    ? (JSON.parse(readFileSync(statePath, "utf8")) as { pids?: number[] })
+    : {};
+  state.pids = [...new Set([...(state.pids ?? []), pid])];
+  writeFileSync(statePath, JSON.stringify(state, null, 2));
 }
 
 function signalGroup(pid: number, signal: NodeJS.Signals): void {
