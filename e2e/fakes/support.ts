@@ -1,0 +1,144 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+
+export interface RecordedRequest {
+  method: string;
+  path: string;
+  query: Record<string, string>;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+const RECORDED_HEADERS = ["authorization", "x-api-key", "x-tenant-id", "content-type"] as const;
+
+/** Ring-buffer of everything the fake has received, inspectable from tests. */
+export class RequestRecorder {
+  private readonly entries: RecordedRequest[] = [];
+
+  record(request: IncomingMessage, body: unknown): void {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const headers: Record<string, string> = {};
+    for (const name of RECORDED_HEADERS) {
+      const value = request.headers[name];
+      if (typeof value === "string") headers[name] = value;
+    }
+    const query: Record<string, string> = {};
+    for (const [key, value] of url.searchParams) query[key] = value;
+    this.entries.push({
+      method: request.method ?? "GET",
+      path: url.pathname,
+      query,
+      headers,
+      body,
+    });
+  }
+
+  list(): RecordedRequest[] {
+    return structuredClone(this.entries);
+  }
+
+  clear(): void {
+    this.entries.length = 0;
+  }
+}
+
+export function json(res: ServerResponse, status: number, payload: unknown): void {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(body);
+}
+
+export async function readBody(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  const raw = Buffer.concat(chunks).toString("utf8");
+  if (raw.length === 0) return null;
+  const contentType = request.headers["content-type"] ?? "";
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    return Object.fromEntries(new URLSearchParams(raw));
+  }
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return raw;
+  }
+}
+
+export interface FakeServer {
+  name: string;
+  url: string;
+  port: number;
+  requests(): RecordedRequest[];
+  clearRequests(): void;
+  close(): Promise<void>;
+}
+
+export interface FakeServerOptions {
+  name: string;
+  port: number;
+  /** Return true when the request was handled; false falls through to 404. */
+  handle: (request: IncomingMessage, res: ServerResponse, body: unknown) => Promise<boolean>;
+  /** Extra hook when tests POST /__test/reset (clear seeded state). */
+  onReset?: () => void;
+}
+
+/**
+ * Shared skeleton for the fake upstreams: request recording, health, and
+ * test-control endpoints, plus a 404 for anything the fake does not model
+ * (whitelist semantics — new upstream calls must be added explicitly).
+ */
+export async function startFakeServer(options: FakeServerOptions): Promise<FakeServer> {
+  const recorder = new RequestRecorder();
+  const server: Server = createServer((request, response) => {
+    void (async () => {
+      const body = await readBody(request);
+      recorder.record(request, body);
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      try {
+        if (url.pathname === "/__test/health") {
+          json(response, 200, { ok: true, fake: options.name });
+          return;
+        }
+        if (url.pathname === "/__test/requests") {
+          json(response, 200, recorder.list());
+          return;
+        }
+        if (url.pathname === "/__test/reset" && request.method === "POST") {
+          options.onReset?.();
+          recorder.clear();
+          json(response, 200, { ok: true });
+          return;
+        }
+        const handled = await options.handle(request, response, body);
+        if (!handled) {
+          json(response, 404, {
+            error: `${options.name} fake: unhandled ${request.method} ${url.pathname}`,
+          });
+        }
+      } catch (error) {
+        json(response, 500, { error: `${options.name} fake failed: ${String(error)}` });
+      }
+    })();
+  });
+  await listen(server, options.port);
+  return {
+    name: options.name,
+    url: `http://127.0.0.1:${options.port}`,
+    port: options.port,
+    requests: () => recorder.list(),
+    clearRequests: () => recorder.clear(),
+    close: () =>
+      new Promise((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
+  };
+}
+
+function listen(server: Server, port: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => resolve());
+  });
+}
