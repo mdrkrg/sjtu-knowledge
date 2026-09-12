@@ -1,6 +1,6 @@
 import { chromium, expect, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
-import { resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
+import { resolveConfig, SPEC_TIMEOUT_MS, UI_BOOT_TIMEOUT_MS } from "../harness/config";
 import { runDaemonOnce } from "../harness/daemon";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, dropCanvasEnrollments, seedCanvas } from "../harness/fake-control";
@@ -215,7 +215,9 @@ test.describe
           timeout: 20_000,
         },
       );
-      await expect(page.getByText("名单尚未同步，请稍后再试。")).toBeVisible();
+      await expect(page.getByText("名单尚未同步，请稍后再试。")).toBeVisible({
+        timeout: UI_BOOT_TIMEOUT_MS,
+      });
     });
 
     test("a dropped student converges to left with a membership removal", async () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { resolveConfig } from "../harness/config";
+import { resolveConfig, UI_BOOT_TIMEOUT_MS } from "../harness/config";
 import { seedGrants } from "../harness/provisioning-seed";
 import {
   addWeknoraMember,
@@ -134,7 +134,9 @@ test.describe("handoff routing and failure semantics", () => {
     await page.waitForURL((url) => url.searchParams.get("lti_error") === "lti_course_unmapped", {
       timeout: 20_000,
     });
-    await expect(page.getByText("课程尚未开通知识库服务。")).toBeVisible();
+    await expect(page.getByText("课程尚未开通知识库服务。")).toBeVisible({
+      timeout: UI_BOOT_TIMEOUT_MS,
+    });
 
     // Identity resolution and redemption stay decoupled from routing.
     const requests = await listWeknoraRequests(config);
@@ -149,7 +151,9 @@ test.describe("handoff routing and failure semantics", () => {
     await page.waitForURL((url) => url.searchParams.get("lti_error") === "lti_membership_missing", {
       timeout: 20_000,
     });
-    await expect(page.getByText("名单尚未同步，请稍后再试。")).toBeVisible();
+    await expect(page.getByText("名单尚未同步，请稍后再试。")).toBeVisible({
+      timeout: UI_BOOT_TIMEOUT_MS,
+    });
 
     // Redeem succeeded and the membership check failed separately.
     const requests = await listWeknoraRequests(config);

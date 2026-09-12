@@ -45,6 +45,13 @@ export const LTI_E2E_PLATFORM_API_KEY = "lti-e2e-platform-api-key";
  */
 export const SPEC_TIMEOUT_MS = 240_000;
 
+/**
+ * Budget for assertions that wait on the dev server's client module graph. A
+ * first navigation to a route can spend most of the default 15s expect timeout
+ * inside Vite cold compiles, so the bare default flakes on a cold module cache.
+ */
+export const UI_BOOT_TIMEOUT_MS = 30_000;
+
 function requireIntegerEnv(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw === "") return fallback;
