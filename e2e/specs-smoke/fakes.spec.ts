@@ -28,7 +28,7 @@ test("fake weknora + canvas behave per contract", async () => {
       { "X-API-Key": API_KEY },
     );
     expect(user.status).toBe(201);
-    expect(user.body.data.user.id).toBe("1001");
+    expect(user.body.user.id).toBe("1001");
 
     const noop = await post(
       `http://127.0.0.1:${PORT}/api/v1/system/admin/users/create`,
@@ -36,7 +36,24 @@ test("fake weknora + canvas behave per contract", async () => {
       { "X-API-Key": API_KEY },
     );
     expect(noop.status).toBe(200);
-    expect(noop.body.data.user.id).toBe("1001");
+    expect(noop.body.user.id).toBe("1001");
+
+    // Upstream pin (ba03be7): a partial identity conflict is a hard 409,
+    // never a 200 claim of a mismatched account.
+    const partialEmail = await post(
+      `http://127.0.0.1:${PORT}/api/v1/system/admin/users/create`,
+      { username: "other", email: "S1@users.lti.invalid" },
+      { "X-API-Key": API_KEY },
+    );
+    expect(partialEmail.status).toBe(409);
+    expect(partialEmail.body.error).toContain("conflicting existing identities");
+
+    const partialUsername = await post(
+      `http://127.0.0.1:${PORT}/api/v1/system/admin/users/create`,
+      { username: "S1", email: "other@users.lti.invalid" },
+      { "X-API-Key": API_KEY },
+    );
+    expect(partialUsername.status).toBe(409);
 
     const member = await post(
       `http://127.0.0.1:${PORT}/api/v1/tenants/1/members`,

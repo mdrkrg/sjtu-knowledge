@@ -520,24 +520,25 @@ function handlePlatform(
       return;
     }
     const byEmail = [...state.users.values()].find((user) => user.email === email);
-    if (byEmail) {
-      // Fork semantics: 200 noop with the existing user, matched by email only.
-      const result = envelope({ user: state.authUser(byEmail) });
-      json(response, result.status, result.body);
-      return;
-    }
     const byUsername = [...state.users.values()].find((user) => user.username === username);
-    if (byUsername) {
-      const result = envelope({ user: state.authUser(byUsername) });
-      json(response, result.status, result.body);
+    if (byEmail || byUsername) {
+      // Upstream pin (ba03be7): a duplicate resolves idempotently with 200 and
+      // the existing user only when email AND username match; a partial
+      // identity conflict is a hard 409, never a mismatched claim.
+      if (byEmail && byUsername && byEmail.id === byUsername.id) {
+        // The fork answers a noop with a bare CreateSystemUserResponse.
+        json(response, 200, { user: state.authUser(byEmail) });
+        return;
+      }
+      // The fork writes c.JSON(409, gin.H{"error": err.Error()}) for a
+      // partial identity conflict: a bare error, not the usual envelope.
+      json(response, 409, { error: "email and username refer to conflicting existing identities" });
       return;
     }
     const user = state.createUser(username, email);
-    // The fork answers fresh creations with 201 (and 200 noop for duplicates).
-    json(response, 201, {
-      success: true,
-      data: { user: state.authUser(user), generated_password: "fake-password" },
-    });
+    // Bare CreateSystemUserResponse too; generated_password appears only when
+    // the server minted one (the fake always does).
+    json(response, 201, { user: state.authUser(user), generated_password: "fake-password" });
     return;
   }
 
