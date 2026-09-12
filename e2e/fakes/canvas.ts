@@ -267,6 +267,31 @@ export async function startFakeCanvas(options: FakeCanvasOptions): Promise<FakeS
         return;
       }
 
+      if (pathname === "/__test/enrollments/drop" && method === "POST") {
+        // Drop (delete) one user's enrollments in a course: the roster sweep
+        // models a drop as absence from the enrollments listing.
+        const input = (body ?? {}) as { courseId?: number; userEmail?: string };
+        if (typeof input.courseId !== "number" || typeof input.userEmail !== "string") {
+          json(response, 400, { error: "courseId and userEmail are required" });
+          return;
+        }
+        const email = input.userEmail.trim().toLowerCase();
+        const userId = [...state.users.values()].find(
+          (candidate) => candidate.email.toLowerCase() === email,
+        )?.id;
+        let dropped = 0;
+        if (userId !== undefined) {
+          for (const [id, enrollment] of state.enrollments) {
+            if (enrollment.courseId === input.courseId && enrollment.userId === userId) {
+              state.enrollments.delete(id);
+              dropped += 1;
+            }
+          }
+        }
+        json(response, 200, { ok: true, dropped });
+        return;
+      }
+
       if (pathname === "/__test/config" && method === "POST") {
         const input = (body ?? {}) as { loginAsUserId?: number | null };
         state.loginAsUserId = input.loginAsUserId ?? null;
