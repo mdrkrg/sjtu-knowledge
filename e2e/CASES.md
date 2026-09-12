@@ -85,7 +85,7 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 ## fake-weknora 面（`e2e/fakes/weknora.ts`，行为对齐 fork 源码）
 
 - **LTI**：`POST /lti/tickets/redeem`（Bearer 共享密钥；401/400/410/409/403 `no_workspace`/`not_a_member`；consume-first + 失败退票）；`POST /api/v1/auth/switch-tenant`（成员校验 403；LoginResult 响应）。
-- **平台 API**（envelope `{success,data}` + `X-API-Key`，错误走 fork ErrorHandler envelope `{success:false,error:{code,message,details}}`，数字错误码 1001/1002/1003/1005/1010）：tenants（建/查/删，**新建 201**、成员增删查分页，**加成员 201、重复加 409；email 缺失/格式非法 → 400 绑定错误、role 非白名单 → 400、未注册 email → 404**）、`system/admin/users/create`（**新建 201**；email+username 双标识一致才 **200-noop**，部分身份冲突 **409**，对齐上游 ba03be7（`deploy/260912` 已含同语义的 `adminCreateUserOnDuplicate`）；**响应为裸体** `{user[,generated_password]}` / `{error}`，不经 envelope）、knowledge-bases、datasource（创建/凭证/pause/resume/sync/logs）、`auth/me`。redeem 的 `tenant_id` 按 fork 的 `*uint64` 绑定语义校验（null/缺省 → 默认工作区；负数/非整数 → 400）；switch-tenant 按 `uint64 binding:"required"` 校验（0/缺省/负数/非整数 → 400）。未建模路径一律 404（白名单）。
+- **平台 API**（envelope `{success,data}` + `X-API-Key`，错误走 fork ErrorHandler envelope `{success:false,error:{code,message,details}}`，数字错误码 1001/1002/1003/1005/1010）：tenants（建/查/删，**新建 201**、成员增删查分页，**加成员 201、重复加 409；email 缺失/格式非法 → 400 绑定错误、role 非白名单 → 400、未注册 email → 404**）、`system/admin/users/create`（**新建 201**；email+username 双标识一致才 **200-noop**，部分身份冲突 **409**，对齐上游 ba03be7（`deploy/260912` 已含同语义的 `adminCreateUserOnDuplicate`）；**响应为裸体** `{user[,generated_password]}` / `{error}`，不经 envelope；harness 侧读法见「响应体形状」）、knowledge-bases、datasource（创建/凭证/pause/resume/sync/logs）、`auth/me`。redeem 的 `tenant_id` 按 fork 的 `*uint64` 绑定语义校验（null/缺省 → 默认工作区；负数/非整数 → 400）；switch-tenant 按 `uint64 binding:"required"` 校验（0/缺省/负数/非整数 → 400）。未建模路径一律 404（白名单）。
 - **测试端点**：`POST /__test/tickets` 铸票、`POST /__test/config` 注入失败响应、`GET /__test/state|requests`、`POST /__test/reset`。
 
 ## fake-canvas 面（`e2e/fakes/canvas.ts`）
@@ -93,6 +93,18 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 - OAuth：`GET /login/oauth2/auth` 先校验 `client_id`（未知 → 401 `invalid_client` / `unknown client`）再自动同意回跳 code；`POST /login/oauth2/token` 先校验 `client_id` + `client_secret`（两者可经 body 或 HTTP Basic，错配 → 401 `invalid_client` + `WWW-Authenticate`），再做 authorization_code 单次使用 / refresh_token 不轮换。凭据由 `FakeCanvasOptions.clientId/clientSecret` 配置（harness 传 `E2E_CANVAS_CLIENT_ID/SECRET`）。
 - REST：`users/self/profile`（含 `sis_user_id`）、`GET /api/v1/courses`（enrollments.type=teacher 供 portal 过滤；per_page/page + Link 分页，默认 10）、`GET /api/v1/courses/:id`（`include[]=lti_context_id` 直通）、`courses/:id/enrollments`（`type[]`/`include[]=email|sis_user_id`、Link 分页）、`sis_course_id:`/`sis_user_id:` 查找。已建模简化：种子的 `code` 同时充当展示 `course_code` 与 SIS id（真实 Canvas 两者独立，需要区分时扩展 seed spec）。
 - 测试端点：`POST /__test/seed`（harness `seedCanvas()`）、`POST /__test/config`（切 OAuth 登录用户）、reset/state。
+
+## 响应体形状（harness 侧易错点）
+
+fork 只有一部分端点走 `{success,data}` envelope。`harness/weknora-fixture.ts` 的 `post<T>` 因此返回**原始 JSON 体**，envelope 由调用点显式声明：
+
+| 端点 | 响应形状 | harness 读法 |
+|---|---|---|
+| `POST /api/v1/tenants`、`POST /api/v1/tenants/:id/members` | envelope | `post<Envelope<T>>` 后读 `payload.data.…` |
+| `POST /api/v1/system/admin/users/create` | **裸体** `{user[,generated_password]}`；重复 200 亦裸体、部分冲突 409 为裸 `{error}` | `post<{user?:{id?:string}}>` 后读 `payload.user?.id` |
+| `POST /lti/tickets/redeem`、`POST /api/v1/auth/switch-tenant` | 裸体（redeem 平铺字段 / LoginResult） | 直接读顶层字段 |
+
+反例（已修）：`createWeknoraUser` 曾把裸体当 envelope 读（`payload.data?.user.id`），可选链短路后**静默**返回字符串 `"undefined"`；用该 id 铸的票 `user_id="undefined"` 在 fake redeem 命中「未知用户 → 500」，web 映射为 `lti_provider_unavailable`（T0.3 与 T2 正例、`/api/workspaces` 401 的假红）。只走 410/注入器的 T2.6–T2.8、以及用 DB 真实 `weknora_user_id` 铸票的 T3 全绿，是该 bug 的最佳指纹。新增 harness 铸票/建号读取时先核对上表。
 
 ## 断言证据口径
 

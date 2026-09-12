@@ -25,22 +25,26 @@ async function post<T>(
   path: string,
   body: unknown,
   tenantId?: number,
-): Promise<{ status: number; payload: Envelope<T> }> {
+): Promise<{ status: number; payload: T }> {
+  // Raw body: some fork endpoints answer a bare shape instead of the envelope,
+  // so the envelope must stay an explicit part of each caller's type.
   const response = await fetch(`${config.weknoraBaseUrl}${path}`, {
     method: "POST",
     headers: apiHeaders(config, tenantId),
     body: JSON.stringify(body),
   });
-  return { status: response.status, payload: (await response.json()) as Envelope<T> };
+  return { status: response.status, payload: (await response.json()) as T };
 }
 
 export async function createWeknoraTenant(
   config: E2eConfig,
   name: string,
 ): Promise<{ id: number; name: string }> {
-  const { status, payload } = await post<{ id: string; name: string }>(config, "/api/v1/tenants", {
-    name,
-  });
+  const { status, payload } = await post<Envelope<{ id: string; name: string }>>(
+    config,
+    "/api/v1/tenants",
+    { name },
+  );
   if (status !== 201) {
     throw new Error(`create tenant failed: ${status} ${JSON.stringify(payload)}`);
   }
@@ -51,7 +55,11 @@ export async function createWeknoraUser(
   config: E2eConfig,
   input: { username: string; email: string },
 ): Promise<string> {
-  const { status, payload } = await post<{ user: { id: string } }>(
+  // The fork's CreateSystemUserResponse is a bare `{user, generated_password}`
+  // body, not the `{success, data}` envelope: reading `.data.user.id` here
+  // silently yields "undefined" and every ticket minted for that id fails
+  // redeem downstream.
+  const { status, payload } = await post<{ user?: { id?: string } }>(
     config,
     "/api/v1/system/admin/users/create",
     input,
@@ -59,7 +67,11 @@ export async function createWeknoraUser(
   if (status !== 200 && status !== 201) {
     throw new Error(`create user failed: ${status} ${JSON.stringify(payload)}`);
   }
-  return String(payload.data?.user.id);
+  const userId = payload.user?.id;
+  if (!userId) {
+    throw new Error(`create user returned no user id: ${JSON.stringify(payload)}`);
+  }
+  return String(userId);
 }
 
 export async function addWeknoraMember(
@@ -68,7 +80,7 @@ export async function addWeknoraMember(
   email: string,
   role: "admin" | "contributor" | "viewer" | "owner",
 ): Promise<string> {
-  const { status, payload } = await post<{ user_id: string }>(
+  const { status, payload } = await post<Envelope<{ user_id: string }>>(
     config,
     `/api/v1/tenants/${tenantId}/members`,
     { email, role },
