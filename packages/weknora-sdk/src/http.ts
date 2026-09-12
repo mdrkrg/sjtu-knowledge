@@ -74,15 +74,27 @@ export class WeKnoraApiError extends Error {
   }
 }
 
+/** Non-empty string value of a candidate message field, if any. */
+function stringField(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
 function createApiError(
   envelope: ApiEnvelope<unknown>,
   response: Response,
   body: unknown,
 ): WeKnoraApiError {
   const structuredError = isApiErrorPayload(envelope.error) ? envelope.error : undefined;
+  // Some fork routes sit outside the ErrorHandler envelope and answer bare
+  // `{error}` / `{message}` bodies (e.g. system/admin/users/create failures),
+  // so fall back to the raw body before the status text.
+  const bare =
+    typeof body === "object" && body !== null ? (body as Record<string, unknown>) : undefined;
   const message =
     structuredError?.message ??
-    (typeof envelope.error === "string" ? envelope.error : undefined) ??
+    stringField(envelope.error) ??
+    stringField(bare?.error) ??
+    stringField(bare?.message) ??
     envelope.message ??
     response.statusText;
   return new WeKnoraApiError(

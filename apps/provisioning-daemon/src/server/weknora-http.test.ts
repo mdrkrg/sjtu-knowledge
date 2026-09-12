@@ -56,7 +56,7 @@ describe("HttpWeKnoraGateway", () => {
     expect(capturedRequest().url).toBe(`${BASE}/api/v1/system/admin/users/create`);
 
     // A duplicate identity resolves with 200 and the existing user.
-    mockFetch({ user: { id: "u-9" }, idempotent: true });
+    mockFetch({ user: { id: "u-9" } });
     await expect(makeGateway().ensureUser("t@sjtu.edu.cn", "t")).resolves.toEqual({
       userId: "u-9",
     });
@@ -70,9 +70,10 @@ describe("HttpWeKnoraGateway", () => {
   });
 
   it("propagates partial identity conflicts as hard 409 failures", async () => {
-    mockFetch({ message: "email and username refer to conflicting existing identities" }, 409);
+    mockFetch({ error: "email and username refer to conflicting existing identities" }, 409);
     await expect(makeGateway().ensureUser("t@sjtu.edu.cn", "t")).rejects.toMatchObject({
       status: 409,
+      message: "email and username refer to conflicting existing identities",
     });
   });
 

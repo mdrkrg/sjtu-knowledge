@@ -202,6 +202,32 @@ describe("HttpClient", () => {
       expect((err as WeKnoraApiError).status).toBe(500);
       expect((err as WeKnoraApiError).message).toBe("Internal Server Error");
     });
+
+    it("reads the message from a bare {error} body outside the envelope", async () => {
+      const { client } = mockHttp(() =>
+        json(
+          { error: "email and username refer to conflicting existing identities" },
+          { status: 409 },
+        ),
+      );
+
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
+
+      expect(err).toBeInstanceOf(WeKnoraApiError);
+      expect(err).toMatchObject({
+        status: 409,
+        message: "email and username refer to conflicting existing identities",
+      });
+    });
+
+    it("reads the message from a bare {message} body outside the envelope", async () => {
+      const { client } = mockHttp(() => json({ message: "password too weak" }, { status: 400 }));
+
+      const err = await client.data("items").catch((caught: unknown) => caught as WeKnoraApiError);
+
+      expect(err).toBeInstanceOf(WeKnoraApiError);
+      expect(err).toMatchObject({ status: 400, message: "password too weak" });
+    });
   });
 
   describe("void()", () => {
