@@ -139,6 +139,20 @@ test("fake weknora + canvas behave per contract", async () => {
     const noSecret = await post(`http://127.0.0.1:${PORT}/lti/tickets/redeem`, { ticket }, {});
     expect(noSecret.status).toBe(401);
 
+    // The fork binds tenant_id as *uint64: an explicit null is a nil pointer,
+    // i.e. the same default-workspace path as an absent field.
+    const nullTenantMint = await post(`http://127.0.0.1:${PORT}/__test/tickets`, {
+      user_id: "1001",
+    });
+    const nullTenant = await post(
+      `http://127.0.0.1:${PORT}/lti/tickets/redeem`,
+      { ticket: nullTenantMint.body.ticket, tenant_id: null },
+      { Authorization: `Bearer ${SECRET}` },
+    );
+    expect(nullTenant.status).toBe(200);
+    expect(nullTenant.body.user_id).toBe("1001");
+    expect(typeof nullTenant.body.access_token).toBe("string");
+
     // The fork binds tenant_id as *uint64; negatives fail the JSON binding
     // before the ticket is touched.
     const badTenant = await post(
@@ -180,14 +194,14 @@ test("fake weknora + canvas behave per contract", async () => {
     );
     expect(denied.status).toBe(403);
 
-    // The fork binds tenant_id as required uint64; an explicit 0 passes the
-    // bind but the service rejects it, surfacing as 403 (not 400).
+    // The fork binds tenant_id as required uint64; required rejects 0 at bind
+    // time, so an explicit 0 is a 400 validation error, not a 403.
     const zeroTenant = await post(
       `http://127.0.0.1:${PORT}/api/v1/auth/switch-tenant`,
       { tenant_id: 0 },
       { Authorization: `Bearer ${redeem2.body.access_token}` },
     );
-    expect(zeroTenant.status).toBe(403);
+    expect(zeroTenant.status).toBe(400);
 
     const seeded = await post(`http://127.0.0.1:${PORT + 1}/__test/seed`, {
       users: [

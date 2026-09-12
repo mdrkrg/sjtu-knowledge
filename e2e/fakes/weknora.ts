@@ -333,13 +333,11 @@ function handleRedeem(
     json(response, 401, { error: "unauthorized" });
     return;
   }
-  const input = (body ?? {}) as { ticket?: string; tenant_id?: number };
-  // Fork binds tenant_id as *uint64: any negative or non-integer value fails
-  // the JSON binding. Zero passes the bind and means "no target tenant".
-  if (
-    input.tenant_id !== undefined &&
-    (!Number.isSafeInteger(input.tenant_id) || input.tenant_id < 0)
-  ) {
+  const input = (body ?? {}) as { ticket?: string; tenant_id?: number | null };
+  // Fork binds tenant_id as *uint64: null and absent both mean "no target
+  // tenant" (nil pointer), while a negative or non-integer value fails the
+  // JSON binding. Zero passes the bind and also means "no target tenant".
+  if (input.tenant_id != null && (!Number.isSafeInteger(input.tenant_id) || input.tenant_id < 0)) {
     json(response, 400, { error: "invalid request" });
     return;
   }
@@ -372,7 +370,7 @@ function handleRedeem(
   }
 
   let targetTenantId: number | null;
-  if (input.tenant_id !== undefined && input.tenant_id > 0) {
+  if (input.tenant_id != null && input.tenant_id > 0) {
     targetTenantId = state.isMember(user.id, input.tenant_id) ? input.tenant_id : null;
     if (targetTenantId === null) {
       ticket.consumed = false;
@@ -416,9 +414,10 @@ function handleSwitchTenant(
   if (
     input.tenant_id === undefined ||
     !Number.isSafeInteger(input.tenant_id) ||
-    input.tenant_id < 0
+    input.tenant_id <= 0
   ) {
-    // Fork binds tenant_id as required uint64: missing/invalid is a bind error.
+    // Fork binds tenant_id as `uint64 binding:"required"`: missing, zero, or
+    // otherwise invalid fails the bind before the service runs.
     const error = envelopeError(400, "Invalid workspace switch request", ForkErrorCode.validation);
     json(response, error.status, error.body);
     return;
@@ -435,13 +434,8 @@ function handleSwitchTenant(
     return;
   }
   const user = state.users.get(issued.userId);
-  if (
-    !user ||
-    tenantId === 0 ||
-    !state.tenants.has(tenantId) ||
-    !state.isMember(user.id, tenantId)
-  ) {
-    // Fork service errors (zero target, unknown tenant, no membership) are 403.
+  if (!user || !state.tenants.has(tenantId) || !state.isMember(user.id, tenantId)) {
+    // Fork service errors (unknown tenant, no membership) are 403.
     const error = envelopeError(403, "workspace switch failed", ForkErrorCode.forbidden);
     json(response, error.status, error.body);
     return;
