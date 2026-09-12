@@ -44,9 +44,17 @@ verify: sync
     pnpm --filter @sjtu-knowledge/provisioning-web exec biome check .
     pnpm --filter @sjtu-knowledge/provisioning-web run typecheck
     pnpm --filter @sjtu-knowledge/provisioning-web run test
+    pnpm exec biome check e2e
+    pnpm --filter @sjtu-knowledge/e2e run typecheck
 
 verify-local: verify
     pnpm --filter @sjtu-knowledge/web run test:local
+
+test-e2e:
+    pnpm --filter @sjtu-knowledge/e2e run test
+
+e2e-browsers:
+    pnpm --filter @sjtu-knowledge/e2e run browsers:install
 
 fix: sync
     pnpm --filter @sjtu-knowledge/web exec biome check --write
@@ -59,3 +67,4 @@ fix: sync
     pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome format --write
     pnpm --filter @sjtu-knowledge/provisioning-web exec biome check --write
     pnpm --filter @sjtu-knowledge/provisioning-web exec biome format --write
+    pnpm exec biome check --write e2e

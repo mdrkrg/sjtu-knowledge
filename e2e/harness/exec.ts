@@ -1,0 +1,179 @@
+import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { Client } from "pg";
+
+export interface RunOptions {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
+}
+
+/** Run a command to completion; reject with the tail of its output on failure. */
+export function run(command: string, args: string[], options: RunOptions = {}): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      command,
+      args,
+      {
+        cwd: options.cwd,
+        env: options.env,
+        timeout: options.timeoutMs ?? 120_000,
+        maxBuffer: 32 * 1024 * 1024,
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          const tail = [stdout, stderr]
+            .filter((part) => part.trim().length > 0)
+            .join("\n")
+            .split("\n")
+            .slice(-30)
+            .join("\n");
+          reject(new Error(`${command} ${args.join(" ")} failed: ${error.message}\n${tail}`));
+          return;
+        }
+        resolve(stdout);
+      },
+    );
+  });
+}
+
+export interface ProcessHandle {
+  name: string;
+  pid: number;
+  logPath: string;
+  exitCode: Promise<number | null>;
+}
+
+/**
+ * Start a long-lived process as its own process group (detached) so teardown
+ * can kill the whole tree (vinxi dev spawns children). Output goes to a log
+ * file under the e2e test-results directory.
+ */
+export function startProcess(
+  name: string,
+  command: string,
+  args: string[],
+  options: { cwd: string; env?: NodeJS.ProcessEnv; logDir: string },
+): ProcessHandle {
+  const logPath = path.join(options.logDir, `${name}.log`);
+  const log = createWriteStream(logPath);
+  const child: ChildProcess = spawn(command, args, {
+    cwd: options.cwd,
+    env: options.env,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (!child.pid) throw new Error(`failed to start ${name}: ${command} ${args.join(" ")}`);
+  child.stdout?.pipe(log);
+  child.stderr?.pipe(log);
+  const exitCode = new Promise<number | null>((resolve) => {
+    child.once("exit", (code) => {
+      log.end();
+      resolve(code);
+    });
+  });
+  return { name, pid: child.pid, logPath, exitCode };
+}
+
+function signalGroup(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // Already gone; nothing to do.
+  }
+}
+
+function groupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stop a detached process group by pid alone (no exit promise available). */
+export async function stopProcessGroup(pid: number, graceMs = 5000): Promise<void> {
+  signalGroup(pid, "SIGTERM");
+  const deadline = Date.now() + graceMs;
+  while (Date.now() < deadline && groupAlive(pid)) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (groupAlive(pid)) signalGroup(pid, "SIGKILL");
+  // Give the group a moment to fully disappear before the run ends.
+  await new Promise((resolve) => setTimeout(resolve, 200));
+}
+
+/** Stop a detached process group: SIGTERM, then always SIGKILL the group. */
+export async function stopProcess(handle: ProcessHandle, graceMs = 5000): Promise<void> {
+  signalGroup(handle.pid, "SIGTERM");
+  const exited = await Promise.race([
+    handle.exitCode.then(() => true),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), graceMs)),
+  ]);
+  // The group leader (pnpm) may exit while grandchildren (vinxi workers)
+  // survive; escalate unconditionally so nothing is left listening.
+  signalGroup(handle.pid, "SIGKILL");
+  if (!exited) await handle.exitCode.catch(() => undefined);
+}
+
+/** Fail loudly when a port is taken; vinxi would otherwise silently move. */
+export async function ensurePortAvailable(port: number): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", (error) =>
+      reject(new Error(`port ${port} is already in use; refusing to start (${error.message})`)),
+    );
+    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve()));
+  });
+}
+
+/** Poll until any HTTP response comes back (the server may not be healthy yet). */
+export async function waitForUrl(url: string, timeoutMs: number, label: string): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let lastError: unknown = null;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      if (response.status < 600) return;
+      lastError = new Error(`status ${response.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`${label} did not accept connections at ${url}: ${String(lastError)}`);
+}
+
+export async function waitForPostgres(url: string, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let lastError: unknown = null;
+  while (Date.now() < deadline) {
+    const client = new Client({ connectionString: url });
+    try {
+      await client.connect();
+      await client.end();
+      return;
+    } catch (error) {
+      lastError = error;
+      await client.end().catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  throw new Error(`postgres at ${sanitizeUrl(url)} not reachable: ${String(lastError)}`);
+}
+
+/** Strip credentials before a URL ends up in an error message. */
+export function sanitizeUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.password) parsed.password = "***";
+    if (parsed.username && parsed.username !== "postgres") parsed.username = "***";
+    return parsed.href;
+  } catch {
+    return url;
+  }
+}
