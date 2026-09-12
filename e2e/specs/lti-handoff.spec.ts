@@ -1,0 +1,226 @@
+import { expect, test } from "@playwright/test";
+import { resolveConfig } from "../harness/config";
+import { seedGrants } from "../harness/provisioning-seed";
+import {
+  addWeknoraMember,
+  clearWeknoraRequests,
+  configureWeknoraInjectors,
+  createWeknoraTenant,
+  createWeknoraUser,
+  listWeknoraRequests,
+  mintWeknoraTicket,
+} from "../harness/weknora-fixture";
+
+const config = resolveConfig();
+
+/** Opaque course context ids, shaped like Canvas HMAC identifiers. */
+const CTX_A = `${"a".repeat(39)}1`;
+const CTX_B = `${"b".repeat(39)}2`;
+const CTX_C = `${"c".repeat(39)}3`;
+const CTX_UNKNOWN = "f".repeat(40);
+
+const TEACHER = { username: "T9001", email: "T9001@users.lti.invalid" };
+const STUDENT = { username: "S9001", email: "S9001@users.lti.invalid" };
+
+let tenantAId: number;
+let tenantBId: number;
+let teacherId: string;
+let studentId: string;
+
+test.describe("handoff routing and failure semantics", () => {
+  test.beforeAll(async () => {
+    const tenantA = await createWeknoraTenant(config, "E2E Course Workspace A");
+    const tenantB = await createWeknoraTenant(config, "E2E Course Workspace B");
+    tenantAId = tenantA.id;
+    tenantBId = tenantB.id;
+    teacherId = await createWeknoraUser(config, TEACHER);
+    studentId = await createWeknoraUser(config, STUDENT);
+    await addWeknoraMember(config, tenantAId, TEACHER.email, "admin");
+    await addWeknoraMember(config, tenantBId, TEACHER.email, "admin");
+    // The student only belongs to workspace A: enough for redeem, not for B.
+    await addWeknoraMember(config, tenantAId, STUDENT.email, "viewer");
+
+    await seedGrants(config, [
+      {
+        courseId: 9001,
+        teacherEmail: TEACHER.email,
+        teacherSisUserId: TEACHER.username,
+        tenantId: String(tenantAId),
+        kbId: "kb-9001",
+        dsId: "ds-9001",
+        ltiContextId: CTX_A,
+      },
+      {
+        courseId: 9002,
+        teacherEmail: TEACHER.email,
+        teacherSisUserId: TEACHER.username,
+        tenantId: String(tenantBId),
+        kbId: "kb-9002",
+        dsId: "ds-9002",
+        ltiContextId: CTX_B,
+      },
+      {
+        // Course 9003 is routed to B: the student is not a member there.
+        courseId: 9003,
+        teacherEmail: TEACHER.email,
+        teacherSisUserId: TEACHER.username,
+        tenantId: String(tenantBId),
+        kbId: "kb-9003",
+        dsId: "ds-9003",
+        ltiContextId: CTX_C,
+      },
+    ]);
+  });
+
+  test.beforeEach(async () => {
+    await configureWeknoraInjectors(config, {});
+    await clearWeknoraRequests(config);
+  });
+
+  test("teacher ticket lands in the routed course workspace", async ({ page }) => {
+    const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
+    await page.goto(
+      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
+    );
+    await page.waitForURL((url) => url.pathname === "/" && !url.searchParams.has("lti_error"), {
+      timeout: 20_000,
+    });
+
+    const directory = await page.request.get("/api/workspaces");
+    expect(directory.status()).toBe(200);
+    const payload = (await directory.json()) as {
+      success: boolean;
+      data: { activeWorkspaceId: string | null; workspaces: Array<{ id: string; name: string }> };
+    };
+    expect(payload.success).toBe(true);
+    expect(payload.data.activeWorkspaceId).toBe(String(tenantAId));
+    const names = payload.data.workspaces.map((workspace) => workspace.name);
+    expect(names).toContain("E2E Course Workspace A");
+    expect(names).toContain("E2E Course Workspace B");
+
+    const requests = await listWeknoraRequests(config);
+    const redeem = requests.find((entry) => entry.path === "/lti/tickets/redeem");
+    expect(redeem).toBeDefined();
+    expect(redeem?.headers.authorization).toBe(`Bearer ${config.ltiSharedSecret}`);
+    const switchCall = requests.find((entry) => entry.path === "/api/v1/auth/switch-tenant");
+    expect(switchCall?.body).toMatchObject({ tenant_id: tenantAId });
+  });
+
+  test("a second course ticket switches the active workspace", async ({ page }) => {
+    const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_B });
+    await page.goto(
+      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
+    );
+    await page.waitForURL((url) => url.pathname === "/" && !url.searchParams.has("lti_error"), {
+      timeout: 20_000,
+    });
+
+    const directory = await page.request.get("/api/workspaces");
+    const payload = (await directory.json()) as {
+      data: { activeWorkspaceId: string | null };
+    };
+    expect(payload.data.activeWorkspaceId).toBe(String(tenantBId));
+
+    const requests = await listWeknoraRequests(config);
+    const switchCall = requests.find((entry) => entry.path === "/api/v1/auth/switch-tenant");
+    expect(switchCall?.body).toMatchObject({ tenant_id: tenantBId });
+  });
+
+  test("an unmapped context renders the course-unavailable page", async ({ page }) => {
+    const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_UNKNOWN });
+    await page.goto(
+      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
+    );
+    await page.waitForURL((url) => url.searchParams.get("lti_error") === "lti_course_unmapped", {
+      timeout: 20_000,
+    });
+    await expect(page.getByText("课程尚未开通知识库服务。")).toBeVisible();
+
+    // Identity resolution and redemption stay decoupled from routing.
+    const requests = await listWeknoraRequests(config);
+    expect(requests.find((entry) => entry.path === "/lti/tickets/redeem")).toBeDefined();
+  });
+
+  test("a non-member lands on the roster-missing page", async ({ page }) => {
+    const ticket = await mintWeknoraTicket(config, { userId: studentId, contextId: CTX_C });
+    await page.goto(
+      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
+    );
+    await page.waitForURL((url) => url.searchParams.get("lti_error") === "lti_membership_missing", {
+      timeout: 20_000,
+    });
+    await expect(page.getByText("名单尚未同步，请稍后再试。")).toBeVisible();
+
+    // Redeem succeeded and the membership check failed separately.
+    const requests = await listWeknoraRequests(config);
+    expect(requests.find((entry) => entry.path === "/lti/tickets/redeem")).toBeDefined();
+    expect(requests.find((entry) => entry.path === "/api/v1/auth/switch-tenant")).toBeDefined();
+  });
+
+  test("replaying the confirm URL fails as ticket used", async ({ request }) => {
+    const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
+    const confirmPath = `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`;
+
+    const first = await request.get(`${config.webOrigin}${confirmPath}`, { maxRedirects: 0 });
+    expect(first.status()).toBe(303);
+    expect(first.headers().location).toBe(`${config.webOrigin}/`);
+
+    const replay = await request.get(`${config.webOrigin}${confirmPath}`, { maxRedirects: 0 });
+    expect(replay.status()).toBe(303);
+    expect(replay.headers().location).toContain("lti_error=lti_ticket_used");
+  });
+
+  test("an unknown ticket fails as invalid", async ({ request }) => {
+    const confirm = await request.get(
+      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent("no-such-ticket")}&confirm=1`,
+      { maxRedirects: 0 },
+    );
+    expect(confirm.status()).toBe(303);
+    expect(confirm.headers().location).toContain("lti_error=lti_invalid_ticket");
+  });
+
+  test("a workspace-less account fails as no workspace", async ({ request }) => {
+    await configureWeknoraInjectors(config, {
+      redeem: {
+        status: 403,
+        body: { error: "user has no default workspace", code: "no_workspace" },
+      },
+    });
+    const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
+    const confirm = await request.get(
+      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`,
+      { maxRedirects: 0 },
+    );
+    expect(confirm.status()).toBe(303);
+    expect(confirm.headers().location).toContain("lti_error=lti_no_workspace");
+  });
+
+  test("a broken provider fails as unavailable", async ({ request }) => {
+    await configureWeknoraInjectors(config, {
+      redeem: { status: 500, body: { error: "server error" } },
+    });
+    const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
+    const confirm = await request.get(
+      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`,
+      { maxRedirects: 0 },
+    );
+    expect(confirm.status()).toBe(303);
+    expect(confirm.headers().location).toContain("lti_error=lti_provider_unavailable");
+  });
+
+  test("an empty context logs into the default workspace without switching", async ({
+    request,
+  }) => {
+    const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: null });
+    const confirm = await request.get(
+      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`,
+      { maxRedirects: 0 },
+    );
+    expect(confirm.status()).toBe(303);
+    expect(confirm.headers().location).toBe(`${config.webOrigin}/`);
+
+    const requests = await listWeknoraRequests(config);
+    expect(requests.find((entry) => entry.path === "/lti/tickets/redeem")).toBeDefined();
+    expect(requests.find((entry) => entry.path === "/api/v1/auth/switch-tenant")).toBeUndefined();
+  });
+});
