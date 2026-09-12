@@ -1,9 +1,16 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import type { E2eConfig } from "./config";
-import { ensurePortAvailable, type ProcessHandle, startProcess, waitForUrl } from "./exec";
+import { ensurePortAvailable, type ProcessHandle, run, startProcess, waitForUrl } from "./exec";
 
 /** Fixed local-only session encryption key (32 bytes, base64). */
 const WEB_SESSION_ENCRYPTION_KEY = "3q2+7wKcQfVZtMb0LgXJp9Yf8r2N5uHk1sD6wTzAvBc=";
+
+/** Fixed vault key shared by the portal and the daemon (32 bytes, base64). */
+export const E2E_VAULT_ENCRYPTION_KEY = "wXZDl3NyYqr9dLx25j2OqQud+vs9pxTtbd6YDWUbweQ=";
+/** Fixed Canvas OAuth client credentials accepted by the fake. */
+export const E2E_CANVAS_CLIENT_ID = "e2e-portal-client";
+export const E2E_CANVAS_CLIENT_SECRET = "e2e-portal-client-secret";
 
 export type WebEnvOverrides = Record<string, string | undefined>;
 
@@ -53,5 +60,58 @@ export async function startWeb(
     logDir: config.logDir,
   });
   await waitForUrl(`http://127.0.0.1:${port}/`, 120_000, "web dev server");
+  return handle;
+}
+
+function portalAppDir(config: E2eConfig): string {
+  return path.join(config.repoRoot, "apps", "provisioning-web");
+}
+
+function buildPortalEnv(
+  config: E2eConfig,
+  overrides: WebEnvOverrides,
+  port: number,
+): NodeJS.ProcessEnv {
+  const origin = `http://127.0.0.1:${port}`;
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    DATABASE_URL: config.provisioningDbUrl,
+    APP_PUBLIC_ORIGIN: origin,
+    VAULT_ENCRYPTION_KEY: E2E_VAULT_ENCRYPTION_KEY,
+    CANVAS_BASE_URL: config.canvasBaseUrl,
+    CANVAS_CLIENT_ID: E2E_CANVAS_CLIENT_ID,
+    CANVAS_CLIENT_SECRET: E2E_CANVAS_CLIENT_SECRET,
+    CANVAS_OAUTH_REDIRECT_URI: `${origin}/api/auth/canvas/callback`,
+    ...overrides,
+  };
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) delete env[key];
+  }
+  return env;
+}
+
+/**
+ * Start the provisioning portal in dev mode against the e2e provisioning
+ * database and the fake Canvas. Same override semantics as startWeb.
+ */
+export async function startPortal(
+  config: E2eConfig,
+  overrides: WebEnvOverrides = {},
+  port: number = config.portalPort,
+): Promise<ProcessHandle> {
+  await ensurePortAvailable(port);
+  // The portal's Panda output is generated, not committed; dev fails to SSR
+  // without it (unlike apps/web, its dev script runs no codegen/cssgen).
+  const stylesCss = path.join(portalAppDir(config), "styled-system", "styles.css");
+  if (!existsSync(stylesCss)) {
+    await run("pnpm", ["run", "codegen"], { cwd: portalAppDir(config), timeoutMs: 300_000 });
+    await run("pnpm", ["run", "cssgen"], { cwd: portalAppDir(config), timeoutMs: 300_000 });
+  }
+  const handle = startProcess(`portal-${port}`, "pnpm", ["dev", "--port", String(port)], {
+    cwd: portalAppDir(config),
+    env: buildPortalEnv(config, overrides, port),
+    logDir: config.logDir,
+  });
+  await waitForUrl(`http://127.0.0.1:${port}/`, 120_000, "portal dev server");
   return handle;
 }
