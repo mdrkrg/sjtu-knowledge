@@ -1,3 +1,4 @@
+import { createPublicKey, createVerify } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { startFakeCanvas } from "../fakes/canvas";
 import { startFakeWeknora } from "../fakes/weknora";
@@ -407,6 +408,105 @@ test("fake weknora + canvas behave per contract", async () => {
     expect(badBearer.status).toBe(401);
   } finally {
     await weknora.close();
+    await canvas.close();
+  }
+});
+
+test("fake canvas LTI platform surface", async () => {
+  const LTI_PORT = PORT + 2;
+  const LTI_CLIENT_ID = "smoke-portal-lti-client";
+  const canvas = await startFakeCanvas({
+    port: LTI_PORT,
+    clientId: CANVAS_CLIENT_ID,
+    clientSecret: CANVAS_CLIENT_SECRET,
+    lti: {
+      clientId: LTI_CLIENT_ID,
+      loginInitiationUrl: "http://127.0.0.1:3999/api/lti/login",
+      targetLinkUri: "http://127.0.0.1:3999/courses",
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${LTI_PORT}`;
+    const seeded = await post(`${base}/__test/seed`, {
+      users: [
+        { name: "王岩", email: "wangyan@sjtu.edu.cn", loginId: "wangyan", sisUserId: "25510001" },
+      ],
+      courses: [],
+    });
+    expect(seeded.status).toBe(200);
+    await post(`${base}/__test/config`, { loginAsUserId: seeded.body.users[0].id });
+
+    const jwks = await fetch(`${base}/api/lti/security/jwks`);
+    const jwksBody = (await jwks.json()) as { keys: Array<Record<string, string>> };
+    expect(jwks.status).toBe(200);
+    expect(jwksBody.keys[0]).toMatchObject({
+      kid: "canvas-e2e-lti-key-1",
+      alg: "RS256",
+      use: "sig",
+    });
+
+    // User navigation placement auto-submits the login initiation; the
+    // legacy variant models Canvas builds that send no deployment field.
+    const nav = await fetch(`${base}/user-navigation/portal`);
+    const navHtml = await nav.text();
+    expect(navHtml).toContain('action="http://127.0.0.1:3999/api/lti/login"');
+    expect(navHtml).toContain(`value="${LTI_CLIENT_ID}"`);
+    expect(navHtml).toContain('name="lti_deployment_id"');
+    const legacyNav = await fetch(`${base}/user-navigation/portal?deployment=legacy`);
+    expect(await legacyNav.text()).not.toContain("lti_deployment_id");
+
+    const unknownLtiClient = await fetch(
+      `${base}/api/lti/authorize_redirect?client_id=other&redirect_uri=http%3A%2F%2F127.0.0.1%3A3999%2Fapi%2Flti%2Flaunch`,
+    );
+    expect(unknownLtiClient.status).toBe(401);
+
+    const authorize = await fetch(
+      `${base}/api/lti/authorize_redirect?` +
+        new URLSearchParams({
+          client_id: LTI_CLIENT_ID,
+          redirect_uri: "http://127.0.0.1:3999/api/lti/launch",
+          login_hint: "1",
+          nonce: "nonce-abc",
+          state: "state-xyz",
+          target_link_uri: "http://127.0.0.1:3999/courses",
+        }),
+    );
+    expect(authorize.status).toBe(200);
+    const launchHtml = await authorize.text();
+    expect(launchHtml).toContain('action="http://127.0.0.1:3999/api/lti/launch"');
+
+    const idToken = launchHtml.match(/name="id_token" value="([^"]+)"\/>/)?.[1] ?? "";
+    const stateEchoed = launchHtml.match(/name="state" value="([^"]+)"/)?.[1] ?? "";
+    expect(idToken).not.toBe("");
+    expect(stateEchoed).toBe("state-xyz");
+
+    const [header, payload, signature] = idToken.split(".");
+    const headerBody = JSON.parse(Buffer.from(header, "base64url").toString()) as {
+      kid: string;
+    };
+    const claims = JSON.parse(Buffer.from(payload, "base64url").toString()) as Record<
+      string,
+      unknown
+    >;
+    expect(headerBody.kid).toBe("canvas-e2e-lti-key-1");
+    expect(claims.iss).toBe(base);
+    expect(claims.aud).toBe(LTI_CLIENT_ID);
+    expect(claims.nonce).toBe("nonce-abc");
+    expect(claims.email).toBe("wangyan@sjtu.edu.cn");
+    // family_name is deliberately omitted (the portal patches for this).
+    expect("family_name" in claims).toBe(false);
+    expect(claims["https://purl.imsglobal.org/spec/lti/claim/custom"]).toMatchObject({
+      user_id: String(seeded.body.users[0].id),
+      sis_user_id: "25510001",
+    });
+
+    // The published JWKS must verify the id_token signature.
+    const platformKey = createPublicKey({ key: jwksBody.keys[0], format: "jwk" });
+    const signatureBytes = Buffer.from(signature, "base64url");
+    expect(
+      createVerify("RSA-SHA256").update(`${header}.${payload}`).verify(platformKey, signatureBytes),
+    ).toBe(true);
+  } finally {
     await canvas.close();
   }
 });

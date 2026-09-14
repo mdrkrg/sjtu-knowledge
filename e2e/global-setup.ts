@@ -2,7 +2,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { startFakeCanvas } from "./fakes/canvas";
 import { startFakeWeknora } from "./fakes/weknora";
-import { E2E_CANVAS_CLIENT_ID, E2E_CANVAS_CLIENT_SECRET, startWeb } from "./harness/apps";
+import {
+  E2E_CANVAS_CLIENT_ID,
+  E2E_CANVAS_CLIENT_SECRET,
+  fakeCanvasLtiOptions,
+  startWeb,
+} from "./harness/apps";
 import { resolveConfig } from "./harness/config";
 import {
   buildWorkspacePackages,
@@ -41,6 +46,7 @@ export default async function globalSetup(): Promise<void> {
     port: config.canvasPort,
     clientId: E2E_CANVAS_CLIENT_ID,
     clientSecret: E2E_CANVAS_CLIENT_SECRET,
+    lti: fakeCanvasLtiOptions(config),
   });
 
   const web = await startWeb(config);

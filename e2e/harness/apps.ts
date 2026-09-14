@@ -1,5 +1,7 @@
+import { generateKeyPairSync } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import type { FakeCanvasLtiOptions } from "../fakes/canvas";
 import type { E2eConfig } from "./config";
 import { ensurePortAvailable, type ProcessHandle, run, startProcess, waitForUrl } from "./exec";
 
@@ -11,6 +13,37 @@ export const E2E_VAULT_ENCRYPTION_KEY = "wXZDl3NyYqr9dLx25j2OqQud+vs9pxTtbd6YDWU
 /** Fixed Canvas OAuth client credentials accepted by the fake. */
 export const E2E_CANVAS_CLIENT_ID = "e2e-portal-client";
 export const E2E_CANVAS_CLIENT_SECRET = "e2e-portal-client-secret";
+/** The portal's LTI 1.3 developer key as registered on the fake Canvas. */
+export const E2E_PORTAL_LTI_CLIENT_ID = "e2e-portal-lti-client";
+/** Fixed LTI OIDC state secret (32 bytes, base64). */
+const E2E_LTI_STATE_SECRET = "R9zXv0mQ2wKd8lPj4uNtYb7sHf3cEa5oG1iM6kTqZwU=";
+
+/**
+ * The portal tool keypair, generated once per run and shared by every portal
+ * instance (stable across restarts so a relaunch keeps verifying).
+ */
+let portalLtiKeyCache: string | undefined;
+
+function portalLtiPrivateKeyBase64(): string {
+  portalLtiKeyCache ??= (() => {
+    const { privateKey } = generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      publicKeyEncoding: { type: "spki", format: "pem" },
+    });
+    return Buffer.from(privateKey).toString("base64");
+  })();
+  return portalLtiKeyCache;
+}
+
+/** The fake Canvas LTI developer key pointing at the portal's fixed port. */
+export function fakeCanvasLtiOptions(config: E2eConfig): FakeCanvasLtiOptions {
+  return {
+    clientId: E2E_PORTAL_LTI_CLIENT_ID,
+    loginInitiationUrl: `${config.portalOrigin}/api/lti/login`,
+    targetLinkUri: `${config.portalOrigin}/courses`,
+  };
+}
 
 export type WebEnvOverrides = Record<string, string | undefined>;
 
@@ -82,6 +115,10 @@ function buildPortalEnv(
     CANVAS_CLIENT_ID: E2E_CANVAS_CLIENT_ID,
     CANVAS_CLIENT_SECRET: E2E_CANVAS_CLIENT_SECRET,
     CANVAS_OAUTH_REDIRECT_URI: `${origin}/api/auth/canvas/callback`,
+    CANVAS_LTI_ISS: config.canvasBaseUrl,
+    CANVAS_LTI_CLIENT_ID: E2E_PORTAL_LTI_CLIENT_ID,
+    CANVAS_LTI_STATE_SECRET: E2E_LTI_STATE_SECRET,
+    CANVAS_LTI_PRIVATE_KEY: portalLtiPrivateKeyBase64(),
     ...overrides,
   };
   for (const [key, value] of Object.entries(env)) {

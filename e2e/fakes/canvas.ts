@@ -1,6 +1,16 @@
-import { createHmac } from "node:crypto";
+import { createHmac, createPublicKey, createSign, generateKeyPairSync } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type FakeServer, json, startFakeServer } from "./support";
+
+/** The portal's LTI 1.3 developer key as the fake models it. */
+export interface FakeCanvasLtiOptions {
+  /** client_id of the portal's LTI 1.3 developer key. */
+  clientId: string;
+  /** The portal's OIDC login initiation URL (oidc_initiation_url). */
+  loginInitiationUrl: string;
+  /** target_link_uri registered on the developer key. */
+  targetLinkUri: string;
+}
 
 export interface FakeCanvasOptions {
   port: number;
@@ -8,6 +18,8 @@ export interface FakeCanvasOptions {
   clientId: string;
   /** Secret Canvas compares against the presented client_secret. */
   clientSecret: string;
+  /** LTI 1.3 platform surface (authorize_redirect, JWKS, user navigation). */
+  lti?: FakeCanvasLtiOptions;
 }
 
 export interface FakeCanvasUserSeed {
@@ -251,6 +263,15 @@ function searchParamsArray(url: URL, key: string): string[] {
 /** Start the fake Canvas server: OAuth provider and the REST surface the portal and daemon call. */
 export async function startFakeCanvas(options: FakeCanvasOptions): Promise<FakeServer> {
   const state = new FakeCanvasState();
+  // Platform-side LTI signing keys; generated once per fake instance and
+  // published at /api/lti/security/jwks for the portal's id_token verification.
+  const ltiKeys = options.lti
+    ? generateKeyPairSync("rsa", {
+        modulusLength: 2048,
+        publicKeyEncoding: { type: "spki", format: "pem" },
+        privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      })
+    : null;
 
   return startFakeServer({
     name: "canvas",
@@ -322,6 +343,43 @@ export async function startFakeCanvas(options: FakeCanvasOptions): Promise<FakeS
 
       if (pathname === "/login/oauth2/token" && method === "POST") {
         handleTokenEndpoint(state, options, request, response, body);
+        return;
+      }
+
+      if (options.lti && ltiKeys && pathname === "/api/lti/security/jwks" && method === "GET") {
+        json(response, 200, ltiPlatformJwks(ltiKeys.publicKey));
+        return;
+      }
+
+      if (
+        options.lti &&
+        ltiKeys &&
+        pathname === "/api/lti/authorize_redirect" &&
+        (method === "GET" || method === "POST")
+      ) {
+        handleLtiAuthorizeRedirect(
+          state,
+          options,
+          ltiKeys.privateKey,
+          request,
+          response,
+          url,
+          body,
+        );
+        return;
+      }
+
+      if (options.lti && pathname === "/user-navigation/portal" && method === "GET") {
+        // The user navigation placement: Canvas auto-submits the OIDC
+        // login initiation to the tool. `?deployment=legacy` drops the
+        // deployment field to model Canvas builds before 2023-03-20.
+        response.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+        });
+        response.end(
+          userNavigationPage(state, options, request, url.searchParams.get("deployment")),
+        );
         return;
       }
 
@@ -678,4 +736,130 @@ function handleEnrollmentList(
   }
   response.writeHead(200, headers);
   response.end(JSON.stringify(records));
+}
+
+const LTI_PLATFORM_KID = "canvas-e2e-lti-key-1";
+const LTI_DEPLOYMENT_ID = "1:e2e-portal-deployment";
+
+function escapeHtmlAttribute(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] ?? ch;
+  });
+}
+
+function ltiPlatformJwks(publicKeyPem: string): { keys: unknown[] } {
+  const jwk = createPublicKey(publicKeyPem).export({ format: "jwk" }) as Record<string, unknown>;
+  return { keys: [{ ...jwk, kid: LTI_PLATFORM_KID, alg: "RS256", use: "sig" }] };
+}
+
+function signLtiIdToken(privateKeyPem: string, claims: Record<string, unknown>): string {
+  const header = Buffer.from(
+    JSON.stringify({ alg: "RS256", kid: LTI_PLATFORM_KID, typ: "JWT" }),
+  ).toString("base64url");
+  const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
+  const signer = createSign("RSA-SHA256");
+  signer.update(`${header}.${payload}`);
+  return `${header}.${payload}.${signer.sign(privateKeyPem, "base64url")}`;
+}
+
+/** Auto-submitting form_post page, the response mode Canvas uses for launches. */
+function formPostPage(action: string, fields: Record<string, string>): string {
+  const inputs = Object.entries(fields)
+    .map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtmlAttribute(name)}" value="${escapeHtmlAttribute(value)}"/>`,
+    )
+    .join("");
+  return `<!doctype html><html><head><title>Redirecting</title></head>
+<body onload="document.forms[0].submit()">
+<form method="post" action="${escapeHtmlAttribute(action)}">${inputs}
+<noscript><button type="submit">Continue</button></noscript></form></body></html>`;
+}
+
+/**
+ * The user navigation placement page: auto-submits the OIDC third-party
+ * initiated login to the portal. `legacy` models Canvas builds before
+ * 2023-03-20 by omitting the deployment field entirely.
+ */
+function userNavigationPage(
+  state: FakeCanvasState,
+  options: FakeCanvasOptions,
+  request: IncomingMessage,
+  deployment: string | null,
+): string {
+  const lti = options.lti;
+  if (!lti) return "";
+  const host = request.headers.host ?? `127.0.0.1:${options.port}`;
+  const iss = `http://${host}`;
+  const userId = state.loginAsUserId;
+  const fields: Record<string, string> = {
+    iss,
+    client_id: lti.clientId,
+    login_hint: userId === null ? "" : String(userId),
+    target_link_uri: lti.targetLinkUri,
+    lti_message_hint: "e2e-message-hint",
+  };
+  if (deployment !== "legacy") fields.lti_deployment_id = LTI_DEPLOYMENT_ID;
+  return formPostPage(lti.loginInitiationUrl, fields);
+}
+
+/** Canvas POST/GET /api/lti/authorize_redirect: issue the signed id_token. */
+function handleLtiAuthorizeRedirect(
+  state: FakeCanvasState,
+  options: FakeCanvasOptions,
+  ltiPrivateKeyPem: string,
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  body: unknown,
+): void {
+  const lti = options.lti;
+  if (!lti) return;
+  const params = new URLSearchParams(url.searchParams);
+  if (body && typeof body === "object") {
+    for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+      params.set(key, String(value));
+    }
+  }
+  const clientId = params.get("client_id") ?? "";
+  if (clientId !== lti.clientId) {
+    json(response, 401, { error: "unauthorized_client" });
+    return;
+  }
+  const redirectUri = params.get("redirect_uri") ?? "";
+  const stateParam = params.get("state") ?? "";
+  const userId = state.loginAsUserId;
+  const user = userId === null ? undefined : state.users.get(userId);
+  if (!redirectUri || !user) {
+    json(response, 500, { error: "fake canvas: no logged-in user configured" });
+    return;
+  }
+  const host = request.headers.host ?? `127.0.0.1:${options.port}`;
+  const now = Math.floor(Date.now() / 1000);
+  const custom: Record<string, string> = { user_id: String(user.id) };
+  if (user.sisUserId) custom.sis_user_id = user.sisUserId;
+  const idToken = signLtiIdToken(ltiPrivateKeyPem, {
+    iss: `http://${host}`,
+    aud: clientId,
+    sub: `fake-lti-sub-${user.id}`,
+    exp: now + 300,
+    iat: now,
+    nonce: params.get("nonce") ?? "",
+    name: user.name,
+    given_name: user.name,
+    // family_name is deliberately omitted: Canvas drops the whole claim when
+    // the user's last name is empty, which the portal's patch must tolerate.
+    email: user.email,
+    "https://purl.imsglobal.org/spec/lti/claim/message_type": "LtiResourceLinkRequest",
+    "https://purl.imsglobal.org/spec/lti/claim/version": "1.3.0",
+    "https://purl.imsglobal.org/spec/lti/claim/deployment_id": LTI_DEPLOYMENT_ID,
+    "https://purl.imsglobal.org/spec/lti/claim/target_link_uri":
+      params.get("target_link_uri") ?? lti.targetLinkUri,
+    "https://purl.imsglobal.org/spec/lti/claim/custom": custom,
+  });
+  response.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  response.end(formPostPage(redirectUri, { id_token: idToken, state: stateParam }));
 }
