@@ -17,6 +17,10 @@ export interface NewPortalIdentity {
   email: string;
   canvasUserId: string;
   displayName: string;
+  /** Canvas SIS user id (jAccount) captured from the LTI custom claim, when present. */
+  sisUserId?: string | null;
+  /** LTI sub claim (platform-scoped UUID), kept for audit. */
+  ltiSub?: string | null;
 }
 
 export interface CreatedPortalSession {
@@ -54,6 +58,8 @@ export async function createPortalSession(
       canvasUserId: identity.canvasUserId,
       email: normalizeEmail(identity.email),
       displayName: identity.displayName,
+      sisUserId: identity.sisUserId ?? null,
+      ltiSub: identity.ltiSub ?? null,
       expiresAt,
       createdAt: now,
     });
