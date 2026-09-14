@@ -82,6 +82,8 @@ WeKnora 自此为 web 签发身份凭证，`JWT_SECRET` 泄露同时危及 web�
 | 文档 | 职责 |
 |---|---|
 | `docs/adr/0003-lti-sis-identity-key.md` | 身份键决策（design intention） |
+| `docs/adr/0004-portal-own-lti-launch.md` | Portal 自建 LTI 登录决策（双工具架构、死循环拆解） |
+| `docs/auth/portal-lti-launch-design.md` | Portal LTI 免登的选型、Canvas 实测与设计（@lti-tool/core、运维 runbook） |
 | `docs/auth/lti-handoff-design.md` | web 与 provisioning 侧机制设计（换票次序、课程路由、会话 cookie、失败页语义） |
 | `docs/auth/lti-handoff-weknora-side.md` | WeKnora 对外行为契约（launch 解析、ticket、redeem、配置面） |
 | `docs/auth/lti-deployment-guide.md` | 上线步骤、迁移、验收与故障对照 |
