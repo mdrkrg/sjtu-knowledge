@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { requireAdmin } from "@/server/auth/admin";
+import { portalCsrfRejection } from "@/server/auth/csrf";
 import { resolvePortalSession } from "@/server/auth/session";
 import {
   type CourseManagementActor,
@@ -22,6 +23,8 @@ export async function POST({
   request: Request;
   params: { courseId: string };
 }): Promise<Response> {
+  const rejected = portalCsrfRejection(request);
+  if (rejected) return rejected;
   const courseId = z.coerce.number().int().positive().safeParse(params.courseId);
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!courseId.success || !body.success) {

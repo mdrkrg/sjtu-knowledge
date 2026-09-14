@@ -35,6 +35,7 @@ const candidate = {
 };
 
 beforeEach(() => {
+  process.env.APP_PUBLIC_ORIGIN = "http://localhost";
   vi.clearAllMocks();
   fixture.resolveSession.mockResolvedValue(identity);
   fixture.loadCredentialCandidates.mockResolvedValue({
@@ -49,16 +50,24 @@ beforeEach(() => {
   fixture.authorizeCourses.mockResolvedValue(undefined);
 });
 
-function confirmRequest(): Parameters<typeof POST>[0] {
+function confirmRequest(origin = "http://localhost"): Parameters<typeof POST>[0] {
   return {
     request: new Request("http://localhost/api/authorize/confirm", {
       method: "POST",
+      headers: { origin },
       body: JSON.stringify({ courseIds: [42], policyVersion: "policy-1" }),
     }),
   };
 }
 
 describe("Authorize confirm route", () => {
+  it("rejects a request whose Origin is not the configured public origin", async () => {
+    const response = await POST(confirmRequest("https://evil.test"));
+
+    expect(response.status).toBe(403);
+    expect(fixture.resolveSession).not.toHaveBeenCalled();
+  });
+
   it("seeds the consent-time sis user id into the authorization input", async () => {
     fixture.getCanvasTeacherProfile.mockResolvedValue({
       id: 7,

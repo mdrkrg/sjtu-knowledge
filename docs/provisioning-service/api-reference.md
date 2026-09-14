@@ -81,7 +81,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 | 变量 | 说明 |
 |---|---|
 | `DATABASE_URL` | PostgreSQL 连接串（compose 本地部署） |
-| `APP_PUBLIC_ORIGIN` | 门户公开源（CSRF 校验用） |
+| `APP_PUBLIC_ORIGIN` | 门户公开源；所有写请求的 `Origin` 头必须与其一致（缺失或不一致一律 403），必须与教师浏览器实际访问的源完全相同 |
 | `OPS_SESSION_ENCRYPTION_KEY` | 会话加密密钥（32 字节 base64） |
 | `VAULT_ENCRYPTION_KEY` | 凭证加密密钥（可选，缺省回退 `OPS_SESSION_ENCRYPTION_KEY`） |
 | `LOG_LEVEL` | 日志级别（debug / info / warn / error） |

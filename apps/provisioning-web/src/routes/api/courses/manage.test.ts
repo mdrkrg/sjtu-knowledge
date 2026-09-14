@@ -21,6 +21,7 @@ const identity = { id: "session", canvasUserId: "7", email: "teacher@example.edu
 
 beforeEach(() => {
   vi.clearAllMocks();
+  process.env.APP_PUBLIC_ORIGIN = "http://localhost";
   fixture.resolveSession.mockResolvedValue(identity);
 });
 
@@ -28,6 +29,7 @@ function manageRequest(courseId: string, body: unknown): Parameters<typeof POST>
   return {
     request: new Request("http://localhost/api/courses/42/manage", {
       method: "POST",
+      headers: { origin: "http://localhost" },
       body: JSON.stringify(body),
     }),
     params: { courseId },

@@ -4,6 +4,7 @@ import {
   loadCredentialCandidates,
   selectCanvasCredential,
 } from "@/server/auth/canvas-credential";
+import { portalCsrfRejection } from "@/server/auth/csrf";
 import { resolvePortalSession } from "@/server/auth/session";
 import { getCanvasTeacherProfile, listCanvasTeacherCourses } from "@/server/canvas/client";
 import { authorizeCourses } from "@/server/provisioning/authorize";
@@ -16,6 +17,8 @@ const inputSchema = z.object({
 });
 
 export async function POST({ request }: { request: Request }): Promise<Response> {
+  const rejected = portalCsrfRejection(request);
+  if (rejected) return rejected;
   const session = await resolvePortalSession(request);
   if (!session) return Response.json({ error: "AUTH_REQUIRED" }, { status: 401 });
   const input = inputSchema.safeParse(await request.json().catch(() => null));
