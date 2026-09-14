@@ -66,14 +66,35 @@ export async function createPortalSession(
   return { id, token, expiresAt };
 }
 
+const SESSION_COOKIE_SAMESITE_VALUES = new Set(["lax", "none", "strict"]);
+
+/**
+ * The portal must be frameable by Canvas, so the production cookie
+ * is SameSite=None; Secure; Partitioned (CHIPS). Development keeps Lax for
+ * plain HTTP debugging; SESSION_COOKIE_SAMESITE overrides either default
+ * (case-insensitively).
+ */
+function sessionCookieSameSite(): string {
+  const override = process.env.SESSION_COOKIE_SAMESITE?.trim().toLowerCase();
+  if (override && SESSION_COOKIE_SAMESITE_VALUES.has(override)) {
+    return override.charAt(0).toUpperCase() + override.slice(1);
+  }
+  return process.env.NODE_ENV === "production" ? "None" : "Lax";
+}
+
+function sessionCookieAttributes(): string {
+  const sameSite = sessionCookieSameSite();
+  const secure = sameSite === "None" || process.env.NODE_ENV === "production";
+  const partitioned = sameSite === "None" && secure ? "; Partitioned" : "";
+  return `HttpOnly; SameSite=${sameSite}${secure ? "; Secure" : ""}${partitioned}`;
+}
+
 export function portalSessionCookie(token: string): string {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}`;
+  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; ${sessionCookieAttributes()}`;
 }
 
 export function clearPortalSessionCookie(): string {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`;
+  return `${COOKIE_NAME}=; Path=/; ${sessionCookieAttributes()}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }
 export async function resolvePortalSession(
   request: Request,
