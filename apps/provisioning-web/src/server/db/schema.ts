@@ -28,6 +28,8 @@ export const portalSessions = pgTable(
     canvasUserId: text("canvas_user_id").notNull(),
     email: text("email").notNull(),
     displayName: text("display_name").notNull(),
+    sisUserId: text("sis_user_id"),
+    ltiSub: text("lti_sub"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
