@@ -24,6 +24,7 @@ import {
   type TeacherCourseCenterResponse,
   type TeacherCourseSummary,
 } from "@/shared/course-center";
+import { isEmbeddedInIframe } from "@/shared/embed";
 
 type CourseAction =
   | "authorize"
@@ -36,6 +37,7 @@ type CourseAction =
 
 export default function TeacherCourses() {
   const [mounted, setMounted] = createSignal(false);
+  const [embeddedSessionLost, setEmbeddedSessionLost] = createSignal(false);
   const [intendedCourseId, setIntendedCourseId] = createSignal<number>();
   const [submitting, setSubmitting] = createSignal(false);
   const [pendingCourse, setPendingCourse] = createSignal<TeacherCourseSummary>();
@@ -53,6 +55,17 @@ export default function TeacherCourses() {
   const [center, { refetch }] = createResource(mounted, async () => {
     const response = await fetch("/api/courses");
     if (response.status === 401) {
+      // Inside the Canvas iframe a redirect to the OAuth login would navigate
+      // the frame away from the portal; prompt re-entry instead (Safari also
+      // drops third-party iframe cookies, so this path is the escape hatch).
+      if (isEmbeddedInIframe()) {
+        setEmbeddedSessionLost(true);
+        return {
+          courses: [],
+          canvasConnection: "available",
+          resumedCourseId: null,
+        } as TeacherCourseCenterResponse;
+      }
       window.location.assign("/api/auth/canvas/start");
       return {
         courses: [],
@@ -200,6 +213,20 @@ export default function TeacherCourses() {
           <RefreshCw size={17} /> 刷新状态
         </Button>
       </header>
+      <Show when={embeddedSessionLost()}>
+        <Alert tone="danger">
+          <strong>登录已失效</strong>
+          <span>请回到 Canvas 重新进入课程供给门户；也可以在新标签页中登录后继续操作。</span>
+          <a
+            class="button button--primary"
+            href="/api/auth/canvas/start"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            在新标签页登录
+          </a>
+        </Alert>
+      </Show>
       <Show when={center()?.canvasConnection === "unavailable"}>
         <Alert tone="warning">
           <strong>Canvas 连接失效</strong>

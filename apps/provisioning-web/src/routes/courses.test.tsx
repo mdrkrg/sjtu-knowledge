@@ -130,3 +130,30 @@ describe("TeacherCourses revocation confirmation", () => {
     expect(manage[1]).toEqual({ action: "revoke", confirmDeletion: true });
   });
 });
+
+describe("TeacherCourses embedded session handling", () => {
+  it("prompts Canvas re-entry instead of redirecting when framed and unauthenticated", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 })),
+    );
+    // Frame the page: window.top becomes a foreign object so self !== top.
+    Object.defineProperty(window, "top", { value: { framed: true }, configurable: true });
+
+    try {
+      render(() => (
+        <MetaProvider>
+          <TeacherCourses />
+        </MetaProvider>
+      ));
+
+      expect(await screen.findByText("登录已失效")).toBeTruthy();
+      const escapeLink = screen.getByRole("link", { name: "在新标签页登录" }) as HTMLAnchorElement;
+      expect(escapeLink.target).toBe("_blank");
+      expect(escapeLink.rel).toContain("noopener");
+    } finally {
+      // @ts-expect-error restoring the jsdom default window.top
+      delete window.top;
+    }
+  });
+});
