@@ -113,6 +113,9 @@ test.describe
       await page.waitForURL((url: URL) => url.pathname === "/courses", { timeout: 60_000 });
       for (const courseId of [courseA.id, courseB.id, courseNoSis.id]) {
         const response = await page.request.post(`${config.portalOrigin}/api/authorize/confirm`, {
+          // The portal validates Origin on state-changing routes now that the
+          // session cookie is SameSite=None; page.request omits it by default.
+          headers: { origin: config.portalOrigin },
           data: { courseIds: [courseId], policyVersion: "2026-08" },
         });
         expect(response.status()).toBe(202);

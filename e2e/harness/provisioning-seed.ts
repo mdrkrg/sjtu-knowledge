@@ -91,6 +91,20 @@ export async function readCourseTeacher(
   });
 }
 
+/** The newest portal session for a teacher (LTI launch assertions). */
+export async function readLtiPortalSession(
+  config: E2eConfig,
+  email: string,
+): Promise<Record<string, unknown> | null> {
+  return withClient(config.provisioningDbUrl, async (client) => {
+    const result = await client.query(
+      "SELECT * FROM portal_sessions WHERE email = $1 ORDER BY created_at DESC LIMIT 1",
+      [email],
+    );
+    return result.rows[0] ?? null;
+  });
+}
+
 export async function readEnrollment(
   config: E2eConfig,
   courseId: number,

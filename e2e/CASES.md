@@ -80,7 +80,18 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 | T3.4 | 退课收敛 | 行置 `left`，fake 收到 removeMember |
 | T3.5 | 学生全列无学工号 | 防全量误撤销：本轮不移除，`roster_sync_log` partial |
 
-不自动化的：Safari 逃逸、真 iframe/CHIPS 分区、真 launch 验签（WeKnora fork 职责）→ 延后到远端真环境用例。
+### T4 portal 自有 LTI launch（specs/portal-lti-launch.spec.ts，portal + fake-canvas LTI 面）
+
+入口：浏览器打开 fake Canvas 的 user navigation 放置页（`/user-navigation/portal`，自动表单提交 OIDC login initiation）→ portal `/api/lti/login` 302 → fake `authorize_redirect` form_post id_token → portal `/api/lti/launch` 验签建会话 → 303 `/courses`。
+
+| ID | 场景 | 关键断言 |
+|---|---|---|
+| T4.1 | launch 建会话（无 durable token 分支） | `/courses` 可达且显示「Canvas 连接失效」reconnect 提示（不跳 OAuth）；`portal_sessions` 最新行 `canvas_user_id` = 数字 id（custom `user_id` claim）、`sis_user_id`/`lti_sub` 落列、display_name = name claim（fake 的 id_token **故意缺 `family_name`**，验证 patch） |
+| T4.2 | legacy Canvas（login 无 deployment 字段 → 哨兵） | `?deployment=legacy` 放置页仍走通全链路 |
+| T4.3 | launch + durable token（OAuth 先行授权） | OAuth 登录 + 确认授权后（tokens 表按 email 键），再 LTI launch → 完整课程列表、无 reconnect 提示 |
+| T4.4 | JWKS 端点 | `GET /api/lti/jwks` 发布工具公钥（kid=main） |
+
+不自动化的：Safari 逃逸、真 iframe/CHIPS 分区、真 launch 验签（WeKnora fork 职责）→ 延后到远端真环境用例。rig 全在 127.0.0.1（同站），第三方 cookie 语义（SameSite=None/Partitioned 的实际效果）不在 e2e 覆盖范围内。
 
 ## fake-weknora 面（`e2e/fakes/weknora.ts`，行为对齐 fork 源码）
 
@@ -93,6 +104,7 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 - OAuth：`GET /login/oauth2/auth` 先校验 `client_id`（未知 → 401 `invalid_client` / `unknown client`）再自动同意回跳 code；`POST /login/oauth2/token` 先校验 `client_id` + `client_secret`（两者可经 body 或 HTTP Basic，错配 → 401 `invalid_client` + `WWW-Authenticate`），再做 authorization_code 单次使用 / refresh_token 不轮换。凭据由 `FakeCanvasOptions.clientId/clientSecret` 配置（harness 传 `E2E_CANVAS_CLIENT_ID/SECRET`）。
 - REST：`users/self/profile`（含 `sis_user_id`）、`GET /api/v1/courses`（enrollments.type=teacher 供 portal 过滤；per_page/page + Link 分页，默认 10）、`GET /api/v1/courses/:id`（`include[]=lti_context_id` 直通）、`courses/:id/enrollments`（`type[]`/`include[]=email|sis_user_id`、Link 分页）、`sis_course_id:`/`sis_user_id:` 查找。已建模简化：种子的 `code` 同时充当展示 `course_code` 与 SIS id（真实 Canvas 两者独立，需要区分时扩展 seed spec）。
 - 测试端点：`POST /__test/seed`（harness `seedCanvas()`）、`POST /__test/config`（切 OAuth 登录用户）、reset/state。
+- **LTI 1.3 平台面**（`FakeCanvasOptions.lti`，portal 的第二把 dev key）：`GET /api/lti/security/jwks`（每实例 RSA 密钥对）；`POST/GET /api/lti/authorize_redirect`（校验 `client_id` → 签发 RS256 id_token：nonce/state 透传、`custom.user_id`/`sis_user_id`、**故意不签 `family_name`**；form_post 自动提交页）；`GET /user-navigation/portal`（放置页，`?deployment=legacy` 模拟 2023-03 前无 deployment 字段的 Canvas）。fake 契约由 `specs-smoke/fakes.spec.ts` 覆盖（含「发布 JWKS 实际可验签 id_token」断言）。
 
 ## 响应体形状（harness 侧易错点）
 
