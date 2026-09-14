@@ -107,3 +107,23 @@ export function loadLtiPortalConfig(): LtiPortalConfig {
     launchUrl,
   };
 }
+
+/**
+ * CSP frame-ancestors directive value for Canvas embedding. Defaults to the
+ * configured platform origin; CANVAS_LTI_FRAME_ANCESTORS overrides with an
+ * explicit source list (e.g. additional Canvas origins or 'self'). Returns
+ * null when the LTI path is disabled or its env vars are malformed, leaving
+ * responses without the header - this runs in the response middleware, so it
+ * must never take the whole app down; the LTI routes surface configuration
+ * errors as a localized 500 instead.
+ */
+export function frameAncestorsDirective(): string | null {
+  if (!isLtiConfigured()) return null;
+  const override = process.env.CANVAS_LTI_FRAME_ANCESTORS?.trim();
+  if (override) return override;
+  try {
+    return parseIssuer(requireEnv("CANVAS_LTI_ISS"), "CANVAS_LTI_ISS").origin;
+  } catch {
+    return null;
+  }
+}
