@@ -150,4 +150,26 @@ describe("@lti-tool/core verification", () => {
 
     await expect(ltiTool.verifyLaunch(idToken, state)).rejects.toThrow(/Untrusted audience/i);
   });
+
+  it("reports null SIS claims in a form the error page can parse", async () => {
+    // Canvas sends an explicit null for SIS ids the user lacks, and null fails
+    // the library's `.optional()` claim schemas. The message must keep the
+    // claim paths and the Zod issue array so http.ts can name the fields.
+    const authUrl = await initiateLogin();
+    const nonce = authUrl.searchParams.get("nonce") ?? "";
+    const state = authUrl.searchParams.get("state") ?? "";
+    const idToken = await signPlatformIdToken(nonce, {
+      "https://purl.imsglobal.org/spec/lti/claim/custom": { sis_user_id: null },
+      "https://purl.imsglobal.org/spec/lti/claim/lis": { person_sourcedid: null },
+    });
+
+    const failure = await ltiTool.verifyLaunch(idToken, state).then(
+      () => null,
+      (error: unknown) => error as Error,
+    );
+
+    expect(failure?.message).toContain("received null");
+    expect(failure?.message).toContain("person_sourcedid");
+    expect(failure?.message).toContain("sis_user_id");
+  });
 });
