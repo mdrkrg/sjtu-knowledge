@@ -83,10 +83,10 @@ WeKnora 自此为 web 签发身份凭证，`JWT_SECRET` 泄露同时危及 web�
 |---|---|
 | `docs/adr/0003-lti-sis-identity-key.md` | 身份键决策（design intention） |
 | `docs/adr/0004-portal-own-lti-launch.md` | Portal 自建 LTI 登录决策（双工具架构、死循环拆解） |
-| `docs/auth/portal-lti-launch-design.md` | Portal LTI 免登的选型、Canvas 实测与设计（@lti-tool/core、运维 runbook） |
+| `docs/auth/portal-lti-launch-design.md` | Portal LTI 免登的选型、Canvas 实测与设计（@lti-tool/core、部署配置） |
 | `docs/auth/lti-handoff-design.md` | web 与 provisioning 侧机制设计（换票次序、课程路由、会话 cookie、失败页语义） |
 | `docs/auth/lti-handoff-weknora-side.md` | WeKnora 对外行为契约（launch 解析、ticket、redeem、配置面） |
-| `docs/auth/lti-deployment-guide.md` | 上线步骤、迁移、验收与故障对照 |
+| `docs/auth/lti-deployment-guide.md` | 上线步骤、Portal LTI 配置、迁移、验收与故障对照 |
 | `docs/provisioning-service/api-reference.md` | Canvas 与 WeKnora 端点契约（含 include 参数与权限） |
 | `docs/provisioning-service/db-schema.md` | provisioning 表结构（grants 路由键、enrollments 身份键） |
 | `docs/provisioning-service/known-gaps.md` | 已知边界与暂不处理项（以标题引用） |

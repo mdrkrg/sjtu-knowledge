@@ -1,13 +1,13 @@
 # Portal LTI 免登设计
 
-本文记录 provisioning-web 自建 LTI 1.3 登录的设计：架构定位、库选型、身份与会话策略，以及 Canvas 运维 runbook。架构决策与双方案取舍见 [ADR 0004](../adr/0004-portal-own-lti-launch.md)；知识库侧既有的 WeKnora handoff 链路（[lti-handoff-design.md](lti-handoff-design.md)）不受本文影响。
+本文记录 provisioning-web 自建 LTI 1.3 登录的设计：架构定位、库选型、身份与会话策略，以及部署配置要点。架构决策与双方案取舍见 [ADR 0004](../adr/0004-portal-own-lti-launch.md)；知识库侧既有的 WeKnora handoff 链路（[lti-handoff-design.md](lti-handoff-design.md)）不受本文影响。
 
 ## 架构定位
 
 ```
 Canvas（iframe）
   ├─ Course Navigation ──→ WeKnora launch → ticket → web handoff（既有链路，零改动）
-  └─ User Navigation ─→ provisioning-web 自己的 launch（本文）
+  └─ User Navigation ───→ provisioning-web 自己的 launch（本文）
                               OIDC login initiation → Canvas authorize_redirect
                               → form_post id_token → 验签 → portal session
                               OAuth 保留为凭证采集（授权/名单同步仍走 tokens 表 + 409 reconnect）
@@ -63,19 +63,22 @@ Login initiation 的 deployment 字段时间线：
 
 学校实例（2022-H2）不发该字段 → 早于 2023-03-20。源码依据见脚注 B。
 
-## Canvas 运维 runbook（第二个 Developer Key）
+## 部署配置
 
-1. 新建 **LTI 1.3 Developer Key**，配置：`privacy_level: public`；`target_link_uri` / `oidc_initiation_url` / `redirect_uris` 指向 portal；静态 `public_jwk`；`custom_fields` 注入 `sis_user_id` 与数字 `user_id`；`user_navigation` placement。上线前用探针验证两环境 claim 实际到达。
-2. Key 在 root account 置 ON；测试期可临时加 `course_navigation` placement 便于点击。
-3. 核对 Canvas `security.yml` 的 `lti_iss` 与 portal 注册的 issuer 一致（缺失即 500）。
-4. 实例兼容性可先用本地探针脚本验证：login/launch/JWKS 全链路 + claims 对照报告，含 legacy deployment 字段场景。
+Portal 侧由环境变量门控，四个必填项任一缺失即关闭 `/api/lti/*` 三条路由（返回 404，与 apps/web handoff 门控一致）：
 
-部署要点：
+| 变量 | 语义 |
+|---|---|
+| `CANVAS_LTI_ISS` | Canvas origin，须与 `security.yml` 的 `lti_iss` 完全一致 |
+| `CANVAS_LTI_CLIENT_ID` | 第二个 Developer Key 的 client_id |
+| `CANVAS_LTI_STATE_SECRET` | OIDC state 的 HS256 密钥，≥32 字节 base64（`openssl rand -base64 32`） |
+| `CANVAS_LTI_PRIVATE_KEY` | 工具私钥 PKCS#8 PEM，base64 单行；其公钥即 key 的静态 `public_jwk` |
+| `CANVAS_LTI_AUTH_URL` / `CANVAS_LTI_TOKEN_URL` / `CANVAS_LTI_JWKS_URL`（可选） | 平台端点覆盖，默认取 `CANVAS_LTI_ISS` 下的标准路径 |
+| `CANVAS_LTI_FRAME_ANCESTORS`（可选） | CSP frame-ancestors 源列表，默认 `CANVAS_LTI_ISS` origin |
 
-- LTI 未配置（必填 env 缺失）时三条路由返回 404，与 apps/web handoff 门控一致。
-- 会话 TTL 7 天；生产 cookie 为 CHIPS（`SameSite=None; Secure; Partitioned`）。
-- 平台 token 端点仅为库 schema 必填，launch 流程不使用。
-- 工具 JWKS 端点用于诊断与密钥轮换；Canvas dev key 使用静态公钥。
+Canvas 侧 Developer Key 注册、placement、平台核对与完整上线步骤见[部署指南](lti-deployment-guide.md)的「Portal LTI」章节。实例兼容性可先用本地探针脚本（`apps/provisioning-web/scripts/lti-canvas-probe.mjs`）验证 login/launch/JWKS 全链路与 legacy deployment 字段。
+
+其余运行事实：会话 TTL 7 天，生产 cookie 为 CHIPS（`SameSite=None; Secure; Partitioned`）；平台 token 端点仅为库 schema 必填、launch 不使用；工具 JWKS 端点用于诊断与密钥轮换，Canvas dev key 用静态公钥。
 
 ## 脚注
 
