@@ -1,6 +1,6 @@
 import { MetaProvider } from "@solidjs/meta";
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeacherCourseCenterResponse, TeacherCourseSummary } from "@/shared/course-center";
 import TeacherCourses from "./courses/index";
 
@@ -30,6 +30,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
+  sessionStorage.clear();
 });
 
 describe("TeacherCourses OAuth recovery", () => {
@@ -177,6 +178,7 @@ describe("TeacherCourses embedded session handling", () => {
       vi.fn().mockResolvedValue(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 })),
     );
     // Frame the page: window.top becomes a foreign object so self !== top.
+    const originalTop = Object.getOwnPropertyDescriptor(window, "top");
     Object.defineProperty(window, "top", { value: { framed: true }, configurable: true });
 
     try {
@@ -196,8 +198,71 @@ describe("TeacherCourses embedded session handling", () => {
       expect(escapeLink.target).toBe("_blank");
       expect(escapeLink.rel).toContain("noopener");
     } finally {
-      // @ts-expect-error restoring the jsdom default window.top
-      delete window.top;
+      if (originalTop) Object.defineProperty(window, "top", originalTop);
+      // @ts-expect-error jsdom defines window.top as configurable
+      else delete window.top;
     }
+  });
+});
+
+describe("TeacherCourses top-level redirect loop guard", () => {
+  beforeEach(() => {
+    // Run as a top-level browser context even if another test leaks framing.
+    Object.defineProperty(window, "top", { value: window, configurable: true });
+  });
+
+  it("marks the OAuth round trip before redirecting an unauthenticated browser", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 })),
+    );
+    render(() => (
+      <MetaProvider>
+        <TeacherCourses />
+      </MetaProvider>
+    ));
+
+    await waitFor(() => expect(sessionStorage.getItem("portal:oauth-attempt")).not.toBeNull());
+    expect(screen.queryByText("登录已失效")).toBeNull();
+  });
+
+  it("stops redirecting and explains the failure when the cookie did not stick", async () => {
+    sessionStorage.setItem("portal:oauth-attempt", String(Date.now()));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 })),
+    );
+    render(() => (
+      <MetaProvider>
+        <TeacherCourses />
+      </MetaProvider>
+    ));
+
+    expect(await screen.findByText("登录已失效")).toBeTruthy();
+    const relogin = screen.getByRole("link", { name: "重新登录 Canvas" }) as HTMLAnchorElement;
+    expect(relogin.getAttribute("href")).toBe("/api/auth/canvas/start");
+    expect(relogin.target).toBe("_self");
+  });
+
+  it("clears the guard marker once the course center loads", async () => {
+    sessionStorage.setItem("portal:oauth-attempt", String(Date.now()));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          courses: [],
+          canvasConnection: "available",
+          resumedCourseId: null,
+        } satisfies TeacherCourseCenterResponse),
+      ),
+    );
+    render(() => (
+      <MetaProvider>
+        <TeacherCourses />
+      </MetaProvider>
+    ));
+
+    await screen.findByText("暂无课程。");
+    expect(sessionStorage.getItem("portal:oauth-attempt")).toBeNull();
   });
 });

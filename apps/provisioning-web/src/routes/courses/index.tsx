@@ -35,9 +35,43 @@ type CourseAction =
   | "resync"
   | "revoke";
 
+const EMPTY_CENTER: TeacherCourseCenterResponse = {
+  courses: [],
+  canvasConnection: "available",
+  resumedCourseId: null,
+};
+
+const OAUTH_ATTEMPT_STORAGE_KEY = "portal:oauth-attempt";
+const OAUTH_ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
+
+function recentOAuthAttempt(): boolean {
+  try {
+    const at = Number(sessionStorage.getItem(OAUTH_ATTEMPT_STORAGE_KEY));
+    return Number.isFinite(at) && Date.now() - at < OAUTH_ATTEMPT_WINDOW_MS;
+  } catch {
+    return false;
+  }
+}
+
+function markOAuthAttempt(): void {
+  try {
+    sessionStorage.setItem(OAUTH_ATTEMPT_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // Without sessionStorage the guard degrades to the unconditional redirect.
+  }
+}
+
+function clearOAuthAttempt(): void {
+  try {
+    sessionStorage.removeItem(OAUTH_ATTEMPT_STORAGE_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}
+
 export default function TeacherCourses() {
   const [mounted, setMounted] = createSignal(false);
-  const [embeddedSessionLost, setEmbeddedSessionLost] = createSignal(false);
+  const [sessionLost, setSessionLost] = createSignal(false);
   const [intendedCourseId, setIntendedCourseId] = createSignal<number>();
   const [submitting, setSubmitting] = createSignal(false);
   const [pendingCourse, setPendingCourse] = createSignal<TeacherCourseSummary>();
@@ -59,21 +93,22 @@ export default function TeacherCourses() {
       // the frame away from the portal; prompt re-entry instead (Safari also
       // drops third-party iframe cookies, so this path is the escape hatch).
       if (isEmbeddedInIframe()) {
-        setEmbeddedSessionLost(true);
-        return {
-          courses: [],
-          canvasConnection: "available",
-          resumedCourseId: null,
-        } as TeacherCourseCenterResponse;
+        setSessionLost(true);
+        return EMPTY_CENTER;
       }
+      // A session cookie that just failed to survive the OAuth round trip
+      // will not stick on the next attempt either; stop instead of bouncing
+      // back to the Canvas authorization page forever.
+      if (recentOAuthAttempt()) {
+        setSessionLost(true);
+        return EMPTY_CENTER;
+      }
+      markOAuthAttempt();
       window.location.assign("/api/auth/canvas/start");
-      return {
-        courses: [],
-        canvasConnection: "available",
-        resumedCourseId: null,
-      } as TeacherCourseCenterResponse;
+      return EMPTY_CENTER;
     }
     if (!response.ok) throw new Error("无法加载课程中心");
+    clearOAuthAttempt();
     return (await response.json()) as TeacherCourseCenterResponse;
   });
   const groups = createMemo(() => {
@@ -213,22 +248,35 @@ export default function TeacherCourses() {
           <RefreshCw size={17} /> 刷新状态
         </Button>
       </header>
-      <Show when={embeddedSessionLost()}>
-        <Alert tone="danger">
-          <strong>登录已失效</strong>
-          <span>
-            请回到 Canvas 刷新页面，重新进入课程供给门户；框架内的会话只能通过重新进入恢复。
-          </span>
-          <a
-            class="button button--quiet"
-            href="/api/auth/canvas/start"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            在新标签页中继续操作
-          </a>
-          <small>新标签页登录仅在该标签页生效，不会恢复 Canvas 框架内的会话。</small>
-        </Alert>
+      <Show when={sessionLost()}>
+        <Show
+          when={isEmbeddedInIframe()}
+          fallback={
+            <Alert tone="danger">
+              <strong>登录已失效</strong>
+              <span>自动登录未完成：浏览器没有保留会话 Cookie。请手动重新登录后继续。</span>
+              <a class="button button--primary" href="/api/auth/canvas/start" target="_self">
+                重新登录 Canvas
+              </a>
+            </Alert>
+          }
+        >
+          <Alert tone="danger">
+            <strong>登录已失效</strong>
+            <span>
+              请回到 Canvas 刷新页面，重新进入课程供给门户；框架内的会话只能通过重新进入恢复。
+            </span>
+            <a
+              class="button button--quiet"
+              href="/api/auth/canvas/start"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              在新标签页中继续操作
+            </a>
+            <small>新标签页登录仅在该标签页生效，不会恢复 Canvas 框架内的会话。</small>
+          </Alert>
+        </Show>
       </Show>
       <Show when={center()?.canvasConnection === "none"}>
         <Alert tone="info">
