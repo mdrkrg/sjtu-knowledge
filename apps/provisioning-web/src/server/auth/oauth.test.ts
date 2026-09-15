@@ -8,7 +8,11 @@ vi.mock("@/server/db/client", () => ({
   getDatabase: () => ({ insert: fixture.insert, update: fixture.update }),
 }));
 
-import { consumeCanvasAuthorization, createCanvasAuthorization } from "./oauth";
+import {
+  canvasOAuthRedirectUri,
+  consumeCanvasAuthorization,
+  createCanvasAuthorization,
+} from "./oauth";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -19,6 +23,22 @@ beforeEach(() => {
 
 describe("Canvas Authorization Session", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("exposes the registered redirect URI for both the start and the callback", () => {
+    expect(canvasOAuthRedirectUri()).toBe("https://portal.test/api/auth/canvas/callback");
+  });
+
+  it("fails fast when the registered redirect URI is missing", () => {
+    delete process.env.CANVAS_OAUTH_REDIRECT_URI;
+    expect(() => canvasOAuthRedirectUri()).toThrow("CANVAS_OAUTH_REDIRECT_URI is required");
+  });
+
+  it("sends the registered redirect URI in the authorization request", async () => {
+    const values = vi.fn().mockResolvedValue(undefined);
+    fixture.insert.mockReturnValue({ values });
+    const authorization = await createCanvasAuthorization(new Date("2026-08-20T00:00:00Z"));
+    expect(authorization.url.searchParams.get("redirect_uri")).toBe(canvasOAuthRedirectUri());
+  });
 
   it("creates an unbound state and consumes it once", async () => {
     const values = vi.fn().mockResolvedValue(undefined);

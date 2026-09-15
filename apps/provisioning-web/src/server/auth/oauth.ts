@@ -26,6 +26,17 @@ function canvasBaseUrl(): URL {
   return url;
 }
 
+/**
+ * Canvas rejects the token exchange unless the redirect_uri is byte-identical
+ * to the one sent in the authorization request, so both /api/auth/canvas/start
+ * and /api/auth/canvas/callback must read this single source of truth.
+ */
+export function canvasOAuthRedirectUri(): string {
+  const redirectUri = process.env.CANVAS_OAUTH_REDIRECT_URI;
+  if (!redirectUri) throw new Error("CANVAS_OAUTH_REDIRECT_URI is required");
+  return redirectUri;
+}
+
 export async function createCanvasAuthorization(
   now = new Date(),
   intendedCourseId: number | null = null,
@@ -33,8 +44,7 @@ export async function createCanvasAuthorization(
   const clientId = process.env.CANVAS_CLIENT_ID;
   if (!clientId) throw new Error("CANVAS_CLIENT_ID is required");
   const state = randomBytes(32).toString("base64url");
-  const redirectUri = process.env.CANVAS_OAUTH_REDIRECT_URI;
-  if (!redirectUri) throw new Error("CANVAS_OAUTH_REDIRECT_URI is required");
+  const redirectUri = canvasOAuthRedirectUri();
   const url = new URL("login/oauth2/auth", `${canvasBaseUrl().href.replace(/\/$/, "")}/`);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", clientId);

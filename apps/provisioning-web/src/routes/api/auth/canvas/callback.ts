@@ -1,7 +1,6 @@
 import { eq } from "drizzle-orm";
 import { encryptCredential } from "@/server/auth/credential-vault";
-import { consumeCanvasAuthorization } from "@/server/auth/oauth";
-import { configuredOrigin } from "@/server/auth/origin";
+import { canvasOAuthRedirectUri, consumeCanvasAuthorization } from "@/server/auth/oauth";
 import { createPortalSession, portalSessionCookie } from "@/server/auth/session";
 import { exchangeCanvasCode, getCanvasTeacherProfile } from "@/server/canvas/client";
 import { getDatabase } from "@/server/db/client";
@@ -23,7 +22,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
   const transaction = await consumeCanvasAuthorization(state);
   if (!transaction) return redirect("/?error=expired_callback");
   try {
-    const redirectUri = new URL("/api/auth/canvas/callback", configuredOrigin()).href;
+    const redirectUri = canvasOAuthRedirectUri();
     const token = await exchangeCanvasCode(code, redirectUri);
     const profile = await getCanvasTeacherProfile(token.accessToken);
     const session = await createPortalSession({
