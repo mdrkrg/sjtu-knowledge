@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { CanvasRequestError } from "../canvas/client";
 import { getDatabase } from "../db/client";
 import { portalOauthTransactions, tokens } from "../db/schema";
@@ -18,6 +18,11 @@ export interface CredentialCandidates {
   authorizationTransactionId: string | null;
 }
 
+/**
+ * Temporary credentials are keyed to the teacher's Canvas identity rather
+ * than the login session (iframe and top-level tabs hold separate sessions)
+ * and live as long as the access token instead of the transaction TTL.
+ */
 export async function loadCredentialCandidates(
   identity: PortalIdentity,
   now = new Date(),
@@ -27,7 +32,12 @@ export async function loadCredentialCandidates(
     .update(portalOauthTransactions)
     .set({ encryptedAccessToken: null, encryptedRefreshToken: null, completedAt: now })
     .where(
-      and(lt(portalOauthTransactions.expiresAt, now), isNull(portalOauthTransactions.completedAt)),
+      and(
+        lt(portalOauthTransactions.expiresAt, now),
+        isNull(portalOauthTransactions.completedAt),
+        // Authorized rows keep their tokens past the transaction TTL.
+        isNull(portalOauthTransactions.authorizedAt),
+      ),
     );
   const durableRows = await db
     .select()
@@ -39,14 +49,16 @@ export async function loadCredentialCandidates(
     .from(portalOauthTransactions)
     .where(
       and(
-        eq(portalOauthTransactions.sessionId, identity.id),
         eq(portalOauthTransactions.canvasUserId, identity.canvasUserId),
         eq(portalOauthTransactions.email, identity.email),
-        gt(portalOauthTransactions.expiresAt, now),
         isNotNull(portalOauthTransactions.authorizedAt),
         isNotNull(portalOauthTransactions.encryptedAccessToken),
         isNotNull(portalOauthTransactions.encryptedRefreshToken),
         isNull(portalOauthTransactions.completedAt),
+        or(
+          isNull(portalOauthTransactions.accessTokenExpiresAt),
+          gt(portalOauthTransactions.accessTokenExpiresAt, now),
+        ),
       ),
     )
     .orderBy(desc(portalOauthTransactions.authorizedAt))

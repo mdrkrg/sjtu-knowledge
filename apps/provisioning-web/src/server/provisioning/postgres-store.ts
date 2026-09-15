@@ -1,5 +1,5 @@
 import { createCipheriv, randomBytes } from "node:crypto";
-import { and, eq, gt, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
 import type { PortalDatabase } from "@/server/db/client";
 import { getDatabase } from "@/server/db/client";
 import {
@@ -137,6 +137,10 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
       });
   }
 
+  /**
+   * Consumes the temporary credential into the durable vault, matched by
+   * Canvas identity: login and confirmation may run under different sessions.
+   */
   async completeAuthorizationSession(
     transactionId: string,
     identity: AuthorizationPortalIdentity,
@@ -152,10 +156,12 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
         and(
           eq(portalOauthTransactions.id, transactionId),
           isNull(portalOauthTransactions.completedAt),
-          eq(portalOauthTransactions.sessionId, identity.sessionId),
           eq(portalOauthTransactions.canvasUserId, identity.canvasUserId),
           eq(portalOauthTransactions.email, identity.email),
-          gt(portalOauthTransactions.expiresAt, new Date()),
+          or(
+            isNull(portalOauthTransactions.accessTokenExpiresAt),
+            gt(portalOauthTransactions.accessTokenExpiresAt, new Date()),
+          ),
           isNotNull(portalOauthTransactions.encryptedAccessToken),
           isNotNull(portalOauthTransactions.encryptedRefreshToken),
         ),
