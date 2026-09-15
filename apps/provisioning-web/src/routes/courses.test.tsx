@@ -1,5 +1,5 @@
 import { MetaProvider } from "@solidjs/meta";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TeacherCourseCenterResponse, TeacherCourseSummary } from "@/shared/course-center";
 import TeacherCourses from "./courses/index";
@@ -128,6 +128,45 @@ describe("TeacherCourses revocation confirmation", () => {
     expect(manage).toHaveLength(2);
     expect(manage[0]).toEqual({ action: "revoke" });
     expect(manage[1]).toEqual({ action: "revoke", confirmDeletion: true });
+  });
+});
+
+describe("TeacherCourses Canvas connection prompt", () => {
+  async function renderWithConnection(
+    canvasConnection: "none" | "expired",
+  ): Promise<HTMLAnchorElement> {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          courses: [],
+          canvasConnection,
+          resumedCourseId: null,
+        } satisfies TeacherCourseCenterResponse),
+      ),
+    );
+    render(() => (
+      <MetaProvider>
+        <TeacherCourses />
+      </MetaProvider>
+    ));
+    return waitFor(() => {
+      const link = document.querySelector<HTMLAnchorElement>('a[href="/api/auth/canvas/start"]');
+      expect(link).not.toBeNull();
+      return link as HTMLAnchorElement;
+    });
+  }
+
+  it("keeps the first-time connect link out of client-side routing", async () => {
+    const link = await renderWithConnection("none");
+    expect(link.getAttribute("href")).toBe("/api/auth/canvas/start");
+    expect(link.target).toBe("_self");
+  });
+
+  it("keeps the reconnect link out of client-side routing", async () => {
+    const link = await renderWithConnection("expired");
+    expect(link.getAttribute("href")).toBe("/api/auth/canvas/start");
+    expect(link.target).toBe("_self");
   });
 });
 
