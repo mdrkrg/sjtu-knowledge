@@ -187,7 +187,12 @@ describe("TeacherCourses embedded session handling", () => {
       ));
 
       expect(await screen.findByText("登录已失效")).toBeTruthy();
-      const escapeLink = screen.getByRole("link", { name: "在新标签页登录" }) as HTMLAnchorElement;
+      expect(screen.getByText(/请回到 Canvas 刷新页面/)).toBeTruthy();
+      // The framed session can only be restored by re-entering from Canvas
+      // (a fresh LTI launch); the new-tab login is a secondary escape hatch.
+      const escapeLink = screen.getByRole("link", {
+        name: "在新标签页中继续操作",
+      }) as HTMLAnchorElement;
       expect(escapeLink.target).toBe("_blank");
       expect(escapeLink.rel).toContain("noopener");
     } finally {

@@ -216,15 +216,18 @@ export default function TeacherCourses() {
       <Show when={embeddedSessionLost()}>
         <Alert tone="danger">
           <strong>登录已失效</strong>
-          <span>请回到 Canvas 重新进入课程供给门户；也可以在新标签页中登录后继续操作。</span>
+          <span>
+            请回到 Canvas 刷新页面，重新进入课程供给门户；框架内的会话只能通过重新进入恢复。
+          </span>
           <a
-            class="button button--primary"
+            class="button button--quiet"
             href="/api/auth/canvas/start"
             target="_blank"
             rel="noopener noreferrer"
           >
-            在新标签页登录
+            在新标签页中继续操作
           </a>
+          <small>新标签页登录仅在该标签页生效，不会恢复 Canvas 框架内的会话。</small>
         </Alert>
       </Show>
       <Show when={center()?.canvasConnection === "none"}>
