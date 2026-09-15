@@ -227,7 +227,16 @@ export default function TeacherCourses() {
           </a>
         </Alert>
       </Show>
-      <Show when={center()?.canvasConnection === "unavailable"}>
+      <Show when={center()?.canvasConnection === "none"}>
+        <Alert tone="info">
+          <strong>首次连接 Canvas</strong>
+          <span>连接后可查看你的 Canvas 课程并逐门授权。</span>
+          <a class="button button--primary" href="/api/auth/canvas/start">
+            连接 Canvas
+          </a>
+        </Alert>
+      </Show>
+      <Show when={center()?.canvasConnection === "expired"}>
         <Alert tone="warning">
           <strong>Canvas 连接失效</strong>
           <span>本地课程仍可查看；未授权课程暂不可见。</span>

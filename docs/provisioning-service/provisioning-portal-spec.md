@@ -32,7 +32,7 @@ Portal 负责：
 1. 教师通过 Canvas OAuth 登录。Authorization Session 使用一次性 state、10 分钟 TTL、原子消费和固定 callback。
 2. callback 获取 Canvas profile；`id` 建立 Portal session 身份，`primary_email` 作为教师 credential 和授权键。本部署假设二者稳定绑定。LTI 侧教师 WeKnora 账号以学工号为键（合成邮箱 `<sis_user_id>@users.lti.invalid`），与本授权键相互独立。
 3. callback token 加密暂存于 Authorization Session；若已有可用正式 credential，后续课程操作优先复用正式 credential。
-4. Portal 将 credential 当前可见的 active `TeacherEnrollment` 课程与本地授权/供给课程合并到 Teacher Course Center；Canvas 连接失效时仍展示本地课程。
+4. Portal 将 credential 当前可见的 active `TeacherEnrollment` 课程与本地授权/供给课程合并到 Teacher Course Center；Canvas credential 不可用时仍展示本地课程。
 5. 教师逐门选择课程，并在确认 Dialog 中显式确认 consent；不提供批量授权。
 6. 首次确认将 credential 写入现有 `tokens`，为该课程创建或更新 pending grant、写入 pending `course_teachers` 和 consent，并清空已消费的临时 token；daemon 下轮继续执行供给。
 7. 每门课程写入 Portal 自有 consent 记录，记录教师、课程、授权时间、确认时间和条款版本。重复提交必须幂等。

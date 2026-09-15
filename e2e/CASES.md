@@ -86,7 +86,7 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 
 | ID | 场景 | 关键断言 |
 |---|---|---|
-| T4.1 | launch 建会话（无 durable token 分支） | `/courses` 可达且显示「Canvas 连接失效」reconnect 提示（不跳 OAuth）；`portal_sessions` 最新行 `canvas_user_id` = 数字 id（custom `user_id` claim）、`sis_user_id`/`lti_sub` 落列、display_name = name claim（fake 的 id_token **故意缺 `family_name`**，验证 patch） |
+| T4.1 | launch 建会话（无 credential 分支） | `/courses` 可达且显示首次连接入口（不跳 OAuth）；`portal_sessions` 最新行 `canvas_user_id` = 数字 id（custom `user_id` claim）、`sis_user_id`/`lti_sub` 落列、display_name = name claim（fake 的 id_token **故意缺 `family_name`**，验证 patch） |
 | T4.2 | legacy Canvas（login 无 deployment 字段 → 哨兵） | `?deployment=legacy` 放置页仍走通全链路 |
 | T4.3 | launch + durable token（OAuth 先行授权） | OAuth 登录 + 确认授权后（tokens 表按 email 键），再 LTI launch → 完整课程列表、无 reconnect 提示 |
 | T4.4 | JWKS 端点 | `GET /api/lti/jwks` 发布工具公钥（kid=main） |

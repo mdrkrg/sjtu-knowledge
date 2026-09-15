@@ -16,10 +16,13 @@ export async function buildTeacherCourseCenter(
 ): Promise<TeacherCourseCenterResponse> {
   const localCourses = await listTeacherCourses(teacherEmail);
   let canvasCourses: CanvasTeacherCourse[] = [];
-  let canvasConnection: TeacherCourseCenterResponse["canvasConnection"] = "unavailable";
   const orderedCandidates = [candidates.durable, candidates.temporary].filter(
     (candidate) => candidate !== null,
   );
+  // With no credential at all the teacher has never linked Canvas; a stored
+  // credential that fails instead means the existing link is broken.
+  let canvasConnection: TeacherCourseCenterResponse["canvasConnection"] =
+    orderedCandidates.length === 0 ? "none" : "expired";
   for (const candidate of orderedCandidates) {
     try {
       canvasCourses = await loadCanvasCourses(candidate.accessToken);

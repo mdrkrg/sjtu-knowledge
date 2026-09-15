@@ -49,10 +49,21 @@ describe("Teacher Course Center", () => {
       { durable, temporary: null, authorizationTransactionId: null },
       vi.fn().mockRejectedValue(new Error("expired")),
     );
-    expect(center.canvasConnection).toBe("unavailable");
+    expect(center.canvasConnection).toBe("expired");
     expect(center.courses).toEqual([
       expect.objectContaining({ courseId: 3, canvasVisible: false, provisioningStatus: "error" }),
     ]);
+  });
+
+  it("reports a first-time connection when the teacher has no credential", async () => {
+    const loadCanvasCourses = vi.fn();
+    const center = await buildTeacherCourseCenter(
+      "teacher@example.edu",
+      { durable: null, temporary: null, authorizationTransactionId: null },
+      loadCanvasCourses,
+    );
+    expect(center.canvasConnection).toBe("none");
+    expect(loadCanvasCourses).not.toHaveBeenCalled();
   });
 
   it("unions visible Canvas courses with local state without merging sync meanings", async () => {

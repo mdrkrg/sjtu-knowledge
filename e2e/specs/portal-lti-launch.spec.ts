@@ -11,8 +11,8 @@ const config = resolveConfig();
  * The portal's own LTI 1.3 launch: the fake Canvas user
  * navigation placement initiates OIDC, the fake authorize_redirect issues the
  * id_token, and the portal bridges the verified launch onto a portal session.
- * Two course-center branches: no durable Canvas token (reconnect prompt) and
- * a durable token from a prior OAuth authorization (full list).
+ * Two course-center branches: no Canvas credential (first-time connect prompt)
+ * and a durable token from a prior OAuth authorization (full list).
  */
 test.describe
   .serial("portal LTI launch", () => {
@@ -64,12 +64,17 @@ test.describe
       );
     }
 
-    test("launch establishes a portal session and shows the reconnect branch", async ({ page }) => {
+    test("launch establishes a portal session and shows the first-time branch", async ({
+      page,
+    }) => {
       await launchFromCanvas(page);
 
-      // No durable Canvas credential: the course center is reachable but
-      // read-only, with the reconnect prompt instead of the OAuth redirect.
-      await expect(page.getByText("Canvas 连接失效")).toBeVisible({ timeout: 45_000 });
+      // No Canvas credential yet: the course center is reachable but
+      // read-only, with the first-time connect prompt instead of the OAuth
+      // redirect.
+      await expect(page.locator('a[href="/api/auth/canvas/start"]')).toBeVisible({
+        timeout: 45_000,
+      });
       await expect(page.getByText("暂无课程。")).toBeVisible();
 
       const session = await readLtiPortalSession(config, teacher.email);
@@ -85,7 +90,9 @@ test.describe
     test("legacy Canvas builds without a deployment field still launch", async ({ page }) => {
       await launchFromCanvas(page, true);
 
-      await expect(page.getByText("Canvas 连接失效")).toBeVisible({ timeout: 45_000 });
+      await expect(page.locator('a[href="/api/auth/canvas/start"]')).toBeVisible({
+        timeout: 45_000,
+      });
     });
 
     test("a launch with a durable token sees the full course center", async ({ browser }) => {
@@ -110,7 +117,7 @@ test.describe
       await launchFromCanvas(launchPage);
 
       await expect(launchPage.getByText("人工智能导论")).toBeVisible({ timeout: 60_000 });
-      await expect(launchPage.getByText("Canvas 连接失效")).toHaveCount(0);
+      await expect(launchPage.locator('a[href="/api/auth/canvas/start"]')).toHaveCount(0);
       await context.close();
     });
 

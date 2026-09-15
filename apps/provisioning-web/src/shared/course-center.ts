@@ -38,7 +38,12 @@ export interface TeacherCourseSummary {
 
 export interface TeacherCourseCenterResponse {
   courses: TeacherCourseSummary[];
-  canvasConnection: "available" | "unavailable";
+  /**
+   * "available" when a Canvas credential answered; "expired" when credentials
+   * exist but none work (reconnect); "none" when the teacher has never linked
+   * Canvas (first-time connect).
+   */
+  canvasConnection: "available" | "expired" | "none";
   resumedCourseId: number | null;
 }
 

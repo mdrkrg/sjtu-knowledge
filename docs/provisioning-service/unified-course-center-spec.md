@@ -33,7 +33,7 @@
 
 课程按学期分组，最新学期优先。组内按“需处理、处理中、正常、未授权”排序。Canvas 当前不可见但本地仍存在的课程继续显示，标记“Canvas 中不可见”；教师只能撤销自己的 active authorization，不能授权、重新授权、重新同步或暂停/恢复，并应联系管理员。
 
-Canvas credential 不可用时，页面仍展示本地课程。页面顶部显示“Canvas 连接失效”，说明未授权课程暂不可见，并提供“重新连接 Canvas”；不得让整个课程中心崩溃或变为空白页。
+Canvas credential 不可用时，页面仍展示本地课程。从未连接 Canvas 的教师（无 durable credential、也无有效临时 credential）显示“首次连接 Canvas”，提供“连接 Canvas”；已有 credential 但全部失效时显示“Canvas 连接失效”，说明未授权课程暂不可见，并提供“重新连接 Canvas”。两种提示都不得让整个课程中心崩溃或变为空白页。
 
 ## 课程卡片
 
