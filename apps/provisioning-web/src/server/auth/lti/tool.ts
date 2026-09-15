@@ -3,6 +3,7 @@ import type { LTIClient, LTIStorage } from "@lti-tool/core";
 import { LTITool } from "@lti-tool/core";
 import { PostgresStorage } from "@lti-tool/postgresql";
 import { importPKCS8, importSPKI } from "jose";
+import { purgeExpiredPortalAuth } from "@/server/auth/session";
 import { withClientScopedLaunchConfig } from "./client-scoped-storage";
 import { type LtiPortalConfig, loadLtiPortalConfig } from "./config";
 import { isUniqueViolation, type LtiRuntime } from "./launch-flow";
@@ -118,10 +119,11 @@ async function registerClient(storage: LTIStorage, config: LtiPortalConfig): Pro
   }
 }
 
-/** Periodically drop expired nonces and the adapter's unused session rows. */
+/** Periodically drop expired nonces, the adapter's unused session rows, and stale portal auth rows. */
 function scheduleCleanup(storage: PostgresStorage): void {
   const timer = setInterval(() => {
     void storage.cleanup().catch(() => undefined);
+    void purgeExpiredPortalAuth().catch(() => undefined);
   }, CLEANUP_INTERVAL_MS);
   timer.unref?.();
 }

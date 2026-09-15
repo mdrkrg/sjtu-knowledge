@@ -3,16 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const fixture = vi.hoisted(() => ({
   insert: vi.fn(),
   select: vi.fn(),
+  delete: vi.fn(),
 }));
 
 vi.mock("@/server/db/client", () => ({
-  getDatabase: () => ({ insert: fixture.insert, select: fixture.select }),
+  getDatabase: () => ({ insert: fixture.insert, select: fixture.select, delete: fixture.delete }),
 }));
 
 import {
   clearPortalSessionCookie,
   createPortalSession,
   portalSessionCookie,
+  purgeExpiredPortalAuth,
   resolvePortalSession,
 } from "./session";
 
@@ -116,5 +118,23 @@ describe("Portal session cookie attributes", () => {
   it("ignores an invalid override and falls back to the environment default", () => {
     setEnv("production", "bogus");
     expect(portalSessionCookie("token")).toContain("SameSite=None; Secure; Partitioned");
+  });
+});
+
+describe("Portal auth purge", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("removes expired sessions and aged-out OAuth transactions", async () => {
+    const sessionWhere = vi.fn().mockResolvedValue(undefined);
+    const transactionWhere = vi.fn().mockResolvedValue(undefined);
+    fixture.delete
+      .mockReturnValueOnce({ where: sessionWhere })
+      .mockReturnValueOnce({ where: transactionWhere });
+
+    await expect(purgeExpiredPortalAuth(new Date("2026-09-15T00:00:00Z"))).resolves.toBeUndefined();
+
+    expect(fixture.delete).toHaveBeenCalledTimes(2);
+    expect(sessionWhere).toHaveBeenCalledWith(expect.anything());
+    expect(transactionWhere).toHaveBeenCalledWith(expect.anything());
   });
 });

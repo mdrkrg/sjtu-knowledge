@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
+import { purgeExpiredPortalAuth } from "@/server/auth/session";
 import { getDatabase } from "@/server/db/client";
 import { portalOauthTransactions } from "@/server/db/schema";
 
@@ -41,6 +42,9 @@ export async function createCanvasAuthorization(
   now = new Date(),
   intendedCourseId: number | null = null,
 ): Promise<CanvasAuthorization> {
+  // OAuth-only deployments have no LTI cleanup timer; piggyback the purge on
+  // every login start instead.
+  await purgeExpiredPortalAuth(now);
   const clientId = process.env.CANVAS_CLIENT_ID;
   if (!clientId) throw new Error("CANVAS_CLIENT_ID is required");
   const state = randomBytes(32).toString("base64url");

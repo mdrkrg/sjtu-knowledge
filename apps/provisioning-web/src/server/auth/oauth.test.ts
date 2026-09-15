@@ -3,9 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fixture = vi.hoisted(() => ({
   insert: vi.fn(),
   update: vi.fn(),
+  delete: vi.fn(),
 }));
 vi.mock("@/server/db/client", () => ({
-  getDatabase: () => ({ insert: fixture.insert, update: fixture.update }),
+  getDatabase: () => ({
+    insert: fixture.insert,
+    update: fixture.update,
+    delete: fixture.delete,
+  }),
 }));
 
 import {
@@ -22,7 +27,17 @@ beforeEach(() => {
 });
 
 describe("Canvas Authorization Session", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fixture.delete.mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+  });
+
+  it("purges stale portal auth rows when a login starts", async () => {
+    const values = vi.fn().mockResolvedValue(undefined);
+    fixture.insert.mockReturnValue({ values });
+    await createCanvasAuthorization(new Date("2026-08-20T00:00:00Z"));
+    expect(fixture.delete).toHaveBeenCalledTimes(2);
+  });
 
   it("exposes the registered redirect URI for both the start and the callback", () => {
     expect(canvasOAuthRedirectUri()).toBe("https://portal.test/api/auth/canvas/callback");

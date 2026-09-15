@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, lt } from "drizzle-orm";
 import { getDatabase } from "@/server/db/client";
 import { portalOauthTransactions, portalSessions } from "@/server/db/schema";
 
 const COOKIE_NAME = "provisioning_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const OAUTH_TRANSACTION_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 export interface PortalIdentity {
   id: string;
@@ -158,4 +159,23 @@ export async function deletePortalSession(request: Request): Promise<void> {
         ),
       );
   });
+}
+
+/**
+ * Drop rows that can no longer resolve: expired portal sessions and OAuth
+ * transactions past a retention grace (kept briefly for audit). LTI entry
+ * creates a session per Canvas navigation, so expired rows accumulate fast
+ * without this sweep.
+ */
+export async function purgeExpiredPortalAuth(now = new Date()): Promise<void> {
+  const db = getDatabase();
+  await db.delete(portalSessions).where(lt(portalSessions.expiresAt, now));
+  await db
+    .delete(portalOauthTransactions)
+    .where(
+      lt(
+        portalOauthTransactions.expiresAt,
+        new Date(now.getTime() - OAUTH_TRANSACTION_RETENTION_MS),
+      ),
+    );
 }
