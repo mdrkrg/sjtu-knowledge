@@ -48,7 +48,9 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
       ? `/courses?authorize=${transaction.intendedCourseId}#course-${transaction.intendedCourseId}`
       : "/courses";
     const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
-    headers.append("Set-Cookie", portalSessionCookie(session.token));
+    // Top-level navigation: store the session unpartitioned so the portal
+    // document can read it back (see PortalSessionCookieOptions).
+    headers.append("Set-Cookie", portalSessionCookie(session.token, { partitioned: false }));
     return new Response(null, { status: 303, headers });
   } catch {
     return redirect("/?error=canvas_login_failed");

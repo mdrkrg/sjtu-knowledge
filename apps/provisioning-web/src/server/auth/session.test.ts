@@ -81,6 +81,16 @@ describe("Portal session cookie attributes", () => {
     expect(clearPortalSessionCookie()).toContain("Max-Age=0");
   });
 
+  it("stores the top-level OAuth session unpartitioned in production", () => {
+    setEnv("production");
+    expect(portalSessionCookie("token", { partitioned: false })).toBe(
+      "provisioning_session=token; Path=/; HttpOnly; SameSite=None; Secure",
+    );
+    expect(clearPortalSessionCookie({ partitioned: false })).toBe(
+      "provisioning_session=; Path=/; HttpOnly; SameSite=None; Secure; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+    );
+  });
+
   it("keeps SameSite=Lax without Secure in development", () => {
     setEnv("development");
     expect(portalSessionCookie("token")).toBe(

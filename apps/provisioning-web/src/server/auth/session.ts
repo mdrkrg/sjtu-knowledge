@@ -82,19 +82,34 @@ function sessionCookieSameSite(): string {
   return process.env.NODE_ENV === "production" ? "None" : "Lax";
 }
 
-function sessionCookieAttributes(): string {
+export interface PortalSessionCookieOptions {
+  /**
+   * CHIPS partitioning keeps the LTI iframe session alive when the browser
+   * blocks third-party cookies. The top-level OAuth callback must store its
+   * session unpartitioned: the Canvas-to-portal redirect can attribute the
+   * write to the Canvas partition, so the freshly committed portal document
+   * never sees the cookie and the login bounces back to Canvas forever.
+   */
+  partitioned?: boolean;
+}
+
+function sessionCookieAttributes(options: PortalSessionCookieOptions): string {
   const sameSite = sessionCookieSameSite();
   const secure = sameSite === "None" || process.env.NODE_ENV === "production";
-  const partitioned = sameSite === "None" && secure ? "; Partitioned" : "";
+  const partitioned =
+    sameSite === "None" && secure && (options.partitioned ?? true) ? "; Partitioned" : "";
   return `HttpOnly; SameSite=${sameSite}${secure ? "; Secure" : ""}${partitioned}`;
 }
 
-export function portalSessionCookie(token: string): string {
-  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; ${sessionCookieAttributes()}`;
+export function portalSessionCookie(
+  token: string,
+  options: PortalSessionCookieOptions = {},
+): string {
+  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; ${sessionCookieAttributes(options)}`;
 }
 
-export function clearPortalSessionCookie(): string {
-  return `${COOKIE_NAME}=; Path=/; ${sessionCookieAttributes()}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+export function clearPortalSessionCookie(options: PortalSessionCookieOptions = {}): string {
+  return `${COOKIE_NAME}=; Path=/; ${sessionCookieAttributes(options)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }
 export async function resolvePortalSession(
   request: Request,
