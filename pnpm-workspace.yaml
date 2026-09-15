@@ -31,3 +31,8 @@ minimumReleaseAgeExclude:
   - js-yaml@4.3.1
   - dompurify@3.4.13
   - nanoid@3.3.16 || 3.3.18
+  - '@lti-tool/core@1.2.2'
+  - '@lti-tool/postgresql@2.0.3'
+
+patchedDependencies:
+  '@lti-tool/core@1.2.2': patches/@lti-tool__core@1.2.2.patch

@@ -1,0 +1,70 @@
+diff --git a/dist/schemas/lti13/claims/privacyClaims.schema.d.ts b/dist/schemas/lti13/claims/privacyClaims.schema.d.ts
+index 3a4a887bae610202706546b85403b3d81714fab5..62a02119ae4adcf13a78f1aebe1bb00f777f7bd7 100644
+--- a/dist/schemas/lti13/claims/privacyClaims.schema.d.ts
++++ b/dist/schemas/lti13/claims/privacyClaims.schema.d.ts
+@@ -1,8 +1,8 @@
+ import * as z from 'zod';
+ export declare const PrivacyClaimsSchema: z.ZodObject<{
+-    given_name: z.ZodString;
+-    family_name: z.ZodString;
+-    name: z.ZodString;
+-    email: z.ZodString;
++    given_name: z.ZodOptional<z.ZodString>;
++    family_name: z.ZodOptional<z.ZodString>;
++    name: z.ZodOptional<z.ZodString>;
++    email: z.ZodOptional<z.ZodString>;
+ }, z.core.$strip>;
+ //# sourceMappingURL=privacyClaims.schema.d.ts.map
+\ No newline at end of file
+diff --git a/dist/schemas/lti13/claims/privacyClaims.schema.js b/dist/schemas/lti13/claims/privacyClaims.schema.js
+index 7be05708217b8d5345b5eeb5a96b179eee408587..3c5d7ec8a06b6874ea1f80eb635c1b88cae0772e 100644
+--- a/dist/schemas/lti13/claims/privacyClaims.schema.js
++++ b/dist/schemas/lti13/claims/privacyClaims.schema.js
+@@ -1,7 +1,7 @@
+ import * as z from 'zod';
+ export const PrivacyClaimsSchema = z.object({
+-    given_name: z.string(),
+-    family_name: z.string(),
+-    name: z.string(),
+-    email: z.string(),
++    given_name: z.string().optional(),
++    family_name: z.string().optional(),
++    name: z.string().optional(),
++    email: z.string().optional(),
+ });
+diff --git a/dist/schemas/lti13/lti13JwtPayload.schema.d.ts b/dist/schemas/lti13/lti13JwtPayload.schema.d.ts
+index e6bfc23481ac1a97439bc99dd25365d537534d60..e4d137ad09b9a1bbc7d36d2e4901512fee20be3b 100644
+--- a/dist/schemas/lti13/lti13JwtPayload.schema.d.ts
++++ b/dist/schemas/lti13/lti13JwtPayload.schema.d.ts
+@@ -7,10 +7,10 @@ export declare const LTI13JwtPayloadSchema: z.ZodObject<{
+     iat: z.ZodNumber;
+     nbf: z.ZodOptional<z.ZodNumber>;
+     nonce: z.ZodString;
+-    given_name: z.ZodString;
+-    family_name: z.ZodString;
+-    name: z.ZodString;
+-    email: z.ZodString;
++    given_name: z.ZodOptional<z.ZodString>;
++    family_name: z.ZodOptional<z.ZodString>;
++    name: z.ZodOptional<z.ZodString>;
++    email: z.ZodOptional<z.ZodString>;
+     'https://purl.imsglobal.org/spec/lti/claim/message_type': z.ZodUnion<readonly [z.ZodLiteral<"LtiResourceLinkRequest">, z.ZodLiteral<"LtiDeepLinkingRequest">]>;
+     'https://purl.imsglobal.org/spec/lti/claim/version': z.ZodLiteral<"1.3.0">;
+     'https://purl.imsglobal.org/spec/lti/claim/deployment_id': z.ZodString;
+diff --git a/src/schemas/lti13/claims/privacyClaims.schema.ts b/src/schemas/lti13/claims/privacyClaims.schema.ts
+index 73928b0d6292b03339e19418e5eda31e2d9ed461..56b28174b16c8e794df86d5a49760524db7e011a 100644
+--- a/src/schemas/lti13/claims/privacyClaims.schema.ts
++++ b/src/schemas/lti13/claims/privacyClaims.schema.ts
+@@ -1,8 +1,8 @@
+ import * as z from 'zod';
+
+ export const PrivacyClaimsSchema = z.object({
+-  given_name: z.string(),
+-  family_name: z.string(),
+-  name: z.string(),
+-  email: z.string(),
++  given_name: z.string().optional(),
++  family_name: z.string().optional(),
++  name: z.string().optional(),
++  email: z.string().optional(),
+ });
