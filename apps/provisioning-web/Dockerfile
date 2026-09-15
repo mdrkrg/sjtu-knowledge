@@ -6,6 +6,7 @@ WORKDIR /workspace
 
 FROM base AS dependencies
 COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/@lti-tool__core@1.2.2.patch patches/@lti-tool__core@1.2.2.patch
 COPY apps/provisioning-web/package.json apps/provisioning-web/package.json
 COPY packages/provisioning-core/package.json packages/provisioning-core/package.json
 RUN pnpm install --frozen-lockfile
@@ -21,6 +22,7 @@ RUN pnpm --filter @sjtu-knowledge/provisioning-core run build \
 FROM base AS production-dependencies
 ENV NODE_ENV=production
 COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/@lti-tool__core@1.2.2.patch patches/@lti-tool__core@1.2.2.patch
 COPY apps/provisioning-web/package.json apps/provisioning-web/package.json
 COPY packages/provisioning-core/package.json packages/provisioning-core/package.json
 RUN pnpm install --prod --frozen-lockfile
