@@ -79,13 +79,11 @@ export function isUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * Idempotently register a platform deployment row so the library's launch
- * config lookup succeeds. v1 has no allowlist: iss and client_id are pinned in
- * config, and every signature-verified launch is accepted. The
- * row must exist before any getLaunchConfig query for its id, or the adapter
- * caches the miss for 15 minutes. Both entry routes register the deployment
- * before the launch is signature-verified, so the id pattern and the
- * per-client cap bound the unauthenticated insert surface.
+ * Idempotently record a platform deployment for audit. v1 has no allowlist:
+ * iss and client_id are pinned in config, and every signature-verified launch
+ * is accepted. Registration runs only after the launch is verified, so
+ * unauthenticated traffic cannot write rows; the id pattern and the per-client
+ * cap remain as defensive bounds.
  */
 export async function ensureDeployment(
   runtime: LtiRuntime,
@@ -131,7 +129,6 @@ export async function startCanvasLogin(
     );
   }
   const deploymentId = params.deploymentId ?? MISSING_DEPLOYMENT_SENTINEL;
-  await ensureDeployment(runtime, deploymentId);
   try {
     return await runtime.tool.handleLogin({
       iss: params.iss,
@@ -148,10 +145,11 @@ export async function startCanvasLogin(
 }
 
 /**
- * Pre-register the deployment from the (still unverified) id_token claim, then
- * verify signature, state, nonce, and claims. The pre-registration ordering is
- * load-bearing: verifyLaunch resolves the platform JWKS through the stored
- * client row for the token's deployment.
+ * Verify signature, state, nonce, and claims, then record the deployment for
+ * audit. The launch config resolves by pinned client (see
+ * client-scoped-storage.ts), so no deployment row is needed beforehand; the
+ * row is written only after verification, keeping the insert surface
+ * authenticated.
  */
 export async function completeCanvasLaunch(
   runtime: LtiRuntime,
@@ -171,15 +169,17 @@ export async function completeCanvasLaunch(
   if (typeof deploymentId !== "string" || deploymentId === "") {
     throw new LtiFlowError("id_token is missing the deployment_id claim", 400);
   }
-  await ensureDeployment(runtime, deploymentId);
+  let payload: LTI13JwtPayload;
   try {
-    return await runtime.tool.verifyLaunch(idToken, state);
+    payload = await runtime.tool.verifyLaunch(idToken, state);
   } catch (error) {
     throw new LtiFlowError(
       error instanceof Error ? error.message : "launch verification failed",
       400,
     );
   }
+  await ensureDeployment(runtime, deploymentId);
+  return payload;
 }
 
 export interface PortalLtiIdentity {

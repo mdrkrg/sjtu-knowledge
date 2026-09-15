@@ -19,13 +19,13 @@ Canvas（iframe）
 
 采用 **@lti-tool/core**：jose + zod，无框架绑定，消费面只有「发起登录、验签、发布公钥」三件事，配套 @lti-tool/postgresql 与本项目技术栈一致。弃库迁移成本 ≈ 手写成本。
 
-校验面比 WeKnora internal/lti 更严：nonce 由存储层一次性消费、state 精确绑定 login↔launch、拒绝未信任受众、`version` 按字面量校验。已知弱点：JWKS 仅进程内存缓存（自建 Canvas、端点稳定，影响可接受）；上游按内部 UUID 查 deployment、查不到时回退 id=`default`（portal 侧以扫描与拒绝保留字兜底）。
+校验面比 WeKnora internal/lti 更严：nonce 由存储层一次性消费、state 精确绑定 login↔launch、拒绝未信任受众、`version` 按字面量校验。已知弱点：JWKS 仅进程内存缓存（自建 Canvas、端点稳定，影响可接受）；上游 launch config 以 deployment 行为键（portal 侧以 client-scoped storage 绕开，见脚注 C）。
 
 与规范的偏差收敛为设计约束：
 
 - Canvas 用户 `last_name` 为空时整个 `family_name` claim 不发，而库要求 privacy claims 必填 → patch 放宽为 optional（脚注 A）。
 - 旧版 Canvas login 可能不带 deployment 字段 → login 参数以哨兵值占位（launch 的 id_token deployment claim 始终必需，来自 token 本身）。
-- deployment 无白名单：靠 iss/client_id 钉死 + 签名验签放行；注册时拒绝保留字 `default`（库查不到 deployment 会回退到 id=`default` 的部署行，等于放行全部）。
+- deployment 无白名单：靠 iss/client_id 钉死 + 签名验签放行；deployment 仅在验签通过后记录备审计，不参与验签，因而不构成未认证写入面（脚注 C）。
 
 ## 决策二：身份桥接
 
@@ -83,6 +83,6 @@ Login initiation 的 deployment 字段时间线：
 
 **B. Canvas deployment 字段时间线依据**（canvas-lms git）：`1da551863f8` 引入 `deployment_id`；`0d80002adc2` 引入 FF `lti_deployment_id_in_login_request`；`4256f1e4397` 移除 FF。
 
-**C. 存储与密钥**：adapter 五张表的 DDL 以纯 SQL 迁移收编进共享 provisioning 迁移链（共享库不容两套 drizzle journal）；运行时只用 adapter，`cleanup()` 由应用侧每 30 分钟调度。adapter 自带 session 机制不用，launch 成功后桥接到既有 `portal_sessions`。工具私钥用 env PEM、不落库；轮换时重叠发布新旧公钥。
+**C. 存储与密钥**：adapter 五张表的 DDL 以纯 SQL 迁移收编进共享 provisioning 迁移链（共享库不容两套 drizzle journal）；运行时只用 adapter，`cleanup()` 由应用侧每 30 分钟调度。launch config 由 client-scoped storage shim 按 iss/client_id 解析——上游以 deployment 行为键，会把预注册变成未认证写入面（可被灌满上限后持久阻塞新 deployment）；deployment 仅在验签后记录。adapter 自带 session 机制不用，launch 成功后桥接到既有 `portal_sessions`。工具私钥用 env PEM、不落库；轮换时重叠发布新旧公钥。
 
 **D. 实现位置与测试**：模块收敛在 `apps/provisioning-web/src/server/auth/lti/` 与 `src/routes/api/lti/`；契约测试钉住 @lti-tool/core 行为；e2e（T4.1–T4.4）覆盖 reconnect 分支、legacy deployment 字段、已有正式凭证（OAuth 先行授权）的完整课程中心与 JWKS 端点，用例明细见 `e2e/CASES.md`。覆盖边界：rig 全在 127.0.0.1（同站），第三方 cookie 语义（SameSite=None/Partitioned 实际效果）与 Safari 逃逸不在 e2e 范围，延后到远端真环境用例。

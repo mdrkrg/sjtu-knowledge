@@ -4,8 +4,6 @@ import type { LtiRuntime } from "@/server/auth/lti/launch-flow";
 const fixture = vi.hoisted(() => ({
   getLtiRuntime: vi.fn(),
   handleLogin: vi.fn(),
-  listDeployments: vi.fn(),
-  addDeployment: vi.fn(),
 }));
 
 vi.mock("@/server/auth/lti/tool", () => ({ getLtiRuntime: fixture.getLtiRuntime }));
@@ -16,14 +14,9 @@ const ISS = "https://canvas.test";
 const CLIENT_ID = "10000000000001";
 
 function stubRuntime(): void {
-  fixture.listDeployments.mockResolvedValue([]);
-  fixture.addDeployment.mockResolvedValue("deployment-row-id");
   const runtime = {
     tool: { handleLogin: fixture.handleLogin },
-    storage: {
-      listDeployments: fixture.listDeployments,
-      addDeployment: fixture.addDeployment,
-    },
+    storage: {},
     internalClientId: "client-row-id",
     config: {
       iss: ISS,
@@ -71,10 +64,6 @@ describe("POST /api/lti/login", () => {
     expect(fixture.handleLogin).toHaveBeenCalledWith(
       expect.objectContaining({ lti_deployment_id: "1:abc123" }),
     );
-    expect(fixture.addDeployment).toHaveBeenCalledWith("client-row-id", {
-      deploymentId: "1:abc123",
-      name: "auto-captured",
-    });
   });
 
   it("accepts the legacy deployment_id field", async () => {

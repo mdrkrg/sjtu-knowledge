@@ -3,6 +3,7 @@ import type { LTIClient, LTIStorage } from "@lti-tool/core";
 import { LTITool } from "@lti-tool/core";
 import { PostgresStorage } from "@lti-tool/postgresql";
 import { importPKCS8, importSPKI } from "jose";
+import { withClientScopedLaunchConfig } from "./client-scoped-storage";
 import { type LtiPortalConfig, loadLtiPortalConfig } from "./config";
 import { isUniqueViolation, type LtiRuntime } from "./launch-flow";
 
@@ -44,14 +45,17 @@ async function initializeRuntime(): Promise<LtiRuntime> {
   const config = loadLtiPortalConfig();
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required");
-  const storage = new PostgresStorage({
+  const postgres = new PostgresStorage({
     connectionUrl: databaseUrl,
     poolOptions: { max: 2 },
   });
+  // Resolve launch configs by pinned client so verification does not require a
+  // pre-registered deployment (see client-scoped-storage.ts).
+  const storage = withClientScopedLaunchConfig(postgres);
   const keyPair = await importLtiKeyPair(config.privateKeyPem);
   const tool = new LTITool({ stateSecret: config.stateSecret, keyPair, storage });
   const internalClientId = await registerClient(storage, config);
-  scheduleCleanup(storage);
+  scheduleCleanup(postgres);
   return { tool, storage, internalClientId, config };
 }
 

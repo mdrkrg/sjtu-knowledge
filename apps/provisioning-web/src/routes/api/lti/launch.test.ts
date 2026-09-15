@@ -119,16 +119,19 @@ describe("POST /api/lti/launch", () => {
     });
   });
 
-  it("pre-registers the token deployment before verification", async () => {
+  it("records the token deployment only after verification", async () => {
     const { request, idToken } = launchRequest();
 
     await POST({ request });
 
+    expect(fixture.verifyLaunch).toHaveBeenCalledWith(idToken, "state-token");
     expect(fixture.addDeployment).toHaveBeenCalledWith("client-row-id", {
       deploymentId: "1:abc123",
       name: "auto-captured",
     });
-    expect(fixture.verifyLaunch).toHaveBeenCalledWith(idToken, "state-token");
+    const verifyOrder = fixture.verifyLaunch.mock.invocationCallOrder[0] ?? 0;
+    const addOrder = fixture.addDeployment.mock.invocationCallOrder[0] ?? 0;
+    expect(verifyOrder).toBeLessThan(addOrder);
   });
 
   it("falls back to the LTI sub when the custom user_id field is absent", async () => {
@@ -167,6 +170,7 @@ describe("POST /api/lti/launch", () => {
 
     expect(response.status).toBe(400);
     expect(fixture.createPortalSession).not.toHaveBeenCalled();
+    expect(fixture.addDeployment).not.toHaveBeenCalled();
   });
 
   it("returns 404 when the CANVAS_LTI_* env vars are unset", async () => {

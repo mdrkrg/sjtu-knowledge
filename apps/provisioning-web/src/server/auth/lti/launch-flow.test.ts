@@ -6,6 +6,7 @@ import { LTITool } from "@lti-tool/core";
 import { MemoryStorage } from "@lti-tool/memory";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { withClientScopedLaunchConfig } from "./client-scoped-storage";
 import type { LtiPortalConfig } from "./config";
 import {
   completeCanvasLaunch,
@@ -92,10 +93,11 @@ beforeEach(async () => {
     launchUrl: LAUNCH_URL,
   };
   storage = new MemoryStorage();
+  const runtimeStorage = withClientScopedLaunchConfig(storage);
   const tool = new LTITool({
     stateSecret: config.stateSecret,
     keyPair: await generateKeyPair("RS256"),
-    storage,
+    storage: runtimeStorage,
   });
   const internalClientId = await tool.addClient({
     name: "Canvas Test",
@@ -105,7 +107,7 @@ beforeEach(async () => {
     tokenUrl: "https://canvas.test/login/oauth2/token",
     jwksUrl,
   });
-  runtime = { tool, storage, internalClientId, config };
+  runtime = { tool, storage: runtimeStorage, internalClientId, config };
 });
 
 afterEach(async () => {
@@ -115,27 +117,25 @@ afterEach(async () => {
 });
 
 describe("startCanvasLogin", () => {
-  it("registers the deployment and returns the platform authorization URL", async () => {
+  it("returns the platform authorization URL without registering a deployment", async () => {
     const authUrl = new URL(await startCanvasLogin(runtime, loginParams()));
 
     expect(`${authUrl.origin}${authUrl.pathname}`).toBe("https://canvas.test/api/lti/authorize");
     expect(authUrl.searchParams.get("lti_deployment_id")).toBe(DEPLOYMENT_ID);
-    const deployments = await storage.listDeployments(runtime.internalClientId);
-    expect(deployments.map((d) => d.deploymentId)).toContain(DEPLOYMENT_ID);
+    expect(await storage.listDeployments(runtime.internalClientId)).toHaveLength(0);
   });
 
   it("uses the sentinel when Canvas sends no deployment field (pre-2023-03)", async () => {
     const authUrl = new URL(await startCanvasLogin(runtime, loginParams({ deploymentId: null })));
 
     expect(authUrl.searchParams.get("lti_deployment_id")).toBe(MISSING_DEPLOYMENT_SENTINEL);
-    const deployments = await storage.listDeployments(runtime.internalClientId);
-    expect(deployments.map((d) => d.deploymentId)).toContain(MISSING_DEPLOYMENT_SENTINEL);
+    expect(await storage.listDeployments(runtime.internalClientId)).toHaveLength(0);
   });
 
   it("completes a launch on the sentinel path when the token carries the real deployment", async () => {
     // Old Canvas: login had no deployment field, but the id_token claim is
-    // always present (derived, never nil). The pre-registration in
-    // completeCanvasLaunch must cover the gap.
+    // always present (derived, never nil). The launch config resolves by client,
+    // so verification does not depend on the sentinel row.
     const authUrl = new URL(await startCanvasLogin(runtime, loginParams({ deploymentId: null })));
     const nonce = authUrl.searchParams.get("nonce") ?? "";
     const state = authUrl.searchParams.get("state") ?? "";
@@ -246,6 +246,8 @@ describe("completeCanvasLaunch", () => {
       name: "LtiFlowError",
       status: 400,
     });
+    // A launch that fails verification must not write a deployment row.
+    expect(await storage.listDeployments(runtime.internalClientId)).toHaveLength(0);
   });
 });
 
@@ -276,7 +278,7 @@ describe("ensureDeployment", () => {
     expect(await storage.listDeployments(runtime.internalClientId)).toHaveLength(0);
   });
 
-  it("caps how many deployments unauthenticated traffic can register", async () => {
+  it("caps auto-captured deployments", async () => {
     for (let i = 0; i < MAX_AUTO_CAPTURED_DEPLOYMENTS; i += 1) {
       await ensureDeployment(runtime, `dep-${i}`);
     }
