@@ -51,13 +51,26 @@ index e6bfc23481ac1a97439bc99dd25365d537534d60..e4d137ad09b9a1bbc7d36d2e4901512f
      'https://purl.imsglobal.org/spec/lti/claim/message_type': z.ZodUnion<readonly [z.ZodLiteral<"LtiResourceLinkRequest">, z.ZodLiteral<"LtiDeepLinkingRequest">]>;
      'https://purl.imsglobal.org/spec/lti/claim/version': z.ZodLiteral<"1.3.0">;
      'https://purl.imsglobal.org/spec/lti/claim/deployment_id': z.ZodString;
+diff --git a/dist/schemas/lti13/lti13JwtPayload.schema.js b/dist/schemas/lti13/lti13JwtPayload.schema.js
+index e61836b991fa87422df6d6395f62a1c0ced12062..c889f20df1f2d557f1dd83caa67ba6d5395a4aa7 100644
+--- a/dist/schemas/lti13/lti13JwtPayload.schema.js
++++ b/dist/schemas/lti13/lti13JwtPayload.schema.js
+@@ -14,7 +14,7 @@ export const LTI13JwtPayloadSchema = BaseJwtClaimsSchema.extend(PrivacyClaimsSch
+     'https://purl.imsglobal.org/spec/lti/claim/lis': LisSchema,
+     'https://purl.imsglobal.org/spec/lti/claim/launch_presentation': LaunchPresentationSchema,
+     'https://purl.imsglobal.org/spec/lti/claim/custom': z
+-        .record(z.string(), z.string())
++        .record(z.string(), z.union([z.string(), z.number(), z.boolean()]).transform(String))
+         .optional(),
+     'https://purl.imsglobal.org/spec/lti-ags/claim/endpoint': AgsEndpointSchema,
+     'https://purl.imsglobal.org/spec/lti-nrps/claim/namesroleservice': NrpsServiceSchema,
 diff --git a/src/schemas/lti13/claims/privacyClaims.schema.ts b/src/schemas/lti13/claims/privacyClaims.schema.ts
 index 73928b0d6292b03339e19418e5eda31e2d9ed461..56b28174b16c8e794df86d5a49760524db7e011a 100644
 --- a/src/schemas/lti13/claims/privacyClaims.schema.ts
 +++ b/src/schemas/lti13/claims/privacyClaims.schema.ts
 @@ -1,8 +1,8 @@
  import * as z from 'zod';
-
+ 
  export const PrivacyClaimsSchema = z.object({
 -  given_name: z.string(),
 -  family_name: z.string(),
@@ -68,3 +81,16 @@ index 73928b0d6292b03339e19418e5eda31e2d9ed461..56b28174b16c8e794df86d5a49760524
 +  name: z.string().optional(),
 +  email: z.string().optional(),
  });
+diff --git a/src/schemas/lti13/lti13JwtPayload.schema.ts b/src/schemas/lti13/lti13JwtPayload.schema.ts
+index c7007be752820a15c0cb8cf9de47724df82bba9f..f9be7955a2fe0fcc0cdbf6c22b3cb8d812c5b2aa 100644
+--- a/src/schemas/lti13/lti13JwtPayload.schema.ts
++++ b/src/schemas/lti13/lti13JwtPayload.schema.ts
+@@ -25,7 +25,7 @@ export const LTI13JwtPayloadSchema = BaseJwtClaimsSchema.extend(PrivacyClaimsSch
+     'https://purl.imsglobal.org/spec/lti/claim/launch_presentation':
+       LaunchPresentationSchema,
+     'https://purl.imsglobal.org/spec/lti/claim/custom': z
+-      .record(z.string(), z.string())
++      .record(z.string(), z.union([z.string(), z.number(), z.boolean()]).transform(String))
+       .optional(),
+     'https://purl.imsglobal.org/spec/lti-ags/claim/endpoint': AgsEndpointSchema,
+     'https://purl.imsglobal.org/spec/lti-nrps/claim/namesroleservice': NrpsServiceSchema,

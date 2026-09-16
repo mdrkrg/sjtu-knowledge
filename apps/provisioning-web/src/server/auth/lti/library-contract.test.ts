@@ -140,6 +140,31 @@ describe("@lti-tool/core verification", () => {
     expect(payload.name).toBe("Wang Ming");
   });
 
+  it("coerces non-string custom claim values to strings (patched schema)", async () => {
+    // Canvas instances older than the 2024-01 numeric-to-string fix emit
+    // $Canvas.user.id substitutions as JSON numbers (and boolean expansions as
+    // booleans); the pnpm patch coerces them so launch verification passes.
+    // Explicit nulls must keep failing, they mean the user lacks the SIS id.
+    const authUrl = await initiateLogin();
+    const nonce = authUrl.searchParams.get("nonce") ?? "";
+    const state = authUrl.searchParams.get("state") ?? "";
+    const idToken = await signPlatformIdToken(nonce, {
+      "https://purl.imsglobal.org/spec/lti/claim/custom": {
+        user_id: 420000000000042,
+        sis_user_id: "20260001",
+        show_gradebook: true,
+      },
+    });
+
+    const payload = await ltiTool.verifyLaunch(idToken, state);
+
+    expect(payload["https://purl.imsglobal.org/spec/lti/claim/custom"]).toEqual({
+      user_id: "420000000000042",
+      sis_user_id: "20260001",
+      show_gradebook: "true",
+    });
+  });
+
   it("rejects an id_token carrying an untrusted extra audience", async () => {
     const authUrl = await initiateLogin();
     const nonce = authUrl.searchParams.get("nonce") ?? "";

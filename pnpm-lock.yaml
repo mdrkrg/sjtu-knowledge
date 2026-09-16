@@ -15,7 +15,7 @@ overrides:
   postcss@<=8.5.22: ^8.5.23
 
 patchedDependencies:
-  '@lti-tool/core@1.2.2': 4e19385f4af70ec57122cb030e2c6f9eab8a3dd170be600f4f3d245689af7a25
+  '@lti-tool/core@1.2.2': 9612ecccb9bcaeede9723558f7638a4e4792dfb5d4a8b06488358b2118857f27
 
 importers:
 
@@ -63,7 +63,7 @@ importers:
         version: 5.37.1(solid-js@1.9.14)
       '@lti-tool/core':
         specifier: 1.2.2
-        version: 1.2.2(patch_hash=4e19385f4af70ec57122cb030e2c6f9eab8a3dd170be600f4f3d245689af7a25)(pino@9.14.0)
+        version: 1.2.2(patch_hash=9612ecccb9bcaeede9723558f7638a4e4792dfb5d4a8b06488358b2118857f27)(pino@9.14.0)
       '@lti-tool/postgresql':
         specifier: 2.0.3
         version: 2.0.3(@types/better-sqlite3@7.6.13)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(pg@8.23.0)(pino@9.14.0)
@@ -7853,7 +7853,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@lti-tool/core@1.2.2(patch_hash=4e19385f4af70ec57122cb030e2c6f9eab8a3dd170be600f4f3d245689af7a25)(pino@9.14.0)':
+  '@lti-tool/core@1.2.2(patch_hash=9612ecccb9bcaeede9723558f7638a4e4792dfb5d4a8b06488358b2118857f27)(pino@9.14.0)':
     dependencies:
       jose: 6.2.12
       zod: 4.4.3
@@ -7862,13 +7862,13 @@ snapshots:
 
   '@lti-tool/memory@1.1.2(pino@9.14.0)':
     dependencies:
-      '@lti-tool/core': 1.2.2(patch_hash=4e19385f4af70ec57122cb030e2c6f9eab8a3dd170be600f4f3d245689af7a25)(pino@9.14.0)
+      '@lti-tool/core': 1.2.2(patch_hash=9612ecccb9bcaeede9723558f7638a4e4792dfb5d4a8b06488358b2118857f27)(pino@9.14.0)
     optionalDependencies:
       pino: 9.14.0
 
   '@lti-tool/postgresql@2.0.3(@types/better-sqlite3@7.6.13)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(pg@8.23.0)(pino@9.14.0)':
     dependencies:
-      '@lti-tool/core': 1.2.2(patch_hash=4e19385f4af70ec57122cb030e2c6f9eab8a3dd170be600f4f3d245689af7a25)(pino@9.14.0)
+      '@lti-tool/core': 1.2.2(patch_hash=9612ecccb9bcaeede9723558f7638a4e4792dfb5d4a8b06488358b2118857f27)(pino@9.14.0)
       drizzle-orm: 0.45.2(@types/better-sqlite3@7.6.13)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(pg@8.23.0)(postgres@3.4.9)
       lru-cache: 11.5.2
       postgres: 3.4.9
