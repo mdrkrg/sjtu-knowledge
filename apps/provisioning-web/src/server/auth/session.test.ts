@@ -125,8 +125,8 @@ describe("Portal auth purge", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("removes expired sessions and aged-out OAuth transactions", async () => {
-    const sessionWhere = vi.fn().mockResolvedValue(undefined);
-    const transactionWhere = vi.fn().mockResolvedValue(undefined);
+    const sessionWhere = vi.fn().mockReturnValue({ returning: async () => [{ id: "s1" }] });
+    const transactionWhere = vi.fn().mockReturnValue({ returning: async () => [{ id: "t1" }] });
     fixture.delete
       .mockReturnValueOnce({ where: sessionWhere })
       .mockReturnValueOnce({ where: transactionWhere });

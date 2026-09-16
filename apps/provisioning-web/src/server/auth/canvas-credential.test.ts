@@ -40,7 +40,7 @@ const identity = {
 
 function mockDatabase(durableRows: unknown[], temporaryRows: unknown[]): void {
   fixture.update.mockReturnValue({
-    set: () => ({ where: async () => undefined }),
+    set: () => ({ where: () => ({ returning: async () => [] }) }),
   });
   fixture.select
     .mockReturnValueOnce({

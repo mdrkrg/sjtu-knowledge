@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, isNull, lt } from "drizzle-orm";
 import { getDatabase } from "@/server/db/client";
 import { portalOauthTransactions, portalSessions } from "@/server/db/schema";
+import { logger } from "@/server/logger";
 
 const COOKIE_NAME = "provisioning_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -64,6 +65,7 @@ export async function createPortalSession(
       expiresAt,
       createdAt: now,
     });
+  logger.info({ sessionId: id }, "session_created");
   return { id, token, expiresAt };
 }
 
@@ -117,7 +119,10 @@ export async function resolvePortalSession(
   now = new Date(),
 ): Promise<PortalIdentity | null> {
   const token = readCookie(request);
-  if (!token) return null;
+  if (!token) {
+    logger.debug({ reason: "no_cookie" }, "session_missing");
+    return null;
+  }
   const rows = await getDatabase()
     .select({
       id: portalSessions.id,
@@ -130,7 +135,15 @@ export async function resolvePortalSession(
     .where(eq(portalSessions.tokenHash, tokenHash(token)))
     .limit(1);
   const session = rows[0];
-  if (!session || session.expiresAt <= now) return null;
+  if (!session) {
+    logger.debug({ reason: "unknown_token" }, "session_missing");
+    return null;
+  }
+  if (session.expiresAt <= now) {
+    logger.debug({ sessionId: session.id, reason: "expired" }, "session_missing");
+    return null;
+  }
+  logger.debug({ sessionId: session.id }, "session_resolved");
   return {
     id: session.id,
     canvasUserId: session.canvasUserId,
@@ -169,13 +182,23 @@ export async function deletePortalSession(request: Request): Promise<void> {
  */
 export async function purgeExpiredPortalAuth(now = new Date()): Promise<void> {
   const db = getDatabase();
-  await db.delete(portalSessions).where(lt(portalSessions.expiresAt, now));
-  await db
+  const sessions = await db
+    .delete(portalSessions)
+    .where(lt(portalSessions.expiresAt, now))
+    .returning({ id: portalSessions.id });
+  const transactions = await db
     .delete(portalOauthTransactions)
     .where(
       lt(
         portalOauthTransactions.expiresAt,
         new Date(now.getTime() - OAUTH_TRANSACTION_RETENTION_MS),
       ),
+    )
+    .returning({ id: portalOauthTransactions.id });
+  if (sessions.length > 0 || transactions.length > 0) {
+    logger.info(
+      { sessions: sessions.length, transactions: transactions.length },
+      "auth.purged_expired",
     );
+  }
 }

@@ -6,6 +6,7 @@ import type {
 } from "@sjtu-knowledge/provisioning-core";
 import type { CredentialCandidates } from "@/server/auth/canvas-credential";
 import type { CanvasTeacherCourse } from "@/server/canvas/client";
+import { logger } from "@/server/logger";
 import type { TeacherCourseCenterResponse, TeacherCourseSummary } from "@/shared/course-center";
 import { listTeacherCourses } from "../db/portal-repositories";
 
@@ -81,6 +82,16 @@ export async function buildTeacherCourseCenter(
       freshTemporaryCredential: candidates.temporary !== null,
     });
   }
+
+  logger.info(
+    {
+      canvasConnection,
+      durableCredential: candidates.durable !== null,
+      temporaryCredential: candidates.temporary !== null,
+      canvasCourseCount: canvasCourses.length,
+    },
+    "course_center_connection_resolved",
+  );
 
   return {
     courses: [...byCourseId.values()].sort(compareCourses),

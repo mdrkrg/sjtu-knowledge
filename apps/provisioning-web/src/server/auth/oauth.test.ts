@@ -29,7 +29,9 @@ beforeEach(() => {
 describe("Canvas Authorization Session", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    fixture.delete.mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+    fixture.delete.mockReturnValue({
+      where: vi.fn().mockReturnValue({ returning: async () => [] }),
+    });
   });
 
   it("purges stale portal auth rows when a login starts", async () => {

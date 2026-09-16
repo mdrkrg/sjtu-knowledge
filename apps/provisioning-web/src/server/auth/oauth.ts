@@ -3,6 +3,7 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import { purgeExpiredPortalAuth } from "@/server/auth/session";
 import { getDatabase } from "@/server/db/client";
 import { portalOauthTransactions } from "@/server/db/schema";
+import { logger } from "@/server/logger";
 
 export interface CanvasAuthorization {
   state: string;
@@ -63,6 +64,7 @@ export async function createCanvasAuthorization(
       intendedCourseId,
       createdAt: now,
     });
+  logger.info({ intendedCourseId }, "oauth.authorization_created");
   return { state, url };
 }
 
@@ -84,5 +86,25 @@ export async function consumeCanvasAuthorization(
       id: portalOauthTransactions.id,
       intendedCourseId: portalOauthTransactions.intendedCourseId,
     });
-  return rows[0] ?? null;
+  const transaction = rows[0];
+  if (!transaction) {
+    // Classify the rejection so operators can tell an expired attempt from a
+    // replayed callback or an unknown state.
+    const existing = await getDatabase()
+      .select({
+        consumedAt: portalOauthTransactions.consumedAt,
+        expiresAt: portalOauthTransactions.expiresAt,
+      })
+      .from(portalOauthTransactions)
+      .where(eq(portalOauthTransactions.stateHash, stateHash(state)))
+      .limit(1);
+    const reason = existing[0] ? (existing[0].consumedAt ? "reused" : "expired") : "unknown";
+    logger.warn({ reason }, "oauth.state_rejected");
+    return null;
+  }
+  logger.info(
+    { transactionId: transaction.id, intendedCourseId: transaction.intendedCourseId },
+    "oauth.state_consumed",
+  );
+  return transaction;
 }

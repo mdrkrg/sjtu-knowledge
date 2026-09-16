@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { logger } from "@/server/logger";
 import { CanvasRequestError } from "../canvas/client";
 import { getDatabase } from "../db/client";
 import { portalOauthTransactions, tokens } from "../db/schema";
@@ -28,7 +29,7 @@ export async function loadCredentialCandidates(
   now = new Date(),
 ): Promise<CredentialCandidates> {
   const db = getDatabase();
-  await db
+  const wiped = await db
     .update(portalOauthTransactions)
     .set({ encryptedAccessToken: null, encryptedRefreshToken: null, completedAt: now })
     .where(
@@ -38,7 +39,11 @@ export async function loadCredentialCandidates(
         // Authorized rows keep their tokens past the transaction TTL.
         isNull(portalOauthTransactions.authorizedAt),
       ),
-    );
+    )
+    .returning({ id: portalOauthTransactions.id });
+  if (wiped.length > 0) {
+    logger.info({ cleared: wiped.length }, "oauth.expired_transactions_cleared");
+  }
   const durableRows = await db
     .select()
     .from(tokens)
@@ -65,7 +70,7 @@ export async function loadCredentialCandidates(
     .limit(1);
   const durable = durableRows[0];
   const temporary = temporaryRows[0];
-  return {
+  const candidates: CredentialCandidates = {
     durable: durable
       ? {
           source: "durable",
@@ -87,6 +92,11 @@ export async function loadCredentialCandidates(
         : null,
     authorizationTransactionId: temporary?.id ?? null,
   };
+  logger.debug(
+    { durable: candidates.durable !== null, temporary: candidates.temporary !== null },
+    "credential_candidates_loaded",
+  );
+  return candidates;
 }
 
 export async function selectCanvasCredential<T>(
