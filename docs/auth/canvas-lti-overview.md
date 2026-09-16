@@ -66,7 +66,9 @@ web  GET /api/auth/lti/handoff?ticket=…
 
 ## 部署核对清单（自建 Canvas 联调实测）
 
-1. Canvas `security.yml` 必须配 `lti_iss`，与注册表 issuer 一致，缺失时 launch 在 Canvas 侧即 500。
+1. Canvas `security.yml` 的 `lti_iss` 必须与注册表 issuer 一致。该文件由
+   `config/security.yml.example` 生成，未显式覆盖时 `lti_iss` 就取 example 的默认值
+   `https://canvas.instructure.com`；删掉该行则 `iss` 为空、在工具侧验签失败。
 2. WeKnora 的 SSRF 防护默认拦内网 JWKS 抓取：`SSRF_WHITELIST_EXTRA=<canvas域名>` 放行动态抓取，或将 JWKS 静态写入注册行。
 3. 容器内 DNS：自建 Canvas 域名需给 WeKnora 容器加 `extra_hosts`，否则动态抓取失败。
 4. `deployment_ids` 是 JSON 数组字符串：留空放行全部部署，非空则 id_token 的 deployment_id（`1:<hex>` 含 shard 前缀）必须在清单内。
