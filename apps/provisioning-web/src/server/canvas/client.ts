@@ -87,7 +87,9 @@ export async function exchangeCanvasCode(
       code,
     }),
   });
-  if (!response.ok) throw new Error("Canvas token exchange failed");
+  // Surface the HTTP status: an invalid_grant here almost always means the
+  // redirect_uri drifted between the authorization request and this exchange.
+  if (!response.ok) throw new CanvasRequestError(response.status);
   const token = tokenSchema.parse(await response.json());
   return {
     accessToken: token.access_token,
