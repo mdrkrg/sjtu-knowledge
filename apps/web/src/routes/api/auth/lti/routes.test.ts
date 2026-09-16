@@ -23,6 +23,7 @@ import {
   ltiProbePageHtml,
   readLtiProbeCookie,
 } from "@/server/auth/lti/probe";
+import { setLogSinkForTests } from "@/server/logging";
 import { GET as cookieProbe } from "./cookie-probe";
 import { GET as handoff } from "./handoff";
 
@@ -201,5 +202,27 @@ describe("handoff route", () => {
     expect(response.headers.get("location")).toBe(
       "http://localhost:3000/?lti_error=lti_provider_unavailable",
     );
+  });
+
+  it("logs handoff failures with the lti error code and detail", async () => {
+    vi.stubEnv("LTI_HANDOFF_SHARED_SECRET", "secret-1");
+    const { LtiHandoffError } = await import("@/server/auth/lti/errors");
+    const records: Record<string, unknown>[] = [];
+    setLogSinkForTests((record) => records.push(record));
+    try {
+      fixture.consume.mockRejectedValue(
+        new LtiHandoffError("lti_provider_unavailable", "redeem request failed: boom"),
+      );
+      await handoff({ request: handoffRequest("ticket=abc&confirm=1") });
+      const record = records.find((entry) => entry.event === "lti.handoff_failed");
+      expect(record).toMatchObject({
+        level: "warn",
+        lti_error_code: "lti_provider_unavailable",
+        detail: "redeem request failed: boom",
+        failure_stage: "lti_handoff",
+      });
+    } finally {
+      setLogSinkForTests();
+    }
   });
 });

@@ -4,6 +4,7 @@ import { LTI_NO_STORE_HEADERS, LtiHandoffError, ltiErrorRedirect } from "@/serve
 import { consumeLtiTicket } from "@/server/auth/lti/handoff";
 import { ltiHandoffConfirmPath, ltiProbePageHtml } from "@/server/auth/lti/probe";
 import { appSessionCookie, createAppSession } from "@/server/auth/session";
+import { errorFields, logger } from "@/server/logging";
 
 function singleTicket(url: URL): string | null {
   const tickets = url.searchParams.getAll("ticket");
@@ -38,7 +39,21 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
     headers.append("Set-Cookie", appSessionCookie(created.token));
     return new Response(null, { status: 303, headers });
   } catch (error) {
-    if (error instanceof LtiHandoffError) return ltiErrorRedirect(error.code);
+    if (error instanceof LtiHandoffError) {
+      logger.warn("lti.handoff_failed", {
+        lti_error_code: error.code,
+        detail: error.message,
+        ...errorFields(error, error.code, error.code === "lti_provider_unavailable"),
+        failure_stage: "lti_handoff",
+      });
+      return ltiErrorRedirect(error.code);
+    }
+    logger.error("lti.handoff_failed", {
+      lti_error_code: "lti_provider_unavailable",
+      detail: error instanceof Error ? error.message : String(error),
+      ...errorFields(error, "lti_provider_unavailable", true),
+      failure_stage: "lti_handoff",
+    });
     return ltiErrorRedirect("lti_provider_unavailable");
   }
 }
