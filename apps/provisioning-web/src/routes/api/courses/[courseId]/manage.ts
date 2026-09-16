@@ -31,8 +31,8 @@ export async function POST({
   if (!courseId.success || !body.success) {
     return Response.json({ error: "INVALID_COMMAND" }, { status: 400 });
   }
-  const actor = await resolveActor(request, body.data.action);
   try {
+    const actor = await resolveActor(request, body.data.action);
     const command =
       body.data.action === "pause"
         ? { type: "pause" as const, courseId: courseId.data, reason: body.data.reason }
@@ -47,25 +47,27 @@ export async function POST({
               };
     return Response.json(await manageCourse(new PostgresCourseManagementStore(), actor, command));
   } catch (error) {
-    if (!(error instanceof CourseManagementError)) {
-      logger.error(
-        { err: error, action: body.data.action, course_id: courseId.data },
-        "course.command_failed",
+    if (error instanceof Response) throw error;
+    if (error instanceof CourseManagementError) {
+      logger.info(
+        { action: body.data.action, course_id: courseId.data, error: error.code },
+        "course.command_rejected",
       );
-      throw error;
+      if (error.code === "DELETION_CONFIRMATION_REQUIRED") {
+        return Response.json(
+          { error: error.code, activeStudentCount: error.details?.activeStudentCount ?? null },
+          { status: 409 },
+        );
+      }
+      const status =
+        error.code === "COURSE_NOT_FOUND" ? 404 : error.code === "FORBIDDEN" ? 403 : 422;
+      return Response.json({ error: error.code }, { status });
     }
-    logger.info(
-      { action: body.data.action, course_id: courseId.data, error: error.code },
-      "course.command_rejected",
+    logger.error(
+      { err: error, action: body.data.action, course_id: courseId.data },
+      "course.command_failed",
     );
-    if (error.code === "DELETION_CONFIRMATION_REQUIRED") {
-      return Response.json(
-        { error: error.code, activeStudentCount: error.details?.activeStudentCount ?? null },
-        { status: 409 },
-      );
-    }
-    const status = error.code === "COURSE_NOT_FOUND" ? 404 : error.code === "FORBIDDEN" ? 403 : 422;
-    return Response.json({ error: error.code }, { status });
+    return Response.json({ error: "INTERNAL_ERROR" }, { status: 500 });
   }
 }
 

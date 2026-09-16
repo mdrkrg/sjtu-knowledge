@@ -20,6 +20,15 @@ const inputSchema = z.object({
 export async function POST({ request }: { request: Request }): Promise<Response> {
   const rejected = portalCsrfRejection(request);
   if (rejected) return rejected;
+  try {
+    return await authorizeRequest(request);
+  } catch (error) {
+    logger.error({ err: error }, "authorize.failed");
+    return Response.json({ error: "INTERNAL_ERROR" }, { status: 500 });
+  }
+}
+
+async function authorizeRequest(request: Request): Promise<Response> {
   const session = await resolvePortalSession(request);
   if (!session) return Response.json({ error: "AUTH_REQUIRED" }, { status: 401 });
   const input = inputSchema.safeParse(await request.json().catch(() => null));

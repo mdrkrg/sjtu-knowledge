@@ -75,4 +75,30 @@ describe("Course manage route", () => {
       { type: "revoke", courseId: 42, confirmDeletion: true },
     );
   });
+
+  it("returns a logged 500 when the command fails unexpectedly", async () => {
+    fixture.manage.mockRejectedValue(new Error("database unavailable"));
+
+    const response = await POST(manageRequest("42", { action: "pause" }));
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "INTERNAL_ERROR" });
+    expect(lastLog("error")?.event).toBe("course.command_failed");
+  });
+
+  it("returns a logged 500 when the session lookup fails", async () => {
+    fixture.resolveSession.mockRejectedValue(new Error("database unavailable"));
+
+    const response = await POST(manageRequest("42", { action: "pause" }));
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "INTERNAL_ERROR" });
+    expect(lastLog("error")?.event).toBe("course.command_failed");
+  });
+
+  it("propagates the thrown 401 response when the session is missing", async () => {
+    fixture.resolveSession.mockResolvedValue(null);
+
+    await expect(POST(manageRequest("42", { action: "pause" }))).rejects.toBeInstanceOf(Response);
+  });
 });

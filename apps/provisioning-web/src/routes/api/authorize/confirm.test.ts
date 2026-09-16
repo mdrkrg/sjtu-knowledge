@@ -124,4 +124,34 @@ describe("Authorize confirm route", () => {
     expect(response.status).toBe(409);
     expect(lastLog("warn")?.event).toBe("authorize.credential_selection_failed");
   });
+
+  it("returns a logged 500 when the authorization command fails", async () => {
+    fixture.authorizeCourses.mockRejectedValue(new Error("database unavailable"));
+
+    const response = await POST(confirmRequest());
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "INTERNAL_ERROR" });
+    expect(lastLog("error")?.event).toBe("authorize.failed");
+  });
+
+  it("returns a logged 500 when the session lookup fails", async () => {
+    fixture.resolveSession.mockRejectedValue(new Error("database unavailable"));
+
+    const response = await POST(confirmRequest());
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "INTERNAL_ERROR" });
+    expect(lastLog("error")?.event).toBe("authorize.failed");
+  });
+
+  it("returns a logged 500 when loading credential candidates fails", async () => {
+    fixture.loadCredentialCandidates.mockRejectedValue(new Error("database unavailable"));
+
+    const response = await POST(confirmRequest());
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "INTERNAL_ERROR" });
+    expect(lastLog("error")?.event).toBe("authorize.failed");
+  });
 });
