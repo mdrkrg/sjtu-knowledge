@@ -30,7 +30,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
       email: profile.primaryEmail,
       displayName: profile.displayName,
     });
-    await getDatabase()
+    const linked = await getDatabase()
       .update(portalOauthTransactions)
       .set({
         sessionId: session.id,
@@ -41,7 +41,11 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
         accessTokenExpiresAt: token.expiresAt,
         authorizedAt: new Date(),
       })
-      .where(eq(portalOauthTransactions.id, transaction.id));
+      .where(eq(portalOauthTransactions.id, transaction.id))
+      .returning({ id: portalOauthTransactions.id });
+    if (linked.length === 0) {
+      throw new Error("OAuth transaction disappeared; refresh and retry");
+    }
     const admins = new PortalAdminRepository();
     await admins.bootstrapAdmins(process.env.OPS_EMAIL_WHITELIST);
     const location = transaction.intendedCourseId
