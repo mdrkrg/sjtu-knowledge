@@ -47,6 +47,17 @@ daemon 无 LTI 专属配置：建号与加成员复用现有平台 API key（需
 - `LTI_HANDOFF_SHARED_SECRET` 与 web 侧**同值成对**；
 - `LTI_FRAME_ANCESTORS` 包含 Canvas origin；
 - 注册行（iss / client_id / JWKS 等）已 SQL 写入；注册行 `directory_claim` 列配置为 Canvas 自定义注入的 claim 键名（身份解析必配，缺失即 launch 渲染「服务配置错误」）；
+  示例：
+
+  ```sql
+  INSERT INTO lti_registrations
+    (issuer, client_id, deployment_ids, auth_endpoint, jwks_uri, directory_claim, enabled)
+  VALUES
+    ('<canvas_issuer>', '<client_id>', '<["<deployment_id>"]或留空>',
+     'https://<canvas_url>/api/lti/authorize_redirect',
+     'https://<canvas_url>/api/lti/security/jwks', 'sis_user_id', TRUE);
+  ```
+
 - `LTI_PLACEHOLDER_DOMAIN` 为 `users.lti.invalid`，与 daemon 侧合成邮箱域同值。
 
 ### 5. web 配置与最后部署
