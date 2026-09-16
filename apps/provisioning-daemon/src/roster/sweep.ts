@@ -1,5 +1,5 @@
 import { describeError, type Enrollment, type Grant } from "@sjtu-knowledge/provisioning-core";
-import { CanvasApiError, type CanvasEnrollment } from "../canvas.ts";
+import { CanvasApiError, type CanvasEnrollment, collectEnrollmentPages } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { backfillLtiContextId } from "../lti.ts";
 import { PipelineStep } from "../pipeline/steps.ts";
@@ -193,23 +193,10 @@ async function pullRoster(deps: DaemonDeps, grant: Grant): Promise<PullOutcome> 
   return { kind: "items", items: outcome.value, refreshed: outcome.refreshed };
 }
 
-/** Cap roster pages so a broken pagination Link header cannot loop forever. */
-const MAX_ROSTER_PAGES = 50;
-
-async function fetchAllPages(deps: DaemonDeps, courseId: number): Promise<CanvasEnrollment[]> {
-  const items: CanvasEnrollment[] = [];
-  let page: string | null = null;
-  for (let pages = 0; ; pages++) {
-    if (pages >= MAX_ROSTER_PAGES) {
-      throw new Error(`roster pagination exceeded ${MAX_ROSTER_PAGES} pages`);
-    }
-    const result = await deps.canvas.listEnrollments(courseId, page);
-    items.push(...result.items);
-    page = result.nextPage;
-    if (page === null) break;
-  }
-  return items;
+function fetchAllPages(deps: DaemonDeps, courseId: number): Promise<CanvasEnrollment[]> {
+  return collectEnrollmentPages((page) => deps.canvas.listEnrollments(courseId, page));
 }
+
 async function projectContentSync(deps: DaemonDeps, grant: Grant): Promise<void> {
   if (grant.dsId === null || grant.tenantId === null) return;
   const latest = (await deps.weknora.listSyncLogs(grant.tenantId, grant.dsId, 1))[0];

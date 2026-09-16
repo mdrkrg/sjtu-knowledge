@@ -12,21 +12,51 @@ function mockFetch(body: unknown, status = 200, headers: Record<string, string> 
 
 /**
  * Canvas returns an included field only when the request carries the matching
- * include[]; this mock simulates that by stripping the omitted fields (email
- * and sis_user_id on the nested user object) from the response body.
+ * include[]; this strips the omitted fields (email and sis_user_id on the
+ * nested user object) from the response body.
  */
+function withoutUnrequestedIncludes(body: unknown, url: URL): unknown {
+  const includes = new Set(url.searchParams.getAll("include[]"));
+  return JSON.parse(JSON.stringify(body), (key, value) => {
+    if (key === "email" && !includes.has("email")) return undefined;
+    if (key === "sis_user_id" && !includes.has("sis_user_id")) return undefined;
+    return value;
+  });
+}
+
+function canvasRequestUrl(input: string | URL | Request): URL {
+  return new URL(input instanceof Request ? input.url : String(input));
+}
+
 function mockCanvasFetch(body: unknown, status = 200, headers: Record<string, string> = {}): void {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      const includes = new Set(url.searchParams.getAll("include[]"));
-      const filtered: unknown = JSON.parse(JSON.stringify(body), (key, value) => {
-        if (key === "email" && !includes.has("email")) return undefined;
-        if (key === "sis_user_id" && !includes.has("sis_user_id")) return undefined;
-        return value;
+      const url = canvasRequestUrl(input);
+      return new Response(JSON.stringify(withoutUnrequestedIncludes(body, url)), {
+        status,
+        headers,
       });
-      return new Response(JSON.stringify(filtered), { status, headers });
+    }),
+  );
+}
+
+/**
+ * One page per call, in order, so a test can drive Link-header pagination;
+ * calls past the last page repeat it (without a Link, so the loop ends).
+ */
+function mockCanvasFetchPages(pages: Array<{ body: unknown; link?: string }>): void {
+  let call = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
+      const page = pages[Math.min(call, pages.length - 1)];
+      call += 1;
+      const url = canvasRequestUrl(input);
+      return new Response(JSON.stringify(withoutUnrequestedIncludes(page?.body ?? [], url)), {
+        status: 200,
+        headers: page?.link === undefined ? {} : { link: page.link },
+      });
     }),
   );
 }
@@ -38,6 +68,14 @@ function fetchMock(): ReturnType<typeof vi.fn> {
 function capturedRequest(): Request {
   const [input, init] = fetchMock().mock.calls[0] as [string | URL, RequestInit | undefined];
   return new Request(input, init);
+}
+
+function capturedRequestUrl(callIndex: number): string {
+  const [input, init] = fetchMock().mock.calls[callIndex] as [
+    string | URL,
+    RequestInit | undefined,
+  ];
+  return new Request(input, init).url;
 }
 
 function makeClient(accessToken = "teacher-token"): HttpCanvasClient {
@@ -93,6 +131,7 @@ describe("HttpCanvasClient", () => {
     const request = capturedRequest();
     expect(request.url).toContain("/api/v1/courses/101/enrollments");
     expect(request.url).toContain("type%5B%5D=TeacherEnrollment");
+    expect(request.url).toContain("per_page=100");
     expect(request.url).toContain("include%5B%5D=email");
     expect(request.url).toContain("include%5B%5D=sis_user_id");
   });
@@ -102,6 +141,23 @@ describe("HttpCanvasClient", () => {
     const teachers = await makeClient().listTeachers(101);
 
     expect(teachers).toEqual([{ sisUserId: "2002" }]);
+  });
+
+  it("pages the teacher list through the Link header", async () => {
+    mockCanvasFetchPages([
+      {
+        body: [{ user: { email: "t1@sjtu.edu.cn" } }],
+        link: `<${BASE}/api/v1/courses/101/enrollments?page=2&type%5B%5D=TeacherEnrollment&include%5B%5D=email&include%5B%5D=sis_user_id&per_page=100>; rel="next"`,
+      },
+      { body: [{ user: { sis_user_id: "2002" } }] },
+    ]);
+
+    const teachers = await makeClient().listTeachers(101);
+
+    expect(teachers).toEqual([{ email: "t1@sjtu.edu.cn" }, { sisUserId: "2002" }]);
+    expect(fetchMock().mock.calls).toHaveLength(2);
+    expect(capturedRequestUrl(0)).toContain("per_page=100");
+    expect(capturedRequestUrl(1)).toContain("page=2");
   });
 
   it("pages enrollments through the Link header", async () => {

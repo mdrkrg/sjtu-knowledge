@@ -6,6 +6,7 @@ import {
   type CanvasEnrollment,
   type CanvasEnrollmentPage,
   type CanvasRefreshResult,
+  collectEnrollmentPages,
 } from "../canvas.ts";
 
 const API_PREFIX = "/api/v1";
@@ -105,18 +106,30 @@ export class HttpCanvasClient implements CanvasClient {
     };
   }
 
+  /**
+   * Every teacher enrollment of a course. Canvas paginates this list (10 per
+   * page by default), so reading a single page silently drops teachers on
+   * courses with more than one page -- the primary-teacher health check then
+   * reads a present teacher as absent, and the convergence pass never
+   * provisions the ones it never saw.
+   */
   async listTeachers(courseId: number): Promise<CanvasEnrollment[]> {
-    const url = new URL(`${API_PREFIX}/courses/${courseId}/enrollments`, this.baseUrl);
-    url.searchParams.append("type[]", "TeacherEnrollment");
-    url.searchParams.append("include[]", "email");
-    url.searchParams.append("include[]", "sis_user_id");
-    const response = await this.send(url);
-    const records = (await response.json()) as CanvasEnrollmentRecord[];
-    return records.map(toEnrollment);
+    return collectEnrollmentPages((page) =>
+      this.enrollmentPage(courseId, page, "TeacherEnrollment"),
+    );
   }
 
   async listEnrollments(courseId: number, page: string | null): Promise<CanvasEnrollmentPage> {
-    const url = page === null ? this.enrollmentUrl(courseId) : new URL(page); // the opaque next-page token is an absolute Canvas URL
+    return this.enrollmentPage(courseId, page);
+  }
+
+  private async enrollmentPage(
+    courseId: number,
+    page: string | null,
+    type?: string,
+  ): Promise<CanvasEnrollmentPage> {
+    // The opaque next-page token is an absolute Canvas URL.
+    const url = page === null ? this.enrollmentUrl(courseId, type) : new URL(page);
     const response = await this.send(url);
     const records = (await response.json()) as CanvasEnrollmentRecord[];
     return {
@@ -125,8 +138,9 @@ export class HttpCanvasClient implements CanvasClient {
     };
   }
 
-  private enrollmentUrl(courseId: number): URL {
+  private enrollmentUrl(courseId: number, type?: string): URL {
     const url = new URL(`${API_PREFIX}/courses/${courseId}/enrollments`, this.baseUrl);
+    if (type !== undefined) url.searchParams.append("type[]", type);
     url.searchParams.append("per_page", String(PAGE_SIZE));
     url.searchParams.append("include[]", "email");
     url.searchParams.append("include[]", "sis_user_id");

@@ -26,6 +26,34 @@ export interface CanvasEnrollmentPage {
   nextPage: string | null;
 }
 
+/**
+ * Cap on the pages of one enrollment listing walk, so a broken pagination
+ * Link header cannot loop forever.
+ */
+export const MAX_ENROLLMENT_PAGES = 50;
+
+/**
+ * Walk every page of an enrollment listing and return the concatenated
+ * items. The callback receives the continuation token of the page to fetch,
+ * starting with null for the first page.
+ */
+export async function collectEnrollmentPages(
+  fetchPage: (page: string | null) => Promise<CanvasEnrollmentPage>,
+): Promise<CanvasEnrollment[]> {
+  const items: CanvasEnrollment[] = [];
+  let page: string | null = null;
+  for (let pages = 0; ; pages += 1) {
+    if (pages >= MAX_ENROLLMENT_PAGES) {
+      throw new Error(`enrollment pagination exceeded ${MAX_ENROLLMENT_PAGES} pages`);
+    }
+    const result = await fetchPage(page);
+    items.push(...result.items);
+    page = result.nextPage;
+    if (page === null) break;
+  }
+  return items;
+}
+
 export interface CanvasRefreshResult {
   accessToken: string;
   /** Confidential clients do not rotate the refresh token and omit it. */
@@ -34,8 +62,8 @@ export interface CanvasRefreshResult {
 
 /**
  * Read-side Canvas client driven by teacher OAuth tokens. The implementation
- * requests email and sis user ids via includes, pages enrollments with the
- * default page size, and refreshes tokens through the OAuth token endpoint.
+ * requests email and sis user ids via includes, pages enrollments with a
+ * fixed page size, and refreshes tokens through the OAuth token endpoint.
  */
 export interface CanvasClient {
   /**
