@@ -30,35 +30,38 @@ describe("frame-ancestors CSP middleware", () => {
     }
   }
 
-  it("restricts framing to the configured Canvas platform origin", () => {
-    configure();
+  function cspHeader(overrides: Record<string, string | undefined> = {}): Headers {
+    configure(overrides);
     const headers = new Headers();
     applyFrameAncestors(headers);
-    expect(headers.get("Content-Security-Policy")).toBe(
+    return headers;
+  }
+
+  it("restricts framing to the configured Canvas platform origin", () => {
+    expect(cspHeader().get("Content-Security-Policy")).toBe(
       "frame-ancestors https://canvas.example.edu",
     );
   });
 
   it("honors the CANVAS_LTI_FRAME_ANCESTORS override verbatim", () => {
-    configure({ CANVAS_LTI_FRAME_ANCESTORS: "'self' https://canvas.example.edu" });
-    const headers = new Headers();
-    applyFrameAncestors(headers);
-    expect(headers.get("Content-Security-Policy")).toBe(
-      "frame-ancestors 'self' https://canvas.example.edu",
-    );
+    expect(
+      cspHeader({ CANVAS_LTI_FRAME_ANCESTORS: "'self' https://canvas.example.edu" }).get(
+        "Content-Security-Policy",
+      ),
+    ).toBe("frame-ancestors 'self' https://canvas.example.edu");
   });
 
   it("leaves responses untouched when the LTI path is disabled", () => {
-    const headers = new Headers();
-    applyFrameAncestors(headers);
+    const headers = cspHeader(
+      Object.fromEntries(Object.keys(LTI_ENV).map((key) => [key, undefined])),
+    );
     expect(headers.has("Content-Security-Policy")).toBe(false);
   });
 
   it("fails open without a header when the platform origin is malformed", () => {
-    configure({ CANVAS_LTI_ISS: "not-an-origin" });
-    const headers = new Headers();
-    expect(() => applyFrameAncestors(headers)).not.toThrow();
-    expect(headers.has("Content-Security-Policy")).toBe(false);
+    expect(cspHeader({ CANVAS_LTI_ISS: "not-an-origin" }).has("Content-Security-Policy")).toBe(
+      false,
+    );
   });
 
   it("applies the header to every response through the middleware event", () => {

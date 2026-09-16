@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeacherCourseCenterResponse, TeacherCourseSummary } from "@/shared/course-center";
 import TeacherCourses from "./courses/index";
 
+const OAUTH_ATTEMPT_KEY = "portal:oauth-attempt";
+
 const course = {
   courseId: 3,
   name: "Recovered Course",
@@ -26,6 +28,30 @@ const course = {
   freshTemporaryCredential: true,
 } as const;
 
+function centerResponse(overrides: Partial<TeacherCourseCenterResponse> = {}): Response {
+  return Response.json({
+    courses: [],
+    canvasConnection: "available",
+    resumedCourseId: null,
+    ...overrides,
+  } satisfies TeacherCourseCenterResponse);
+}
+
+function renderCourses(): void {
+  render(() => (
+    <MetaProvider>
+      <TeacherCourses />
+    </MetaProvider>
+  ));
+}
+
+function stubUnauthorizedFetch(): void {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 })),
+  );
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -46,20 +72,10 @@ describe("TeacherCourses OAuth recovery", () => {
           }),
       ),
     );
-    render(() => (
-      <MetaProvider>
-        <TeacherCourses />
-      </MetaProvider>
-    ));
+    renderCourses();
 
     expect(screen.queryByRole("dialog")).toBeNull();
-    resolveCenter(
-      Response.json({
-        courses: [course],
-        canvasConnection: "available",
-        resumedCourseId: null,
-      } satisfies TeacherCourseCenterResponse),
-    );
+    resolveCenter(centerResponse({ courses: [course] }));
 
     expect(await screen.findByRole("heading", { name: "授权 Recovered Course" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "确认授权" })).toBeTruthy();
@@ -93,11 +109,7 @@ describe("TeacherCourses revocation confirmation", () => {
     let manageCalls = 0;
     const { bodies } = stubFetch((url) => {
       if (!url.endsWith("/manage")) {
-        return Response.json({
-          courses: [revocableCourse],
-          canvasConnection: "available",
-          resumedCourseId: null,
-        } satisfies TeacherCourseCenterResponse);
+        return centerResponse({ courses: [revocableCourse] });
       }
       manageCalls += 1;
       if (manageCalls === 1) {
@@ -108,11 +120,7 @@ describe("TeacherCourses revocation confirmation", () => {
       }
       return Response.json({ outcome: "deleting", deletesWorkspace: true });
     });
-    render(() => (
-      <MetaProvider>
-        <TeacherCourses />
-      </MetaProvider>
-    ));
+    renderCourses();
 
     expect(await screen.findByRole("button", { name: "撤销授权" })).toBeTruthy();
     screen.getByRole("button", { name: "撤销授权" }).click();
@@ -136,21 +144,8 @@ describe("TeacherCourses Canvas connection prompt", () => {
   async function renderWithConnection(
     canvasConnection: "none" | "expired",
   ): Promise<HTMLAnchorElement> {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        Response.json({
-          courses: [],
-          canvasConnection,
-          resumedCourseId: null,
-        } satisfies TeacherCourseCenterResponse),
-      ),
-    );
-    render(() => (
-      <MetaProvider>
-        <TeacherCourses />
-      </MetaProvider>
-    ));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(centerResponse({ canvasConnection })));
+    renderCourses();
     return waitFor(() => {
       const link = document.querySelector<HTMLAnchorElement>('a[href="/api/auth/canvas/start"]');
       expect(link).not.toBeNull();
@@ -173,20 +168,13 @@ describe("TeacherCourses Canvas connection prompt", () => {
 
 describe("TeacherCourses embedded session handling", () => {
   it("prompts Canvas re-entry instead of redirecting when framed and unauthenticated", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 })),
-    );
+    stubUnauthorizedFetch();
     // Frame the page: window.top becomes a foreign object so self !== top.
     const originalTop = Object.getOwnPropertyDescriptor(window, "top");
     Object.defineProperty(window, "top", { value: { framed: true }, configurable: true });
 
     try {
-      render(() => (
-        <MetaProvider>
-          <TeacherCourses />
-        </MetaProvider>
-      ));
+      renderCourses();
 
       expect(await screen.findByText("登录已失效")).toBeTruthy();
       expect(screen.getByText(/请回到 Canvas 刷新页面/)).toBeTruthy();
@@ -212,31 +200,17 @@ describe("TeacherCourses top-level redirect loop guard", () => {
   });
 
   it("marks the OAuth round trip before redirecting an unauthenticated browser", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 })),
-    );
-    render(() => (
-      <MetaProvider>
-        <TeacherCourses />
-      </MetaProvider>
-    ));
+    stubUnauthorizedFetch();
+    renderCourses();
 
-    await waitFor(() => expect(sessionStorage.getItem("portal:oauth-attempt")).not.toBeNull());
+    await waitFor(() => expect(sessionStorage.getItem(OAUTH_ATTEMPT_KEY)).not.toBeNull());
     expect(screen.queryByText("登录已失效")).toBeNull();
   });
 
   it("stops redirecting and explains the failure when the cookie did not stick", async () => {
-    sessionStorage.setItem("portal:oauth-attempt", String(Date.now()));
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 })),
-    );
-    render(() => (
-      <MetaProvider>
-        <TeacherCourses />
-      </MetaProvider>
-    ));
+    sessionStorage.setItem(OAUTH_ATTEMPT_KEY, String(Date.now()));
+    stubUnauthorizedFetch();
+    renderCourses();
 
     expect(await screen.findByText("登录已失效")).toBeTruthy();
     const relogin = screen.getByRole("link", { name: "重新登录 Canvas" }) as HTMLAnchorElement;
@@ -245,24 +219,11 @@ describe("TeacherCourses top-level redirect loop guard", () => {
   });
 
   it("clears the guard marker once the course center loads", async () => {
-    sessionStorage.setItem("portal:oauth-attempt", String(Date.now()));
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        Response.json({
-          courses: [],
-          canvasConnection: "available",
-          resumedCourseId: null,
-        } satisfies TeacherCourseCenterResponse),
-      ),
-    );
-    render(() => (
-      <MetaProvider>
-        <TeacherCourses />
-      </MetaProvider>
-    ));
+    sessionStorage.setItem(OAUTH_ATTEMPT_KEY, String(Date.now()));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(centerResponse()));
+    renderCourses();
 
     await screen.findByText("暂无课程。");
-    expect(sessionStorage.getItem("portal:oauth-attempt")).toBeNull();
+    expect(sessionStorage.getItem(OAUTH_ATTEMPT_KEY)).toBeNull();
   });
 });
