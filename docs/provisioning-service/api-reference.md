@@ -86,7 +86,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 | `VAULT_ENCRYPTION_KEY` | 凭证加密密钥（可选，缺省回退 `OPS_SESSION_ENCRYPTION_KEY`） |
 | `LOG_LEVEL` | 日志级别（debug / info / warn / error） |
 | `CANVAS_BASE_URL` / `CANVAS_CLIENT_ID` / `CANVAS_CLIENT_SECRET` | Canvas dev key（测试 / 生产独立配置） |
-| `CANVAS_OAUTH_SCOPE` | 最小只读 scope（`require_scopes` 开启时必填，默认空） |
+| `CANVAS_OAUTH_SCOPE` | 授权链接请求的 scope，空格分隔（可选覆盖；默认 `url:GET\|/api/v1/users/:user_id/profile` 与 `url:GET\|/api/v1/courses`） |
 | `WEKNORA_BASE_URL` / `WEKNORA_PLATFORM_API_KEY` | WeKnora 控制面凭证 |
 | `OPS_EMAIL_WHITELIST` | 管理端 Canvas profile email 白名单，逗号分隔 |
 | `PROVISION_POLL_INTERVAL_MS` | 开通任务轮询间隔（默认 30s） |

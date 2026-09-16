@@ -12,6 +12,16 @@ export interface CanvasAuthorization {
 
 const TRANSACTION_TTL_MS = 10 * 60 * 1000;
 
+/**
+ * Scopes the portal's Canvas calls need (teacher profile and course list).
+ * Sent by default so developer keys that enforce scopes accept the login;
+ * CANVAS_OAUTH_SCOPE overrides them when a key grants a different set.
+ */
+const DEFAULT_OAUTH_SCOPE = [
+  "url:GET|/api/v1/users/:user_id/profile",
+  "url:GET|/api/v1/courses",
+].join(" ");
+
 function stateHash(state: string): string {
   return createHash("sha256").update(state).digest("hex");
 }
@@ -55,6 +65,8 @@ export async function createCanvasAuthorization(
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("state", state);
+  const scope = process.env.CANVAS_OAUTH_SCOPE?.trim() || DEFAULT_OAUTH_SCOPE;
+  url.searchParams.set("scope", scope);
   await getDatabase()
     .insert(portalOauthTransactions)
     .values({

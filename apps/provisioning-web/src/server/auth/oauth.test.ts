@@ -24,6 +24,7 @@ beforeEach(() => {
   process.env.CANVAS_BASE_URL = "https://canvas.example.edu";
   process.env.CANVAS_CLIENT_ID = "canvas-client";
   process.env.CANVAS_OAUTH_REDIRECT_URI = "https://portal.test/api/auth/canvas/callback";
+  delete process.env.CANVAS_OAUTH_SCOPE;
 });
 
 describe("Canvas Authorization Session", () => {
@@ -55,6 +56,30 @@ describe("Canvas Authorization Session", () => {
     fixture.insert.mockReturnValue({ values });
     const authorization = await createCanvasAuthorization(new Date("2026-08-20T00:00:00Z"));
     expect(authorization.url.searchParams.get("redirect_uri")).toBe(canvasOAuthRedirectUri());
+  });
+
+  it("requests the configured scopes, which Canvas requires when the key enforces them", async () => {
+    process.env.CANVAS_OAUTH_SCOPE =
+      "url:GET|/api/v1/users/:user_id/profile url:GET|/api/v1/courses";
+    const values = vi.fn().mockResolvedValue(undefined);
+    fixture.insert.mockReturnValue({ values });
+
+    const authorization = await createCanvasAuthorization(new Date("2026-08-20T00:00:00Z"));
+
+    expect(authorization.url.searchParams.get("scope")).toBe(
+      "url:GET|/api/v1/users/:user_id/profile url:GET|/api/v1/courses",
+    );
+  });
+
+  it("defaults to the portal's read scopes when none are configured", async () => {
+    const values = vi.fn().mockResolvedValue(undefined);
+    fixture.insert.mockReturnValue({ values });
+
+    const authorization = await createCanvasAuthorization(new Date("2026-08-20T00:00:00Z"));
+
+    expect(authorization.url.searchParams.get("scope")).toBe(
+      "url:GET|/api/v1/users/:user_id/profile url:GET|/api/v1/courses",
+    );
   });
 
   it("creates an unbound state and consumes it once", async () => {
