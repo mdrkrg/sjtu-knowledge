@@ -6,7 +6,16 @@
 
 Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access token 调用 `GET /api/v1/users/self/profile`；`id` 是 Portal session 的身份键，`primary_email` 是管理员 allowlist、daemon-compatible 教师与 credential 键（Portal 授权侧），`name` 用于显示；WeKnora 建号/成员键与 Portal 键分离——为学工号合成邮箱 `<sis_user_id>@users.lti.invalid`（username ≡ 学工号），学生与教师同路径。
 
-已核实事实（源码）：confidential client **不轮换 refresh token**（刷新响应亦不含 `refresh_token` 字段）；dev key 移除 scope 会自动吊销已发 token（生产环境经 delayed job 异步执行）；`require_scopes` 开启时授权链接必须带 scope；token 响应含 `user` 对象，`expires_in` 仅在 dev key 开启自动过期时返回；授权码存 Redis 10 分钟、一次性；`state` 仅原样回显，一次性 state 校验由 Portal 承担。
+已核实事实（源码）：
+
+- confidential client **不轮换 refresh token**（刷新响应亦不含 `refresh_token` 字段）；
+- dev key 移除 scope 会自动吊销已发 token（生产环境经 delayed job 异步执行）；
+- `require_scopes` 开启时授权链接必须带 scope；
+- **同一 token 是 Portal 与 daemon 共用的教师凭证**（Portal 授权后写入 `tokens` 表，daemon 读取用于课程详情与名单），故授权链接的 scope 必须是两侧读取的并集；
+- `require_scopes` 开启且 dev key 未开 `allow_includes` 时，Canvas 将 `include[]` 过滤到仅 `uuid`（`ALLOWED_SCOPE_INCLUDES`），`lti_context_id`/`sis_user_id`/`email`/`term` 会被静默剥离，因此 key 必须开启 allow includes；
+- token 响应含 `user` 对象，`expires_in` 仅在 dev key 开启自动过期时返回；
+- 授权码存 Redis 10 分钟、一次性；
+- `state` 仅原样回显，一次性 state 校验由 Portal 承担。
 
 | 端点 | 用途 |
 |---|---|
@@ -86,7 +95,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 | `VAULT_ENCRYPTION_KEY` | 凭证加密密钥（可选，缺省回退 `OPS_SESSION_ENCRYPTION_KEY`） |
 | `LOG_LEVEL` | 日志级别（debug / info / warn / error） |
 | `CANVAS_BASE_URL` / `CANVAS_CLIENT_ID` / `CANVAS_CLIENT_SECRET` | Canvas dev key（测试 / 生产独立配置） |
-| `CANVAS_OAUTH_SCOPE` | 授权链接请求的 scope，空格分隔（可选覆盖；默认 `url:GET\|/api/v1/users/:user_id/profile` 与 `url:GET\|/api/v1/courses`） |
+| `CANVAS_OAUTH_SCOPE` | 授权链接请求的 scope，空格分隔（可选覆盖；默认 Portal 与 daemon 读取的并集：`url:GET\|/api/v1/users/:user_id/profile`、`url:GET\|/api/v1/courses`、`url:GET\|/api/v1/courses/:id`、`url:GET\|/api/v1/courses/:course_id/enrollments`） |
 | `WEKNORA_BASE_URL` / `WEKNORA_PLATFORM_API_KEY` | WeKnora 控制面凭证 |
 | `OPS_EMAIL_WHITELIST` | 管理端 Canvas profile email 白名单，逗号分隔 |
 | `PROVISION_POLL_INTERVAL_MS` | 开通任务轮询间隔（默认 30s） |

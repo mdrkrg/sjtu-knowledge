@@ -59,26 +59,23 @@ describe("Canvas Authorization Session", () => {
   });
 
   it("requests the configured scopes, which Canvas requires when the key enforces them", async () => {
-    process.env.CANVAS_OAUTH_SCOPE =
-      "url:GET|/api/v1/users/:user_id/profile url:GET|/api/v1/courses";
+    process.env.CANVAS_OAUTH_SCOPE = "url:GET|/api/v1/courses/:id";
     const values = vi.fn().mockResolvedValue(undefined);
     fixture.insert.mockReturnValue({ values });
 
     const authorization = await createCanvasAuthorization(new Date("2026-08-20T00:00:00Z"));
 
-    expect(authorization.url.searchParams.get("scope")).toBe(
-      "url:GET|/api/v1/users/:user_id/profile url:GET|/api/v1/courses",
-    );
+    expect(authorization.url.searchParams.get("scope")).toBe("url:GET|/api/v1/courses/:id");
   });
 
-  it("defaults to the portal's read scopes when none are configured", async () => {
+  it("defaults to the scopes both the portal and the daemon read with", async () => {
     const values = vi.fn().mockResolvedValue(undefined);
     fixture.insert.mockReturnValue({ values });
 
     const authorization = await createCanvasAuthorization(new Date("2026-08-20T00:00:00Z"));
 
     expect(authorization.url.searchParams.get("scope")).toBe(
-      "url:GET|/api/v1/users/:user_id/profile url:GET|/api/v1/courses",
+      "url:GET|/api/v1/users/:user_id/profile url:GET|/api/v1/courses url:GET|/api/v1/courses/:id url:GET|/api/v1/courses/:course_id/enrollments",
     );
   });
 

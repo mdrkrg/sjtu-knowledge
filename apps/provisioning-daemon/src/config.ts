@@ -47,7 +47,11 @@ const DEFAULTS = {
   dlqRetentionDays: 365,
   healthPort: 8080,
   canvasOauthRedirectUri: "urn:ietf:wg:oauth:2.0:oob",
+  // Union of the daemon's and portal's reads: the token is the shared durable
+  // credential both consumers use.
   canvasOauthScopes: [
+    "url:GET|/api/v1/users/:user_id/profile",
+    "url:GET|/api/v1/courses",
     "url:GET|/api/v1/courses/:id",
     "url:GET|/api/v1/courses/:course_id/enrollments",
   ],

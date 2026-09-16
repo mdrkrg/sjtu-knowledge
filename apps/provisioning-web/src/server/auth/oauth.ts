@@ -13,13 +13,16 @@ export interface CanvasAuthorization {
 const TRANSACTION_TTL_MS = 10 * 60 * 1000;
 
 /**
- * Scopes the portal's Canvas calls need (teacher profile and course list).
- * Sent by default so developer keys that enforce scopes accept the login;
- * CANVAS_OAUTH_SCOPE overrides them when a key grants a different set.
+ * Scopes for the shared teacher credential: the portal's reads (teacher
+ * profile, course list) plus the daemon's (course detail, enrollments). Both
+ * must be covered because the daemon consumes the same token; CANVAS_OAUTH_SCOPE
+ * overrides the set.
  */
 const DEFAULT_OAUTH_SCOPE = [
   "url:GET|/api/v1/users/:user_id/profile",
   "url:GET|/api/v1/courses",
+  "url:GET|/api/v1/courses/:id",
+  "url:GET|/api/v1/courses/:course_id/enrollments",
 ].join(" ");
 
 function stateHash(state: string): string {

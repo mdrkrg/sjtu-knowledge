@@ -140,6 +140,8 @@ describe("loadConfig", () => {
     const config = loadConfig(requiredEnv());
     expect(config.canvasOauthRedirectUri).toBe("urn:ietf:wg:oauth:2.0:oob");
     expect(config.canvasOauthScopes).toEqual([
+      "url:GET|/api/v1/users/:user_id/profile",
+      "url:GET|/api/v1/courses",
       "url:GET|/api/v1/courses/:id",
       "url:GET|/api/v1/courses/:course_id/enrollments",
     ]);
@@ -162,6 +164,8 @@ describe("loadConfig", () => {
 
   it("treats an empty scope override like the default", () => {
     expect(loadConfig(requiredEnv({ CANVAS_OAUTH_SCOPES: "" })).canvasOauthScopes).toEqual([
+      "url:GET|/api/v1/users/:user_id/profile",
+      "url:GET|/api/v1/courses",
       "url:GET|/api/v1/courses/:id",
       "url:GET|/api/v1/courses/:course_id/enrollments",
     ]);
