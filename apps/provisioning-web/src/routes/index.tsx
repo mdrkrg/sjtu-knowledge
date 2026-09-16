@@ -12,6 +12,8 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
     "Canvas 登录失败：令牌交换或资料读取未成功。请重新登录；若反复出现，请联系管理员。",
   expired_callback: "授权会话已过期或已被使用，请重新发起登录。",
   invalid_callback: "Canvas 回调参数不完整，请从门户重新发起登录。",
+  canvas_access_denied: "Canvas 授权被拒绝或取消。请重新发起登录，并在授权页点击「授权」。",
+  canvas_authorization_error: "Canvas 返回了授权错误，请重新发起登录；若反复出现，请联系管理员。",
 };
 
 export default function Home() {

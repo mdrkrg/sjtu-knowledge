@@ -19,7 +19,24 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
   const requestUrl = new URL(request.url);
   const state = requestUrl.searchParams.get("state");
   const code = requestUrl.searchParams.get("code");
-  logger.info({ hasState: state !== null, hasCode: code !== null }, "oauth.callback_received");
+  const canvasError = requestUrl.searchParams.get("error");
+  logger.info(
+    {
+      hasState: state !== null,
+      hasCode: code !== null,
+      error: canvasError,
+      errorDescription: requestUrl.searchParams.get("error_description")?.slice(0, 512),
+      queryKeys: [...requestUrl.searchParams.keys()],
+    },
+    "oauth.callback_received",
+  );
+  if (canvasError) {
+    return redirect(
+      canvasError === "access_denied"
+        ? "/?error=canvas_access_denied"
+        : "/?error=canvas_authorization_error",
+    );
+  }
   if (!state || !code) return redirect("/?error=invalid_callback");
   const transaction = await consumeCanvasAuthorization(state);
   if (!transaction) return redirect("/?error=expired_callback");
