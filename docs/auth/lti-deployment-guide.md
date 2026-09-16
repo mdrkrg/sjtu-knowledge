@@ -38,7 +38,7 @@ daemon 无 LTI 专属配置：建号与加成员复用现有平台 API key（需
 
 - `grants.lti_context_id` 已回填（Canvas 课程接口 `include[]=lti_context_id`）；
 - 日志中出现 `ensureUser`（合成邮箱）与加成员成功记录（名单内学生）；
-- Canvas 侧 `read_sis` 未被实例覆写关闭且用户有 SIS pseudonym：教师/学生行的学工号随 `include[]=sis_user_id` 返回；缺失即 fail-closed（名单 partial、教师成员 deferred、LTI 渲染「名单尚未同步」）。
+- Canvas 侧课程级 `read_sis` 未被实例覆写关闭且用户有 SIS pseudonym：教师/学生行的学工号在 enrollment 的嵌套 `user.sis_user_id` 返回（`include[]=sis_user_id` 不是可见性开关）；缺失即 fail-closed（名单 partial、教师成员 deferred、LTI 渲染「名单尚未同步」）。
 
 ### 4. WeKnora 侧核对（工具方）
 

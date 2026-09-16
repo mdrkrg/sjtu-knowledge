@@ -20,11 +20,20 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 | 端点 | 用途 |
 |---|---|
 | Canvas OAuth 授权 / token 端点（`/login/oauth2/auth`、`/login/oauth2/token`，以部署实例为准） | 教师授权码流程；回调后得 access/refresh token，加密入库 |
-| `GET /api/v1/users/self/profile` | OAuth callback 后确认 Canvas user ID、profile email 和显示名称；`sis_user_id` 在调用者凭当前/已结课教师选修获 `read_sis` 时返回（不可读则静默省略），consent 时捕获写入 `grants.active_sync_teacher_sis_user_id` |
-| `GET /courses?enrollment_state=active&include[]=term` | 教师本人当前 Canvas 课程列表（Teacher Course Center 的 Canvas 侧来源，教师 token 仅见本人课程） |
+| `GET /api/v1/users/self/profile` | OAuth callback 后确认 Canvas user ID、profile email 和显示名称；`sis_user_id` 仅在该调用者满足 Canvas 的账号级判定（`user_json_is_admin?` → 根账号的 `manage_students`/`read_sis`/`view_user_logins`，或账号成员身份）时返回——**普通教师（仅有 TeacherEnrollment、无账号成员身份）拿不到该字段**（`lib/api/v1/user_profile.rb`），consent 捕获写入 `grants.active_sync_teacher_sis_user_id` 时应按可能为空处理 |
+| `GET /courses?enrollment_state=active&include[]=term` | 教师本人当前 Canvas 课程列表（Teacher Course Center 的 Canvas 侧来源，教师 token 仅见本人课程）；**`enrollments` 无需 include 即随课程返回**（`CourseJson#to_hash` 无条件写入），Portal 借此做 `type === "teacher"` 过滤 |
 | `GET /courses/:id?include[]=term` | 单课程详情（健康检查：404 或 `workflow_state` 为 `completed`/`deleted` → 归档；`unpublished`/`claimed` 为**临时待发布态，不归档**——供给、同步与名单保持 active，发布后自动接续） |
-| `GET /courses/:id/enrollments?type[]=TeacherEnrollment&include[]=email&include[]=sis_user_id` | 教师列表（注意参数为 `type[]`，`enrollment_type[]` 仅 POST 创建用；`include[]=sis_user_id` 取教师学工号，作教师 WeKnora 账号合成邮箱键，学工号可见性受 `read_sis` 约束——默认对 TeacherEnrollment 开启，实例可覆写；健康检查：不再含主教师即触发换主教师 / 重授权，判定仍按 email） |
-| `GET /courses/:id/enrollments?include[]=email&include[]=sis_user_id` | 选课名单（名单刷新，每 6h；**默认 10 条/页、上限 100**，需处理分页；学工号经 `include[]=sis_user_id` 显式追加取得，为身份键，可见性同样受 `read_sis` 约束，缺失即 fail-closed 不入列（known-gaps "无学工号的用户不入列、不建号、不授成员资格"）；`include[]=email` 拉取邮箱仅作展示列、非必填，需 `read_email_addresses` 权限） |
+| `GET /courses/:id/enrollments?type[]=TeacherEnrollment&include[]=email&include[]=sis_user_id` | 教师列表（注意参数为 `type[]`，`enrollment_type[]` 仅 POST 创建用；教师学工号取自**嵌套 `user.sis_user_id`**，作教师 WeKnora 账号合成邮箱键；可见性由**课程级 `read_sis`** 决定——`read_sis` 的 `true_for` 含 `TeacherEnrollment`，教师默认可见，实例可覆写；健康检查：不再含主教师即触发换主教师 / 重授权，判定仍按 email） |
+| `GET /courses/:id/enrollments?include[]=email&include[]=sis_user_id` | 选课名单（名单刷新，每 6h；**默认 10 条/页、上限 100**，需处理分页；学工号取自**嵌套 `user.sis_user_id`**，为身份键，可见性由课程级 `read_sis` 决定，缺失即 fail-closed 不入列（known-gaps "无学工号的用户不入列、不建号、不授成员资格"）；`include[]=email` 拉取邮箱仅作展示列、非必填，需 `read_email_addresses` 权限） |
+
+> 学工号字段落点：enrollment 记录上存在两个 `sis_user_id`。
+> **嵌套 `user.sis_user_id`** 由 `user_json` 的 admin 分支在课程上下文中填充，教师调用者必得，
+> 与 SIS 导入无关——这是 daemon 读取的字段，**不要改成顶层**。
+> **顶层 `record.sis_user_id`** 由 `SisPseudonym.for(..., type: :trusted)` 在 *enrollment* 上解析，
+> 但解析链会回落到 `SisPseudonym#find_in_home_account`（取根账号下任意带学工号的伪身份），
+> 因此**不依赖选课是否由 SIS 导入**；两者取值取决于该用户是否存在带学工号的根账号伪身份。
+> `include[]=sis_user_id` 本身不是可见性开关（Canvas 官方文档亦未列出该 include）；
+> 真正的判定是课程级 `read_sis`，因此**教师 token 缺失学工号时应先查实例的 `read_sis` 覆写**。
 
 文件同步由 WeKnora 数据源承担，daemon 不直接拉取文件。刷新策略：调用返回 401 → refresh → 重试一次 → 仍失败置 `reauthorize` 并回写失败原因。
 
