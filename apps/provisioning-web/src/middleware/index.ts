@@ -1,5 +1,7 @@
 import { createMiddleware } from "@solidjs/start/middleware";
 import { frameAncestorsDirective } from "@/server/auth/lti/config";
+import { logger } from "@/server/logger";
+import { normalizeApiRoute, requestLogLevel } from "@/server/request-logging";
 
 /**
  * Sets the CSP frame-ancestors header that allows Canvas to frame the portal.
@@ -15,8 +17,50 @@ export function applyFrameAncestors(headers: Headers): void {
   }
 }
 
+interface RequestLogLocals {
+  requestId?: string;
+  requestStartedAt?: number;
+}
+interface NativeResponseEvent {
+  node?: { res?: { statusCode?: number } };
+}
+
+function logRequest(level: "info" | "warn" | "error", fields: Record<string, unknown>): void {
+  if (level === "error") {
+    logger.error(fields, "request.completed");
+  } else if (level === "warn") {
+    logger.warn(fields, "request.completed");
+  } else {
+    logger.info(fields, "request.completed");
+  }
+}
+
 export default createMiddleware({
-  onBeforeResponse: (event) => {
+  onRequest: (event) => {
+    const pathname = new URL(event.request.url).pathname;
+    if (!pathname.startsWith("/api/")) return;
+    const locals = event.locals as RequestLogLocals;
+    locals.requestId = crypto.randomUUID();
+    locals.requestStartedAt = performance.now();
+    event.response.headers.set("X-Request-ID", locals.requestId);
+  },
+  onBeforeResponse: (event, response) => {
     applyFrameAncestors(event.response.headers);
+    const pathname = new URL(event.request.url).pathname;
+    if (!pathname.startsWith("/api/")) return;
+    const locals = event.locals as RequestLogLocals;
+    const requestId = locals.requestId ?? crypto.randomUUID();
+    event.response.headers.set("X-Request-ID", requestId);
+    const webStatus = response.body instanceof Response ? response.body.status : undefined;
+    const nativeStatus = (event.nativeEvent as NativeResponseEvent).node?.res?.statusCode;
+    const status = webStatus ?? nativeStatus ?? event.response.status ?? 200;
+    logRequest(requestLogLevel(status), {
+      request_id: requestId,
+      method: event.request.method,
+      route: normalizeApiRoute(pathname),
+      status,
+      duration_ms: Math.max(0, performance.now() - (locals.requestStartedAt ?? performance.now())),
+      user_agent: event.request.headers.get("user-agent")?.slice(0, 512),
+    });
   },
 });

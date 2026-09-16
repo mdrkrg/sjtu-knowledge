@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireAdmin } from "@/server/auth/admin";
 import { portalCsrfRejection } from "@/server/auth/csrf";
 import { resolvePortalSession } from "@/server/auth/session";
+import { logger } from "@/server/logger";
 import {
   type CourseManagementActor,
   CourseManagementError,
@@ -46,7 +47,17 @@ export async function POST({
               };
     return Response.json(await manageCourse(new PostgresCourseManagementStore(), actor, command));
   } catch (error) {
-    if (!(error instanceof CourseManagementError)) throw error;
+    if (!(error instanceof CourseManagementError)) {
+      logger.error(
+        { err: error, action: body.data.action, course_id: courseId.data },
+        "course.command_failed",
+      );
+      throw error;
+    }
+    logger.info(
+      { action: body.data.action, course_id: courseId.data, error: error.code },
+      "course.command_rejected",
+    );
     if (error.code === "DELETION_CONFIRMATION_REQUIRED") {
       return Response.json(
         { error: error.code, activeStudentCount: error.details?.activeStudentCount ?? null },

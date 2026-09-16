@@ -6,7 +6,12 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock("@/server/auth/lti/tool", () => ({ getLtiRuntime: fixture.getLtiRuntime }));
+vi.mock("@/server/logger", async () => {
+  const { mockPortalLogger } = await import("@/server/test-support/logger");
+  return mockPortalLogger();
+});
 
+import { lastLog } from "@/server/test-support/logger";
 import { GET } from "./jwks";
 
 beforeEach(() => {
@@ -28,6 +33,15 @@ describe("GET /api/lti/jwks", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ keys: [{ kid: "main", kty: "RSA" }] });
+  });
+
+  it("logs jwks failures", async () => {
+    fixture.getJWKS.mockRejectedValue(new Error("key unavailable"));
+
+    const response = await GET();
+
+    expect(response.status).toBe(500);
+    expect(lastLog("error")?.event).toBe("lti.jwks_failed");
   });
 
   it("returns 404 when the CANVAS_LTI_* env vars are unset", async () => {

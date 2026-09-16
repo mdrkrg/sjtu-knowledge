@@ -1,10 +1,50 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@solidjs/start/middleware", () => ({
-  createMiddleware: (options: { onBeforeResponse: (event: unknown) => void }) => options,
+  createMiddleware: (options: unknown) => options,
 }));
 
+vi.mock("@/server/logger", async () => {
+  const { mockPortalLogger } = await import("@/server/test-support/logger");
+  return mockPortalLogger();
+});
+
+import { lastLog, testLogger } from "@/server/test-support/logger";
 import { applyFrameAncestors, default as middleware } from "./index";
+
+interface MiddlewareOptions {
+  onRequest?: (event: {
+    request: Request;
+    response: { headers: Headers };
+    locals: Record<string, unknown>;
+  }) => void;
+  onBeforeResponse?: (
+    event: {
+      request: Request;
+      response: { headers: Headers; status?: number };
+      locals: Record<string, unknown>;
+    },
+    response: { body?: unknown },
+  ) => void;
+}
+
+const options = middleware as unknown as MiddlewareOptions;
+
+interface EventHandle {
+  request: Request;
+  response: { headers: Headers; status?: number };
+  locals: Record<string, unknown>;
+  nativeEvent: Record<string, unknown>;
+}
+
+function eventFor(path: string, method = "GET"): EventHandle {
+  return {
+    request: new Request(`https://portal.test${path}`, { method }),
+    response: { headers: new Headers() },
+    locals: {},
+    nativeEvent: {},
+  };
+}
 
 describe("frame-ancestors CSP middleware", () => {
   const LTI_ENV = {
@@ -66,13 +106,54 @@ describe("frame-ancestors CSP middleware", () => {
 
   it("applies the header to every response through the middleware event", () => {
     configure();
-    const headers = new Headers();
-    const options = middleware as unknown as {
-      onBeforeResponse: (event: { response: { headers: Headers } }) => void;
-    };
-    options.onBeforeResponse({ response: { headers } });
-    expect(headers.get("Content-Security-Policy")).toBe(
+    const event = eventFor("/courses");
+    options.onBeforeResponse?.(event, { body: undefined });
+    expect(event.response.headers.get("Content-Security-Policy")).toBe(
       "frame-ancestors https://canvas.example.edu",
     );
+  });
+});
+
+describe("request logging middleware", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("logs api requests at the level matching the status", () => {
+    const event = eventFor("/api/courses/42/manage", "POST");
+    options.onRequest?.(event);
+    options.onBeforeResponse?.(event, { body: new Response(null, { status: 200 }) });
+
+    const logged = lastLog("info");
+    expect(logged?.event).toBe("request.completed");
+    expect(logged?.fields).toMatchObject({
+      request_id: event.locals.requestId,
+      method: "POST",
+      route: "/api/courses/:courseId/:action",
+      status: 200,
+    });
+    expect(event.response.headers.get("X-Request-ID")).toBe(event.locals.requestId);
+
+    const detail = eventFor("/api/admin/courses/5");
+    options.onRequest?.(detail);
+    options.onBeforeResponse?.(detail, { body: new Response(null, { status: 200 }) });
+    expect(lastLog("info")?.fields).toMatchObject({ route: "/api/admin/courses/:courseId" });
+
+    options.onBeforeResponse?.(event, { body: new Response(null, { status: 409 }) });
+    expect(testLogger.warn).toHaveBeenCalledTimes(1);
+
+    options.onBeforeResponse?.(event, { body: new Response(null, { status: 500 }) });
+    expect(testLogger.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores non-api requests entirely", () => {
+    const event = eventFor("/courses");
+    options.onRequest?.(event);
+    options.onBeforeResponse?.(event, { body: new Response(null, { status: 200 }) });
+
+    expect(event.locals.requestId).toBeUndefined();
+    expect(testLogger.info).not.toHaveBeenCalled();
+    expect(testLogger.warn).not.toHaveBeenCalled();
+    expect(testLogger.error).not.toHaveBeenCalled();
   });
 });

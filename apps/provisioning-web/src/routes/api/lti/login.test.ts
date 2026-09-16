@@ -7,7 +7,12 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock("@/server/auth/lti/tool", () => ({ getLtiRuntime: fixture.getLtiRuntime }));
+vi.mock("@/server/logger", async () => {
+  const { mockPortalLogger } = await import("@/server/test-support/logger");
+  return mockPortalLogger();
+});
 
+import { lastLog } from "@/server/test-support/logger";
 import { GET, POST } from "./login";
 
 const ISS = "https://canvas.test";
@@ -105,6 +110,21 @@ describe("POST /api/lti/login", () => {
     expect(response.status).toBe(400);
     expect(response.headers.get("content-type")).toContain("text/html");
     expect(fixture.handleLogin).not.toHaveBeenCalled();
+    expect(lastLog("warn")?.event).toBe("lti.flow_rejected");
+  });
+
+  it("logs unexpected login failures", async () => {
+    fixture.getLtiRuntime.mockRejectedValue(new Error("database unavailable"));
+
+    const response = await POST({
+      request: new Request("https://portal.test/api/lti/login", {
+        method: "POST",
+        body: new URLSearchParams(LOGIN_FORM),
+      }),
+    });
+
+    expect(response.status).toBe(500);
+    expect(lastLog("error")?.event).toBe("lti.flow_failed");
   });
 });
 

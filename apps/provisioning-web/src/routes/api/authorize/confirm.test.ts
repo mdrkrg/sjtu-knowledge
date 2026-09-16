@@ -22,7 +22,12 @@ vi.mock("@/server/provisioning/authorize", () => ({ authorizeCourses: fixture.au
 vi.mock("@/server/provisioning/postgres-store", () => ({
   PostgresAuthorizationStore: class {},
 }));
+vi.mock("@/server/logger", async () => {
+  const { mockPortalLogger } = await import("@/server/test-support/logger");
+  return mockPortalLogger();
+});
 
+import { lastLog } from "@/server/test-support/logger";
 import { POST } from "./confirm";
 
 const identity = { id: "session-1", canvasUserId: "7", email: "teacher@sjtu.edu.cn" };
@@ -108,5 +113,15 @@ describe("Authorize confirm route", () => {
 
     expect(response.status).toBe(202);
     expect(fixture.authorizeCourses.mock.calls[0][1].teacherSisUserId).toBeNull();
+    expect(lastLog("debug")?.event).toBe("authorize.sis_capture_failed");
+  });
+
+  it("logs credential selection failures as auth-required conflicts", async () => {
+    fixture.selectCanvasCredential.mockRejectedValue(new Error("canvas down"));
+
+    const response = await POST(confirmRequest());
+
+    expect(response.status).toBe(409);
+    expect(lastLog("warn")?.event).toBe("authorize.credential_selection_failed");
   });
 });

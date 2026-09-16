@@ -19,6 +19,7 @@ export function resolveLogLevel(env: NodeJS.ProcessEnv = process.env): string {
  */
 export const logger = pino({
   level: resolveLogLevel(),
+  base: { service: process.env.SERVICE_NAME ?? "know-log-portal" },
   redact: {
     paths: [
       "code",

@@ -16,7 +16,12 @@ vi.mock("@/server/auth/session", () => ({
   createPortalSession: fixture.createPortalSession,
   portalSessionCookie: fixture.portalSessionCookie,
 }));
+vi.mock("@/server/logger", async () => {
+  const { mockPortalLogger } = await import("@/server/test-support/logger");
+  return mockPortalLogger();
+});
 
+import { lastLog } from "@/server/test-support/logger";
 import { POST } from "./launch";
 
 const ISS = "https://canvas.test";
@@ -171,6 +176,20 @@ describe("POST /api/lti/launch", () => {
     expect(response.status).toBe(400);
     expect(fixture.createPortalSession).not.toHaveBeenCalled();
     expect(fixture.addDeployment).not.toHaveBeenCalled();
+  });
+
+  it("logs flow rejections and unexpected failures", async () => {
+    fixture.verifyLaunch.mockRejectedValue(new Error("Nonce mismatch"));
+    await POST(launchRequest());
+
+    expect(lastLog("warn")?.event).toBe("lti.flow_rejected");
+    expect(lastLog("warn")?.fields.err).toMatchObject({ message: "Nonce mismatch" });
+
+    fixture.getLtiRuntime.mockRejectedValue(new Error("database unavailable"));
+    await POST(launchRequest());
+
+    expect(lastLog("error")?.event).toBe("lti.flow_failed");
+    expect(lastLog("error")?.fields.err).toMatchObject({ message: "database unavailable" });
   });
 
   it("returns 404 when the CANVAS_LTI_* env vars are unset", async () => {

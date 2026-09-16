@@ -2,6 +2,7 @@ import { isLtiConfigured } from "@/server/auth/lti/config";
 import { ltiErrorResponse, ltiUnavailableResponse, readBodyParams } from "@/server/auth/lti/http";
 import { LtiFlowError, startCanvasLogin } from "@/server/auth/lti/launch-flow";
 import { getLtiRuntime } from "@/server/auth/lti/tool";
+import { logger } from "@/server/logger";
 
 /**
  * OIDC third-party-initiated login. Canvas auto-submits a form POST from the
@@ -29,7 +30,11 @@ async function initiateLogin(request: Request): Promise<Response> {
       headers: { Location: authUrl, "Cache-Control": "no-store" },
     });
   } catch (error) {
-    if (error instanceof LtiFlowError) return ltiErrorResponse(error);
+    if (error instanceof LtiFlowError) {
+      logger.warn({ err: error }, "lti.flow_rejected");
+      return ltiErrorResponse(error);
+    }
+    logger.error({ err: error }, "lti.flow_failed");
     return ltiUnavailableResponse();
   }
 }

@@ -13,8 +13,13 @@ vi.mock("@/server/provisioning/course-management", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/provisioning/course-management")>();
   return { ...actual, manageCourse: fixture.manage };
 });
+vi.mock("@/server/logger", async () => {
+  const { mockPortalLogger } = await import("@/server/test-support/logger");
+  return mockPortalLogger();
+});
 
 import { CourseManagementError } from "@/server/provisioning/course-management";
+import { lastLog } from "@/server/test-support/logger";
 import { POST } from "./[courseId]/manage";
 
 const identity = { id: "session", canvasUserId: "7", email: "teacher@example.edu" };
@@ -50,6 +55,10 @@ describe("Course manage route", () => {
     expect(await response.json()).toEqual({
       error: "DELETION_CONFIRMATION_REQUIRED",
       activeStudentCount: 24,
+    });
+    expect(lastLog("info")).toMatchObject({
+      event: "course.command_rejected",
+      fields: { action: "revoke", course_id: 42, error: "DELETION_CONFIRMATION_REQUIRED" },
     });
   });
 

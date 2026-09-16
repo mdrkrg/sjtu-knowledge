@@ -7,6 +7,7 @@ import {
 } from "@/server/auth/lti/launch-flow";
 import { getLtiRuntime } from "@/server/auth/lti/tool";
 import { createPortalSession, portalSessionCookie } from "@/server/auth/session";
+import { logger } from "@/server/logger";
 
 /**
  * LTI 1.3 launch: Canvas form_posts the signed id_token and our state here.
@@ -32,7 +33,11 @@ export async function POST({ request }: { request: Request }): Promise<Response>
     headers.append("Set-Cookie", portalSessionCookie(session.token));
     return new Response(null, { status: 303, headers });
   } catch (error) {
-    if (error instanceof LtiFlowError) return ltiErrorResponse(error);
+    if (error instanceof LtiFlowError) {
+      logger.warn({ err: error }, "lti.flow_rejected");
+      return ltiErrorResponse(error);
+    }
+    logger.error({ err: error }, "lti.flow_failed");
     return ltiUnavailableResponse();
   }
 }

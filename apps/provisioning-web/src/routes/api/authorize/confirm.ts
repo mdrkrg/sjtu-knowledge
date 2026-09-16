@@ -7,6 +7,7 @@ import {
 import { portalCsrfRejection } from "@/server/auth/csrf";
 import { resolvePortalSession } from "@/server/auth/session";
 import { getCanvasTeacherProfile, listCanvasTeacherCourses } from "@/server/canvas/client";
+import { logger } from "@/server/logger";
 import { authorizeCourses } from "@/server/provisioning/authorize";
 import { PostgresAuthorizationStore } from "@/server/provisioning/postgres-store";
 
@@ -38,7 +39,8 @@ export async function POST({ request }: { request: Request }): Promise<Response>
     } else {
       selection = await selectCanvasCredential(candidates, listCanvasTeacherCourses);
     }
-  } catch {
+  } catch (error) {
+    logger.warn({ err: error }, "authorize.credential_selection_failed");
     return Response.json({ error: "CANVAS_AUTH_REQUIRED" }, { status: 409 });
   }
   const allowed = selection.value;
@@ -54,7 +56,8 @@ export async function POST({ request }: { request: Request }): Promise<Response>
   let teacherSisUserId: string | null = null;
   try {
     teacherSisUserId = (await getCanvasTeacherProfile(selection.candidate.accessToken)).sisUserId;
-  } catch {
+  } catch (error) {
+    logger.debug({ err: error }, "authorize.sis_capture_failed");
     teacherSisUserId = null;
   }
   await authorizeCourses(new PostgresAuthorizationStore(), {
