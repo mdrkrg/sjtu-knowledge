@@ -2,7 +2,7 @@ import { describeError, type Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
 import { backfillLtiContextId } from "../lti.ts";
 import { ensureTeacherMember } from "../roster/sweep.ts";
-import { PipelineStep } from "./steps.ts";
+import { PipelineStep, PROVISION_COURSE_OPERATION } from "./steps.ts";
 
 const SYNC_SCHEDULE = "0 */6 * * *";
 
@@ -43,7 +43,8 @@ export async function runProvisionPending(deps: DaemonDeps): Promise<void> {
       await provisionGrant(deps, grant);
     } catch (error) {
       const message = describeError(error);
-      const operation = error instanceof ProvisionStepError ? error.step : "provision_course";
+      const operation =
+        error instanceof ProvisionStepError ? error.step : PROVISION_COURSE_OPERATION;
       const latest = (await deps.grants.getByCourseId(grant.courseId)) ?? grant;
       await deps.grants.update({
         ...latest,
@@ -82,7 +83,9 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
     await runStep(PipelineStep.persistTenant, () => deps.grants.update(current));
   }
 
-  const pendingTeachers = await deps.courseTeachers.listPendingByCourse(current.courseId);
+  const pendingTeachers = await runStep(PipelineStep.loadPendingTeachers, () =>
+    deps.courseTeachers.listPendingByCourse(current.courseId),
+  );
   for (const teacher of pendingTeachers) {
     // Provisioning runs without a Canvas token: teacher WeKnora accounts are
     // keyed by the teacher's sis id, which the Portal captured at consent

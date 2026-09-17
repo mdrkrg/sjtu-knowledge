@@ -2,7 +2,7 @@ import { type DlqEntry, describeError, type Grant } from "@sjtu-knowledge/provis
 import { deleteWorkspace } from "../course-management.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { provisionGrant } from "../pipeline/provision.ts";
-import { PipelineStep } from "../pipeline/steps.ts";
+import { PipelineStep, PROVISION_COURSE_OPERATION } from "../pipeline/steps.ts";
 import { ensureStudentActive, removeStudent } from "../roster/sweep.ts";
 
 export interface DlqBackoff {
@@ -20,7 +20,10 @@ const PARK_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
 export class UnreplayableEntryError extends Error {}
 
 /** Every pipeline step replays the course pipeline. */
-const PROVISION_OPS: ReadonlySet<string> = new Set(Object.values(PipelineStep));
+const PROVISION_OPS: ReadonlySet<string> = new Set([
+  ...Object.values(PipelineStep),
+  PROVISION_COURSE_OPERATION,
+]);
 
 /**
  * Replay every due dlq entry. Provisioning step entries re-run the course

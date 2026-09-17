@@ -174,6 +174,16 @@ describe("runDlqReplay", () => {
     expect(deps.dlq.entries).toHaveLength(0);
   });
 
+  it("replays the provision_course fallback as a full pipeline run", async () => {
+    deps.grants.grants = [makeGrant({ status: "error", tenantId: "t1", kbId: null, dsId: null })];
+    deps.dlq.entries = [makeDlqEntry({ operation: "provision_course", nextRetryAt: NOW })];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.grants.grants[0].status).toBe("active");
+    expect(deps.dlq.entries).toHaveLength(0);
+  });
+
   it("backs off provisioning replay while the grant row is claimed elsewhere", async () => {
     // Another daemon instance currently holds the grant row lock.
     await deps.grants.claimById(101);

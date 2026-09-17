@@ -65,13 +65,6 @@
 - 原因：上限检查只跳过、不落终态；当初设计默认无人在意该条目的 `next_retry_at`。
 - 后续：达上限时与 `unreplayable` 同路径 park（`next_retry_at` 推到保留期外），保留人工处置窗口且让诊断面如实反映状态。
 
-## 13. `provision_course` 兜底 operation 不可重放
-
-- 位置：`apps/provisioning-daemon/src/pipeline/provision.ts`（`operation = ... : "provision_course"`）与 `src/dlq/replay.ts`（`PROVISION_OPS` 仅含 `PipelineStep` 取值）
-- 现象：未被 `runStep` 包裹的 await（`courseTeachers.listPendingByCourse`、catch 块内的 `grants.getByCourseId` / `grants.update`）失败时以 `provision_course` 入队，该值不在 `PROVISION_OPS`，重放立即 `UnreplayableEntryError` 并 park 约一年。此类失败既无 daemon 自动重放，也不受教师重新授权影响（重新授权只把 grant 置回 `pending` 重跑管线，若同样失败会再入一条不可重放条目）。
-- 原因：可重放性以「失败步骤名」为契约，裸 await 没有步骤名，落到兜底值上；`PROVISION_OPS` 未把兜底值当整条管线处理。
-- 后续：把这些 await 包进 `runStep`（给它们 `PipelineStep` 名），或把 `provision_course` 显式映射为整条管线重放。
-
 ## 14. 重新授权在 Canvas 课程列表不可用时隐藏
 
 - 位置：`apps/provisioning-web/src/routes/courses/index.tsx`（`canReauthorize` 的 `canvasVisible` 前置条件）

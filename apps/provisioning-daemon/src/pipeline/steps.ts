@@ -5,6 +5,7 @@
  */
 export const PipelineStep = {
   createTenant: "create_tenant",
+  loadPendingTeachers: "load_pending_teachers",
   addTeacherMember: "add_teacher_member",
   createKnowledgeBase: "create_knowledge_base",
   createDataSource: "create_datasource",
@@ -23,3 +24,9 @@ export const PipelineStep = {
   /** Persisting the final pending -> active transition. */
   persistActive: "persist_active",
 } as const;
+
+/**
+ * Fallback operation for a failure with no pipeline step attribution. Replay
+ * treats it as a full course pipeline rerun rather than an unknown operation.
+ */
+export const PROVISION_COURSE_OPERATION = "provision_course";

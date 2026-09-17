@@ -28,6 +28,13 @@ class FailingUpdateGrants extends InMemoryGrantsRepository {
   }
 }
 
+/** Teachers repo whose pending read always fails. */
+class FailingListPendingTeachers extends InMemoryCourseTeachersRepository {
+  override async listPendingByCourse(): Promise<never> {
+    throw new Error("db unavailable");
+  }
+}
+
 /** Teachers repo that throws on the next status write, once. */
 class FailingUpdateStatusTeachers extends InMemoryCourseTeachersRepository {
   private failNext = false;
@@ -310,6 +317,22 @@ describe("provisionGrant", () => {
     expect(deps.dlq.entries[0]).toMatchObject({
       operation: "persist_tenant",
       payload: { courseId: 101 },
+      error: "db unavailable",
+    });
+  });
+
+  it("names a failed pending-teacher read so its dlq entry is replayable", async () => {
+    const teachers = new FailingListPendingTeachers();
+    deps = makeDeps({ courseTeachers: teachers });
+    deps.grants.grants = [makeGrant()];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
+
+    await runProvisionPending(deps);
+
+    expect(deps.grants.grants[0].status).toBe("error");
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "load_pending_teachers",
       error: "db unavailable",
     });
   });
