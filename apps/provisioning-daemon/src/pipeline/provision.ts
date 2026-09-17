@@ -159,13 +159,20 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
     await deps.weknora.putCredentials(tenantId, dsId, credentials);
   });
 
-  if (hadDataSource) {
+  // A paused course keeps its datasource paused: record the pending sync
+  // demand instead of resuming or triggering it, so resume projects it.
+  const syncPaused = current.syncPausedAt !== null;
+  if (hadDataSource && !syncPaused) {
     await runStep(PipelineStep.resumeDatasource, () =>
       deps.weknora.resumeDataSource(tenantId, dsId),
     );
   }
 
-  await runStep(PipelineStep.triggerSync, () => deps.weknora.triggerSync(tenantId, dsId));
+  if (syncPaused) {
+    if (current.syncRequestedAt === null) current = { ...current, syncRequestedAt: new Date() };
+  } else {
+    await runStep(PipelineStep.triggerSync, () => deps.weknora.triggerSync(tenantId, dsId));
+  }
 
   current = { ...current, status: "active", lastSyncError: null, updatedAt: new Date() };
   await runStep(PipelineStep.persistActive, () => deps.grants.update(current));

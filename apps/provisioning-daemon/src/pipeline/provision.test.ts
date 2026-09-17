@@ -208,6 +208,27 @@ describe("provisionGrant", () => {
     expect(grant.dsId).toBe("ds1");
   });
 
+  it("does not resume or trigger a paused datasource during provisioning", async () => {
+    deps.grants.grants = [
+      makeGrant({
+        status: "pending",
+        tenantId: "t1",
+        kbId: "kb1",
+        dsId: "ds1",
+        syncPausedAt: new Date("2026-01-01T00:00:00.000Z"),
+      }),
+    ];
+
+    await runProvisionPending(deps);
+
+    const grant = deps.grants.grants[0];
+    expect(grant.status).toBe("active");
+    // The paused course records the pending sync demand for resume instead
+    // of resuming or triggering the datasource now.
+    expect(grant.syncRequestedAt).not.toBeNull();
+    expect(deps.weknora.calls.map((call) => call.op)).toEqual(["putCredentials"]);
+  });
+
   it("keeps completed mappings and enqueues the failed step to the dlq", async () => {
     deps.courseTeachers.rows = [makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn" })];
     deps.weknora.failures.set("createKnowledgeBase", new Error("boom"));
