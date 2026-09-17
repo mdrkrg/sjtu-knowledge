@@ -120,6 +120,10 @@ export class PostgresGrantsRepository implements GrantsRepository {
     return toGrant(row);
   }
 
+  async releaseClaim(courseId: number): Promise<void> {
+    this.claimed.delete(courseId);
+  }
+
   async getByCourseId(courseId: number): Promise<Grant | null> {
     const rows = await this.db.select().from(grants).where(eq(grants.courseId, courseId)).limit(1);
     const row = rows[0];

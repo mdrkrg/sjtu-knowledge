@@ -57,6 +57,19 @@ class FailingUpdateStatusTeachers extends InMemoryCourseTeachersRepository {
   }
 }
 
+/** Grants repo that lets another run reclaim a row the moment it is released. */
+class ReclaimingGrants extends InMemoryGrantsRepository {
+  reclaimOnRelease = false;
+
+  override async releaseClaim(courseId: number): Promise<void> {
+    await super.releaseClaim(courseId);
+    if (this.reclaimOnRelease) {
+      this.reclaimOnRelease = false;
+      await this.claimById(courseId);
+    }
+  }
+}
+
 let deps: TestDeps;
 
 /** A fresh environment with one pending grant and the primary teacher's token. */
@@ -83,6 +96,22 @@ describe("runProvisionPending", () => {
     expect(deps.grants.grants.every((grant) => grant.status === "active")).toBe(true);
   });
 
+  it("does not release a claim another run acquired after the batch", async () => {
+    const grants = new ReclaimingGrants();
+    grants.grants = [makeGrant()];
+    deps = makeDeps({ grants });
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
+    // As soon as the per-course finally releases the row, a concurrent run
+    // claims it.
+    grants.reclaimOnRelease = true;
+
+    await runProvisionPending(deps);
+
+    // The batch-level cleanup must not release the new owner's claim.
+    expect(await grants.claimById(101)).toBeNull();
+  });
+
   it("keeps provisioning the other grants when one course fails", async () => {
     deps.grants.grants = [makeGrant({ courseId: 1 }), makeGrant({ courseId: 2 })];
     deps.canvas.courses.set(1, { id: 1, workflowState: "available" });
@@ -94,6 +123,28 @@ describe("runProvisionPending", () => {
     const byCourse = new Map(deps.grants.grants.map((grant) => [grant.courseId, grant.status]));
     expect(byCourse.get(1)).toBe("error");
     expect(byCourse.get(2)).toBe("active");
+  });
+
+  it("keeps provisioning the batch when failure recording throws", async () => {
+    const grants = new FailingUpdateGrants();
+    grants.grants = [makeGrant({ courseId: 101 }), makeGrant({ courseId: 102 })];
+    deps = makeDeps({ grants });
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
+    deps.canvas.courses.set(102, { id: 102, workflowState: "available" });
+    // The first update persists the tenant; the second is the failure recorder.
+    grants.failNthUpdate(2);
+    deps.weknora.failNext("createKnowledgeBase", new Error("boom"));
+
+    await expect(runProvisionPending(deps)).rejects.toThrow("db unavailable");
+
+    const byCourse = new Map(deps.grants.grants.map((grant) => [grant.courseId, grant.status]));
+    // The recorder failure is surfaced, but the rest of the batch still runs
+    // and the failed course is left claimable for a later run.
+    expect(byCourse.get(102)).toBe("active");
+    expect(byCourse.get(101)).toBe("pending");
+    const reclaimed = await deps.grants.claimPending(10);
+    expect(reclaimed.map((grant) => grant.courseId)).toContain(101);
   });
 });
 

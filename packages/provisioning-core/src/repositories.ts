@@ -24,6 +24,12 @@ export interface GrantsRepository {
    * takes FOR UPDATE SKIP LOCKED on the single row.
    */
   claimById(courseId: number): Promise<Grant | null>;
+  /**
+   * Release a claim once its processing finishes, so a long-lived process
+   * (the watch loop) can hand the same row out again on a later run. The
+   * claim marks work in flight, not a permanent exclusion.
+   */
+  releaseClaim(courseId: number): Promise<void>;
   getByCourseId(courseId: number): Promise<Grant | null>;
   update(grant: Grant): Promise<void>;
   claimActiveForSweep(limit: number): Promise<Grant[]>;

@@ -35,9 +35,9 @@ export async function runDlqReplay(deps: DaemonDeps, backoff: DlqBackoff): Promi
   const entries = await deps.dlq.claimDue(100);
   for (const entry of entries) {
     if (entry.retries >= backoff.maxRetries) {
-      // The retry budget is spent: park instead of claiming and skipping the
-      // entry on every pass, so diagnostics show a terminal state rather than
-      // a due entry that is never replayed.
+      // The retry budget is spent: park instead of claiming and skipping
+      // the entry on every pass, so diagnostics show a terminal state
+      // rather than a due entry that is never replayed.
       await park(deps, entry, `retry cap reached: ${entry.error ?? "unknown error"}`);
       continue;
     }
@@ -101,20 +101,25 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
     }
     // Re-claim the grant row (FOR UPDATE SKIP LOCKED in Postgres) so a
     // concurrent watch or replay does not claim the same course twice at
-    // the same time.
+    // the same time. The claim is released only when this entry acquired
+    // it, so a row another run holds is never released from under it.
     const grant = await deps.grants.claimById(courseId);
     if (grant === null) {
       throw new Error(`grant for course ${courseId} is missing or claimed by another run`);
     }
-    if (grant.status === "archived" || grant.status === "purged") {
-      // The course is gone; the failed provisioning is moot.
-      return;
+    try {
+      if (grant.status === "archived" || grant.status === "purged") {
+        // The course is gone; the failed provisioning is moot.
+        return;
+      }
+      if (grant.status === "reauthorize") {
+        // Replay once the teacher re-authorizes and the course is pending again.
+        throw new Error(`course ${courseId} is reauthorized, provisioning deferred`);
+      }
+      await provisionGrant(deps, grant);
+    } finally {
+      await deps.grants.releaseClaim(courseId);
     }
-    if (grant.status === "reauthorize") {
-      // Replay once the teacher re-authorizes and the course is pending again.
-      throw new Error(`course ${courseId} is reauthorized, provisioning deferred`);
-    }
-    await provisionGrant(deps, grant);
     return;
   }
   throw new UnreplayableEntryError(`no handler for operation ${entry.operation}`);

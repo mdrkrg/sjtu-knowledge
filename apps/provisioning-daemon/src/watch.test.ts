@@ -1,24 +1,31 @@
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryGrantsRepository } from "./server/memory.ts";
-import { makeActiveGrant, makeDeps, makeDlqEntry, makeToken, type TestDeps } from "./test/fakes.ts";
+import {
+  makeActiveGrant,
+  makeDeps,
+  makeDlqEntry,
+  makeGrant,
+  makeToken,
+  type TestDeps,
+} from "./test/fakes.ts";
 import { runWatch } from "./watch.ts";
 
 /** Grants repo that counts claim attempts and can hang or fail on demand. */
 class InstrumentedGrants extends InMemoryGrantsRepository {
   claimCount = 0;
-  private releaseClaim: (() => void) | null = null;
+  private releaseClaimGate: (() => void) | null = null;
   private claimGate: Promise<void> | null = null;
   private failNextClaim = false;
 
   hangNextClaim(): void {
     this.claimGate = new Promise((resolve) => {
-      this.releaseClaim = resolve;
+      this.releaseClaimGate = resolve;
     });
   }
 
   releaseHangingClaim(): void {
-    this.releaseClaim?.();
+    this.releaseClaimGate?.();
   }
 
   failNextClaimOnce(): void {
@@ -131,6 +138,23 @@ describe("runWatch", () => {
     );
     await vi.advanceTimersByTimeAsync(DLQ_INTERVAL);
     expect(deps.dlq.entries.find((entry) => entry.id === 2)?.retries).toBe(1);
+
+    await abortAndSettle(run, controller);
+  });
+
+  it("auto-replays a failed provisioning through the dlq", async () => {
+    deps.grants.grants = [makeGrant({ courseId: 101 })];
+    deps.weknora.failNext("createKnowledgeBase", new Error("boom"));
+
+    const { run, controller } = startWatch();
+
+    // The provision run fails; only the dlq replay can converge the course,
+    // because a failed grant is no longer pending for the next poll tick.
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(DLQ_INTERVAL);
+
+    expect(deps.grants.grants[0]?.status).toBe("active");
+    expect(deps.dlq.entries).toHaveLength(0);
 
     await abortAndSettle(run, controller);
   });

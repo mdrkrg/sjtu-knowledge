@@ -154,6 +154,17 @@ dbDescribe("postgres repositories", () => {
       expect(await backend.grants.claimById(101)).toBeNull();
     });
 
+    it("reclaims a released row for a later run", async () => {
+      await backend.grants.update(makeGrant(101));
+
+      expect((await backend.grants.claimById(101))?.courseId).toBe(101);
+      await backend.grants.releaseClaim(101);
+      expect((await backend.grants.claimById(101))?.courseId).toBe(101);
+
+      await backend.grants.releaseClaim(101);
+      expect((await backend.grants.claimPending(10)).map((grant) => grant.courseId)).toEqual([101]);
+    });
+
     it("returns null from claimById for a missing course", async () => {
       expect(await backend.grants.claimById(999)).toBeNull();
     });

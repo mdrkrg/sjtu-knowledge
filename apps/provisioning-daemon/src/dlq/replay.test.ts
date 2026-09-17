@@ -59,6 +59,68 @@ describe("runDlqReplay", () => {
     expect(deps.dlq.entries[0].nextRetryAt.toISOString()).toBe("2026-01-01T00:04:00.000Z");
   });
 
+  it("releases the grant claim so a later replay can retry", async () => {
+    deps.dlq.entries = [makeDlqEntry({ id: 7, operation: "trigger_sync", nextRetryAt: NOW })];
+    deps.weknora.failures.set("triggerSync", new Error("boom"));
+
+    await runDlqReplay(deps, BACKOFF);
+    expect(deps.dlq.entries[0]?.error).toBe("boom");
+
+    // Without releasing the claim, the retry would fail as "claimed by
+    // another run" because the watch process reuses one grants repository.
+    deps.weknora.failures.delete("triggerSync");
+    vi.setSystemTime(new Date(NOW.getTime() + 5 * 60 * 1000));
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.dlq.entries).toHaveLength(0);
+    expect(deps.grants.grants[0]?.status).toBe("active");
+  });
+
+  it("does not release a claim the entry never acquired", async () => {
+    // Another run currently holds the grant row; the membership entry below
+    // never claims it, so replay must not release it either.
+    expect(await deps.grants.claimById(101)).not.toBeNull();
+    deps.dlq.entries = [
+      makeDlqEntry({
+        operation: "add_member",
+        payload: { courseId: 101, sisUserId: "2001", email: "s1@sjtu.edu.cn" },
+        nextRetryAt: NOW,
+      }),
+    ];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.dlq.entries).toHaveLength(0);
+    expect(deps.enrollments.rows[0]?.status).toBe("active");
+    // The claim still belongs to the run that took it.
+    expect(await deps.grants.claimById(101)).toBeNull();
+  });
+
+  it("releases the parsed payload course id", async () => {
+    deps.dlq.entries = [
+      makeDlqEntry({
+        id: 7,
+        courseId: 0,
+        operation: "trigger_sync",
+        payload: { courseId: 101 },
+        nextRetryAt: NOW,
+      }),
+    ];
+    deps.weknora.failures.set("triggerSync", new Error("boom"));
+
+    await runDlqReplay(deps, BACKOFF);
+    expect(deps.dlq.entries[0]?.error).toBe("boom");
+
+    // The claim was taken on the parsed course id, so it must be released on
+    // that id too; otherwise the retry would fail as "claimed by another run".
+    deps.weknora.failures.delete("triggerSync");
+    vi.setSystemTime(new Date(NOW.getTime() + 5 * 60 * 1000));
+    await runDlqReplay(deps, BACKOFF);
+
+    expect(deps.dlq.entries).toHaveLength(0);
+    expect(deps.grants.grants[0]?.status).toBe("active");
+  });
+
   it("does not touch entries whose retry time is still in the future", async () => {
     deps.dlq.entries = [makeDlqEntry({ id: 1, nextRetryAt: new Date(NOW.getTime() + 60_000) })];
 

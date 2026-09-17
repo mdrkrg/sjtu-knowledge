@@ -67,6 +67,10 @@ export class InMemoryGrantsRepository implements GrantsRepository {
     return row;
   }
 
+  async releaseClaim(courseId: number): Promise<void> {
+    this.claimed.delete(courseId);
+  }
+
   async update(grant: Grant): Promise<void> {
     const index = this.grants.findIndex((row) => row.courseId === grant.courseId);
     if (index >= 0) this.grants[index] = grant;
@@ -287,8 +291,9 @@ export class InMemoryDlqRepository implements DlqRepository {
       payload: entry.payload,
       error: entry.error,
       retries: 0,
-      nextRetryAt: new Date(0),
-      createdAt: new Date(0),
+      // Match the postgres backend: a fresh entry is due now and stamped now.
+      nextRetryAt: new Date(),
+      createdAt: new Date(),
     };
     this.entries.push(row);
     return row;

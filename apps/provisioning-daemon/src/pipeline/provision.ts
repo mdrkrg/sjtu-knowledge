@@ -39,31 +39,62 @@ async function runStep<T>(
  */
 export async function runProvisionPending(deps: DaemonDeps): Promise<void> {
   const grants = await deps.grants.claimPending(100);
-  for (const grant of grants) {
-    try {
-      await provisionGrant(deps, grant);
-    } catch (error) {
-      const message = describeError(error);
-      const operation =
-        error instanceof ProvisionStepError ? error.step : PROVISION_COURSE_OPERATION;
-      const latest = (await deps.grants.getByCourseId(grant.courseId)) ?? grant;
-      await deps.grants.update({
-        ...latest,
-        status: "error",
-        lastSyncError: message,
-        updatedAt: new Date(),
-      });
-      await deps.dlq.enqueue({
-        courseId: grant.courseId,
-        operation,
-        payload: {
-          courseId: grant.courseId,
-          ...(error instanceof ProvisionStepError ? error.context : {}),
-        },
-        error: message,
-      });
+  const unprocessed = new Set(grants.map((grant) => grant.courseId));
+  let recordingError: unknown;
+  try {
+    for (const grant of grants) {
+      try {
+        await provisionGrant(deps, grant);
+      } catch (error) {
+        try {
+          await recordProvisionFailure(deps, grant, error);
+        } catch (recordError) {
+          // A broken failure-recording write must not skip the rest of the
+          // batch; surface it once the batch has run.
+          recordingError ??= recordError;
+        }
+      } finally {
+        // The claim marks work in flight; releasing it lets a later run (a
+        // re-authorized grant or a dlq replay) claim the same row again.
+        unprocessed.delete(grant.courseId);
+        await deps.grants.releaseClaim(grant.courseId);
+      }
+    }
+  } finally {
+    // Defensive: only claims this batch still holds need releasing. A claim
+    // released after its course finished may already belong to another run;
+    // releasing it again would steal that run's in-flight marker.
+    for (const courseId of unprocessed) {
+      await deps.grants.releaseClaim(courseId);
     }
   }
+  if (recordingError !== undefined) throw recordingError;
+}
+
+/** Record a failed provisioning as an error grant plus a replayable dlq entry. */
+async function recordProvisionFailure(
+  deps: DaemonDeps,
+  grant: Grant,
+  error: unknown,
+): Promise<void> {
+  const message = describeError(error);
+  const operation = error instanceof ProvisionStepError ? error.step : PROVISION_COURSE_OPERATION;
+  const latest = (await deps.grants.getByCourseId(grant.courseId)) ?? grant;
+  await deps.grants.update({
+    ...latest,
+    status: "error",
+    lastSyncError: message,
+    updatedAt: new Date(),
+  });
+  await deps.dlq.enqueue({
+    courseId: grant.courseId,
+    operation,
+    payload: {
+      courseId: grant.courseId,
+      ...(error instanceof ProvisionStepError ? error.context : {}),
+    },
+    error: message,
+  });
 }
 
 /**
