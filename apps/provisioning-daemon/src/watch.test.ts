@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryGrantsRepository } from "./server/memory.ts";
-import { makeActiveGrant, makeDeps, makeToken, type TestDeps } from "./test/fakes.ts";
+import { makeActiveGrant, makeDeps, makeDlqEntry, makeToken, type TestDeps } from "./test/fakes.ts";
 import { runWatch } from "./watch.ts";
 
 /** Grants repo that counts claim attempts and can hang or fail on demand. */
@@ -42,6 +42,8 @@ class InstrumentedGrants extends InMemoryGrantsRepository {
 
 const POLL = 30_000;
 const SWEEP_MS = 6 * 60 * 60 * 1000;
+const DLQ_INTERVAL = 5 * 60 * 1000;
+const DLQ_BACKOFF = { baseBackoffMs: 60_000, maxRetries: 3 };
 
 function seededDeps(grants: InstrumentedGrants) {
   const deps = makeDeps({ grants });
@@ -59,6 +61,8 @@ function startWatch(): { run: Promise<void>; controller: AbortController } {
   const run = runWatch(deps, {
     pollIntervalMs: POLL,
     sweepIntervalHours: 6,
+    dlqReplayIntervalMs: DLQ_INTERVAL,
+    dlqBackoff: DLQ_BACKOFF,
     signal: controller.signal,
   });
   return { run, controller };
@@ -107,6 +111,26 @@ describe("runWatch", () => {
 
     await vi.advanceTimersByTimeAsync(SWEEP_MS);
     expect(deps.rosterLog.entries).toHaveLength(2);
+
+    await abortAndSettle(run, controller);
+  });
+
+  it("replays due dlq entries immediately and on the replay interval", async () => {
+    deps.dlq.entries = [
+      makeDlqEntry({ id: 1, operation: "nope", payload: {}, nextRetryAt: new Date(0) }),
+    ];
+    const { run, controller } = startWatch();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.dlq.entries.find((entry) => entry.id === 1)?.retries).toBe(1);
+    expect(deps.dlq.entries.find((entry) => entry.id === 1)?.error).toContain("unreplayable");
+
+    // A newly due entry is picked up on the next replay interval.
+    deps.dlq.entries.push(
+      makeDlqEntry({ id: 2, operation: "nope", payload: {}, nextRetryAt: new Date(0) }),
+    );
+    await vi.advanceTimersByTimeAsync(DLQ_INTERVAL);
+    expect(deps.dlq.entries.find((entry) => entry.id === 2)?.retries).toBe(1);
 
     await abortAndSettle(run, controller);
   });
@@ -187,6 +211,8 @@ describe("runWatch health server", () => {
     const run = runWatch(deps, {
       pollIntervalMs: 60_000,
       sweepIntervalHours: 6,
+      dlqReplayIntervalMs: DLQ_INTERVAL,
+      dlqBackoff: DLQ_BACKOFF,
       signal: controller.signal,
       healthPort: port,
     });

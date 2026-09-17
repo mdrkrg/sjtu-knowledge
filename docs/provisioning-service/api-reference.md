@@ -109,4 +109,5 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 | `OPS_EMAIL_WHITELIST` | 管理端 Canvas profile email 白名单，逗号分隔 |
 | `PROVISION_POLL_INTERVAL_MS` | 开通任务轮询间隔（默认 30s） |
 | `ROSTER_SWEEP_INTERVAL_HOURS` | 名单刷新周期（默认 6） |
+| `DLQ_REPLAY_INTERVAL_MS` | watch 内 DLQ 重放间隔（默认 5 分钟） |
 | `DLQ_BASE_BACKOFF_MS` / `DLQ_MAX_RETRIES` | 重试退避基数（默认 5 分钟）与最大重试次数（默认 10）；重放由 daemon 独占，达到上限后条目被 park（`next_retry_at` 推到保留期外）待人工处置（教师重新授权只刷新凭证并把 grant 置回 `pending`，不消耗也不消费 DLQ 预算） |

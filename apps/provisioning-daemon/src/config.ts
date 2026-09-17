@@ -23,6 +23,8 @@ export interface DaemonConfig {
   vaultEncryptionKey: string;
   provisionPollIntervalMs: number;
   rosterSweepIntervalHours: number;
+  /** How often the watch loop replays due dlq entries. */
+  dlqReplayIntervalMs: number;
   dlqBaseBackoffMs: number;
   dlqMaxRetries: number;
   /** How long a left enrollment row is kept before deletion, in days. */
@@ -41,6 +43,7 @@ const DEFAULTS = {
   logLevel: "info",
   provisionPollIntervalMs: 30_000,
   rosterSweepIntervalHours: 6,
+  dlqReplayIntervalMs: 300_000,
   dlqBaseBackoffMs: 300_000,
   dlqMaxRetries: 10,
   leftEnrollmentRetentionDays: 30,
@@ -124,6 +127,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
       "ROSTER_SWEEP_INTERVAL_HOURS",
       DEFAULTS.rosterSweepIntervalHours,
     ),
+    dlqReplayIntervalMs: positiveInt(env, "DLQ_REPLAY_INTERVAL_MS", DEFAULTS.dlqReplayIntervalMs),
     dlqBaseBackoffMs: positiveInt(env, "DLQ_BASE_BACKOFF_MS", DEFAULTS.dlqBaseBackoffMs),
     dlqMaxRetries: positiveInt(env, "DLQ_MAX_RETRIES", DEFAULTS.dlqMaxRetries),
     leftEnrollmentRetentionDays: positiveInt(

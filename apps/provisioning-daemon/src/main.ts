@@ -54,6 +54,11 @@ async function main(): Promise<void> {
       runWatch(runDeps, {
         pollIntervalMs: config.provisionPollIntervalMs,
         sweepIntervalHours: config.rosterSweepIntervalHours,
+        dlqReplayIntervalMs: config.dlqReplayIntervalMs,
+        dlqBackoff: {
+          baseBackoffMs: config.dlqBaseBackoffMs,
+          maxRetries: config.dlqMaxRetries,
+        },
         signal: controller.signal,
         healthPort: config.healthPort,
       }),

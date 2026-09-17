@@ -15,7 +15,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `watch`: 启动守护进程
 
-守护进程主循环。启动后立即执行一轮开通与一轮名单同步；之后每 30s 消费待开通的 grant（`PROVISION_POLL_INTERVAL_MS`），每 6h 同步一次全部课程名单（`ROSTER_SWEEP_INTERVAL_HOURS`）。轮次之间不重叠，单轮失败只记录日志、不影响循环；`HEALTH_PORT`（默认 8080）上提供 `GET /healthz` 存活探针；SIGINT/SIGTERM 停止调度并等待正在执行的轮次结束后退出。
+守护进程主循环。启动后立即执行一轮开通、一轮名单同步与一轮 DLQ 重放；之后每 30s 消费待开通的 grant（`PROVISION_POLL_INTERVAL_MS`），每 6h 同步一次全部课程名单（`ROSTER_SWEEP_INTERVAL_HOURS`），每 5 分钟重放到期 DLQ 条目（`DLQ_REPLAY_INTERVAL_MS`）。轮次之间不重叠，单轮失败只记录日志、不影响循环；`HEALTH_PORT`（默认 8080）上提供 `GET /healthz` 存活探针；SIGINT/SIGTERM 停止调度并等待正在执行的轮次结束后退出。
 
 ### `provision-pending`: 单次开通
 
@@ -27,7 +27,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `dlq-replay`: 单次 DLQ 重放
 
-按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作；超过 `DLQ_MAX_RETRIES` 次或不可重放的条目被 park（`next_retry_at` 推到保留期外，标记 `retry cap reached` / `unreplayable`），等待人工处置。
+按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作；超过 `DLQ_MAX_RETRIES` 次或不可重放时被 park（`next_retry_at` 推到保留期外，标记 `retry cap reached` / `unreplayable`），等待人工处置。`watch` 按 `DLQ_REPLAY_INTERVAL_MS` 自动运行同一逻辑。
 
 ### `retention-cleanup`: 单次保留期清理
 
