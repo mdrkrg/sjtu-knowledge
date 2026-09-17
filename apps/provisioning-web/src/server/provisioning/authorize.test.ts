@@ -10,6 +10,7 @@ function store(overrides: Partial<AuthorizationStore> = {}): AuthorizationStore 
     addCourseTeacher: vi.fn().mockResolvedValue(undefined),
     restorePrimary: vi.fn().mockResolvedValue(true),
     resetFailedProvisioning: vi.fn().mockResolvedValue(undefined),
+    appendAudit: vi.fn().mockResolvedValue(undefined),
     saveConsent: vi.fn().mockResolvedValue(undefined),
     completeAuthorizationSession: vi.fn().mockResolvedValue(true),
     ...overrides,
@@ -89,8 +90,9 @@ describe("teacher course authorization transaction", () => {
     expect(restorePrimary).toHaveBeenCalledWith(42, "alice@sjtu.edu.cn");
   });
 
-  it("requeues a course whose provisioning failed", async () => {
+  it("requeues a course whose provisioning failed and audits it", async () => {
     const resetFailedProvisioning = vi.fn().mockResolvedValue(undefined);
+    const appendAudit = vi.fn().mockResolvedValue(undefined);
     const target = store({
       getGrantForUpdate: vi.fn().mockResolvedValue({
         courseId: 42,
@@ -98,6 +100,7 @@ describe("teacher course authorization transaction", () => {
         status: "error",
       }),
       resetFailedProvisioning,
+      appendAudit,
     });
     await authorizeCourses(target, {
       teacherEmail: "alice@sjtu.edu.cn",
@@ -106,9 +109,20 @@ describe("teacher course authorization transaction", () => {
       courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
       policyVersion: "2026-08",
       authorizedAt: new Date("2026-08-20T00:00:00Z"),
+      portalIdentity: {
+        sessionId: "session-1",
+        canvasUserId: "canvas-alice",
+        email: "alice@sjtu.edu.cn",
+      },
     });
     expect(resetFailedProvisioning).toHaveBeenCalledWith(42, "alice@sjtu.edu.cn");
     expect(target.restorePrimary).not.toHaveBeenCalled();
+    expect(appendAudit).toHaveBeenCalledWith({
+      actor: { canvasUserId: "canvas-alice", email: "alice@sjtu.edu.cn" },
+      action: "course.provisioning.requeue",
+      courseId: 42,
+      metadata: {},
+    });
   });
 
   it("treats a repeated active authorization as idempotent", async () => {

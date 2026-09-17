@@ -2,6 +2,7 @@ import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import type { RosterSnapshotQuery, RosterSnapshotResponse } from "@/shared/roster";
 import { getDatabase, type PortalDatabase } from "./client";
+import { insertPortalAudit } from "./portal-audit";
 import {
   contentSyncLog,
   courseTeachers,
@@ -309,8 +310,7 @@ export class PortalAdminRepository {
     targetId: string,
     metadata: Record<string, unknown> = {},
   ): Promise<void> {
-    await this.db.insert(portalAuditEvents).values({
-      id: crypto.randomUUID(),
+    await insertPortalAudit(this.db, {
       actorCanvasUserId: actor.canvasUserId,
       actorEmail: actor.email,
       action,

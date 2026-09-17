@@ -1,7 +1,8 @@
 import type { CourseTeacher, Grant } from "@sjtu-knowledge/provisioning-core";
 import { and, asc, eq } from "drizzle-orm";
 import { getDatabase, type PortalDatabase } from "../db/client";
-import { courseTeachers, enrollments, grants, portalAuditEvents } from "../db/schema";
+import { insertPortalAudit } from "../db/portal-audit";
+import { courseTeachers, enrollments, grants } from "../db/schema";
 import type { CourseManagementActor, CourseManagementStore } from "./course-management";
 
 export class PostgresCourseManagementStore implements CourseManagementStore {
@@ -74,16 +75,13 @@ export class PostgresCourseManagementStore implements CourseManagementStore {
     courseId: number;
     metadata: Record<string, unknown>;
   }): Promise<void> {
-    await this.activeDb()
-      .insert(portalAuditEvents)
-      .values({
-        id: crypto.randomUUID(),
-        actorCanvasUserId: input.actor.canvasUserId,
-        actorEmail: input.actor.email,
-        action: input.action,
-        targetType: "course",
-        targetId: String(input.courseId),
-        metadata: input.metadata,
-      });
+    await insertPortalAudit(this.activeDb(), {
+      actorCanvasUserId: input.actor.canvasUserId,
+      actorEmail: input.actor.email,
+      action: input.action,
+      targetType: "course",
+      targetId: String(input.courseId),
+      metadata: input.metadata,
+    });
   }
 }

@@ -2,6 +2,7 @@ import { and, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
 import { encryptCredential } from "@/server/auth/credential-vault";
 import type { PortalDatabase } from "@/server/db/client";
 import { getDatabase } from "@/server/db/client";
+import { insertPortalAudit } from "@/server/db/portal-audit";
 import {
   courseTeachers,
   grants,
@@ -119,6 +120,17 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
           eq(grants.status, "error"),
         ),
       );
+  }
+
+  async appendAudit(input: Parameters<AuthorizationStore["appendAudit"]>[0]): Promise<void> {
+    await insertPortalAudit(this.activeDb(), {
+      actorCanvasUserId: input.actor.canvasUserId,
+      actorEmail: input.actor.email,
+      action: input.action,
+      targetType: "course",
+      targetId: String(input.courseId),
+      metadata: input.metadata,
+    });
   }
 
   async saveConsent(consent: Parameters<AuthorizationStore["saveConsent"]>[0]): Promise<void> {

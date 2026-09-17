@@ -52,6 +52,13 @@ export interface AuthorizationStore {
    * at the first incomplete step instead of recreating a live workspace.
    */
   resetFailedProvisioning(courseId: number, teacherEmail: string): Promise<void>;
+  /** Record a portal audit event for an authorization-side state change. */
+  appendAudit(input: {
+    actor: { canvasUserId: string; email: string };
+    action: string;
+    courseId: number;
+    metadata: Record<string, unknown>;
+  }): Promise<void>;
   saveConsent(consent: {
     teacherEmail: string;
     courseId: number;
@@ -123,6 +130,17 @@ export async function authorizeCourses(
         // and invisible to the teacher. Re-authorization is the teacher's
         // explicit retry, so requeue the grant instead of leaving it failed.
         await store.resetFailedProvisioning(course.id, email);
+        if (input.portalIdentity) {
+          await store.appendAudit({
+            actor: {
+              canvasUserId: input.portalIdentity.canvasUserId,
+              email: input.portalIdentity.email,
+            },
+            action: "course.provisioning.requeue",
+            courseId: course.id,
+            metadata: {},
+          });
+        }
       }
       await store.saveConsent({
         teacherEmail: email,
