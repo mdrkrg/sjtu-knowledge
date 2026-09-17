@@ -1,5 +1,5 @@
 import type { RecordedRequest } from "../fakes/support";
-import type { FakeWeknoraInjectors } from "../fakes/weknora";
+import type { FakeWeknoraInjectors, FakeWeknoraPlatformFailure } from "../fakes/weknora";
 import type { E2eConfig } from "./config";
 
 /**
@@ -122,6 +122,14 @@ export async function configureWeknoraInjectors(
     body: JSON.stringify(injectors),
   });
   if (!response.ok) throw new Error(`configure injectors failed: ${response.status}`);
+}
+
+/** Fail the next matching platform API call once (e.g. a knowledge-base create). */
+export async function failNextWeknoraPlatform(
+  config: E2eConfig,
+  failure: FakeWeknoraPlatformFailure,
+): Promise<void> {
+  await configureWeknoraInjectors(config, { platform: failure });
 }
 
 export async function listWeknoraRequests(config: E2eConfig): Promise<RecordedRequest[]> {

@@ -20,7 +20,7 @@ pnpm --filter @sjtu-knowledge/e2e run test:fakes   # 仅验证两个 fake 的契
 Playwright ──浏览器──> web (真实 dev server)
                         │ redeem / switch-tenant / auth-me / 平台 API
                         ▼
-                   fake-weknora   <──平台 API── daemon（后续用例以 CLI run-once 调用）
+                   fake-weknora   <──平台 API── daemon（T1/T3 用 CLI run-once；T5 启动 watch 长驻）
 provisioning-web (portal) ──OAuth/REST──> fake-canvas
 两库：web e2e 库 + provisioning e2e 库（断言直查）
 ```
@@ -90,6 +90,17 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 | T4.2 | legacy Canvas（login 无 deployment 字段 → 哨兵） | `?deployment=legacy` 放置页仍走通全链路 |
 | T4.3 | launch + durable token（OAuth 先行授权） | OAuth 登录 + 确认授权后（tokens 表按 email 键），再 LTI launch → 完整课程列表、无 reconnect 提示 |
 | T4.4 | JWKS 端点 | `GET /api/lti/jwks` 发布工具公钥（kid=main） |
+
+### T5 watch 自动重放（specs/watch-loop.spec.ts，portal + daemon watch + fake ×2）
+
+watch 是 daemon 的长驻驱动（poll/dlq/sweep 三个独立 tick 共用一个 repository 实例）。本用例覆盖 run-once 覆盖不到的「同进程失败 → 重放」闭环。启动 watch 时用短间隔（poll/dlq 1s、退避 2s），测试结束 SIGTERM 停进程。
+
+| ID | 场景 | 关键断言 |
+|---|---|---|
+| T5.1 | 注入一次 `POST /api/v1/knowledge-bases` 500，watch 内首次供给失败 | `grants.status='error'`，DLQ 出现 `create_knowledge_base` 条目 |
+| T5.2 | 同一 watch 进程的 dlq tick 重放该条目 | `grants.status='active'`、`tenant/kb/ds` 非空、DLQ 条目清空（守住 claim 释放回归：同进程 pollTick claim 后 dlqTick 必须能再 claim） |
+
+fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: {method, path, status, body}`，命中即消费）。
 
 不自动化的：Safari 逃逸、真 iframe/CHIPS 分区、真 launch 验签（WeKnora fork 职责）→ 延后到远端真环境用例。rig 全在 127.0.0.1（同站），第三方 cookie 语义（SameSite=None/Partitioned 的实际效果）不在 e2e 覆盖范围内。
 

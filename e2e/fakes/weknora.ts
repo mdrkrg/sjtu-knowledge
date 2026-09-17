@@ -52,10 +52,21 @@ interface InjectorFailure {
   body?: unknown;
 }
 
+/** A one-shot failure for the next matching platform API call. */
+export interface FakeWeknoraPlatformFailure {
+  method: string;
+  /** Exact request path, e.g. /api/v1/knowledge-bases. */
+  path: string;
+  status: number;
+  body?: unknown;
+}
+
 export interface FakeWeknoraInjectors {
   /** Injected failure responses, set via POST /__test/config. */
   redeem?: InjectorFailure | null;
   switchTenant?: InjectorFailure | null;
+  /** Fails the next matching platform call once, then clears itself. */
+  platform?: FakeWeknoraPlatformFailure | null;
 }
 
 interface IssuedToken {
@@ -284,6 +295,7 @@ export async function startFakeWeknora(options: FakeWeknoraOptions): Promise<Fak
         state.injectors = {
           redeem: input.redeem ?? null,
           switchTenant: input.switchTenant ?? null,
+          platform: input.platform ?? null,
         };
         json(response, 200, { ok: true, injectors: state.injectors });
         return;
@@ -487,6 +499,12 @@ function handlePlatform(
   if (!platformKeyOk && !userTokenOk) {
     const error = envelopeError(401, "unauthorized", ForkErrorCode.unauthorized);
     json(response, error.status, error.body);
+    return;
+  }
+  const injected = state.injectors.platform;
+  if (injected && injected.method === method && injected.path === pathname) {
+    state.injectors.platform = null;
+    json(response, injected.status, injected.body ?? { error: "server error" });
     return;
   }
   const segments = pathname

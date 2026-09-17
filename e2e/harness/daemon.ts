@@ -1,33 +1,74 @@
 import path from "node:path";
 import { E2E_CANVAS_CLIENT_ID, E2E_CANVAS_CLIENT_SECRET, E2E_VAULT_ENCRYPTION_KEY } from "./apps";
 import type { E2eConfig } from "./config";
-import { run } from "./exec";
+import { type ProcessHandle, run, startProcess } from "./exec";
 
 export type DaemonRunOnceSubcommand = "provision-pending" | "roster-sweep";
 
+function daemonDir(config: E2eConfig): string {
+  return path.join(config.repoRoot, "apps", "provisioning-daemon");
+}
+
 /**
- * Run one daemon CLI subcommand to completion (run-once, no watch loop).
+ * Base env for any daemon invocation against the e2e databases and fakes.
  * ENV_FILE points at a nonexistent file so the daemon's dev .env is never
  * loaded; every value the daemon needs is explicit here.
  */
+function daemonEnv(config: E2eConfig, overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    ENV_FILE: "e2e-no-env-file",
+    DATABASE_URL: config.provisioningDbUrl,
+    CANVAS_BASE_URL: config.canvasBaseUrl,
+    CANVAS_CLIENT_ID: E2E_CANVAS_CLIENT_ID,
+    CANVAS_CLIENT_SECRET: E2E_CANVAS_CLIENT_SECRET,
+    WEKNORA_BASE_URL: config.weknoraBaseUrl,
+    WEKNORA_PLATFORM_API_KEY: config.weknoraPlatformApiKey,
+    VAULT_ENCRYPTION_KEY: E2E_VAULT_ENCRYPTION_KEY,
+    LOG_LEVEL: "warn",
+    ...overrides,
+  };
+}
+
+/** Run one daemon CLI subcommand to completion (run-once, no watch loop). */
 export async function runDaemonOnce(
   config: E2eConfig,
   subcommand: DaemonRunOnceSubcommand,
 ): Promise<void> {
   await run(process.execPath, ["src/main.ts", subcommand], {
-    cwd: path.join(config.repoRoot, "apps", "provisioning-daemon"),
-    env: {
-      ...process.env,
-      ENV_FILE: "e2e-no-env-file",
-      DATABASE_URL: config.provisioningDbUrl,
-      CANVAS_BASE_URL: config.canvasBaseUrl,
-      CANVAS_CLIENT_ID: E2E_CANVAS_CLIENT_ID,
-      CANVAS_CLIENT_SECRET: E2E_CANVAS_CLIENT_SECRET,
-      WEKNORA_BASE_URL: config.weknoraBaseUrl,
-      WEKNORA_PLATFORM_API_KEY: config.weknoraPlatformApiKey,
-      VAULT_ENCRYPTION_KEY: E2E_VAULT_ENCRYPTION_KEY,
-      LOG_LEVEL: "warn",
-    },
+    cwd: daemonDir(config),
+    env: daemonEnv(config),
     timeoutMs: 180_000,
+  });
+}
+
+export interface DaemonWatchOptions {
+  /** Pending-grant poll interval, in ms. Defaults to 1s for fast convergence. */
+  pollIntervalMs?: number;
+  /** Dlq replay interval, in ms. Defaults to 1s. */
+  dlqReplayIntervalMs?: number;
+  /** Retry backoff base, in ms. Defaults to 2s. */
+  dlqBaseBackoffMs?: number;
+}
+
+/**
+ * Start the daemon watch loop as a long-lived process against the e2e
+ * databases and fakes, with short intervals so tests converge quickly. The
+ * caller must stop it with stopProcess in afterAll.
+ */
+export function startDaemonWatch(
+  config: E2eConfig,
+  options: DaemonWatchOptions = {},
+): ProcessHandle {
+  return startProcess("daemon-watch", process.execPath, ["src/main.ts", "watch"], {
+    cwd: daemonDir(config),
+    env: daemonEnv(config, {
+      PROVISION_POLL_INTERVAL_MS: String(options.pollIntervalMs ?? 1000),
+      DLQ_REPLAY_INTERVAL_MS: String(options.dlqReplayIntervalMs ?? 1000),
+      DLQ_BASE_BACKOFF_MS: String(options.dlqBaseBackoffMs ?? 2000),
+      ROSTER_SWEEP_INTERVAL_HOURS: "1",
+      HEALTH_PORT: String(config.daemonHealthPort),
+    }),
+    logDir: config.logDir,
   });
 }

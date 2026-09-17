@@ -13,6 +13,8 @@ export interface E2eConfig {
   portalPort: number;
   weknoraPort: number;
   canvasPort: number;
+  /** Port for the daemon watch loop's /healthz endpoint. */
+  daemonHealthPort: number;
   webOrigin: string;
   portalOrigin: string;
   weknoraBaseUrl: string;
@@ -77,6 +79,7 @@ export function resolveConfig(): E2eConfig {
     portalPort: portBase + 1,
     weknoraPort: portBase + 2,
     canvasPort: portBase + 3,
+    daemonHealthPort: portBase + 4,
     webOrigin: `http://127.0.0.1:${portBase}`,
     portalOrigin: `http://127.0.0.1:${portBase + 1}`,
     weknoraBaseUrl: `http://127.0.0.1:${portBase + 2}`,
