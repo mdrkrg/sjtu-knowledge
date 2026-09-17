@@ -1,5 +1,5 @@
+import { describeError } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
-import { messageOf } from "../errors.ts";
 
 /**
  * Refresh one teacher's Canvas token and push the fresh credentials to every
@@ -57,7 +57,7 @@ export async function refreshTeacherToken(
       // stays active and the reason is recorded for the admin view.
       await deps.grants.update({
         ...grant,
-        lastSyncError: `credential push failed: ${messageOf(error)}`,
+        lastSyncError: `credential push failed: ${describeError(error)}`,
         updatedAt: new Date(),
       });
     }

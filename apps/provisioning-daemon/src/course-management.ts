@@ -1,6 +1,5 @@
-import type { Grant } from "@sjtu-knowledge/provisioning-core";
+import { describeError, type Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "./deps.ts";
-import { messageOf } from "./errors.ts";
 import { syntheticEmail } from "./roster/sweep.ts";
 
 const LIMIT = 100;
@@ -24,7 +23,7 @@ async function convergePauses(deps: DaemonDeps): Promise<void> {
         courseId: grant.courseId,
         operation: "pause_datasource",
         payload: { courseId: grant.courseId },
-        error: messageOf(error),
+        error: describeError(error),
       });
     }
   }
@@ -67,7 +66,7 @@ async function convergeRevocations(deps: DaemonDeps): Promise<void> {
         courseId: teacher.courseId,
         operation: "remove_teacher_member",
         payload: { courseId: teacher.courseId, teacherEmail: teacher.teacherEmail },
-        error: messageOf(error),
+        error: describeError(error),
       });
     }
   }
@@ -102,7 +101,7 @@ export async function deleteWorkspace(deps: DaemonDeps, grant: Grant): Promise<v
 }
 
 async function failDeletion(deps: DaemonDeps, grant: Grant, error: unknown): Promise<void> {
-  const message = messageOf(error);
+  const message = describeError(error);
   await deps.grants.update({
     ...grant,
     status: "delete_error",
@@ -136,7 +135,7 @@ async function convergeSyncRequests(deps: DaemonDeps): Promise<void> {
         courseId: grant.courseId,
         operation: "trigger_sync",
         payload: { courseId: grant.courseId },
-        error: messageOf(error),
+        error: describeError(error),
       });
     }
   }

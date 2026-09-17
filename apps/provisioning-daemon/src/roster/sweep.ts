@@ -1,7 +1,6 @@
-import type { Enrollment, Grant } from "@sjtu-knowledge/provisioning-core";
+import { describeError, type Enrollment, type Grant } from "@sjtu-knowledge/provisioning-core";
 import { CanvasApiError, type CanvasEnrollment } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
-import { messageOf } from "../errors.ts";
 import { backfillLtiContextId } from "../lti.ts";
 import { PipelineStep } from "../pipeline/steps.ts";
 import { refreshTeacherToken } from "../tokens/refresh.ts";
@@ -33,7 +32,7 @@ export async function runRosterSweep(deps: DaemonDeps): Promise<void> {
     try {
       await sweepCourse(deps, grant);
     } catch (error) {
-      await deps.rosterLog.append(grant.courseId, "failed", messageOf(error));
+      await deps.rosterLog.append(grant.courseId, "failed", describeError(error));
     }
   }
 }
@@ -354,7 +353,7 @@ async function convergeCourseTeachers(
     try {
       await ensureTeacherMember(deps, tenantId, sisUserId);
     } catch (error) {
-      const message = messageOf(error);
+      const message = describeError(error);
       errors.push(message);
       await deps.dlq.enqueue({
         courseId: grant.courseId,
@@ -442,7 +441,7 @@ async function convergeRoster(
     try {
       await ensureStudentActive(deps, grant, sisUserId, remoteItem.email ?? null);
     } catch (error) {
-      const message = messageOf(error);
+      const message = describeError(error);
       errors.push(message);
       await deps.dlq.enqueue({
         courseId: grant.courseId,
@@ -472,7 +471,7 @@ async function convergeRoster(
       try {
         await removeStudent(deps, grant, row.studentSisUserId);
       } catch (error) {
-        const message = messageOf(error);
+        const message = describeError(error);
         errors.push(message);
         await deps.dlq.enqueue({
           courseId: grant.courseId,
