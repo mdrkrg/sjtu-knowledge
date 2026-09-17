@@ -1,4 +1,5 @@
 import {
+  AesGcmVault,
   PostgresCourseTeachersRepository,
   PostgresDlqRepository,
   PostgresEnrollmentsRepository,
@@ -8,7 +9,6 @@ import {
 } from "@sjtu-knowledge/provisioning-core";
 import { describe, expect, it } from "vitest";
 import { type DaemonConfig, loadConfig } from "../config.ts";
-import { AesGcmVault } from "./aesgcm-vault.ts";
 import { buildDeps } from "./backends.ts";
 import { HttpCanvasClient } from "./canvas-http.ts";
 import { InMemoryGrantsRepository } from "./memory.ts";

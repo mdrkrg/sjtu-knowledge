@@ -1,5 +1,5 @@
-import { createCipheriv, randomBytes } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import { encryptCredential } from "@/server/auth/credential-vault";
 import type { PortalDatabase } from "@/server/db/client";
 import { getDatabase } from "@/server/db/client";
 import {
@@ -15,21 +15,6 @@ import type {
   CanvasCredential,
   ExistingGrant,
 } from "./authorize";
-
-const ALGORITHM = "aes-256-gcm";
-
-function encryptCredential(plaintext: string): string {
-  const encoded = process.env.VAULT_ENCRYPTION_KEY ?? process.env.OPS_SESSION_ENCRYPTION_KEY;
-  if (!encoded) throw new Error("VAULT_ENCRYPTION_KEY is required");
-  const key = Buffer.from(encoded, "base64");
-  if (key.length !== 32) throw new Error("vault key must be 32 base64-encoded bytes");
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv(ALGORITHM, key, nonce);
-  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  return ["v1", nonce, ciphertext, cipher.getAuthTag()]
-    .map((part) => part.toString("base64url"))
-    .join(".");
-}
 
 export class PostgresAuthorizationStore implements AuthorizationStore {
   private transactionDb: PortalDatabase | null = null;

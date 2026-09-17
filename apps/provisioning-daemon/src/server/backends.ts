@@ -1,7 +1,6 @@
-import { createPostgresRepositories } from "@sjtu-knowledge/provisioning-core";
+import { AesGcmVault, createPostgresRepositories } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonConfig } from "../config.ts";
 import type { DaemonDeps } from "../deps.ts";
-import { AesGcmVault } from "./aesgcm-vault.ts";
 import { HttpCanvasClient } from "./canvas-http.ts";
 import {
   InMemoryContentSyncLogRepository,
