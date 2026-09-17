@@ -135,7 +135,7 @@ Canvas token 始终在服务端加密保存，不进入 Portal cookie。Portal c
 
 ## 初始供给失败与人工恢复
 
-初始 Course Provisioning 失败的自动续跑由 daemon 的 DLQ 重放承担；重试预算（`DLQ_MAX_RETRIES`，默认 10，指数退避）耗尽后的处置由管理员和运维人员受控处理。
+初始 Course Provisioning 失败的自动续跑由 daemon 的 DLQ 重放承担：daemon 的 watch 循环按固定间隔（`DLQ_REPLAY_INTERVAL_MS`，默认 5 分钟）重放到期条目，重试预算（`DLQ_MAX_RETRIES`，默认 10，指数退避）耗尽或条目不可重放时被 park，处置由管理员和运维人员受控处理。
 
 凭证陈旧或 scope 不足是常见失败原因，因此教师卡片额外提供次级操作 `重新授权`：确认后 Portal 刷新 Canvas 凭证并把 grant 从 `error` 置回 `pending`，由 daemon 常规轮询按既有幂等步骤续跑供给——已持久化的 tenant / KB / Data Source 映射被复用，不会重建已存在的资源。该操作不消费也不修改 DLQ 条目，Portal 仍不调度、不执行、不声称已重放；重试预算耗尽、或失败发生在 `persist_tenant` / `persist_knowledge_base` / `persist_datasource`（外部资源已创建而本地映射未落库，重放可能产生重复资源）时，仍由管理员核对并人工处置。
 
@@ -152,7 +152,7 @@ Canvas token 始终在服务端加密保存，不进入 Portal cookie。Portal c
 - DLQ operation、脱敏错误、retries、`nextRetryAt` 和创建时间；
 - 失败所属类别，例如供给、成员收敛或删除。
 
-DLQ 在 Portal 中完全只读。删除现有 DLQ retry API 和按钮。Portal 不声称已通知、已批准、已排队或已执行重放。运维人员继续使用 daemon 现有命令人工处理；本规格不修改 daemon watch、CLI 参数、DLQ handler、claim 或退避能力。恢复完成后，教师通过明确的页面刷新操作读取新状态。
+DLQ 在 Portal 中完全只读。删除现有 DLQ retry API 和按钮。Portal 不声称已通知、已批准、已排队或已执行重放。自动重放由 daemon 的 watch 循环承担，Portal 不参与；运维人员仍可对 park 条目人工处置。恢复完成后，教师通过明确的页面刷新操作读取新状态。
 
 管理员应特别核对 `persist_tenant`、`persist_knowledge_base` 和 `persist_datasource` 等失败：外部资源可能已经创建而本地 mapping 尚未保存，盲目重放可能产生重复资源。
 
@@ -169,9 +169,7 @@ DLQ 在 Portal 中完全只读。删除现有 DLQ retry API 和按钮。Portal �
 ## 明确不做
 
 - 教师触发 DLQ 重放或修改 DLQ 条目（重新授权只刷新凭证并把 grant 置回 pending，不消费 DLQ）；
-- Portal 调度或执行 DLQ；
-- daemon watch 自动消费 DLQ；
-- 修改 daemon CLI、DLQ handler、claim 或退避能力；
+- Portal 调度或执行 DLQ（自动重放只在 daemon 侧）；
 - Portal 持有 WeKnora platform credential；
 - token 写入浏览器 cookie；
 - 向教师暴露内部步骤或原始基础设施错误；

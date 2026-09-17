@@ -51,7 +51,7 @@ Portal 负责：
 - 查看学生 active/left 数量，不显示学生 email、SIS ID 或完整名单；
 - 新增或移除管理员 allowlist 成员，但不得删除最后一名管理员。
 
-Portal 不提供 DLQ retry、提前到期、批准或执行操作。运维人员在 Portal 外使用 daemon 现有能力人工处理；Portal 不表示重放已排队或执行。
+Portal 不提供 DLQ retry、提前到期、批准或执行操作。自动重放由 daemon 的 watch 循环按 `DLQ_REPLAY_INTERVAL_MS` 承担，运维人员在 Portal 外对 park 条目人工处理；Portal 不表示重放已排队或执行。
 
 以下能力不属于首期；其中教师撤销、Course Sync Pause、Active Sync Teacher 自动接替及其可靠删除协议已由课程管理能力规格定义：
 
