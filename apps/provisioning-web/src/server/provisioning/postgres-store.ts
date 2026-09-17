@@ -108,6 +108,19 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
     return rows.length === 1;
   }
 
+  async resetFailedProvisioning(courseId: number, teacherEmail: string): Promise<void> {
+    await this.activeDb()
+      .update(grants)
+      .set({ status: "pending", lastSyncError: null, updatedAt: new Date() })
+      .where(
+        and(
+          eq(grants.courseId, courseId),
+          eq(grants.activeSyncTeacherEmail, teacherEmail),
+          eq(grants.status, "error"),
+        ),
+      );
+  }
+
   async saveConsent(consent: Parameters<AuthorizationStore["saveConsent"]>[0]): Promise<void> {
     await this.activeDb()
       .insert(portalConsents)

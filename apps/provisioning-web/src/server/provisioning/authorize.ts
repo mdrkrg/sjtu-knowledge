@@ -46,6 +46,12 @@ export interface AuthorizationStore {
     revokedAt: null;
   }): Promise<void>;
   restorePrimary(courseId: number, teacherEmail: string): Promise<boolean>;
+  /**
+   * Return a failed provisioning to the daemon's pending queue. The pipeline
+   * reuses the mappings persisted by the earlier attempt, so the rerun resumes
+   * at the first incomplete step instead of recreating a live workspace.
+   */
+  resetFailedProvisioning(courseId: number, teacherEmail: string): Promise<void>;
   saveConsent(consent: {
     teacherEmail: string;
     courseId: number;
@@ -112,6 +118,11 @@ export async function authorizeCourses(
       } else if (grant.status === "reauthorize") {
         const restored = await store.restorePrimary(course.id, email);
         if (!restored) throw new Error("Course authorization changed; refresh and retry");
+      } else if (grant.status === "error") {
+        // The dlq is the daemon's own retry, but its backoff budget is finite
+        // and invisible to the teacher. Re-authorization is the teacher's
+        // explicit retry, so requeue the grant instead of leaving it failed.
+        await store.resetFailedProvisioning(course.id, email);
       }
       await store.saveConsent({
         teacherEmail: email,

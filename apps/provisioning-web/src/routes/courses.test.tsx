@@ -124,6 +124,21 @@ describe("TeacherCourses re-authorization", () => {
     expect(link.getAttribute("href")).toBe("/api/auth/canvas/start?courseId=3");
   });
 
+  it("offers re-authorization for a course whose provisioning failed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [{ ...activeCourse, provisioningStatus: "error", workspaceAvailable: false }],
+        }),
+      ),
+    );
+    renderCourses();
+
+    const link = (await screen.findByRole("link", { name: "重新授权" })) as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("/api/auth/canvas/start?courseId=3");
+  });
+
   it("hides re-authorization for a course Canvas no longer shows", async () => {
     vi.stubGlobal(
       "fetch",
@@ -158,6 +173,22 @@ describe("TeacherCourses re-authorization", () => {
 
     await screen.findByRole("button", { name: "重新连接 Canvas" });
     expect(screen.queryByRole("link", { name: "重新授权" })).toBeNull();
+  });
+
+  it("promises another provisioning attempt when re-authorizing a failed course", async () => {
+    window.history.replaceState(null, "", "/courses?authorize=3#course-3");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [{ ...activeCourse, provisioningStatus: "error", workspaceAvailable: false }],
+        }),
+      ),
+    );
+    renderCourses();
+
+    expect(await screen.findByRole("heading", { name: "重新授权 Recovered Course" })).toBeTruthy();
+    expect(screen.getByText(/确认后系统会继续尝试创建/)).toBeTruthy();
   });
 
   it("refreshes the credential when the OAuth return confirms re-authorization", async () => {

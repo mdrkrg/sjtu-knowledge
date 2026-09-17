@@ -46,6 +46,7 @@ Canvas credential 不可用时，页面仍展示本地课程。从未连接 Canv
 - 成员同步；
 - 同步控制；
 - 一个状态驱动的主操作；
+- 初始供给失败时可用的次级操作“重新授权”（刷新 Canvas 凭证并续跑供给）；
 - 合法时可用的危险次级操作“撤销授权”。
 
 关键状态显示最近变更或完成时间：内容同步、成员同步显示最近完成时间；授权、暂停和供给显示最近变更时间。状态必须同时使用 Lucide 图标和中文文字，颜色仅作增强，不得作为唯一信号。
@@ -97,7 +98,7 @@ Course Sync Pause 同时阻止新的内容同步与成员收敛，但不删除�
 4. active、未暂停、内容同步失败：`重新同步`；
 5. active、健康：`暂停同步`；
 6. pending 或其他处理中状态：无主操作，只显示进度；
-7. 初始供给 error：无重试操作，显示联系管理员和支持信息；
+7. 初始供给 error：无主操作，显示联系管理员和支持信息；次级操作提供 `重新授权`（刷新 Canvas 凭证并把 grant 置回 pending，由 daemon 常规轮询续跑供给）；
 8. Canvas 当前不可见：无恢复、同步或暂停操作。
 
 操作中的按钮显示 spinner，并只禁用当前课程的相关操作，不锁定整个列表。成功或失败反馈内联显示在对应课程卡片，不放在页面底部。
@@ -134,7 +135,9 @@ Canvas token 始终在服务端加密保存，不进入 Portal cookie。Portal c
 
 ## 初始供给失败与人工恢复
 
-初始 Course Provisioning 失败由管理员和运维人员受控处理，不向教师开放重试。
+初始 Course Provisioning 失败的自动续跑由 daemon 的 DLQ 重放承担；重试预算（`DLQ_MAX_RETRIES`，默认 10，指数退避）耗尽后的处置由管理员和运维人员受控处理。
+
+凭证陈旧或 scope 不足是常见失败原因，因此教师卡片额外提供次级操作 `重新授权`：确认后 Portal 刷新 Canvas 凭证并把 grant 从 `error` 置回 `pending`，由 daemon 常规轮询按既有幂等步骤续跑供给——已持久化的 tenant / KB / Data Source 映射被复用，不会重建已存在的资源。该操作不消费也不修改 DLQ 条目，Portal 仍不调度、不执行、不声称已重放；重试预算耗尽、或失败发生在 `persist_tenant` / `persist_knowledge_base` / `persist_datasource`（外部资源已创建而本地映射未落库，重放可能产生重复资源）时，仍由管理员核对并人工处置。
 
 教师卡片显示：
 
@@ -165,7 +168,7 @@ DLQ 在 Portal 中完全只读。删除现有 DLQ retry API 和按钮。Portal �
 
 ## 明确不做
 
-- 教师触发初始供给重试；
+- 教师触发 DLQ 重放或修改 DLQ 条目（重新授权只刷新凭证并把 grant 置回 pending，不消费 DLQ）；
 - Portal 调度或执行 DLQ；
 - daemon watch 自动消费 DLQ；
 - 修改 daemon CLI、DLQ handler、claim 或退避能力；
@@ -184,7 +187,7 @@ DLQ 在 Portal 中完全只读。删除现有 DLQ retry API 和按钮。Portal �
 4. 同一页面同时显示未授权、权限开通中、课程空间可用、供给失败、已暂停和 Canvas 不可见课程，操作均符合状态优先级。
 5. 共享课程的 Course Workspace 已 active、当前教师 authorization pending 时，页面显示“课程空间可用；你的管理员权限正在开通”。
 6. 内容同步与成员同步分别显示来源正确的状态和时间；roster success 不被描述为内容同步成功。
-7. 初始供给失败时教师只能复制支持信息并联系管理员；管理员看到只读诊断，页面不存在 DLQ retry 控件。
+7. 初始供给失败时教师只能复制支持信息、联系管理员或重新授权续跑供给；管理员看到只读诊断，页面不存在 DLQ retry 控件。
 8. Canvas credential 失效时，本地课程仍可查看；未授权课程暂不可见，顶部提供重新连接入口。
 9. `/authorize` 重定向到 `/courses`，所有导航和 OAuth callback 不再形成第二套教师课程视图。
 10. 教师与管理员均可对符合条件的课程 pause/resume，但管理员不能替教师创建或撤销 consent。

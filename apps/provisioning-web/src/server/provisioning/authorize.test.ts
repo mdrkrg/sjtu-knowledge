@@ -9,6 +9,7 @@ function store(overrides: Partial<AuthorizationStore> = {}): AuthorizationStore 
     insertGrant: vi.fn().mockResolvedValue(undefined),
     addCourseTeacher: vi.fn().mockResolvedValue(undefined),
     restorePrimary: vi.fn().mockResolvedValue(true),
+    resetFailedProvisioning: vi.fn().mockResolvedValue(undefined),
     saveConsent: vi.fn().mockResolvedValue(undefined),
     completeAuthorizationSession: vi.fn().mockResolvedValue(true),
     ...overrides,
@@ -86,6 +87,28 @@ describe("teacher course authorization transaction", () => {
       authorizedAt: new Date("2026-08-20T00:00:00Z"),
     });
     expect(restorePrimary).toHaveBeenCalledWith(42, "alice@sjtu.edu.cn");
+  });
+
+  it("requeues a course whose provisioning failed", async () => {
+    const resetFailedProvisioning = vi.fn().mockResolvedValue(undefined);
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
+        status: "error",
+      }),
+      resetFailedProvisioning,
+    });
+    await authorizeCourses(target, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: null,
+      credential,
+      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      policyVersion: "2026-08",
+      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+    });
+    expect(resetFailedProvisioning).toHaveBeenCalledWith(42, "alice@sjtu.edu.cn");
+    expect(target.restorePrimary).not.toHaveBeenCalled();
   });
 
   it("treats a repeated active authorization as idempotent", async () => {

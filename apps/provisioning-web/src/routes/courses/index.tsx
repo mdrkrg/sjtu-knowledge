@@ -460,11 +460,18 @@ function StatusCell(props: { label: string; status: StatusView; at: string | nul
   );
 }
 
-/** Without a live workspace the primary action already restarts OAuth, so the
- * extra re-authorize entry point is only offered for active courses. */
+/** The extra re-authorize entry point: shown for a live workspace and for a
+ * failed provisioning, where a stale or under-scoped credential is a common
+ * cause and the confirmation requeues the grant for the daemon. Courses whose
+ * primary action already restarts OAuth, and courses Canvas no longer shows,
+ * are excluded. */
 function canReauthorize(course: TeacherCourseSummary): boolean {
   if (!course.canvasVisible || course.authorizationStatus !== "active") return false;
-  return course.provisioningStatus === "active" || course.provisioningStatus === null;
+  return (
+    course.provisioningStatus === null ||
+    course.provisioningStatus === "active" ||
+    course.provisioningStatus === "error"
+  );
 }
 
 function primaryAction(course: TeacherCourseSummary): CourseAction | null {
@@ -528,6 +535,9 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
         <li>将替换你的 Canvas 登录凭证；你的所有课程共用这份凭证。</li>
         <li>已授权的课程空间、成员与索引内容不受影响。</li>
         <li>Canvas 端被撤销或过期的权限（scope）会随新凭证恢复。</li>
+        <Show when={course.provisioningStatus === "error"}>
+          <li>该课程的课程空间此前创建失败，确认后系统会继续尝试创建。</li>
+        </Show>
       </ConsentCopy>
     );
   return <p>操作只影响这门课程；其他课程保持不变。</p>;
