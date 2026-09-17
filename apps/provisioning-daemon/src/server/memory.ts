@@ -506,15 +506,9 @@ export class InMemoryCanvasClient implements CanvasClient {
   refreshError: Error | null = null;
   exchangeResult: { accessToken: string; refreshToken?: string } | null = null;
   exchangeError: Error | null = null;
-  accessToken: string | null = null;
 
   private record(op: string, args: unknown[]): void {
     this.calls.push({ op, args });
-  }
-
-  setAccessToken(accessToken: string): void {
-    this.record("setAccessToken", [accessToken]);
-    this.accessToken = accessToken;
   }
 
   /** Make the next invocation of op throw error, once. */
@@ -532,22 +526,26 @@ export class InMemoryCanvasClient implements CanvasClient {
     if (error) throw error;
   }
 
-  async getCourse(courseId: number): Promise<CanvasCourse> {
-    this.record("getCourse", [courseId]);
+  async getCourse(courseId: number, accessToken: string): Promise<CanvasCourse> {
+    this.record("getCourse", [courseId, accessToken]);
     this.maybeFail("getCourse");
     const course = this.courses.get(courseId);
     if (!course) throw new CanvasApiError(`course ${courseId} not found`, 404);
     return course;
   }
 
-  async listTeachers(courseId: number): Promise<CanvasEnrollment[]> {
-    this.record("listTeachers", [courseId]);
+  async listTeachers(courseId: number, accessToken: string): Promise<CanvasEnrollment[]> {
+    this.record("listTeachers", [courseId, accessToken]);
     this.maybeFail("listTeachers");
     return this.teachers.get(courseId) ?? [];
   }
 
-  async listEnrollments(courseId: number, page: string | null): Promise<CanvasEnrollmentPage> {
-    this.record("listEnrollments", [courseId, page]);
+  async listEnrollments(
+    courseId: number,
+    page: string | null,
+    accessToken: string,
+  ): Promise<CanvasEnrollmentPage> {
+    this.record("listEnrollments", [courseId, page, accessToken]);
     this.maybeFail("listEnrollments");
     const pages = this.enrollmentPages.get(courseId) ?? [];
     const index = page === null ? 0 : Number(page);

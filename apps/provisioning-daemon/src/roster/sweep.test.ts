@@ -8,7 +8,7 @@ import {
   makeToken,
   type TestDeps,
 } from "../test/fakes.ts";
-import { runRosterSweep } from "./sweep.ts";
+import { runRosterSweep, sweepCourse } from "./sweep.ts";
 
 let deps: TestDeps;
 
@@ -40,17 +40,52 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries).toEqual([]);
   });
 
-  it("loads the stored teacher token before the first canvas read", async () => {
+  it("uses each teacher's own token when two courses sweep concurrently", async () => {
+    deps.grants.grants = [
+      makeActiveGrant({ courseId: 101, activeSyncTeacherEmail: "a@sjtu.edu.cn" }),
+      makeActiveGrant({ courseId: 202, activeSyncTeacherEmail: "b@sjtu.edu.cn" }),
+    ];
+    deps.tokens.tokens.set(
+      "a@sjtu.edu.cn",
+      makeToken({ teacherEmail: "a@sjtu.edu.cn", encryptedAccessToken: "token-a" }),
+    );
+    deps.tokens.tokens.set(
+      "b@sjtu.edu.cn",
+      makeToken({ teacherEmail: "b@sjtu.edu.cn", encryptedAccessToken: "token-b" }),
+    );
+    for (const [courseId, email] of [
+      [101, "a@sjtu.edu.cn"],
+      [202, "b@sjtu.edu.cn"],
+    ] as const) {
+      deps.canvas.courses.set(courseId, { id: courseId, workflowState: "available" });
+      deps.canvas.teachers.set(courseId, [{ email }]);
+      deps.canvas.enrollmentPages.set(courseId, [{ items: [], nextPage: null }]);
+    }
+
+    await Promise.all([
+      sweepCourse(deps, deps.grants.grants[0]),
+      sweepCourse(deps, deps.grants.grants[1]),
+    ]);
+
+    const tokensByCourse = new Map(
+      deps.canvas.calls
+        .filter((call) => call.op === "getCourse")
+        .map((call) => [call.args[0] as number, call.args[1] as string]),
+    );
+    expect(tokensByCourse.get(101)).toBe("token-a");
+    expect(tokensByCourse.get(202)).toBe("token-b");
+  });
+
+  it("authenticates the first canvas read with the stored teacher token", async () => {
     seedCourse(101);
     deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
 
     await runRosterSweep(deps);
 
-    const ops = deps.canvas.calls.map((call) => call.op);
-    expect(ops.indexOf("setAccessToken")).toBeGreaterThan(-1);
-    expect(ops.indexOf("setAccessToken")).toBeLessThan(ops.indexOf("getCourse"));
+    const firstRead = deps.canvas.calls.find((call) => call.op === "getCourse");
+    expect(firstRead?.args[1]).toBe("access");
     // A still-valid stored token must not trigger an OAuth refresh.
-    expect(ops.filter((op) => op === "refreshToken")).toHaveLength(0);
+    expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(0);
   });
 
   it("recaptures the lti context id during the sweep", async () => {

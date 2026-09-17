@@ -176,9 +176,10 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
   });
 
   await runStep(PipelineStep.backfillLtiContextId, async () => {
-    deps.canvas.setAccessToken(await deps.vault.decrypt(token.encryptedAccessToken));
-    const outcome = await withTeacherTokenRetry(deps, current.activeSyncTeacherEmail, () =>
-      deps.canvas.getCourse(current.courseId),
+    const outcome = await withTeacherTokenRetry(
+      deps,
+      current.activeSyncTeacherEmail,
+      (accessToken) => deps.canvas.getCourse(current.courseId, accessToken),
     );
     if (outcome.kind === "unavailable") {
       throw new Error(`canvas token unavailable: ${outcome.reason}`);

@@ -73,22 +73,23 @@ export interface CanvasRefreshResult {
 }
 
 /**
- * Read-side Canvas client driven by teacher OAuth tokens. The implementation
- * requests email and sis user ids via includes, pages enrollments with a
- * fixed page size, and refreshes tokens through the OAuth token endpoint.
+ * Read-side Canvas client driven by teacher OAuth tokens. Each read carries
+ * the caller's access token explicitly, so concurrent ticks for different
+ * teachers never share mutable auth state. The implementation requests email
+ * and sis user ids via includes, pages enrollments with a fixed page size,
+ * and refreshes tokens through the OAuth token endpoint.
  */
 export interface CanvasClient {
-  /**
-   * Swap the access token used for subsequent calls. Called by the token
-   * refresh flow so the retried request already carries the fresh token.
-   */
-  setAccessToken(accessToken: string): void;
   /** Throws CanvasApiError with status 404 when the course does not exist. */
-  getCourse(courseId: number): Promise<CanvasCourse>;
+  getCourse(courseId: number, accessToken: string): Promise<CanvasCourse>;
   /** Teachers of the course, one entry per TeacherEnrollment. */
-  listTeachers(courseId: number): Promise<CanvasEnrollment[]>;
+  listTeachers(courseId: number, accessToken: string): Promise<CanvasEnrollment[]>;
   /** Enrollments for one course, starting at page null. */
-  listEnrollments(courseId: number, page: string | null): Promise<CanvasEnrollmentPage>;
+  listEnrollments(
+    courseId: number,
+    page: string | null,
+    accessToken: string,
+  ): Promise<CanvasEnrollmentPage>;
   refreshToken(refreshToken: string): Promise<CanvasRefreshResult>;
   /**
    * Swap an OAuth authorization code for a token pair at the token

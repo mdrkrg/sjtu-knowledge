@@ -39,7 +39,6 @@ export function buildDeps(
       config.canvasBaseUrl,
       config.canvasClientId,
       config.canvasClientSecret,
-      "",
     ),
   };
   if (config.storage === "postgres") {

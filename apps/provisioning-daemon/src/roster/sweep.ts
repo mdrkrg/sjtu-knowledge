@@ -11,19 +11,6 @@ import { PipelineStep } from "../pipeline/steps.ts";
 import { type TokenRetryOutcome, withTeacherTokenRetry } from "../tokens/refresh.ts";
 
 /**
- * Load the primary teacher's stored token into the canvas client so reads
- * start authenticated. Without it every run would 401 once and force an
- * OAuth refresh before the first read, racing the datasource syncs that
- * share the same refresh token.
- */
-async function loadTeacherToken(deps: DaemonDeps, teacherEmail: string): Promise<boolean> {
-  const stored = await deps.tokens.get(teacherEmail);
-  if (stored === null) return false;
-  deps.canvas.setAccessToken(await deps.vault.decrypt(stored.encryptedAccessToken));
-  return true;
-}
-
-/**
  * Sweep every active course: run health checks, refresh the roster, and
  * converge membership. One failing course does not stop the others.
  */
@@ -50,18 +37,15 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   const current = (await deps.grants.getByCourseId(grant.courseId)) ?? grant;
   if (current.status !== "active") return;
 
-  if (!(await loadTeacherToken(deps, current.activeSyncTeacherEmail))) {
-    await reauthorizeWithLog(deps, current, "no token stored for primary teacher");
-    return;
-  }
-
+  // The first Canvas read loads the primary teacher's token; a missing or
+  // unusable token reauthorizes the course from inside the retry helper.
   if (!(await checkCourse(deps, current))) return;
   await projectContentSync(deps, current);
 
   // One Canvas teacher list read serves both the primary-teacher health
   // check and teacher-membership convergence.
-  const teachers = await retryHealthCall(deps, current, () =>
-    deps.canvas.listTeachers(current.courseId),
+  const teachers = await retryHealthCall(deps, current, (accessToken) =>
+    deps.canvas.listTeachers(current.courseId, accessToken),
   );
   if (teachers.kind === "reauthorized") return;
   if (!(await checkPrimaryTeacher(deps, current, teachers.value))) return;
@@ -101,9 +85,9 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
 const ARCHIVED_COURSE_STATES = new Set(["completed", "deleted"]);
 
 async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
-  const outcome = await retryHealthCall(deps, grant, async () => {
+  const outcome = await retryHealthCall(deps, grant, async (accessToken) => {
     try {
-      return await deps.canvas.getCourse(grant.courseId);
+      return await deps.canvas.getCourse(grant.courseId, accessToken);
     } catch (error) {
       if (error instanceof CanvasApiError && error.status === 404) {
         await archiveCourse(deps, grant, "course not found");
@@ -167,7 +151,7 @@ type PullOutcome =
 async function retryHealthCall<T>(
   deps: DaemonDeps,
   grant: Grant,
-  action: () => Promise<T>,
+  action: (accessToken: string) => Promise<T>,
 ): Promise<{ kind: "value"; value: T; refreshed: boolean } | { kind: "reauthorized" }> {
   let outcome: TokenRetryOutcome<T>;
   try {
@@ -181,9 +165,11 @@ async function retryHealthCall<T>(
   }
   if (outcome.kind === "unavailable") {
     const reason =
-      outcome.reason === "refresh_failed"
-        ? "token refresh failed"
-        : "token still rejected after refresh";
+      outcome.reason === "no_token"
+        ? "no token stored for primary teacher"
+        : outcome.reason === "refresh_failed"
+          ? "token refresh failed"
+          : "token still rejected after refresh";
     await reauthorizeWithLog(deps, grant, reason);
     return { kind: "reauthorized" };
   }
@@ -191,13 +177,19 @@ async function retryHealthCall<T>(
 }
 
 async function pullRoster(deps: DaemonDeps, grant: Grant): Promise<PullOutcome> {
-  const outcome = await retryHealthCall(deps, grant, () => fetchAllPages(deps, grant.courseId));
+  const outcome = await retryHealthCall(deps, grant, (accessToken) =>
+    fetchAllPages(deps, grant.courseId, accessToken),
+  );
   if (outcome.kind === "reauthorized") return { kind: "reauthorized" };
   return { kind: "items", items: outcome.value, refreshed: outcome.refreshed };
 }
 
-function fetchAllPages(deps: DaemonDeps, courseId: number): Promise<CanvasEnrollment[]> {
-  return collectEnrollmentPages((page) => deps.canvas.listEnrollments(courseId, page));
+function fetchAllPages(
+  deps: DaemonDeps,
+  courseId: number,
+  accessToken: string,
+): Promise<CanvasEnrollment[]> {
+  return collectEnrollmentPages((page) => deps.canvas.listEnrollments(courseId, page, accessToken));
 }
 
 async function projectContentSync(deps: DaemonDeps, grant: Grant): Promise<void> {

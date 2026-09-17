@@ -4,27 +4,40 @@ import type { DaemonDeps } from "../deps.ts";
 
 export type TokenRetryOutcome<T> =
   | { kind: "value"; value: T; refreshed: boolean }
-  | { kind: "unavailable"; reason: "refresh_failed" | "still_unauthorized" };
+  | { kind: "unavailable"; reason: "no_token" | "refresh_failed" | "still_unauthorized" };
+
+/** Decrypt the teacher's stored access token, or null when none is stored. */
+async function loadAccessToken(deps: DaemonDeps, teacherEmail: string): Promise<string | null> {
+  const stored = await deps.tokens.get(teacherEmail);
+  if (stored === null) return null;
+  return deps.vault.decrypt(stored.encryptedAccessToken);
+}
 
 /**
  * Run a Canvas read with the teacher's stored token, refreshing once on a
- * 401 and retrying. Does not touch grants or logs: callers decide how to
- * recover when the token is unavailable. Non-401 errors propagate unchanged.
+ * 401 and retrying. The action receives the token to use, so no mutable
+ * client state is shared across concurrent runs. Does not touch grants or
+ * logs: callers decide how to recover when the token is unavailable.
+ * Non-401 errors propagate unchanged.
  */
 export async function withTeacherTokenRetry<T>(
   deps: DaemonDeps,
   teacherEmail: string,
-  action: () => Promise<T>,
+  action: (accessToken: string) => Promise<T>,
 ): Promise<TokenRetryOutcome<T>> {
+  const accessToken = await loadAccessToken(deps, teacherEmail);
+  if (accessToken === null) return { kind: "unavailable", reason: "no_token" };
   try {
-    return { kind: "value", value: await action(), refreshed: false };
+    return { kind: "value", value: await action(accessToken), refreshed: false };
   } catch (error) {
     if (!isUnauthorized(error)) throw error;
   }
   const refreshed = await refreshTeacherToken(deps, teacherEmail);
   if (!refreshed) return { kind: "unavailable", reason: "refresh_failed" };
+  const freshToken = await loadAccessToken(deps, teacherEmail);
+  if (freshToken === null) return { kind: "unavailable", reason: "refresh_failed" };
   try {
-    return { kind: "value", value: await action(), refreshed: true };
+    return { kind: "value", value: await action(freshToken), refreshed: true };
   } catch (error) {
     if (isUnauthorized(error)) return { kind: "unavailable", reason: "still_unauthorized" };
     throw error;
@@ -52,7 +65,6 @@ export async function refreshTeacherToken(
     // The vault envelope must be decrypted before the OAuth grant can use it.
     refreshToken = await deps.vault.decrypt(stored.encryptedRefreshToken);
     refreshed = await deps.canvas.refreshToken(refreshToken);
-    deps.canvas.setAccessToken(refreshed.accessToken);
   } catch {
     return false;
   }

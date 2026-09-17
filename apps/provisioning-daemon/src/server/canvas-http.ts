@@ -41,41 +41,39 @@ function toEnrollment(record: CanvasEnrollmentRecord): CanvasEnrollment {
 }
 
 /**
- * Fetch-based read-side Canvas client. Reads carry the teacher's Bearer
- * token; the token can be swapped after a refresh. Enrollments are requested
- * with email includes and per_page=100, and paged through the Link header.
+ * Fetch-based read-side Canvas client. Reads carry the caller's Bearer token
+ * per call, so the client holds no mutable auth state. Enrollments are
+ * requested with email includes and per_page=100, and paged through the Link
+ * header.
  */
 export class HttpCanvasClient implements CanvasClient {
   private readonly baseUrl: string;
   private readonly clientId: string;
   private readonly clientSecret: string;
   private readonly requestTimeoutMs: number;
-  private accessToken: string;
 
   constructor(
     baseUrl: string,
     clientId: string,
     clientSecret: string,
-    accessToken: string,
     requestTimeoutMs = REQUEST_TIMEOUT_MS,
   ) {
     this.baseUrl = baseUrl;
     this.clientId = clientId;
     this.clientSecret = clientSecret;
     this.requestTimeoutMs = requestTimeoutMs;
-    this.accessToken = accessToken;
   }
 
-  setAccessToken(accessToken: string): void {
-    this.accessToken = accessToken;
-  }
-
-  private async send(pathOrUrl: string | URL, init: RequestInit = {}): Promise<Response> {
+  private async send(
+    pathOrUrl: string | URL,
+    accessToken: string,
+    init: RequestInit = {},
+  ): Promise<Response> {
     const response = await fetch(new URL(pathOrUrl, this.baseUrl), {
       ...init,
       signal: init.signal ?? AbortSignal.timeout(this.requestTimeoutMs),
       headers: {
-        Authorization: `Bearer ${this.accessToken}`,
+        Authorization: `Bearer ${accessToken}`,
         ...(init.headers ?? {}),
       },
     });
@@ -89,11 +87,11 @@ export class HttpCanvasClient implements CanvasClient {
     return response;
   }
 
-  async getCourse(courseId: number): Promise<CanvasCourse> {
+  async getCourse(courseId: number, accessToken: string): Promise<CanvasCourse> {
     const url = new URL(`${API_PREFIX}/courses/${courseId}`, this.baseUrl);
     url.searchParams.append("include[]", "term");
     url.searchParams.append("include[]", "lti_context_id");
-    const response = await this.send(url);
+    const response = await this.send(url, accessToken);
     const course = (await response.json()) as {
       id: number;
       workflow_state: string;
@@ -113,24 +111,29 @@ export class HttpCanvasClient implements CanvasClient {
    * reads a present teacher as absent, and the convergence pass never
    * provisions the ones it never saw.
    */
-  async listTeachers(courseId: number): Promise<CanvasEnrollment[]> {
+  async listTeachers(courseId: number, accessToken: string): Promise<CanvasEnrollment[]> {
     return collectEnrollmentPages((page) =>
-      this.enrollmentPage(courseId, page, "TeacherEnrollment"),
+      this.enrollmentPage(courseId, page, accessToken, "TeacherEnrollment"),
     );
   }
 
-  async listEnrollments(courseId: number, page: string | null): Promise<CanvasEnrollmentPage> {
-    return this.enrollmentPage(courseId, page);
+  async listEnrollments(
+    courseId: number,
+    page: string | null,
+    accessToken: string,
+  ): Promise<CanvasEnrollmentPage> {
+    return this.enrollmentPage(courseId, page, accessToken);
   }
 
   private async enrollmentPage(
     courseId: number,
     page: string | null,
+    accessToken: string,
     type?: string,
   ): Promise<CanvasEnrollmentPage> {
     // The opaque next-page token is an absolute Canvas URL.
     const url = page === null ? this.enrollmentUrl(courseId, type) : new URL(page);
-    const response = await this.send(url);
+    const response = await this.send(url, accessToken);
     const records = (await response.json()) as CanvasEnrollmentRecord[];
     return {
       items: records.map(toEnrollment),

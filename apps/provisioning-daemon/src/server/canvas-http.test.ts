@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HttpCanvasClient } from "./canvas-http.ts";
 
 const BASE = "https://canvas.test";
+const TOKEN = "teacher-token";
 
 function mockFetch(body: unknown, status = 200, headers: Record<string, string> = {}): void {
   vi.stubGlobal(
@@ -78,8 +79,8 @@ function capturedRequestUrl(callIndex: number): string {
   return new Request(input, init).url;
 }
 
-function makeClient(accessToken = "teacher-token"): HttpCanvasClient {
-  return new HttpCanvasClient(BASE, "client-id", "client-secret", accessToken);
+function makeClient(): HttpCanvasClient {
+  return new HttpCanvasClient(BASE, "client-id", "client-secret");
 }
 
 describe("HttpCanvasClient", () => {
@@ -89,7 +90,7 @@ describe("HttpCanvasClient", () => {
 
   it("loads a course with its term and workflow state", async () => {
     mockFetch({ id: 101, workflow_state: "available", term: { id: 7 } });
-    const course = await makeClient().getCourse(101);
+    const course = await makeClient().getCourse(101, TOKEN);
 
     expect(course).toEqual({ id: 101, workflowState: "available" });
     const request = capturedRequest();
@@ -101,7 +102,7 @@ describe("HttpCanvasClient", () => {
 
   it("captures the lti context id when Canvas returns one", async () => {
     mockFetch({ id: 101, workflow_state: "available", lti_context_id: "abc123def456" });
-    const course = await makeClient().getCourse(101);
+    const course = await makeClient().getCourse(101, TOKEN);
     expect(course).toEqual({
       id: 101,
       workflowState: "available",
@@ -111,7 +112,7 @@ describe("HttpCanvasClient", () => {
 
   it("maps a missing course to a CanvasApiError with status 404", async () => {
     mockFetch({ errors: [{ message: "not found" }] }, 404);
-    await expect(makeClient().getCourse(101)).rejects.toMatchObject({
+    await expect(makeClient().getCourse(101, TOKEN)).rejects.toMatchObject({
       name: "CanvasApiError",
       status: 404,
     });
@@ -122,7 +123,7 @@ describe("HttpCanvasClient", () => {
       { user: { email: "teacher@sjtu.edu.cn", sis_user_id: "1001" } },
       { user: { email: "co@sjtu.edu.cn" } },
     ]);
-    const teachers = await makeClient().listTeachers(101);
+    const teachers = await makeClient().listTeachers(101, TOKEN);
 
     expect(teachers).toEqual([
       { email: "teacher@sjtu.edu.cn", sisUserId: "1001" },
@@ -138,7 +139,7 @@ describe("HttpCanvasClient", () => {
 
   it("maps a teacher enrollment with a sis id but no email", async () => {
     mockCanvasFetch([{ user: { sis_user_id: "2002" } }]);
-    const teachers = await makeClient().listTeachers(101);
+    const teachers = await makeClient().listTeachers(101, TOKEN);
 
     expect(teachers).toEqual([{ sisUserId: "2002" }]);
   });
@@ -152,7 +153,7 @@ describe("HttpCanvasClient", () => {
       { body: [{ user: { sis_user_id: "2002" } }] },
     ]);
 
-    const teachers = await makeClient().listTeachers(101);
+    const teachers = await makeClient().listTeachers(101, TOKEN);
 
     expect(teachers).toEqual([{ email: "t1@sjtu.edu.cn" }, { sisUserId: "2002" }]);
     expect(fetchMock().mock.calls).toHaveLength(2);
@@ -165,7 +166,7 @@ describe("HttpCanvasClient", () => {
       link: `<${BASE}/api/v1/courses/101/enrollments?page=2&include%5B%5D=email&include%5B%5D=sis_user_id&per_page=100>; rel="next"`,
     });
     const client = makeClient();
-    const first = await client.listEnrollments(101, null);
+    const first = await client.listEnrollments(101, null, TOKEN);
 
     expect(first.items).toEqual([{ email: "s1@sjtu.edu.cn" }]);
     expect(first.nextPage).toBe(
@@ -177,7 +178,7 @@ describe("HttpCanvasClient", () => {
     expect(firstRequest.url).toContain("include%5B%5D=sis_user_id");
 
     mockFetch([{ user: { email: "s2@sjtu.edu.cn" } }]);
-    const second = await client.listEnrollments(101, first.nextPage);
+    const second = await client.listEnrollments(101, first.nextPage, TOKEN);
     expect(second.items).toEqual([{ email: "s2@sjtu.edu.cn" }]);
     expect(second.nextPage).toBeNull();
     expect(capturedRequest().url).toBe(first.nextPage);
@@ -185,7 +186,7 @@ describe("HttpCanvasClient", () => {
 
   it("surfaces unauthorized responses as 401 CanvasApiErrors", async () => {
     mockFetch({ errors: [{ message: "expired" }] }, 401);
-    await expect(makeClient().listEnrollments(101, null)).rejects.toMatchObject({
+    await expect(makeClient().listEnrollments(101, null, TOKEN)).rejects.toMatchObject({
       name: "CanvasApiError",
       status: 401,
     });
@@ -244,12 +245,16 @@ describe("HttpCanvasClient", () => {
     });
   });
 
-  it("uses the swapped token on subsequent calls", async () => {
+  it("carries the per-call token on each request", async () => {
     mockFetch({ id: 101, workflow_state: "available" });
-    const client = makeClient("old-token");
-    client.setAccessToken("new-token");
-    await client.getCourse(101);
-    expect(capturedRequest().headers.get("authorization")).toBe("Bearer new-token");
+    const client = makeClient();
+    await client.getCourse(101, "first-token");
+    await client.getCourse(101, "second-token");
+    const [first, second] = fetchMock().mock.calls as [string, RequestInit][];
+    expect(new Request(first[0], first[1]).headers.get("authorization")).toBe("Bearer first-token");
+    expect(new Request(second[0], second[1]).headers.get("authorization")).toBe(
+      "Bearer second-token",
+    );
   });
 
   it("aborts a request that stays open past the timeout", async () => {
@@ -264,7 +269,7 @@ describe("HttpCanvasClient", () => {
           }),
       ),
     );
-    const client = new HttpCanvasClient(BASE, "client-id", "client-secret", "token", 50);
-    await expect(client.getCourse(101)).rejects.toMatchObject({ name: "TimeoutError" });
+    const client = new HttpCanvasClient(BASE, "client-id", "client-secret", 50);
+    await expect(client.getCourse(101, TOKEN)).rejects.toMatchObject({ name: "TimeoutError" });
   });
 });
