@@ -217,6 +217,21 @@ export async function updateGrant(
   });
 }
 
+/** Portal audit rows for one action and target, newest first. */
+export async function listAuditEvents(
+  config: E2eConfig,
+  action: string,
+  targetId: string,
+): Promise<Array<Record<string, unknown>>> {
+  return withClient(config.provisioningDbUrl, async (client) => {
+    const result = await client.query(
+      "SELECT * FROM portal_audit_events WHERE action = $1 AND target_id = $2 ORDER BY created_at DESC",
+      [action, targetId],
+    );
+    return result.rows;
+  });
+}
+
 /** Roster sync log rows for one course, newest first. */
 export async function listRosterLogs(
   config: E2eConfig,

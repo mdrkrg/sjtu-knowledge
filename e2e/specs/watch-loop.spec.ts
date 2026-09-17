@@ -78,6 +78,7 @@ test.describe
         method: "POST",
         path: "/api/v1/knowledge-bases",
         status: 500,
+        bodyMatch: { name: `course-${course.id}` },
       });
 
       watch = startDaemonWatch(config);

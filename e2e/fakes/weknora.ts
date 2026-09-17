@@ -59,6 +59,11 @@ export interface FakeWeknoraPlatformFailure {
   path: string;
   status: number;
   body?: unknown;
+  /**
+   * Also require these top-level body fields to match, so an injector aimed at
+   * one course does not fire on another course's request in a shared world.
+   */
+  bodyMatch?: Record<string, unknown>;
 }
 
 export interface FakeWeknoraInjectors {
@@ -502,7 +507,12 @@ function handlePlatform(
     return;
   }
   const injected = state.injectors.platform;
-  if (injected && injected.method === method && injected.path === pathname) {
+  const bodyMatches =
+    injected?.bodyMatch === undefined ||
+    Object.entries(injected.bodyMatch).every(
+      ([key, value]) => (body as Record<string, unknown> | undefined)?.[key] === value,
+    );
+  if (injected && injected.method === method && injected.path === pathname && bodyMatches) {
     state.injectors.platform = null;
     json(response, injected.status, injected.body ?? { error: "server error" });
     return;
