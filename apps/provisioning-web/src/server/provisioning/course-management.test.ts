@@ -181,4 +181,15 @@ describe("course management", () => {
     expect(result).toEqual({ outcome: "resync_requested" });
     expect(target.currentGrant.syncRequestedAt).toEqual(NOW);
   });
+
+  it("rejects resync for a grant that is not active", async () => {
+    for (const status of ["pending", "error", "deleting", "delete_error"] as const) {
+      const target = new MemoryStore();
+      target.currentGrant.status = status;
+      await expect(
+        manageCourse(target, alice, { type: "resync", courseId: 42, now: NOW }),
+      ).rejects.toMatchObject({ code: "INVALID_COURSE_STATE" });
+      expect(target.currentGrant.syncRequestedAt).toBeNull();
+    }
+  });
 });

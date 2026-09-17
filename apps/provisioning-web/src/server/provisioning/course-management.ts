@@ -69,7 +69,12 @@ export async function manageCourse(
     }
     const now = command.now ?? new Date();
     if (command.type === "resync") {
-      if (actor.kind !== "teacher" || !actorAuthorization || grant.syncPausedAt !== null) {
+      if (
+        actor.kind !== "teacher" ||
+        !actorAuthorization ||
+        grant.syncPausedAt !== null ||
+        grant.status !== "active"
+      ) {
         throw new CourseManagementError("INVALID_COURSE_STATE");
       }
       await store.saveGrant({ ...grant, syncRequestedAt: now, updatedAt: now });
