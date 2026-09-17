@@ -138,6 +138,85 @@ export async function insertActiveEnrollment(
   });
 }
 
+/** Insert or replace an enrollment row with an explicit status and timestamp. */
+export async function insertEnrollment(
+  config: E2eConfig,
+  row: {
+    courseId: number;
+    studentSisUserId: string;
+    status: "active" | "left";
+    updatedAt?: Date;
+  },
+): Promise<void> {
+  await withClient(config.provisioningDbUrl, async (client) => {
+    await client.query(
+      `INSERT INTO enrollments (course_id, student_sis_user_id, student_email, status, updated_at)
+       VALUES ($1, $2, NULL, $3, $4)
+       ON CONFLICT (course_id, student_sis_user_id) DO UPDATE SET
+         status = EXCLUDED.status, updated_at = EXCLUDED.updated_at`,
+      [row.courseId, row.studentSisUserId, row.status, row.updatedAt ?? new Date()],
+    );
+  });
+}
+
+export interface DlqSeed {
+  courseId: number;
+  operation: string;
+  payload: Record<string, unknown>;
+  error?: string;
+  retries?: number;
+  nextRetryAt?: Date;
+  createdAt?: Date;
+}
+
+/** Insert a dlq entry directly, for replay and retention scenarios. */
+export async function insertDlqEntry(config: E2eConfig, entry: DlqSeed): Promise<void> {
+  await withClient(config.provisioningDbUrl, async (client) => {
+    await client.query(
+      `INSERT INTO dlq (course_id, operation, payload, error, retries, next_retry_at, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        entry.courseId,
+        entry.operation,
+        JSON.stringify(entry.payload),
+        entry.error ?? null,
+        entry.retries ?? 0,
+        entry.nextRetryAt ?? new Date(),
+        entry.createdAt ?? new Date(),
+      ],
+    );
+  });
+}
+
+/** Update selected grant columns; only the keys present in the patch are set. */
+export async function updateGrant(
+  config: E2eConfig,
+  courseId: number,
+  patch: Partial<{
+    status: string;
+    tenantId: string | null;
+    kbId: string | null;
+    dsId: string | null;
+    lastSyncError: string | null;
+  }>,
+): Promise<void> {
+  const assignments: string[] = [];
+  const values: unknown[] = [courseId];
+  const set = (column: string, value: unknown): void => {
+    values.push(value);
+    assignments.push(`${column} = $${values.length}`);
+  };
+  if ("status" in patch) set("status", patch.status ?? null);
+  if ("tenantId" in patch) set("tenant_id", patch.tenantId ?? null);
+  if ("kbId" in patch) set("kb_id", patch.kbId ?? null);
+  if ("dsId" in patch) set("ds_id", patch.dsId ?? null);
+  if ("lastSyncError" in patch) set("last_sync_error", patch.lastSyncError ?? null);
+  if (assignments.length === 0) return;
+  await withClient(config.provisioningDbUrl, async (client) => {
+    await client.query(`UPDATE grants SET ${assignments.join(", ")} WHERE course_id = $1`, values);
+  });
+}
+
 /** Roster sync log rows for one course, newest first. */
 export async function listRosterLogs(
   config: E2eConfig,
