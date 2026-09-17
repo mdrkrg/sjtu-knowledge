@@ -25,6 +25,22 @@ it("pauses the WeKnora datasource once for a newly paused course", async () => {
   expect(deps.grants.grants[0]?.syncPauseAppliedAt).not.toBeNull();
 });
 
+it("records a failed pause on the grant and retries without a dlq entry", async () => {
+  deps.grants.grants = [makeActiveGrant({ syncPausedAt: new Date("2026-08-20T00:00:00Z") })];
+  deps.weknora.failNext("pauseDataSource", new Error("temporary"));
+
+  await runCourseManagement(deps);
+
+  expect(deps.grants.grants[0]?.syncPauseAppliedAt).toBeNull();
+  expect(deps.grants.grants[0]?.lastSyncError).toBe("temporary");
+  expect(deps.dlq.entries).toHaveLength(0);
+
+  await runCourseManagement(deps);
+
+  expect(deps.grants.grants[0]?.syncPauseAppliedAt).not.toBeNull();
+  expect(deps.grants.grants[0]?.lastSyncError).toBeNull();
+});
+
 describe("course management convergence", () => {
   it("removes a revoking teacher admin membership and marks authorization revoked", async () => {
     deps.courseTeachers.rows = [

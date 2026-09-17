@@ -17,13 +17,21 @@ async function convergePauses(deps: DaemonDeps): Promise<void> {
     if (!grant.syncPausedAt || grant.syncPauseAppliedAt || !grant.tenantId || !grant.dsId) continue;
     try {
       await deps.weknora.pauseDataSource(grant.tenantId, grant.dsId);
-      await deps.grants.update({ ...grant, syncPauseAppliedAt: new Date(), updatedAt: new Date() });
+      await deps.grants.update({
+        ...grant,
+        syncPauseAppliedAt: new Date(),
+        lastSyncError: null,
+        updatedAt: new Date(),
+      });
     } catch (error) {
-      await deps.dlq.enqueue({
-        courseId: grant.courseId,
-        operation: "pause_datasource",
-        payload: { courseId: grant.courseId },
-        error: describeError(error),
+      // Pause is a level-triggered convergence: the grant keeps syncPausedAt
+      // set and syncPauseAppliedAt null, so the next poll retries. Record the
+      // reason on the grant instead of enqueuing a dlq entry that has no
+      // replay handler and would park immediately as "unreplayable".
+      await deps.grants.update({
+        ...grant,
+        lastSyncError: describeError(error),
+        updatedAt: new Date(),
       });
     }
   }
