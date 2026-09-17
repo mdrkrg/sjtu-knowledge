@@ -106,7 +106,7 @@ export default function TeacherCourses() {
         return EMPTY_CENTER;
       }
       markOAuthAttempt();
-      window.location.assign("/api/auth/canvas/start");
+      window.location.assign(canvasAuthStartUrl());
       return EMPTY_CENTER;
     }
     if (!response.ok) throw new Error("无法加载课程中心");
@@ -255,7 +255,7 @@ export default function TeacherCourses() {
             <Alert tone="danger">
               <strong>登录已失效</strong>
               <span>自动登录未完成：浏览器没有保留会话 Cookie。请手动重新登录后继续。</span>
-              <a class="button button--primary" href="/api/auth/canvas/start" target="_self">
+              <a class="button button--primary" href={canvasAuthStartUrl()} target="_self">
                 重新登录 Canvas
               </a>
             </Alert>
@@ -268,7 +268,7 @@ export default function TeacherCourses() {
             </span>
             <a
               class="button button--quiet"
-              href="/api/auth/canvas/start"
+              href={canvasAuthStartUrl()}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -282,7 +282,7 @@ export default function TeacherCourses() {
         <Alert tone="info">
           <strong>首次连接 Canvas</strong>
           <span>连接后可查看你的 Canvas 课程并逐门授权。</span>
-          <a class="button button--primary" href="/api/auth/canvas/start" target="_self">
+          <a class="button button--primary" href={canvasAuthStartUrl()} target="_self">
             连接 Canvas
           </a>
         </Alert>
@@ -291,7 +291,7 @@ export default function TeacherCourses() {
         <Alert tone="warning">
           <strong>Canvas 连接失效</strong>
           <span>本地课程仍可查看；未授权课程暂不可见。</span>
-          <a class="button button--primary" href="/api/auth/canvas/start" target="_self">
+          <a class="button button--primary" href={canvasAuthStartUrl()} target="_self">
             重新连接 Canvas
           </a>
         </Alert>
@@ -501,8 +501,9 @@ function actionLabel(action: CourseAction | undefined): string {
   return ACTION_LABELS[action ?? "authorize"];
 }
 
-function canvasAuthStartUrl(courseId: number): string {
-  return `/api/auth/canvas/start?courseId=${courseId}`;
+function canvasAuthStartUrl(courseId?: number): string {
+  const query = courseId === undefined ? "" : `?courseId=${courseId}`;
+  return `/api/auth/canvas/start${query}`;
 }
 
 function successMessage(action: CourseAction, outcome: string | undefined): string {
@@ -516,14 +517,14 @@ function successMessage(action: CourseAction, outcome: string | undefined): stri
 function dialogDescription(course: TeacherCourseSummary, action: CourseAction | undefined) {
   if (action === "authorize")
     return (
-      <ConsentCopy course={course}>
+      <ConsentCopy course={course} withPolicyVersion>
         <li>你将获得此课程知识空间 Admin 权限。</li>
         <li>你的 Canvas 登录凭证将用于课程内容同步和学生自动拉取。</li>
       </ConsentCopy>
     );
   if (action === "reauthorize")
     return (
-      <ConsentCopy course={course}>
+      <ConsentCopy course={course} withPolicyVersion>
         <li>将替换你的 Canvas 登录凭证；你的所有课程共用这份凭证。</li>
         <li>已授权的课程空间、成员与索引内容不受影响。</li>
         <li>Canvas 端被撤销或过期的权限（scope）会随新凭证恢复。</li>
@@ -532,17 +533,24 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
   return <p>操作只影响这门课程；其他课程保持不变。</p>;
 }
 
-function ConsentCopy(props: { course: TeacherCourseSummary; children: JSX.Element }): JSX.Element {
+function ConsentCopy(props: {
+  course: TeacherCourseSummary;
+  headerSuffix?: string;
+  withPolicyVersion?: boolean;
+  children: JSX.Element;
+}): JSX.Element {
   return (
     <div class="consent-copy">
       <p>
-        <strong>{props.course.name}</strong>（{props.course.code}）
+        <strong>{props.course.name}</strong>（{props.course.code}）{props.headerSuffix}
       </p>
       <ul>
         {props.children}
-        <li>
-          <small>当前 consent policy version：{CONSENT_POLICY_VERSION}</small>
-        </li>
+        <Show when={props.withPolicyVersion}>
+          <li>
+            <small>当前 consent policy version：{CONSENT_POLICY_VERSION}</small>
+          </li>
+        </Show>
       </ul>
     </div>
   );
@@ -550,16 +558,11 @@ function ConsentCopy(props: { course: TeacherCourseSummary; children: JSX.Elemen
 
 function deletionDescription(course: TeacherCourseSummary, activeStudentCount: number) {
   return (
-    <div class="consent-copy">
-      <p>
-        <strong>{course.name}</strong>（{course.code}）是这门课最后一份有效授权。
-      </p>
-      <ul>
-        <li>撤销后课程知识空间与全部已索引内容将被永久删除，不可恢复。</li>
-        <li>{activeStudentCount} 名学生成员将立即失去访问。</li>
-        <li>若教师重新授权，需要重新同步全部课程内容。</li>
-      </ul>
-    </div>
+    <ConsentCopy course={course} headerSuffix="是这门课最后一份有效授权。">
+      <li>撤销后课程知识空间与全部已索引内容将被永久删除，不可恢复。</li>
+      <li>{activeStudentCount} 名学生成员将立即失去访问。</li>
+      <li>若教师重新授权，需要重新同步全部课程内容。</li>
+    </ConsentCopy>
   );
 }
 
