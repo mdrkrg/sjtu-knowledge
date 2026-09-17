@@ -1,6 +1,6 @@
+import { CanvasApiError } from "@sjtu-knowledge/provisioning-core";
 import { and, desc, eq, gt, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { logger } from "@/server/logger";
-import { CanvasRequestError } from "../canvas/client";
 import { getDatabase } from "../db/client";
 import { portalOauthTransactions, tokens } from "../db/schema";
 import { decryptCredential } from "./credential-vault";
@@ -110,11 +110,13 @@ export async function selectCanvasCredential<T>(
         value: await use(candidates.durable.accessToken),
       };
     } catch (error) {
-      if (!(error instanceof CanvasRequestError) || error.status !== 401 || !candidates.temporary)
+      if (!(error instanceof CanvasApiError) || error.status !== 401 || !candidates.temporary)
         throw error;
     }
   }
-  if (!candidates.temporary) throw new CanvasRequestError(401);
+  if (!candidates.temporary) {
+    throw new CanvasApiError("Canvas request failed with 401", 401);
+  }
   return {
     candidate: candidates.temporary,
     value: await use(candidates.temporary.accessToken),

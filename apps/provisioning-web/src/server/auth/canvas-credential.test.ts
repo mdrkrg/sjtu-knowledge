@@ -1,5 +1,5 @@
+import { CanvasApiError } from "@sjtu-knowledge/provisioning-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CanvasRequestError } from "@/server/canvas/client";
 import {
   type CredentialCandidate,
   loadCredentialCandidates,
@@ -120,7 +120,7 @@ describe("Canvas credential selection", () => {
   it("falls back only when the durable credential returns 401", async () => {
     const use = vi
       .fn<(token: string) => Promise<string[]>>()
-      .mockRejectedValueOnce(new CanvasRequestError(401))
+      .mockRejectedValueOnce(new CanvasApiError("Canvas request failed with 401", 401))
       .mockResolvedValueOnce(["course"]);
     await expect(selectCanvasCredential({ durable, temporary }, use)).resolves.toEqual({
       candidate: temporary,
@@ -128,7 +128,7 @@ describe("Canvas credential selection", () => {
     });
 
     use.mockReset();
-    use.mockRejectedValue(new CanvasRequestError(503));
+    use.mockRejectedValue(new CanvasApiError("Canvas request failed with 503", 503));
     await expect(selectCanvasCredential({ durable, temporary }, use)).rejects.toMatchObject({
       status: 503,
     });

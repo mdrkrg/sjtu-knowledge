@@ -1,3 +1,4 @@
+import { exchangeCanvasCode, refreshCanvasToken } from "@sjtu-knowledge/provisioning-core";
 import {
   CanvasApiError,
   type CanvasClient,
@@ -133,49 +134,31 @@ export class HttpCanvasClient implements CanvasClient {
   }
 
   async refreshToken(refreshToken: string): Promise<CanvasRefreshResult> {
-    const body = new URLSearchParams({
-      grant_type: "refresh_token",
-      client_id: this.clientId,
-      client_secret: this.clientSecret,
-      refresh_token: refreshToken,
-    });
-    const response = await fetch(new URL("/login/oauth2/token", this.baseUrl), {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    const token = await refreshCanvasToken({
+      baseUrl: this.baseUrl,
+      clientId: this.clientId,
+      clientSecret: this.clientSecret,
+      refreshToken,
       signal: AbortSignal.timeout(this.requestTimeoutMs),
-      body,
     });
-    if (!response.ok) {
-      throw new CanvasApiError(`token refresh rejected with ${response.status}`, response.status);
-    }
-    const payload = (await response.json()) as { access_token: string; refresh_token?: string };
     return {
-      accessToken: payload.access_token,
-      ...(payload.refresh_token !== undefined ? { refreshToken: payload.refresh_token } : {}),
+      accessToken: token.accessToken,
+      ...(token.refreshToken !== undefined ? { refreshToken: token.refreshToken } : {}),
     };
   }
 
   async exchangeCode(code: string, redirectUri: string): Promise<CanvasRefreshResult> {
-    const body = new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: this.clientId,
-      client_secret: this.clientSecret,
+    const token = await exchangeCanvasCode({
+      baseUrl: this.baseUrl,
+      clientId: this.clientId,
+      clientSecret: this.clientSecret,
       code,
-      redirect_uri: redirectUri,
-    });
-    const response = await fetch(new URL("/login/oauth2/token", this.baseUrl), {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      redirectUri,
       signal: AbortSignal.timeout(this.requestTimeoutMs),
-      body,
     });
-    if (!response.ok) {
-      throw new CanvasApiError(`code exchange rejected with ${response.status}`, response.status);
-    }
-    const payload = (await response.json()) as { access_token: string; refresh_token?: string };
     return {
-      accessToken: payload.access_token,
-      ...(payload.refresh_token !== undefined ? { refreshToken: payload.refresh_token } : {}),
+      accessToken: token.accessToken,
+      ...(token.refreshToken !== undefined ? { refreshToken: token.refreshToken } : {}),
     };
   }
 }

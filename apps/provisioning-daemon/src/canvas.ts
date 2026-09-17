@@ -1,13 +1,4 @@
-/** Raised for a failed Canvas API call; status carries the HTTP code. */
-export class CanvasApiError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status: number) {
-    super(message);
-    this.name = "CanvasApiError";
-    this.status = status;
-  }
-}
+export { CanvasApiError } from "@sjtu-knowledge/provisioning-core";
 
 /** Canvas course workflow states; a published, usable course is "available". */
 export type CanvasCourseWorkflowState = "unpublished" | "available" | "completed" | "deleted";

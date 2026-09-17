@@ -1,10 +1,9 @@
+import {
+  CanvasApiError,
+  exchangeCanvasCode as requestCanvasCode,
+} from "@sjtu-knowledge/provisioning-core";
 import { z } from "zod";
 
-const tokenSchema = z.object({
-  access_token: z.string().min(1),
-  refresh_token: z.string().min(1),
-  expires_in: z.number().positive().optional(),
-});
 const profileSchema = z.object({
   id: z.number(),
   primary_email: z.string().email(),
@@ -46,12 +45,6 @@ export interface CanvasTeacherCourse {
   termId: string | null;
   termName: string | null;
 }
-export class CanvasRequestError extends Error {
-  constructor(readonly status: number) {
-    super(`Canvas request failed with ${status}`);
-    this.name = "CanvasRequestError";
-  }
-}
 
 function canvasUrl(path: string): URL {
   const base = process.env.CANVAS_BASE_URL;
@@ -61,7 +54,9 @@ function canvasUrl(path: string): URL {
 
 async function canvasJsonResponse(url: URL, accessToken: string): Promise<Response> {
   const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-  if (!response.ok) throw new CanvasRequestError(response.status);
+  if (!response.ok) {
+    throw new CanvasApiError(`Canvas request failed with ${response.status}`, response.status);
+  }
   return response;
 }
 
@@ -75,26 +70,23 @@ export async function exchangeCanvasCode(
 ): Promise<CanvasTokenPair> {
   const clientId = process.env.CANVAS_CLIENT_ID;
   const clientSecret = process.env.CANVAS_CLIENT_SECRET;
-  if (!clientId || !clientSecret) throw new Error("Canvas OAuth configuration is incomplete");
-  const response = await fetch(canvasUrl("login/oauth2/token"), {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: clientId,
-      client_secret: clientSecret,
-      redirect_uri: redirectUri,
-      code,
-    }),
-  });
-  // Surface the HTTP status: an invalid_grant here almost always means the
-  // redirect_uri drifted between the authorization request and this exchange.
-  if (!response.ok) throw new CanvasRequestError(response.status);
-  const token = tokenSchema.parse(await response.json());
+  const baseUrl = process.env.CANVAS_BASE_URL;
+  if (!clientId || !clientSecret || !baseUrl) {
+    throw new Error("Canvas OAuth configuration is incomplete");
+  }
+  const token = await requestCanvasCode({ baseUrl, clientId, clientSecret, code, redirectUri });
+  // An authorization_code grant always carries a refresh token; a missing one
+  // would leave the portal unable to renew the credential.
+  if (token.refreshToken === undefined) {
+    throw new CanvasApiError("Canvas token response did not include a refresh token", 502);
+  }
   return {
-    accessToken: token.access_token,
-    refreshToken: token.refresh_token,
-    expiresAt: token.expires_in ? new Date(Date.now() + token.expires_in * 1000) : null,
+    accessToken: token.accessToken,
+    refreshToken: token.refreshToken,
+    expiresAt:
+      token.expiresInSeconds !== undefined
+        ? new Date(Date.now() + token.expiresInSeconds * 1000)
+        : null,
   };
 }
 

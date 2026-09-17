@@ -1,3 +1,4 @@
+export * from "./canvas.js";
 export * from "./canvas-oauth.js";
 export * from "./db/migrate.js";
 export * from "./db/postgres-repositories.js";
