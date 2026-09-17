@@ -44,6 +44,22 @@ describe("runDlqReplay", () => {
     expect(deps.dlq.entries).toHaveLength(0);
   });
 
+  it("skips snapshot entries a successful replay already retired", async () => {
+    deps.grants.grants = [makeGrant({ status: "error", tenantId: "t1", kbId: "kb1", dsId: "ds1" })];
+    deps.dlq.entries = [
+      makeDlqEntry({ id: 1, operation: "persist_knowledge_base", nextRetryAt: NOW }),
+      makeDlqEntry({ id: 2, operation: "trigger_sync", nextRetryAt: NOW }),
+    ];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    // The first entry completes the course and retires both entries; the
+    // second snapshot entry must not replay its stale payload.
+    expect(deps.grants.grants[0]?.status).toBe("active");
+    expect(deps.weknora.calls.filter((call) => call.op === "triggerSync")).toHaveLength(1);
+    expect(deps.dlq.entries).toHaveLength(0);
+  });
+
   it("backoff: failed replays retry with exponential backoff", async () => {
     deps.dlq.entries = [
       makeDlqEntry({ id: 7, operation: "trigger_sync", retries: 1, nextRetryAt: NOW }),

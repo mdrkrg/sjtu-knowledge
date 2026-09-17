@@ -30,3 +30,9 @@ export const PipelineStep = {
  * treats it as a full course pipeline rerun rather than an unknown operation.
  */
 export const PROVISION_COURSE_OPERATION = "provision_course";
+
+/** Every operation that replays the whole course provisioning pipeline. */
+export const PROVISION_OPERATIONS: readonly string[] = [
+  ...Object.values(PipelineStep),
+  PROVISION_COURSE_OPERATION,
+];

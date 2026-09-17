@@ -3,7 +3,7 @@ import type { DaemonDeps } from "../deps.ts";
 import { backfillLtiContextId } from "../lti.ts";
 import { ensureTeacherMember } from "../roster/sweep.ts";
 import { withTeacherTokenRetry } from "../tokens/refresh.ts";
-import { PipelineStep, PROVISION_COURSE_OPERATION } from "./steps.ts";
+import { PipelineStep, PROVISION_COURSE_OPERATION, PROVISION_OPERATIONS } from "./steps.ts";
 
 const SYNC_SCHEDULE = "0 */6 * * *";
 
@@ -38,13 +38,16 @@ async function runStep<T>(
  * remaining courses keep processing.
  */
 export async function runProvisionPending(deps: DaemonDeps): Promise<void> {
+  // The run start bounds the success-time retirement: entries written after
+  // it may carry a newer failure signal and must survive the batch.
+  const runStartedAt = new Date();
   const grants = await deps.grants.claimPending(100);
   const unprocessed = new Set(grants.map((grant) => grant.courseId));
   let recordingError: unknown;
   try {
     for (const grant of grants) {
       try {
-        await provisionGrant(deps, grant);
+        await provisionGrant(deps, grant, runStartedAt);
       } catch (error) {
         try {
           await recordProvisionFailure(deps, grant, error);
@@ -101,8 +104,15 @@ async function recordProvisionFailure(
  * Provision one course. Steps are idempotent: resources already mapped on
  * the grant are reused, and mappings are persisted as soon as each step
  * succeeds so a retry resumes from the first incomplete step.
+ *
+ * `runStartedAt` is when the work that led here began; it bounds the
+ * success-time retirement of this course's older provisioning entries.
  */
-export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<void> {
+export async function provisionGrant(
+  deps: DaemonDeps,
+  grant: Grant,
+  runStartedAt: Date,
+): Promise<void> {
   let current = grant;
 
   let tenantId = current.tenantId;
@@ -216,4 +226,15 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
 
   current = { ...current, status: "active", lastSyncError: null, updatedAt: new Date() };
   await runStep(PipelineStep.persistActive, () => deps.grants.update(current));
+
+  // Provisioning succeeded, so any earlier provisioning entry for this course
+  // is superseded; retire it instead of letting it replay the pipeline again
+  // in parallel with the completed course. Entries written after this run
+  // started are newer than the success and kept.
+  try {
+    await deps.dlq.deleteByCourse(current.courseId, PROVISION_OPERATIONS, runStartedAt);
+  } catch {
+    // Best-effort cleanup: a stale entry only costs one extra idempotent
+    // replay, so a cleanup failure must not fail a completed provisioning.
+  }
 }

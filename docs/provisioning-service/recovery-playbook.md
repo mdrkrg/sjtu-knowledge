@@ -22,12 +22,12 @@ park 条目的 `next_retry_at` 被推到保留期（`DLQ_RETENTION_DAYS`，默�
 
 | 失败类别 | 典型 `last_sync_error` / 现象 | 处置 |
 |---|---|---|
-| **scope 不足** | `Insufficient scopes on access token.`（403，`backfill_lti_context_id` 或 sweep `getCourse`） | ① 管理员确认 Canvas dev key 已启用所需 scope（见 §3）；② 教师对受影响课程点「重新授权」（grant → `pending`，用新 scope 重签 token）；③ sweep 会在下一轮把 active 课程自动标记 `reauthorize` |
+| **scope 不足** | `Insufficient scopes on access token.`（403，`backfill_lti_context_id` 或 sweep `getCourse`） | ① 管理员确认 Canvas dev key 已启用所需 scope（见 §3）；② 教师对受影响课程点「重新授权」（grant → `pending`，用新 scope 重签 token）；③ `refresh` 不扩权：已停在 `error` 的课程不会被 sweep 自动接管（`claimActiveForSweep` 只取 active），需教师重走 OAuth，或运维按 §4 把 grant 置回状态 |
 | **凭证过期 / 刷新失败** | `Expired access token.`、`token refresh failed` | 自动：管线与 sweep 遇 401 会刷新并重试；刷新令牌失效时标记 `reauthorize`，教师重新授权即可 |
 | **配置类失败** | `Insufficient scopes`、权限不足 | 与 scope 同类；需管理员先修配置，教师再授权 |
 | **基础设施失败** | `canvas down`、`db unavailable`、WeKnora 5xx | 自动重放（watch tick）处理；达上限 park 后按 §4 人工重跑 |
 | **`persist_*` 失败** | `db unavailable` 且 `dlq.operation in (persist_tenant, persist_knowledge_base, persist_datasource)` | 自动重放整条管线；重放不感知已创建资源，可能重复创建。达上限 park 后按 §4 核对 WeKnora 侧资源与映射 |
-| **成员收敛失败** | `add_member` / `remove_member` / `add_teacher_member` 条目 | 自动重放；退课后积压的 `add_member` 会短暂复活，下一轮 sweep 收敛（known-gaps #1） |
+| **成员收敛失败** | `add_member` / `remove_member` / `add_teacher_member` 条目 | 自动重放；退课后积压的 `add_member` 会在下一轮名单权威的 sweep 前短暂复活，届时收敛并退役旧条目（known-gaps #1） |
 
 ## 3. scope 修复前置条件
 

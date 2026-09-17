@@ -2,7 +2,7 @@ import { type DlqEntry, describeError, type Grant } from "@sjtu-knowledge/provis
 import { deleteWorkspace } from "../course-management.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { provisionGrant } from "../pipeline/provision.ts";
-import { PipelineStep, PROVISION_COURSE_OPERATION } from "../pipeline/steps.ts";
+import { PROVISION_OPERATIONS } from "../pipeline/steps.ts";
 import { ensureStudentActive, removeStudent } from "../roster/sweep.ts";
 
 export interface DlqBackoff {
@@ -20,10 +20,7 @@ const PARK_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
 export class UnreplayableEntryError extends Error {}
 
 /** Every pipeline step replays the course pipeline. */
-const PROVISION_OPS: ReadonlySet<string> = new Set([
-  ...Object.values(PipelineStep),
-  PROVISION_COURSE_OPERATION,
-]);
+const PROVISION_OPS: ReadonlySet<string> = new Set(PROVISION_OPERATIONS);
 
 /**
  * Replay every due dlq entry. Provisioning step entries re-run the course
@@ -34,6 +31,11 @@ const PROVISION_OPS: ReadonlySet<string> = new Set([
 export async function runDlqReplay(deps: DaemonDeps, backoff: DlqBackoff): Promise<void> {
   const entries = await deps.dlq.claimDue(100);
   for (const entry of entries) {
+    // A successful replay retires the other provisioning entries of its
+    // course, including ones captured in this snapshot; never replay a
+    // retired entry, or it would apply its stale payload over the completed
+    // mapping.
+    if ((await deps.dlq.findById(entry.id)) === null) continue;
     if (entry.retries >= backoff.maxRetries) {
       // The retry budget is spent: park instead of claiming and skipping
       // the entry on every pass, so diagnostics show a terminal state
@@ -102,7 +104,10 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
     // Re-claim the grant row (FOR UPDATE SKIP LOCKED in Postgres) so a
     // concurrent watch or replay does not claim the same course twice at
     // the same time. The claim is released only when this entry acquired
-    // it, so a row another run holds is never released from under it.
+    // it, so a row another run holds is never released from under it. The
+    // start time bounds the success-time retirement to entries older than
+    // this replay.
+    const runStartedAt = new Date();
     const grant = await deps.grants.claimById(courseId);
     if (grant === null) {
       throw new Error(`grant for course ${courseId} is missing or claimed by another run`);
@@ -116,7 +121,7 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
         // Replay once the teacher re-authorizes and the course is pending again.
         throw new Error(`course ${courseId} is reauthorized, provisioning deferred`);
       }
-      await provisionGrant(deps, grant);
+      await provisionGrant(deps, grant, runStartedAt);
     } finally {
       await deps.grants.releaseClaim(courseId);
     }

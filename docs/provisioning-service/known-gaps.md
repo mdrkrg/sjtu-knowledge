@@ -1,15 +1,16 @@
 # 已知 Gap 记录
 
-本文件记录评审中识别、经评估后暂不处理的 gap，避免后续重复评估。已关闭条目（原 #2/#7/#8/#9）随身份键转为 `sis_user_id` 而删除。
+本文件记录评审中识别、经评估后暂不处理的 gap，避免后续重复评估。已关闭条目已删除：原 #2/#7/#8/#9 随身份键转为 `sis_user_id`；#12/#13 由 DLQ park 与兜底可重放修复。
 
 条目请以标题而非编号引用，编号保留历史空洞。
 
-## 1. DLQ `add_member` 重放不复查当前名单
+## 1. DLQ `add_member` 重放的复活窗口 ≤ 一个 sweep 间隔
 
-- 位置：`apps/provisioning-daemon/src/dlq/replay.ts`（`ensureStudentActive` 直放）
-- 现象：学生已退课后，积压的 `add_member` 条目重放会把学生重新置 `active` 加回租户，下一轮 sweep 再移除；撤销窗口多一轮。
-- 原因：重放语义是"重放已记录操作"而非"重算当前状态"；若重放前复查名单，与并存的 `remove_member` 条目产生顺序竞态，反而引入不确定性。
-- 后续：若需要，可在重放前以 `enrollments` 当前状态为准收敛，届时同步处理相反操作共存的排序问题。
+- 位置：`apps/provisioning-daemon/src/dlq/replay.ts`（`ensureStudentActive` 直放）、`src/roster/sweep.ts`（`convergeRoster` 的 `removalsAuthoritative` 与 `deleteByCourse`）
+- 现象：学生退课后、下一轮名单权威的 sweep 之前，积压的 `add_member` 条目重放会把学生重新置 `active` 加回租户；名单权威的 sweep 收敛后会退役该条目并移除成员。窗口为「退课后到下一轮名单权威的 sweep」，上限一个 sweep 间隔。
+- 原因：重放语义是"重放已记录操作"而非"重算当前状态"；若重放前复查名单，与并存的 `remove_member` 条目产生顺序竞态，反而引入不确定性。sweep 仅在名单权威（非全行缺 `sis_user_id` 的 fail-closed 轮次）时退役成员条目，因此 fail-closed 轮次该窗口继续存在。
+- 后续：若窗口不可接受，可在重放前以 `enrollments` 当前状态为准收敛，届时同步处理相反操作共存的排序问题。
+- 状态：保留（窗口上界为一个 sweep 间隔，试点观察）。
 
 ## 3. abort 不等待 in-flight tick
 
@@ -72,4 +73,4 @@
 - 现象：重新授权不消费旧 DLQ 条目，旧条目退避到期后仍会重放同一课程管线：最多产生一次额外的 `resume_datasource` + `trigger_sync`（幂等，无资源重复）；若重新授权后的续跑再次失败，会再入一条新 DLQ 条目，连续点击将线性增加条目数。
 - 原因：Portal 对 DLQ 完全只读（规格要求），不能标记旧条目成功；`grant.status` 回到 `pending` 与 DLQ 条目共存是两套独立的重试信号。
 - 后续：若观测到噪声，可由 daemon 在 `persist_active` 成功时清理同课程旧条目，或在 Portal 侧按 grant 状态对「已请求续跑」去重（同状态重复点击不重复写）。
-- 状态：保留（watch 自动重放后该窗口更常见；`persist_*` 失败已改为 park，不会重复创建外部资源）。
+- 状态：已缓解。daemon 在 `persist_active` 成功后退役同课程的旧 provisioning 条目，不再有额外重放；Portal 的 `resetFailedProvisioning` 只在 `status='error'` 时写入，重复点击在 `pending` 期间不产生新条目。仅剩并发窗口内的极小概率重复，观测到再处理。

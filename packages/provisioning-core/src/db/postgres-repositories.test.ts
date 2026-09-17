@@ -559,8 +559,10 @@ dbDescribe("postgres repositories", () => {
         error: "boom",
       });
 
+      expect((await backend.dlq.findById(entry.id))?.id).toBe(entry.id);
       await backend.dlq.markSucceeded(entry.id);
 
+      expect(await backend.dlq.findById(entry.id)).toBeNull();
       expect(await backend.dlq.claimDue(10)).toEqual([]);
     });
 

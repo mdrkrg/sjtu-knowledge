@@ -98,6 +98,8 @@ export interface DlqRepository {
     error: string;
   }): Promise<DlqEntry>;
   claimDue(limit: number): Promise<DlqEntry[]>;
+  /** The entry with the given id, or null once it was retired or purged. */
+  findById(id: number): Promise<DlqEntry | null>;
   markSucceeded(id: number): Promise<void>;
   markFailed(id: number, error: string, nextRetryAt: Date): Promise<void>;
   /**

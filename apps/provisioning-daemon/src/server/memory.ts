@@ -305,6 +305,10 @@ export class InMemoryDlqRepository implements DlqRepository {
       .slice(0, limit);
   }
 
+  async findById(id: number): Promise<DlqEntry | null> {
+    return this.entries.find((entry) => entry.id === id) ?? null;
+  }
+
   async markSucceeded(id: number): Promise<void> {
     this.entries = this.entries.filter((entry) => entry.id !== id);
   }

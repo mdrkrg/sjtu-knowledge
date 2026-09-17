@@ -1,8 +1,19 @@
 import type { Grant } from "@sjtu-knowledge/provisioning-core";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CanvasApiError } from "../canvas.ts";
-import { InMemoryCourseTeachersRepository, InMemoryGrantsRepository } from "../server/memory.ts";
-import { makeCourseTeacher, makeDeps, makeGrant, makeToken, type TestDeps } from "../test/fakes.ts";
+import {
+  InMemoryCourseTeachersRepository,
+  InMemoryDlqRepository,
+  InMemoryGrantsRepository,
+} from "../server/memory.ts";
+import {
+  makeCourseTeacher,
+  makeDeps,
+  makeDlqEntry,
+  makeGrant,
+  makeToken,
+  type TestDeps,
+} from "../test/fakes.ts";
 import { provisionGrant, runProvisionPending } from "./provision.ts";
 
 /** Grants repo that throws on a chosen update call, then recovers. */
@@ -66,6 +77,27 @@ class ReclaimingGrants extends InMemoryGrantsRepository {
     if (this.reclaimOnRelease) {
       this.reclaimOnRelease = false;
       await this.claimById(courseId);
+    }
+  }
+}
+
+/** Grants repo that enqueues a fresh entry when a course goes active. */
+class EnqueueOnActiveGrants extends InMemoryGrantsRepository {
+  private readonly dlq: InMemoryDlqRepository;
+
+  constructor(dlq: InMemoryDlqRepository) {
+    super();
+    this.dlq = dlq;
+  }
+
+  override async update(grant: Grant): Promise<void> {
+    await super.update(grant);
+    if (grant.status === "active") {
+      // Simulate a concurrent writer: the entry lands after the run started.
+      vi.setSystemTime(Date.now() + 1000);
+      this.dlq.entries.push(
+        makeDlqEntry({ id: 99, operation: "trigger_sync", createdAt: new Date() }),
+      );
     }
   }
 }
@@ -385,7 +417,7 @@ describe("provisionGrant", () => {
     deps.grants.grants = [grant];
 
     // The retry creates only the missing knowledge base and datasource.
-    await provisionGrant(deps, grant);
+    await provisionGrant(deps, grant, new Date());
 
     const result = deps.grants.grants[0];
     expect(result.status).toBe("active");
@@ -394,6 +426,51 @@ describe("provisionGrant", () => {
     expect(result.dsId).toMatch(/^ds-\d+$/);
     expect(deps.weknora.calls.some((call) => call.op === "createTenant")).toBe(false);
     expect(deps.weknora.calls.filter((call) => call.op === "createKnowledgeBase")).toHaveLength(1);
+  });
+
+  it("retires superseded provisioning entries once the course is active", async () => {
+    deps.grants.grants = [
+      makeGrant({ status: "pending", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
+    ];
+    deps.dlq.entries = [
+      makeDlqEntry({ id: 1, operation: "trigger_sync", createdAt: new Date(0) }),
+      makeDlqEntry({
+        id: 2,
+        operation: "add_member",
+        payload: { courseId: 101, sisUserId: "2001" },
+        createdAt: new Date(0),
+      }),
+    ];
+
+    await runProvisionPending(deps);
+
+    // Provisioning succeeded, so its stale entry is retired; the membership
+    // entry belongs to the roster path and is left alone.
+    expect(deps.grants.grants[0]?.status).toBe("active");
+    expect(deps.dlq.entries.map((entry) => entry.id)).toEqual([2]);
+  });
+
+  it("keeps provisioning entries written after the run started", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+      const dlq = new InMemoryDlqRepository();
+      const grants = new EnqueueOnActiveGrants(dlq);
+      grants.grants = [makeGrant({ tenantId: "t1", kbId: "kb1", dsId: "ds1" })];
+      deps = makeDeps({ grants, dlq });
+      deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+      deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
+      dlq.entries.push(makeDlqEntry({ id: 50, operation: "trigger_sync", createdAt: new Date(0) }));
+
+      await runProvisionPending(deps);
+
+      // The success cleanup retires entries older than the run, not the one a
+      // concurrent writer enqueued while the course was converging.
+      expect(deps.grants.grants[0]?.status).toBe("active");
+      expect(deps.dlq.entries.map((entry) => entry.id)).toEqual([99]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("records the tenant mapping write as a named step when it fails", async () => {

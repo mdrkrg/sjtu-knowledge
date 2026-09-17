@@ -459,6 +459,11 @@ export class PostgresDlqRepository implements DlqRepository {
     return rows.map(toDlqEntry);
   }
 
+  async findById(id: number): Promise<DlqEntry | null> {
+    const rows = await this.db.select().from(dlq).where(eq(dlq.id, id)).limit(1);
+    return rows[0] === undefined ? null : toDlqEntry(rows[0]);
+  }
+
   async markSucceeded(id: number): Promise<void> {
     await this.db.delete(dlq).where(eq(dlq.id, id));
   }
