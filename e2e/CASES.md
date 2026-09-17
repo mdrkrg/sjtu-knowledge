@@ -99,8 +99,21 @@ watch 是 daemon 的长驻驱动（poll/dlq/sweep 三个独立 tick 共用一个
 |---|---|---|
 | T5.1 | 注入一次 `POST /api/v1/knowledge-bases` 500，watch 内首次供给失败 | `grants.status='error'`，DLQ 出现 `create_knowledge_base` 条目 |
 | T5.2 | 同一 watch 进程的 dlq tick 重放该条目 | `grants.status='active'`、`tenant/kb/ds` 非空、DLQ 条目清空（守住 claim 释放回归：同进程 pollTick claim 后 dlqTick 必须能再 claim） |
+| T5.3 | 供给成功时退役陈旧条目（specs/watch-superseded-entry.spec.ts） | 预置一条未到期的 `trigger_sync` DLQ，watch 收敛后该条目被 `deleteByCourse` 清除 |
 
 fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: {method, path, status, body}`，命中即消费）。
+
+### T6 教师重新授权续跑 + 审计（specs/re-authorization.spec.ts，portal + daemon run-once + fake ×2）
+
+| ID | 场景 | 关键断言 |
+|---|---|---|
+| T6.1 | 供给失败后教师重新授权 | grant 从 `error` 置回 `pending`；`portal_audit_events` 出现 `course.provisioning.requeue`（actor=教师）；下一次 daemon run 收敛 `active` |
+
+### T7 保留期清理（specs/retention-cleanup.spec.ts，daemon run-once）
+
+| ID | 场景 | 关键断言 |
+|---|---|---|
+| T7.1 | 跑一次 `retention-cleanup` | 超期 `left` enrollment 与超期 DLQ 被删；保留期内 `left`、`active` enrollment 与近期 DLQ 保留 |
 
 不自动化的：Safari 逃逸、真 iframe/CHIPS 分区、真 launch 验签（WeKnora fork 职责）→ 延后到远端真环境用例。rig 全在 127.0.0.1（同站），第三方 cookie 语义（SameSite=None/Partitioned 的实际效果）不在 e2e 覆盖范围内。
 
