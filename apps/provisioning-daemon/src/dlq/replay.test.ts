@@ -68,11 +68,12 @@ describe("runDlqReplay", () => {
     expect(deps.dlq.entries[0].retries).toBe(0);
   });
 
-  it("leaves entries at the retry cap for manual handling", async () => {
+  it("parks entries at the retry cap instead of claiming them forever", async () => {
     deps.dlq.entries = [
       makeDlqEntry({
         id: 1,
         operation: "trigger_sync",
+        error: "canvas down",
         retries: BACKOFF.maxRetries,
         nextRetryAt: NOW,
       }),
@@ -81,7 +82,17 @@ describe("runDlqReplay", () => {
     await runDlqReplay(deps, BACKOFF);
 
     expect(deps.dlq.entries).toHaveLength(1);
-    expect(deps.dlq.entries[0].retries).toBe(BACKOFF.maxRetries);
+    expect(deps.dlq.entries[0].error).toBe("retry cap reached: canvas down");
+    // Parked a year out so it is no longer due.
+    expect(deps.dlq.entries[0].nextRetryAt.getTime()).toBeGreaterThan(
+      NOW.getTime() + 300 * 24 * 60 * 60 * 1000,
+    );
+
+    // A later pass must not claim and re-park the entry.
+    const parkedRetries = deps.dlq.entries[0].retries;
+    await runDlqReplay(deps, BACKOFF);
+    expect(deps.dlq.entries[0].retries).toBe(parkedRetries);
+    expect(deps.weknora.calls).toEqual([]);
   });
 
   it("replays membership entries with their own handlers", async () => {

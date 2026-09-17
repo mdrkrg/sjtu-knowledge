@@ -31,18 +31,19 @@ const PROVISION_OPS: ReadonlySet<string> = new Set(Object.values(PipelineStep));
 export async function runDlqReplay(deps: DaemonDeps, backoff: DlqBackoff): Promise<void> {
   const entries = await deps.dlq.claimDue(100);
   for (const entry of entries) {
-    if (entry.retries >= backoff.maxRetries) continue;
+    if (entry.retries >= backoff.maxRetries) {
+      // The retry budget is spent: park instead of claiming and skipping the
+      // entry on every pass, so diagnostics show a terminal state rather than
+      // a due entry that is never replayed.
+      await park(deps, entry, `retry cap reached: ${entry.error ?? "unknown error"}`);
+      continue;
+    }
     try {
       await replayEntry(deps, entry);
       await deps.dlq.markSucceeded(entry.id);
     } catch (error) {
       if (error instanceof UnreplayableEntryError) {
-        const message = error.message;
-        await deps.dlq.markFailed(
-          entry.id,
-          `unreplayable: ${message}`,
-          new Date(Date.now() + PARK_DURATION_MS),
-        );
+        await park(deps, entry, `unreplayable: ${error.message}`);
         continue;
       }
       const message = describeError(error);
@@ -51,6 +52,11 @@ export async function runDlqReplay(deps: DaemonDeps, backoff: DlqBackoff): Promi
       await deps.dlq.markFailed(entry.id, message, nextRetryAt);
     }
   }
+}
+
+/** Push an entry out of the retry window for manual handling. */
+async function park(deps: DaemonDeps, entry: DlqEntry, reason: string): Promise<void> {
+  await deps.dlq.markFailed(entry.id, reason, new Date(Date.now() + PARK_DURATION_MS));
 }
 
 async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
