@@ -58,19 +58,13 @@
 - 决定：**不做自愈**。处置：人工运维合并——将旧账号邮箱/username 改写为新键合成值（`<新 sis>@users.lti.invalid`），使新键确定性查找命中旧账号，按需迁移/留存 KB 数据。必要时以 enrollments 历史行（旧 sis id ↔ weknora_user_id）为对照表。
 - 后续：若变更频率可观测且非零，再议批量迁移脚本或账号改名自愈（WeKnora admin 改邮箱能力待确认，若无则直改数据库）；当前按低频事件接受。
 
-## 12. DLQ 重试预算耗尽后条目长期空放
-
-- 位置：`apps/provisioning-daemon/src/dlq/replay.ts`（`if (entry.retries >= backoff.maxRetries) continue;`）
-- 现象：`retries` 达上限的条目不被 park 也不被删除，`next_retry_at` 停在过去，每轮 `watch` 仍会 claim 并跳过它。管理员只读诊断看到的是「已到期、未重放」的假象，与 api-reference 的「保持 `error` 待人工处理」描述不符，直到保留期（`DLQ_RETENTION_DAYS`）清除。
-- 原因：上限检查只跳过、不落终态；当初设计默认无人在意该条目的 `next_retry_at`。
-- 后续：达上限时与 `unreplayable` 同路径 park（`next_retry_at` 推到保留期外），保留人工处置窗口且让诊断面如实反映状态。
-
 ## 14. 重新授权在 Canvas 课程列表不可用时隐藏
 
 - 位置：`apps/provisioning-web/src/routes/courses/index.tsx`（`canReauthorize` 的 `canvasVisible` 前置条件）
 - 现象：失败原因就是凭证失效时，`/api/courses` 拿不到 Canvas 课程列表 → `canvasVisible: false` → `error` 课程不显示 `重新授权`，需先走顶部「Canvas 连接失效」重连（不携带 `courseId`、不产生 consent）再回到卡片。
 - 原因：`canvasVisible` 同时承担「Canvas 真实存在」与「凭证可用」两个含义，后者本就由顶部横幅表达。
 - 后续：若教师反馈入口难找，可对本地存在且 `canvasVisible: false` 的 `error` 课程保留入口，或在横幅里明示「重连后需再回到课程卡片确认」，文案收敛前不动授权规则。
+- 状态：保留（未处理，试点观察）。
 
 ## 15. 重新授权与 DLQ 重放并行跑同一管线
 
@@ -78,3 +72,4 @@
 - 现象：重新授权不消费旧 DLQ 条目，旧条目退避到期后仍会重放同一课程管线：最多产生一次额外的 `resume_datasource` + `trigger_sync`（幂等，无资源重复）；若重新授权后的续跑再次失败，会再入一条新 DLQ 条目，连续点击将线性增加条目数。
 - 原因：Portal 对 DLQ 完全只读（规格要求），不能标记旧条目成功；`grant.status` 回到 `pending` 与 DLQ 条目共存是两套独立的重试信号。
 - 后续：若观测到噪声，可由 daemon 在 `persist_active` 成功时清理同课程旧条目，或在 Portal 侧按 grant 状态对「已请求续跑」去重（同状态重复点击不重复写）。
+- 状态：保留（watch 自动重放后该窗口更常见；`persist_*` 失败已改为 park，不会重复创建外部资源）。
