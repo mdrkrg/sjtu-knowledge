@@ -1,13 +1,14 @@
 import { describeError, type Enrollment, type Grant } from "@sjtu-knowledge/provisioning-core";
-import { CanvasApiError, type CanvasEnrollment, collectEnrollmentPages } from "../canvas.ts";
+import {
+  CanvasApiError,
+  type CanvasEnrollment,
+  collectEnrollmentPages,
+  isForbidden,
+} from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { backfillLtiContextId } from "../lti.ts";
 import { PipelineStep } from "../pipeline/steps.ts";
-import { refreshTeacherToken } from "../tokens/refresh.ts";
-
-function isUnauthorized(error: unknown): error is CanvasApiError {
-  return error instanceof CanvasApiError && error.status === 401;
-}
+import { type TokenRetryOutcome, withTeacherTokenRetry } from "../tokens/refresh.ts";
 
 /**
  * Load the primary teacher's stored token into the canvas client so reads
@@ -159,32 +160,34 @@ type PullOutcome =
 
 /**
  * Run a Canvas call with the teacher's token. A 401 refreshes the token and
- * retries once; a failed refresh or a second 401 reauthorizes the course.
+ * retries once; a failed refresh or a second 401 reauthorizes the course. A
+ * 403 is a scope or permission failure that a refresh cannot fix, so it
+ * reauthorizes directly.
  */
 async function retryHealthCall<T>(
   deps: DaemonDeps,
   grant: Grant,
   action: () => Promise<T>,
 ): Promise<{ kind: "value"; value: T; refreshed: boolean } | { kind: "reauthorized" }> {
+  let outcome: TokenRetryOutcome<T>;
   try {
-    return { kind: "value", value: await action(), refreshed: false };
+    outcome = await withTeacherTokenRetry(deps, grant.activeSyncTeacherEmail, action);
   } catch (error) {
-    if (!isUnauthorized(error)) throw error;
-  }
-  const refreshed = await refreshTeacherToken(deps, grant.activeSyncTeacherEmail);
-  if (!refreshed) {
-    await reauthorizeWithLog(deps, grant, "token refresh failed");
-    return { kind: "reauthorized" };
-  }
-  try {
-    return { kind: "value", value: await action(), refreshed: true };
-  } catch (error) {
-    if (isUnauthorized(error)) {
-      await reauthorizeWithLog(deps, grant, "token still rejected after refresh");
+    if (isForbidden(error)) {
+      await reauthorizeWithLog(deps, grant, "canvas read forbidden (scope or permission)");
       return { kind: "reauthorized" };
     }
     throw error;
   }
+  if (outcome.kind === "unavailable") {
+    const reason =
+      outcome.reason === "refresh_failed"
+        ? "token refresh failed"
+        : "token still rejected after refresh";
+    await reauthorizeWithLog(deps, grant, reason);
+    return { kind: "reauthorized" };
+  }
+  return outcome;
 }
 
 async function pullRoster(deps: DaemonDeps, grant: Grant): Promise<PullOutcome> {

@@ -2,6 +2,7 @@ import { describeError, type Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
 import { backfillLtiContextId } from "../lti.ts";
 import { ensureTeacherMember } from "../roster/sweep.ts";
+import { withTeacherTokenRetry } from "../tokens/refresh.ts";
 import { PipelineStep, PROVISION_COURSE_OPERATION } from "./steps.ts";
 
 const SYNC_SCHEDULE = "0 */6 * * *";
@@ -145,16 +146,23 @@ export async function provisionGrant(deps: DaemonDeps, grant: Grant): Promise<vo
 
   await runStep(PipelineStep.backfillLtiContextId, async () => {
     deps.canvas.setAccessToken(await deps.vault.decrypt(token.encryptedAccessToken));
-    const course = await deps.canvas.getCourse(current.courseId);
-    current = (await backfillLtiContextId(deps, current, course)) ?? current;
+    const outcome = await withTeacherTokenRetry(deps, current.activeSyncTeacherEmail, () =>
+      deps.canvas.getCourse(current.courseId),
+    );
+    if (outcome.kind === "unavailable") {
+      throw new Error(`canvas token unavailable: ${outcome.reason}`);
+    }
+    current = (await backfillLtiContextId(deps, current, outcome.value)) ?? current;
   });
 
   // WeKnora syncs files with the plaintext tokens; the vault envelopes are
-  // decrypted only in memory for this call.
+  // decrypted only in memory for this call. Re-read after the backfill so a
+  // token refreshed on a 401 is the one pushed.
   await runStep(PipelineStep.putCredentials, async () => {
+    const latest = (await deps.tokens.get(current.activeSyncTeacherEmail)) ?? token;
     const credentials = {
-      access_token: await deps.vault.decrypt(token.encryptedAccessToken),
-      refresh_token: await deps.vault.decrypt(token.encryptedRefreshToken),
+      access_token: await deps.vault.decrypt(latest.encryptedAccessToken),
+      refresh_token: await deps.vault.decrypt(latest.encryptedRefreshToken),
     };
     await deps.weknora.putCredentials(tenantId, dsId, credentials);
   });

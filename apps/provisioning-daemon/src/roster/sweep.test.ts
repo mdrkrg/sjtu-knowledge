@@ -459,6 +459,23 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries[0].status).toBe("failed");
   });
 
+  it("reauthorizes the course when a canvas read is forbidden", async () => {
+    seedCourse(101);
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.failures.set(
+      "getCourse",
+      new CanvasApiError("Insufficient scopes on access token.", 403),
+    );
+
+    await runRosterSweep(deps);
+
+    // A 403 is a scope failure a refresh cannot fix, so no refresh is tried
+    // and the teacher is sent to re-authorize with the corrected scope set.
+    expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(0);
+    expect(deps.grants.grants[0].status).toBe("reauthorize");
+    expect(deps.grants.grants[0].lastSyncError).toContain("forbidden");
+  });
+
   it("reauthorizes the course when the retry after a refresh is still unauthorized", async () => {
     seedCourse(101);
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());

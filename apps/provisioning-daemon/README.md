@@ -23,7 +23,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `roster-sweep`: 单次名单同步
 
-对所有 active 的 grant 拉取 Canvas 课程名单（学生与教师），在 WeKnora 中同步成员（新学生开通、离课学生移除、离开的教师触发重授权）；调用返回 401 时自动刷新 token 并重试一次，仍失败则标记 `reauthorize`。
+对所有 active 的 grant 拉取 Canvas 课程名单（学生与教师），在 WeKnora 中同步成员（新学生开通、离课学生移除、离开的教师触发重授权）；调用返回 401 时自动刷新 token 并重试一次，仍失败则标记 `reauthorize`；返回 403（scope 或权限不足，刷新无法修复）直接标记 `reauthorize`。
 
 ### `dlq-replay`: 单次 DLQ 重放
 

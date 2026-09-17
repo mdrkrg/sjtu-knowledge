@@ -1,4 +1,16 @@
-export { CanvasApiError } from "@sjtu-knowledge/provisioning-core";
+import { CanvasApiError } from "@sjtu-knowledge/provisioning-core";
+
+export { CanvasApiError };
+
+/** True when a Canvas error is an authentication failure (401). */
+export function isUnauthorized(error: unknown): error is CanvasApiError {
+  return error instanceof CanvasApiError && error.status === 401;
+}
+
+/** True when a Canvas error is a permission or scope failure (403). */
+export function isForbidden(error: unknown): error is CanvasApiError {
+  return error instanceof CanvasApiError && error.status === 403;
+}
 
 /** Canvas course workflow states; a published, usable course is "available". */
 export type CanvasCourseWorkflowState = "unpublished" | "available" | "completed" | "deleted";

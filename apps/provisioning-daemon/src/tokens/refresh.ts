@@ -1,5 +1,35 @@
 import { describeError } from "@sjtu-knowledge/provisioning-core";
+import { isUnauthorized } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
+
+export type TokenRetryOutcome<T> =
+  | { kind: "value"; value: T; refreshed: boolean }
+  | { kind: "unavailable"; reason: "refresh_failed" | "still_unauthorized" };
+
+/**
+ * Run a Canvas read with the teacher's stored token, refreshing once on a
+ * 401 and retrying. Does not touch grants or logs: callers decide how to
+ * recover when the token is unavailable. Non-401 errors propagate unchanged.
+ */
+export async function withTeacherTokenRetry<T>(
+  deps: DaemonDeps,
+  teacherEmail: string,
+  action: () => Promise<T>,
+): Promise<TokenRetryOutcome<T>> {
+  try {
+    return { kind: "value", value: await action(), refreshed: false };
+  } catch (error) {
+    if (!isUnauthorized(error)) throw error;
+  }
+  const refreshed = await refreshTeacherToken(deps, teacherEmail);
+  if (!refreshed) return { kind: "unavailable", reason: "refresh_failed" };
+  try {
+    return { kind: "value", value: await action(), refreshed: true };
+  } catch (error) {
+    if (isUnauthorized(error)) return { kind: "unavailable", reason: "still_unauthorized" };
+    throw error;
+  }
+}
 
 /**
  * Refresh one teacher's Canvas token and push the fresh credentials to every

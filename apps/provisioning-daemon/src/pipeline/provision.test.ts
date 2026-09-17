@@ -1,5 +1,6 @@
 import type { Grant } from "@sjtu-knowledge/provisioning-core";
 import { beforeEach, describe, expect, it } from "vitest";
+import { CanvasApiError } from "../canvas.ts";
 import { InMemoryCourseTeachersRepository, InMemoryGrantsRepository } from "../server/memory.ts";
 import { makeCourseTeacher, makeDeps, makeGrant, makeToken, type TestDeps } from "../test/fakes.ts";
 import { provisionGrant, runProvisionPending } from "./provision.ts";
@@ -288,6 +289,32 @@ describe("provisionGrant", () => {
       error: "canvas down",
     });
     expect(deps.grants.grants[0].status).toBe("error");
+  });
+
+  it("refreshes the canvas token and retries when the backfill gets a 401", async () => {
+    deps.canvas.failNext("getCourse", new CanvasApiError("Expired access token.", 401));
+
+    await runProvisionPending(deps);
+
+    const grant = deps.grants.grants[0];
+    expect(grant.status).toBe("active");
+    expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(1);
+    expect(deps.tokens.tokens.get("teacher@sjtu.edu.cn")?.lastRefreshedAt).not.toBeNull();
+    // The datasource receives the refreshed credentials, not the stale ones.
+    expect(deps.weknora.calls.find((call) => call.op === "putCredentials")?.args[2]).toMatchObject({
+      access_token: "new-access",
+      refresh_token: "new-refresh",
+    });
+  });
+
+  it("fails the backfill when the token cannot be refreshed", async () => {
+    deps.canvas.failNext("getCourse", new CanvasApiError("Expired access token.", 401));
+    deps.canvas.refreshError = new Error("refresh rejected");
+
+    await runProvisionPending(deps);
+
+    expect(deps.grants.grants[0].status).toBe("error");
+    expect(deps.dlq.entries[0]).toMatchObject({ operation: "backfill_lti_context_id" });
   });
 
   it("records the failing teacher in the membership step payload", async () => {
