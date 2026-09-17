@@ -24,7 +24,7 @@ beforeEach(() => {
   process.env.CANVAS_BASE_URL = "https://canvas.example.edu";
   process.env.CANVAS_CLIENT_ID = "canvas-client";
   process.env.CANVAS_OAUTH_REDIRECT_URI = "https://portal.test/api/auth/canvas/callback";
-  delete process.env.CANVAS_OAUTH_SCOPE;
+  delete process.env.CANVAS_OAUTH_SCOPES;
 });
 
 describe("Canvas Authorization Session", () => {
@@ -59,7 +59,7 @@ describe("Canvas Authorization Session", () => {
   });
 
   it("requests the configured scopes, which Canvas requires when the key enforces them", async () => {
-    process.env.CANVAS_OAUTH_SCOPE = "url:GET|/api/v1/courses/:id";
+    process.env.CANVAS_OAUTH_SCOPES = "url:GET|/api/v1/courses/:id";
     const values = vi.fn().mockResolvedValue(undefined);
     fixture.insert.mockReturnValue({ values });
 

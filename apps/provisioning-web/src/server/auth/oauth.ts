@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { formatCanvasOauthScopes, parseCanvasOauthScopes } from "@sjtu-knowledge/provisioning-core";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { purgeExpiredPortalAuth } from "@/server/auth/session";
 import { getDatabase } from "@/server/db/client";
@@ -11,19 +12,6 @@ export interface CanvasAuthorization {
 }
 
 const TRANSACTION_TTL_MS = 10 * 60 * 1000;
-
-/**
- * Scopes for the shared teacher credential: the portal's reads (teacher
- * profile, course list) plus the daemon's (course detail, enrollments). Both
- * must be covered because the daemon consumes the same token; CANVAS_OAUTH_SCOPE
- * overrides the set.
- */
-const DEFAULT_OAUTH_SCOPE = [
-  "url:GET|/api/v1/users/:user_id/profile",
-  "url:GET|/api/v1/courses",
-  "url:GET|/api/v1/courses/:id",
-  "url:GET|/api/v1/courses/:course_id/enrollments",
-].join(" ");
 
 function stateHash(state: string): string {
   return createHash("sha256").update(state).digest("hex");
@@ -68,7 +56,7 @@ export async function createCanvasAuthorization(
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("state", state);
-  const scope = process.env.CANVAS_OAUTH_SCOPE?.trim() || DEFAULT_OAUTH_SCOPE;
+  const scope = formatCanvasOauthScopes(parseCanvasOauthScopes(process.env.CANVAS_OAUTH_SCOPES));
   url.searchParams.set("scope", scope);
   await getDatabase()
     .insert(portalOauthTransactions)

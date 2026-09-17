@@ -1,3 +1,5 @@
+import { parseCanvasOauthScopes } from "@sjtu-knowledge/provisioning-core";
+
 export type LogLevel = "debug" | "info" | "warn" | "error";
 export type DaemonStorage = "postgres" | "memory";
 
@@ -47,14 +49,6 @@ const DEFAULTS = {
   dlqRetentionDays: 365,
   healthPort: 8080,
   canvasOauthRedirectUri: "urn:ietf:wg:oauth:2.0:oob",
-  // Union of the daemon's and portal's reads: the token is the shared durable
-  // credential both consumers use.
-  canvasOauthScopes: [
-    "url:GET|/api/v1/users/:user_id/profile",
-    "url:GET|/api/v1/courses",
-    "url:GET|/api/v1/courses/:id",
-    "url:GET|/api/v1/courses/:course_id/enrollments",
-  ],
 } as const;
 
 const LOG_LEVELS = new Set<string>(["debug", "info", "warn", "error"]);
@@ -78,16 +72,6 @@ function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
     throw new ConfigError(`${name} must be a positive integer, got ${raw}`);
   }
   return value;
-}
-
-/** Split a comma-separated env list, dropping empty entries. */
-function listFrom(env: NodeJS.ProcessEnv, name: string, fallback: readonly string[]): string[] {
-  const raw = env[name];
-  if (raw === undefined || raw === "") return [...fallback];
-  return raw
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== "");
 }
 
 /** True for the usual yes-style flag values, false otherwise. */
@@ -126,7 +110,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
     canvasClientSecret: requireVar(env, "CANVAS_CLIENT_SECRET"),
     canvasAdminToken: env.CANVAS_ADMIN_TOKEN ?? "",
     canvasOauthRedirectUri: env.CANVAS_OAUTH_REDIRECT_URI ?? DEFAULTS.canvasOauthRedirectUri,
-    canvasOauthScopes: listFrom(env, "CANVAS_OAUTH_SCOPES", DEFAULTS.canvasOauthScopes),
+    canvasOauthScopes: parseCanvasOauthScopes(env.CANVAS_OAUTH_SCOPES),
     weknoraBaseUrl: requireVar(env, "WEKNORA_BASE_URL"),
     weknoraPlatformApiKey: requireVar(env, "WEKNORA_PLATFORM_API_KEY"),
     vaultEncryptionKey,
