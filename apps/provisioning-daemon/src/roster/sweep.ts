@@ -10,6 +10,9 @@ import { backfillLtiContextId } from "../lti.ts";
 import { PipelineStep } from "../pipeline/steps.ts";
 import { type TokenRetryOutcome, withTeacherTokenRetry } from "../tokens/refresh.ts";
 
+/** Membership operations the roster sweep supersedes once it converges. */
+const MEMBERSHIP_OPERATIONS = ["add_member", "remove_member"] as const;
+
 /**
  * Sweep every active course: run health checks, refresh the roster, and
  * converge membership. One failing course does not stop the others.
@@ -36,6 +39,7 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   // overwritten by this run.
   const current = (await deps.grants.getByCourseId(grant.courseId)) ?? grant;
   if (current.status !== "active") return;
+  const sweepStartedAt = new Date();
 
   // The first Canvas read loads the primary teacher's token; a missing or
   // unusable token reauthorizes the course from inside the retry helper.
@@ -70,6 +74,20 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   }
 
   const outcome = await convergeRoster(deps, current, pull.items);
+  if (outcome.removalsAuthoritative) {
+    // This roster read is authoritative for the course, so any membership
+    // operation recorded before it is superseded: replaying an add would
+    // resurrect a student this sweep saw leave (and vice versa). Retire those;
+    // entries this run enqueued for unresolved students are newer and kept.
+    // A fail-closed read is not authoritative, so its queued removals survive
+    // until a later healthy sweep.
+    try {
+      await deps.dlq.deleteByCourse(current.courseId, MEMBERSHIP_OPERATIONS, sweepStartedAt);
+    } catch {
+      // Best-effort cleanup: a stale entry only costs one extra idempotent
+      // replay, so a cleanup failure must not fail the sweep.
+    }
+  }
   const teachersFailed = teacherErrors.length > 0;
   const error = teachersFailed
     ? [...teacherErrors, outcome.error].filter((part) => part !== null).join("; ")
@@ -394,11 +412,17 @@ async function convergeRoster(
   deps: DaemonDeps,
   grant: Grant,
   remote: CanvasEnrollment[],
-): Promise<{ status: "success" | "partial"; error: string | null }> {
+): Promise<{
+  status: "success" | "partial";
+  error: string | null;
+  /** Whether this read may retire queued membership operations. */
+  removalsAuthoritative: boolean;
+}> {
   const activeLocal = (await deps.enrollments.listByCourse(grant.courseId)).filter(
     (row) => row.status === "active",
   );
   const errors: string[] = [];
+  let removalsAuthoritative = true;
 
   const matched = new Set<Enrollment>();
   for (const remoteItem of remote) {
@@ -444,6 +468,7 @@ async function convergeRoster(
     (item) => item.type === undefined || item.type === "StudentEnrollment",
   );
   if (studentRows.length > 0 && studentRows.every((item) => item.sisUserId === undefined)) {
+    removalsAuthoritative = false;
     errors.push(
       `all ${studentRows.length} remote student rows lack sis user ids; removals deferred to the next sweep`,
     );
@@ -468,5 +493,6 @@ async function convergeRoster(
   return {
     status: errors.length > 0 ? "partial" : "success",
     error: errors.length > 0 ? errors.join("; ") : null,
+    removalsAuthoritative,
   };
 }

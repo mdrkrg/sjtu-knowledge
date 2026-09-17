@@ -618,5 +618,31 @@ dbDescribe("postgres repositories", () => {
       expect(await backend.dlq.deleteOlderThan(cutoff)).toBe(0);
       expect(await backend.dlq.claimDue(10)).toHaveLength(1);
     });
+
+    it("deletes one course's entries for the given operations before the cutoff", async () => {
+      for (const [courseId, operation] of [
+        [101, "add_member"],
+        [101, "remove_member"],
+        [101, "trigger_sync"],
+        [102, "add_member"],
+      ] as const) {
+        await backend.dlq.enqueue({
+          courseId,
+          operation,
+          payload: { courseId },
+          error: "boom",
+        });
+      }
+
+      const removed = await backend.dlq.deleteByCourse(
+        101,
+        ["add_member", "remove_member"],
+        new Date(Date.now() + 60_000),
+      );
+
+      expect(removed).toBe(2);
+      const due = await backend.dlq.claimDue(10);
+      expect(due.map((row) => row.operation).sort()).toEqual(["add_member", "trigger_sync"]);
+    });
   });
 });

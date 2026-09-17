@@ -4,6 +4,7 @@ import {
   makeActiveGrant,
   makeCourseTeacher,
   makeDeps,
+  makeDlqEntry,
   makeEnrollment,
   makeToken,
   type TestDeps,
@@ -509,6 +510,61 @@ describe("runRosterSweep", () => {
     expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(0);
     expect(deps.grants.grants[0].status).toBe("reauthorize");
     expect(deps.grants.grants[0].lastSyncError).toContain("forbidden");
+  });
+
+  it("retires superseded membership entries once the roster converges", async () => {
+    seedCourse(101);
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+    deps.dlq.entries = [
+      makeDlqEntry({
+        id: 1,
+        operation: "add_member",
+        payload: { courseId: 101, sisUserId: "2001" },
+        createdAt: new Date(0),
+      }),
+      makeDlqEntry({
+        id: 2,
+        operation: "remove_member",
+        payload: { courseId: 101, sisUserId: "2002" },
+        createdAt: new Date(0),
+      }),
+      makeDlqEntry({ id: 3, operation: "trigger_sync", createdAt: new Date(0) }),
+    ];
+
+    await runRosterSweep(deps);
+
+    // The roster just read is authoritative, so the queued membership
+    // operations are superseded and must not replay; other operations stay.
+    expect(deps.dlq.entries.map((entry) => entry.id)).toEqual([3]);
+    expect(deps.enrollments.rows).toHaveLength(0);
+  });
+
+  it("keeps membership entries when the roster is not authoritative", async () => {
+    seedCourse(101);
+    deps.enrollments.rows = [
+      makeEnrollment({ studentSisUserId: "2001", weknoraUserId: "u1", status: "active" }),
+    ];
+    // Every remote student row lacks a sis user id: a data-quality fault, not
+    // evidence that the student left.
+    deps.canvas.enrollmentPages.set(101, [
+      { items: [{ email: "s1@sjtu.edu.cn" }], nextPage: null },
+    ]);
+    deps.dlq.entries = [
+      makeDlqEntry({
+        id: 1,
+        operation: "remove_member",
+        payload: { courseId: 101, sisUserId: "2001" },
+        createdAt: new Date(0),
+      }),
+    ];
+
+    await runRosterSweep(deps);
+
+    // The queued removal must survive the fail-closed sweep so it can converge
+    // against a later healthy roster instead of being discarded.
+    expect(deps.dlq.entries.map((entry) => entry.id)).toEqual([1]);
+    expect(deps.enrollments.rows[0]?.status).toBe("active");
+    expect(deps.weknora.calls.some((call) => call.op === "removeMember")).toBe(false);
   });
 
   it("reauthorizes the course when the retry after a refresh is still unauthorized", async () => {

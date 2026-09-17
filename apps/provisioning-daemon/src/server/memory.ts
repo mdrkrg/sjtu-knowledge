@@ -318,6 +318,22 @@ export class InMemoryDlqRepository implements DlqRepository {
     }
   }
 
+  async deleteByCourse(
+    courseId: number,
+    operations: readonly string[],
+    before?: Date,
+  ): Promise<number> {
+    const ops = new Set(operations);
+    const countBefore = this.entries.length;
+    this.entries = this.entries.filter(
+      (entry) =>
+        entry.courseId !== courseId ||
+        !ops.has(entry.operation) ||
+        (before !== undefined && entry.createdAt >= before),
+    );
+    return countBefore - this.entries.length;
+  }
+
   async deleteOlderThan(cutoff: Date): Promise<number> {
     const before = this.entries.length;
     this.entries = this.entries.filter((entry) => entry.createdAt >= cutoff);

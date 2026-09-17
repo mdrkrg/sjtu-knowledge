@@ -100,6 +100,12 @@ export interface DlqRepository {
   claimDue(limit: number): Promise<DlqEntry[]>;
   markSucceeded(id: number): Promise<void>;
   markFailed(id: number, error: string, nextRetryAt: Date): Promise<void>;
+  /**
+   * Delete a course's entries for the given operations, optionally only those
+   * created before a cutoff. Retires operations superseded once the state they
+   * targeted became authoritative, returning the number removed.
+   */
+  deleteByCourse(courseId: number, operations: readonly string[], before?: Date): Promise<number>;
   /** Drop entries older than the cutoff, returning the number removed. */
   deleteOlderThan(cutoff: Date): Promise<number>;
 }

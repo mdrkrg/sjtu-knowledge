@@ -470,6 +470,17 @@ export class PostgresDlqRepository implements DlqRepository {
       .where(eq(dlq.id, id));
   }
 
+  async deleteByCourse(
+    courseId: number,
+    operations: readonly string[],
+    before?: Date,
+  ): Promise<number> {
+    const conditions = [eq(dlq.courseId, courseId), inArray(dlq.operation, [...operations])];
+    if (before !== undefined) conditions.push(lt(dlq.createdAt, before));
+    const result = await this.db.delete(dlq).where(and(...conditions));
+    return result.count;
+  }
+
   async deleteOlderThan(cutoff: Date): Promise<number> {
     const result = await this.db.delete(dlq).where(lt(dlq.createdAt, cutoff));
     return result.count;

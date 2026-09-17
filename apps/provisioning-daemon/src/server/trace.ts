@@ -204,6 +204,15 @@ function tracedRepositories(
         return `dlq.markFailed(${id}): ${error}, retry at ${nextRetryAt.toISOString()}`;
       },
     },
+    deleteByCourse: {
+      level: "info",
+      format: (args) => {
+        const courseId = arg<number>(args, 0);
+        const operations = arg<readonly string[]>(args, 1);
+        return `dlq.deleteByCourse(course ${courseId}, ${operations.join(",")})`;
+      },
+      synthetic: () => 0,
+    },
     deleteOlderThan: {
       level: "info",
       format: (args) => `dlq.deleteOlderThan(${arg<Date>(args, 0).toISOString()})`,
