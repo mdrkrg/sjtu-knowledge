@@ -3,7 +3,7 @@ import { E2E_CANVAS_CLIENT_ID, E2E_CANVAS_CLIENT_SECRET, E2E_VAULT_ENCRYPTION_KE
 import type { E2eConfig } from "./config";
 import { type ProcessHandle, run, startProcess } from "./exec";
 
-export type DaemonRunOnceSubcommand = "provision-pending" | "roster-sweep";
+export type DaemonRunOnceSubcommand = "provision-pending" | "roster-sweep" | "retention-cleanup";
 
 function daemonDir(config: E2eConfig): string {
   return path.join(config.repoRoot, "apps", "provisioning-daemon");
