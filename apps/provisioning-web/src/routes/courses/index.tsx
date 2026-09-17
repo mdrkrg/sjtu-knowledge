@@ -1,5 +1,6 @@
 import { Title } from "@solidjs/meta";
 import { Check, Copy, RefreshCw } from "lucide-solid";
+import type { JSX } from "solid-js";
 import {
   createEffect,
   createMemo,
@@ -28,6 +29,7 @@ import { isEmbeddedInIframe } from "@/shared/embed";
 
 type CourseAction =
   | "authorize"
+  | "reauthorize"
   | "recover"
   | "reconnect"
   | "pause"
@@ -136,10 +138,12 @@ export default function TeacherCourses() {
         dangerous: true,
       };
     }
+    const consent = action === "authorize" || action === "reauthorize" ? action : null;
+    const label = consent ? CONSENT_LABELS[consent] : actionLabel(action);
     return {
-      title: action === "authorize" ? `授权 ${course.name}` : `${actionLabel(action)}？`,
+      title: consent ? `${label} ${course.name}` : `${label}？`,
       description: dialogDescription(course, action),
-      confirmLabel: action === "authorize" ? "确认授权" : `确认${actionLabel(action)}`,
+      confirmLabel: `确认${label}`,
       dangerous: action === "revoke",
     };
   });
@@ -151,12 +155,13 @@ export default function TeacherCourses() {
     const course = value.courses.find((entry) => entry.courseId === courseId);
     if (!course) return;
     setPendingCourse(course);
-    setPendingAction("authorize");
+    // An active course is refreshing its credential, not authorizing afresh.
+    setPendingAction(course.authorizationStatus === "active" ? "reauthorize" : "authorize");
     setIntendedCourseId(undefined);
   });
   const begin = (course: TeacherCourseSummary, action: CourseAction) => {
     if (action === "reconnect") {
-      window.location.assign(`/api/auth/canvas/start?courseId=${course.courseId}`);
+      window.location.assign(canvasAuthStartUrl(course.courseId));
       return;
     }
     setPendingCourse(course);
@@ -175,18 +180,19 @@ export default function TeacherCourses() {
     if (!course || !action || action === "reconnect") return;
     setSubmitting(true);
     let response: Response;
-    if (action === "authorize" || action === "recover") {
+    if (action === "authorize" || action === "recover" || action === "reauthorize") {
       response = await fetch("/api/authorize/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           courseIds: [course.courseId],
           policyVersion: CONSENT_POLICY_VERSION,
-          recovery: action === "recover",
+          // Recovery consumes the temporary credential instead of the stored one.
+          recovery: action === "recover" || action === "reauthorize",
         }),
       });
       if (response.status === 409) {
-        window.location.assign(`/api/auth/canvas/start?courseId=${course.courseId}`);
+        window.location.assign(canvasAuthStartUrl(course.courseId));
         return;
       }
     } else {
@@ -220,13 +226,7 @@ export default function TeacherCourses() {
         } | null)
       : null;
     const message = response.ok
-      ? action === "authorize" || action === "recover"
-        ? action === "recover"
-          ? "课程恢复请求已接受。"
-          : "授权请求已接受。"
-        : result?.outcome === "deleting"
-          ? "撤销已接受；课程知识空间将永久删除。"
-          : "操作已接受。"
+      ? successMessage(action, result?.outcome)
       : await errorMessage(response);
     setFeedback((current) => ({
       ...current,
@@ -419,6 +419,15 @@ function CourseCard(props: {
             查看成员快照
           </a>
         </Show>
+        <Show when={canReauthorize(props.course)}>
+          <a
+            class="button button--quiet"
+            href={canvasAuthStartUrl(props.course.courseId)}
+            target="_self"
+          >
+            重新授权
+          </a>
+        </Show>
         <Show
           when={
             props.course.authorizationStatus === "active" &&
@@ -451,6 +460,13 @@ function StatusCell(props: { label: string; status: StatusView; at: string | nul
   );
 }
 
+/** Without a live workspace the primary action already restarts OAuth, so the
+ * extra re-authorize entry point is only offered for active courses. */
+function canReauthorize(course: TeacherCourseSummary): boolean {
+  if (!course.canvasVisible || course.authorizationStatus !== "active") return false;
+  return course.provisioningStatus === "active" || course.provisioningStatus === null;
+}
+
 function primaryAction(course: TeacherCourseSummary): CourseAction | null {
   if (!course.canvasVisible) return null;
   if (course.authorizationStatus === null || course.authorizationStatus === "revoked")
@@ -465,29 +481,66 @@ function primaryAction(course: TeacherCourseSummary): CourseAction | null {
   return null;
 }
 
+const CONSENT_LABELS: Record<"authorize" | "reauthorize", string> = {
+  authorize: "授权",
+  reauthorize: "重新授权",
+};
+
+const ACTION_LABELS: Record<CourseAction, string> = {
+  authorize: `${CONSENT_LABELS.authorize}课程`,
+  reauthorize: CONSENT_LABELS.reauthorize,
+  reconnect: "重新连接 Canvas",
+  pause: "暂停同步",
+  resume: "恢复同步",
+  recover: "恢复课程",
+  resync: "重新同步",
+  revoke: "撤销授权",
+};
+
 function actionLabel(action: CourseAction | undefined): string {
-  return {
-    authorize: "授权课程",
-    reconnect: "重新连接 Canvas",
-    pause: "暂停同步",
-    resume: "恢复同步",
-    recover: "恢复课程",
-    resync: "重新同步",
-    revoke: "撤销授权",
-  }[action ?? "authorize"];
+  return ACTION_LABELS[action ?? "authorize"];
 }
+
+function canvasAuthStartUrl(courseId: number): string {
+  return `/api/auth/canvas/start?courseId=${courseId}`;
+}
+
+function successMessage(action: CourseAction, outcome: string | undefined): string {
+  if (action === "recover") return "课程恢复请求已接受。";
+  if (action === "authorize" || action === "reauthorize")
+    return `${CONSENT_LABELS[action]}请求已接受。`;
+  if (outcome === "deleting") return "撤销已接受；课程知识空间将永久删除。";
+  return "操作已接受。";
+}
+
 function dialogDescription(course: TeacherCourseSummary, action: CourseAction | undefined) {
-  if (action !== "authorize") return <p>操作只影响这门课程；其他课程保持不变。</p>;
+  if (action === "authorize")
+    return (
+      <ConsentCopy course={course}>
+        <li>你将获得此课程知识空间 Admin 权限。</li>
+        <li>你的 Canvas 登录凭证将用于课程内容同步和学生自动拉取。</li>
+      </ConsentCopy>
+    );
+  if (action === "reauthorize")
+    return (
+      <ConsentCopy course={course}>
+        <li>将替换你的 Canvas 登录凭证；你的所有课程共用这份凭证。</li>
+        <li>已授权的课程空间、成员与索引内容不受影响。</li>
+        <li>Canvas 端被撤销或过期的权限（scope）会随新凭证恢复。</li>
+      </ConsentCopy>
+    );
+  return <p>操作只影响这门课程；其他课程保持不变。</p>;
+}
+
+function ConsentCopy(props: { course: TeacherCourseSummary; children: JSX.Element }): JSX.Element {
   return (
     <div class="consent-copy">
       <p>
-        <strong>{course.name}</strong>（{course.code}）
+        <strong>{props.course.name}</strong>（{props.course.code}）
       </p>
       <ul>
-        <li>你将获得此课程知识空间 Admin 权限。</li>
-        <li>你的 Canvas 登录凭证将用于课程内容同步和学生自动拉取。</li>
+        {props.children}
         <li>
-          {" "}
           <small>当前 consent policy version：{CONSENT_POLICY_VERSION}</small>
         </li>
       </ul>

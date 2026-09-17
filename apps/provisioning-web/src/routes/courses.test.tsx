@@ -28,6 +28,16 @@ const course = {
   freshTemporaryCredential: true,
 } as const;
 
+/** Authorized and provisioned: the state a course reaches right after consent. */
+const activeCourse: TeacherCourseSummary = {
+  ...course,
+  authorizationStatus: "active",
+  authorizationUpdatedAt: "2026-08-01T00:00:00Z",
+  provisioningStatus: "active",
+  provisioningUpdatedAt: "2026-08-01T00:00:00Z",
+  workspaceAvailable: true,
+};
+
 function centerResponse(overrides: Partial<TeacherCourseCenterResponse> = {}): Response {
   return Response.json({
     courses: [],
@@ -82,16 +92,102 @@ describe("TeacherCourses OAuth recovery", () => {
   });
 });
 
-describe("TeacherCourses revocation confirmation", () => {
-  const revocableCourse: TeacherCourseSummary = {
-    ...course,
-    authorizationStatus: "active",
-    authorizationUpdatedAt: "2026-08-01T00:00:00Z",
-    provisioningStatus: "active",
-    provisioningUpdatedAt: "2026-08-01T00:00:00Z",
-    workspaceAvailable: true,
-  };
+describe("TeacherCourses re-authorization", () => {
+  it("offers re-authorization for an active, Canvas-visible course", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(centerResponse({ courses: [activeCourse] })));
+    renderCourses();
 
+    const link = (await screen.findByRole("link", { name: "重新授权" })) as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("/api/auth/canvas/start?courseId=3");
+    expect(link.target).toBe("_self");
+  });
+
+  it("offers re-authorization for an authorized course with no provisioning state yet", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              provisioningStatus: null,
+              provisioningUpdatedAt: null,
+              workspaceAvailable: false,
+            },
+          ],
+        }),
+      ),
+    );
+    renderCourses();
+
+    const link = (await screen.findByRole("link", { name: "重新授权" })) as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("/api/auth/canvas/start?courseId=3");
+  });
+
+  it("hides re-authorization for a course Canvas no longer shows", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          centerResponse({ courses: [{ ...activeCourse, canvasVisible: false }] }),
+        ),
+    );
+    renderCourses();
+
+    await screen.findByRole("link", { name: "查看成员快照" });
+    expect(screen.queryByRole("link", { name: "重新授权" })).toBeNull();
+  });
+
+  it("hides re-authorization when the primary action already offers it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              provisioningStatus: "reauthorize",
+              freshTemporaryCredential: false,
+            },
+          ],
+        }),
+      ),
+    );
+    renderCourses();
+
+    await screen.findByRole("button", { name: "重新连接 Canvas" });
+    expect(screen.queryByRole("link", { name: "重新授权" })).toBeNull();
+  });
+
+  it("refreshes the credential when the OAuth return confirms re-authorization", async () => {
+    window.history.replaceState(null, "", "/courses?authorize=3#course-3");
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | URL | string, init?: RequestInit) => {
+        if (init?.body) bodies.push(JSON.parse(String(init.body)));
+        if (String(input).endsWith("/api/authorize/confirm")) {
+          return Response.json({ accepted: [3] }, { status: 202 });
+        }
+        return centerResponse({ courses: [activeCourse] });
+      }),
+    );
+    renderCourses();
+
+    expect(await screen.findByRole("heading", { name: "重新授权 Recovered Course" })).toBeTruthy();
+    // Re-authorization replaces an existing credential; it does not grant the
+    // Admin access the first-authorization copy promises.
+    expect(screen.getByText(/将替换你的 Canvas 登录凭证/)).toBeTruthy();
+    expect(screen.queryByText(/你将获得此课程知识空间 Admin 权限/)).toBeNull();
+    screen.getByRole("button", { name: "确认重新授权" }).click();
+
+    await screen.findByText("重新授权请求已接受。");
+    expect(bodies).toEqual([{ courseIds: [3], policyVersion: expect.any(String), recovery: true }]);
+  });
+});
+
+describe("TeacherCourses revocation confirmation", () => {
   function stubFetch(respond: (url: string) => Response): { bodies: unknown[] } {
     const bodies: unknown[] = [];
     vi.stubGlobal(
@@ -109,7 +205,7 @@ describe("TeacherCourses revocation confirmation", () => {
     let manageCalls = 0;
     const { bodies } = stubFetch((url) => {
       if (!url.endsWith("/manage")) {
-        return centerResponse({ courses: [revocableCourse] });
+        return centerResponse({ courses: [activeCourse] });
       }
       manageCalls += 1;
       if (manageCalls === 1) {
