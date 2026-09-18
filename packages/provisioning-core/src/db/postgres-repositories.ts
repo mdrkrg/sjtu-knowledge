@@ -23,22 +23,24 @@ import type {
   EnrollmentsRepository,
   GrantsRepository,
   ManagementFailure,
-  ManagementOperation,
   RosterSyncLogRepository,
   TokensRepository,
 } from "../repositories.js";
-import type {
-  ContentSyncLogEntry,
-  ContentSyncStatus,
-  CourseTeacher,
-  CourseTeacherStatus,
-  DlqEntry,
-  Enrollment,
-  EnrollmentStatus,
-  Grant,
-  GrantStatus,
-  RosterSyncStatus,
-  TeacherToken,
+import {
+  type ContentSyncLogEntry,
+  type ContentSyncStatus,
+  type CourseTeacher,
+  type CourseTeacherStatus,
+  clearedCredentialPushRetry,
+  clearedRevokeRetry,
+  type DlqEntry,
+  type Enrollment,
+  type EnrollmentStatus,
+  type Grant,
+  type GrantStatus,
+  type ManagementOperation,
+  type RosterSyncStatus,
+  type TeacherToken,
 } from "../types.js";
 import {
   contentSyncLog,
@@ -83,10 +85,12 @@ function toDlqEntry(row: DlqRow): DlqEntry {
 
 /**
  * The targeted column set for one operation's retry state: a failure write
- * must never overwrite another operation's budget on the same grant.
+ * must never overwrite another operation's budget on the same grant. The
+ * latest error is mirrored to last_sync_error for the admin view.
  */
 function managementRetrySet(operation: ManagementOperation, failure: ManagementFailure) {
   const updatedAt = new Date();
+  const lastSyncError = failure.error;
   switch (operation) {
     case "pause":
       return {
@@ -94,6 +98,7 @@ function managementRetrySet(operation: ManagementOperation, failure: ManagementF
         syncPauseNextRetryAt: failure.nextRetryAt,
         syncPauseLastError: failure.error,
         syncPauseExhaustedAt: failure.exhaustedAt,
+        lastSyncError,
         updatedAt,
       };
     case "sync_request":
@@ -102,6 +107,7 @@ function managementRetrySet(operation: ManagementOperation, failure: ManagementF
         syncRequestNextRetryAt: failure.nextRetryAt,
         syncRequestLastError: failure.error,
         syncRequestExhaustedAt: failure.exhaustedAt,
+        lastSyncError,
         updatedAt,
       };
     case "credential_push":
@@ -110,14 +116,17 @@ function managementRetrySet(operation: ManagementOperation, failure: ManagementF
         credentialPushNextRetryAt: failure.nextRetryAt,
         credentialPushLastError: failure.error,
         credentialPushExhaustedAt: failure.exhaustedAt,
+        lastSyncError,
         updatedAt,
       };
     case "delete":
       return {
+        status: "delete_error",
         deleteAttempts: failure.attempts,
         deleteNextRetryAt: failure.nextRetryAt,
         deleteLastError: failure.error,
         deleteExhaustedAt: failure.exhaustedAt,
+        lastSyncError,
         updatedAt,
       };
   }
@@ -327,20 +336,18 @@ export class PostgresGrantsRepository implements GrantsRepository {
   async clearCredentialPushRetry(courseId: number): Promise<void> {
     await this.db
       .update(grants)
-      .set({
-        credentialPushAttempts: 0,
-        credentialPushNextRetryAt: null,
-        credentialPushLastError: null,
-        credentialPushExhaustedAt: null,
-        updatedAt: new Date(),
-      })
+      .set({ ...clearedCredentialPushRetry(), updatedAt: new Date() })
       .where(eq(grants.courseId, courseId));
   }
 
   async markCredentialPushPending(courseId: number, error: string): Promise<void> {
     await this.db
       .update(grants)
-      .set({ credentialPushNextRetryAt: new Date(), credentialPushLastError: error })
+      .set({
+        credentialPushNextRetryAt: new Date(),
+        credentialPushLastError: error,
+        lastSyncError: error,
+      })
       .where(and(eq(grants.courseId, courseId), isNull(grants.credentialPushExhaustedAt)));
   }
 
@@ -414,10 +421,7 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
       .set({
         status: "revoked",
         revokedAt: new Date(),
-        revokeAttempts: 0,
-        revokeNextRetryAt: null,
-        revokeLastError: null,
-        revokeExhaustedAt: null,
+        ...clearedRevokeRetry(),
         updatedAt: new Date(),
       })
       .where(
@@ -438,14 +442,7 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
       .set({
         status,
         revokedAt: status === "revoked" ? new Date() : undefined,
-        ...(status === "revoked"
-          ? {
-              revokeAttempts: 0,
-              revokeNextRetryAt: null,
-              revokeLastError: null,
-              revokeExhaustedAt: null,
-            }
-          : {}),
+        ...(status === "revoked" ? clearedRevokeRetry() : {}),
         updatedAt: new Date(),
       })
       .where(
@@ -463,10 +460,7 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
           status: teacher.status,
           authorizedAt: teacher.authorizedAt,
           revokedAt: teacher.revokedAt,
-          revokeAttempts: 0,
-          revokeNextRetryAt: null,
-          revokeLastError: null,
-          revokeExhaustedAt: null,
+          ...clearedRevokeRetry(),
           updatedAt: teacher.updatedAt,
         },
       });

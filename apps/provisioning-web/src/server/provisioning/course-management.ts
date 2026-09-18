@@ -1,4 +1,10 @@
-import type { CourseTeacher, Grant } from "@sjtu-knowledge/provisioning-core";
+import {
+  type CourseTeacher,
+  clearedDeleteRetry,
+  clearedPauseRetry,
+  clearedSyncRequestRetry,
+  type Grant,
+} from "@sjtu-knowledge/provisioning-core";
 
 export interface CourseManagementActor {
   kind: "teacher" | "admin";
@@ -77,7 +83,12 @@ export async function manageCourse(
       ) {
         throw new CourseManagementError("INVALID_COURSE_STATE");
       }
-      await store.saveGrant({ ...grant, syncRequestedAt: now, updatedAt: now });
+      await store.saveGrant({
+        ...grant,
+        syncRequestedAt: now,
+        ...clearedSyncRequestRetry(),
+        updatedAt: now,
+      });
       await store.appendAudit({
         actor,
         action: "course.resync",
@@ -114,6 +125,7 @@ async function setPause(
           syncPauseAppliedAt: null,
           syncPausedBy: actor.email,
           syncPauseReason: command.reason?.trim() || null,
+          ...clearedPauseRetry(),
           updatedAt: now,
         }
       : {
@@ -123,6 +135,8 @@ async function setPause(
           syncPausedBy: null,
           syncPauseReason: null,
           syncRequestedAt: grant.syncRequestedAt ?? now,
+          ...clearedPauseRetry(),
+          ...clearedSyncRequestRetry(),
           updatedAt: now,
         };
   await store.saveGrant(next);
@@ -164,6 +178,7 @@ async function revokeAuthorization(
     activeSyncTeacherSisUserId: replacement ? null : grant.activeSyncTeacherSisUserId,
     status: replacement ? grant.status : "deleting",
     syncRequestedAt: replacement ? (grant.syncRequestedAt ?? now) : grant.syncRequestedAt,
+    ...clearedDeleteRetry(),
     updatedAt: now,
   });
   const deletesWorkspace = replacement === undefined;

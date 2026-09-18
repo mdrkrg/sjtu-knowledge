@@ -212,4 +212,52 @@ describe("course management", () => {
       expect(target.currentGrant.syncRequestedAt).toBeNull();
     }
   });
+
+  it("resets the pause and sync-demand retry budgets on new commands", async () => {
+    const store = new MemoryStore();
+    store.currentGrant = grant({
+      syncPauseAttempts: 4,
+      syncPauseExhaustedAt: new Date("2026-08-01T00:00:00Z"),
+      syncPauseLastError: "permanent",
+    });
+
+    await manageCourse(store, alice, { type: "pause", courseId: 42, now: NOW });
+
+    expect(store.currentGrant.syncPauseAttempts).toBe(0);
+    expect(store.currentGrant.syncPauseExhaustedAt).toBeNull();
+    expect(store.currentGrant.syncPauseLastError).toBeNull();
+
+    store.currentGrant = grant({
+      syncPausedAt: new Date("2026-08-01T00:00:00Z"),
+      syncPauseAppliedAt: new Date("2026-08-01T00:00:00Z"),
+      syncRequestAttempts: 4,
+      syncRequestExhaustedAt: new Date("2026-08-02T00:00:00Z"),
+    });
+
+    await manageCourse(store, alice, { type: "resume", courseId: 42, now: NOW });
+
+    expect(store.currentGrant.syncRequestAttempts).toBe(0);
+    expect(store.currentGrant.syncRequestExhaustedAt).toBeNull();
+  });
+
+  it("resets the deletion retry budget when a new deletion is requested", async () => {
+    const store = new MemoryStore();
+    store.currentGrant = grant({
+      deleteAttempts: 4,
+      deleteExhaustedAt: new Date("2026-08-01T00:00:00Z"),
+      deleteLastError: "permanent",
+    });
+
+    await manageCourse(store, alice, {
+      type: "revoke",
+      courseId: 42,
+      confirmDeletion: true,
+      now: NOW,
+    });
+
+    expect(store.currentGrant.status).toBe("deleting");
+    expect(store.currentGrant.deleteAttempts).toBe(0);
+    expect(store.currentGrant.deleteExhaustedAt).toBeNull();
+    expect(store.currentGrant.deleteLastError).toBeNull();
+  });
 });

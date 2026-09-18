@@ -1,51 +1,97 @@
-import { describeError, type Grant } from "@sjtu-knowledge/provisioning-core";
-import type { DaemonDeps } from "./deps.ts";
 import {
-  DELETE_WORKSPACE_OPERATION,
-  PipelineStep,
-  REMOVE_TEACHER_MEMBER_OPERATION,
-} from "./pipeline/steps.ts";
+  describeError,
+  type Grant,
+  type ManagementFailure,
+} from "@sjtu-knowledge/provisioning-core";
+import type { DaemonDeps } from "./deps.ts";
 import { syntheticEmail } from "./roster/sweep.ts";
 
 const LIMIT = 100;
 
-/** Converge Portal course-management commands into WeKnora side effects. */
-export async function runCourseManagement(deps: DaemonDeps): Promise<void> {
-  await convergePauses(deps);
-  await convergeRevocations(deps);
-  await convergeDeletions(deps);
-  await convergeSyncRequests(deps);
+/**
+ * Retry budget for the course-management converge loops. Attempts are counted
+ * on the entity, back off exponentially, and stop at the cap with an
+ * exhaustion marker instead of retrying forever.
+ */
+export interface ManagementRetryPolicy {
+  maxAttempts: number;
+  baseBackoffMs: number;
+  maxBackoffMs: number;
 }
 
-async function convergePauses(deps: DaemonDeps): Promise<void> {
-  for (const grant of await deps.grants.claimActiveForManagement(LIMIT, new Date())) {
+/** The retry state to record after one failed attempt (attempts starts at 1). */
+export function nextFailure(
+  attempts: number,
+  error: string,
+  policy: ManagementRetryPolicy,
+  now: Date,
+): ManagementFailure {
+  if (attempts >= policy.maxAttempts) {
+    return { attempts, error, nextRetryAt: null, exhaustedAt: now };
+  }
+  // The first retry waits the base delay; later ones double up to the cap.
+  const delay = Math.min(policy.baseBackoffMs * 2 ** (attempts - 1), policy.maxBackoffMs);
+  return { attempts, error, nextRetryAt: new Date(now.getTime() + delay), exhaustedAt: null };
+}
+
+/** Converge Portal course-management commands into WeKnora side effects. */
+export async function runCourseManagement(
+  deps: DaemonDeps,
+  policy: ManagementRetryPolicy,
+): Promise<void> {
+  const now = new Date();
+  await convergePauses(deps, policy, now);
+  await convergeRevocations(deps, policy, now);
+  await convergeDeletions(deps, policy, now);
+  await convergeSyncRequests(deps, policy, now);
+  await convergeCredentialPushes(deps, policy, now);
+}
+
+async function convergePauses(
+  deps: DaemonDeps,
+  policy: ManagementRetryPolicy,
+  now: Date,
+): Promise<void> {
+  for (const grant of await deps.grants.claimActiveForManagement(LIMIT, now)) {
     if (!grant.syncPausedAt || grant.syncPauseAppliedAt || !grant.tenantId || !grant.dsId) continue;
     try {
       await deps.weknora.pauseDataSource(grant.tenantId, grant.dsId);
       await deps.grants.update({
         ...grant,
         syncPauseAppliedAt: new Date(),
+        syncPauseAttempts: 0,
+        syncPauseNextRetryAt: null,
+        syncPauseLastError: null,
+        syncPauseExhaustedAt: null,
         lastSyncError: null,
         updatedAt: new Date(),
       });
     } catch (error) {
       // Pause is a level-triggered convergence: the grant keeps syncPausedAt
-      // set and syncPauseAppliedAt null, so the next poll retries. Record the
-      // reason on the grant instead of enqueuing a dlq entry that has no
-      // replay handler and would park immediately as "unreplayable".
-      await deps.grants.update({
-        ...grant,
-        lastSyncError: describeError(error),
-        updatedAt: new Date(),
-      });
+      // set and syncPauseAppliedAt null, so the next due poll retries. The
+      // failure is recorded on the grant, not in the dlq.
+      await deps.grants.recordOperationFailure(
+        grant.courseId,
+        "pause",
+        nextFailure(grant.syncPauseAttempts + 1, describeError(error), policy, now),
+      );
     }
   }
 }
 
-async function convergeRevocations(deps: DaemonDeps): Promise<void> {
-  for (const teacher of await deps.courseTeachers.listRevoking(LIMIT, new Date())) {
+async function convergeRevocations(
+  deps: DaemonDeps,
+  policy: ManagementRetryPolicy,
+  now: Date,
+): Promise<void> {
+  for (const teacher of await deps.courseTeachers.listRevoking(LIMIT, now)) {
     const grant = await deps.grants.getByCourseId(teacher.courseId);
-    if (!grant?.tenantId) continue;
+    if (!grant?.tenantId || grant.status === "purged") {
+      // Nothing external holds this membership (never provisioned, or the
+      // workspace was deleted), so the revocation is already complete.
+      await deps.courseTeachers.updateStatus(teacher.courseId, teacher.teacherEmail, "revoked");
+      continue;
+    }
     try {
       const members = await deps.weknora.listMembers(grant.tenantId);
       // Teacher memberships are addressed by the deterministic account
@@ -75,24 +121,29 @@ async function convergeRevocations(deps: DaemonDeps): Promise<void> {
       }
       await deps.courseTeachers.updateStatus(teacher.courseId, teacher.teacherEmail, "revoked");
     } catch (error) {
-      await deps.dlq.enqueue({
-        courseId: teacher.courseId,
-        // Diagnosed on the dlq but deliberately not replayable: the
-        // convergence loop above owns the retry (see STATE_DRIVEN_OPERATIONS).
-        operation: REMOVE_TEACHER_MEMBER_OPERATION,
-        payload: { courseId: teacher.courseId, teacherEmail: teacher.teacherEmail },
-        error: describeError(error),
-      });
+      await deps.courseTeachers.recordRevokeFailure(
+        teacher.courseId,
+        teacher.teacherEmail,
+        nextFailure(teacher.revokeAttempts + 1, describeError(error), policy, now),
+      );
     }
   }
 }
 
-async function convergeDeletions(deps: DaemonDeps): Promise<void> {
-  for (const grant of await deps.grants.claimDeleting(LIMIT, new Date())) {
+async function convergeDeletions(
+  deps: DaemonDeps,
+  policy: ManagementRetryPolicy,
+  now: Date,
+): Promise<void> {
+  for (const grant of await deps.grants.claimDeleting(LIMIT, now)) {
     try {
       await deleteWorkspace(deps, grant);
     } catch (error) {
-      await failDeletion(deps, grant, error);
+      await deps.grants.recordOperationFailure(
+        grant.courseId,
+        "delete",
+        nextFailure(grant.deleteAttempts + 1, describeError(error), policy, now),
+      );
     }
   }
 }
@@ -111,29 +162,23 @@ export async function deleteWorkspace(deps: DaemonDeps, grant: Grant): Promise<v
     // merges with the recoverable course-completion archive.
     status: "purged",
     lastSyncError: null,
+    deleteAttempts: 0,
+    deleteNextRetryAt: null,
+    deleteLastError: null,
+    deleteExhaustedAt: null,
     updatedAt: new Date(),
   });
+  // The workspace is gone, so any teacher revocation still converging has
+  // nothing left to remove.
+  await deps.courseTeachers.resolveRevocationsForCourse(grant.courseId);
 }
 
-async function failDeletion(deps: DaemonDeps, grant: Grant, error: unknown): Promise<void> {
-  const message = describeError(error);
-  await deps.grants.update({
-    ...grant,
-    status: "delete_error",
-    lastSyncError: message,
-    updatedAt: new Date(),
-  });
-  await deps.dlq.enqueue({
-    courseId: grant.courseId,
-    operation: DELETE_WORKSPACE_OPERATION,
-    payload: { courseId: grant.courseId },
-    error: message,
-  });
-}
-
-async function convergeSyncRequests(deps: DaemonDeps): Promise<void> {
-  const grants = await deps.grants.claimActiveForSweep(LIMIT);
-  for (const grant of grants) {
+async function convergeSyncRequests(
+  deps: DaemonDeps,
+  policy: ManagementRetryPolicy,
+  now: Date,
+): Promise<void> {
+  for (const grant of await deps.grants.claimDueSyncRequests(LIMIT, now)) {
     if (!grant.syncRequestedAt || !grant.tenantId || !grant.dsId) continue;
     try {
       const token = await deps.tokens.get(grant.activeSyncTeacherEmail);
@@ -144,14 +189,51 @@ async function convergeSyncRequests(deps: DaemonDeps): Promise<void> {
       });
       await deps.weknora.resumeDataSource(grant.tenantId, grant.dsId);
       await deps.weknora.triggerSync(grant.tenantId, grant.dsId);
-      await deps.grants.update({ ...grant, syncRequestedAt: null, updatedAt: new Date() });
-    } catch (error) {
-      await deps.dlq.enqueue({
-        courseId: grant.courseId,
-        operation: PipelineStep.triggerSync,
-        payload: { courseId: grant.courseId },
-        error: describeError(error),
+      await deps.grants.update({
+        ...grant,
+        syncRequestedAt: null,
+        syncRequestAttempts: 0,
+        syncRequestNextRetryAt: null,
+        syncRequestLastError: null,
+        syncRequestExhaustedAt: null,
+        updatedAt: new Date(),
       });
+    } catch (error) {
+      await deps.grants.recordOperationFailure(
+        grant.courseId,
+        "sync_request",
+        nextFailure(grant.syncRequestAttempts + 1, describeError(error), policy, now),
+      );
+    }
+  }
+}
+
+async function convergeCredentialPushes(
+  deps: DaemonDeps,
+  policy: ManagementRetryPolicy,
+  now: Date,
+): Promise<void> {
+  for (const grant of await deps.grants.claimDueCredentialPushes(LIMIT, now)) {
+    if (!grant.tenantId || !grant.dsId) continue;
+    try {
+      const token = await deps.tokens.get(grant.activeSyncTeacherEmail);
+      if (!token) throw new Error(`no token for ${grant.activeSyncTeacherEmail}`);
+      await deps.weknora.putCredentials(grant.tenantId, grant.dsId, {
+        access_token: await deps.vault.decrypt(token.encryptedAccessToken),
+        refresh_token: await deps.vault.decrypt(token.encryptedRefreshToken),
+      });
+      await deps.grants.clearCredentialPushRetry(grant.courseId);
+    } catch (error) {
+      await deps.grants.recordOperationFailure(
+        grant.courseId,
+        "credential_push",
+        nextFailure(
+          grant.credentialPushAttempts + 1,
+          `credential push failed: ${describeError(error)}`,
+          policy,
+          now,
+        ),
+      );
     }
   }
 }

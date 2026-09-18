@@ -101,14 +101,15 @@ export async function refreshTeacherToken(
     if (grant.status !== "active" || grant.dsId === null || grant.tenantId === null) continue;
     try {
       await deps.weknora.putCredentials(grant.tenantId, grant.dsId, credentials);
+      await deps.grants.clearCredentialPushRetry(grant.courseId);
     } catch (error) {
       // The token is fresh and stored; only the push failed, so the course
-      // stays active and the reason is recorded for the admin view.
-      await deps.grants.update({
-        ...grant,
-        lastSyncError: `credential push failed: ${describeError(error)}`,
-        updatedAt: new Date(),
-      });
+      // stays active and the grant's credential-push retry state owns the
+      // follow-up instead of a one-off error string.
+      await deps.grants.markCredentialPushPending(
+        grant.courseId,
+        `credential push failed: ${describeError(error)}`,
+      );
     }
   }
   return true;

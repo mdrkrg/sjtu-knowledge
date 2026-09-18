@@ -1,22 +1,24 @@
-import type {
-  ContentSyncLogEntry,
-  ContentSyncLogRepository,
-  ContentSyncStatus,
-  CourseTeacher,
-  CourseTeachersRepository,
-  DlqEntry,
-  DlqRepository,
-  Enrollment,
-  EnrollmentsRepository,
-  Grant,
-  GrantsRepository,
-  ManagementFailure,
-  ManagementOperation,
-  RosterSyncLogEntry,
-  RosterSyncLogRepository,
-  RosterSyncStatus,
-  TeacherToken,
-  TokensRepository,
+import {
+  type ContentSyncLogEntry,
+  type ContentSyncLogRepository,
+  type ContentSyncStatus,
+  type CourseTeacher,
+  type CourseTeachersRepository,
+  clearedCredentialPushRetry,
+  clearedRevokeRetry,
+  type DlqEntry,
+  type DlqRepository,
+  type Enrollment,
+  type EnrollmentsRepository,
+  type Grant,
+  type GrantsRepository,
+  type ManagementFailure,
+  type ManagementOperation,
+  type RosterSyncLogEntry,
+  type RosterSyncLogRepository,
+  type RosterSyncStatus,
+  type TeacherToken,
+  type TokensRepository,
 } from "@sjtu-knowledge/provisioning-core";
 import {
   CanvasApiError,
@@ -140,6 +142,7 @@ export class InMemoryGrantsRepository implements GrantsRepository {
   ): Promise<void> {
     const grant = this.grants.find((row) => row.courseId === courseId);
     if (grant === undefined) return;
+    grant.lastSyncError = failure.error;
     switch (operation) {
       case "pause":
         grant.syncPauseAttempts = failure.attempts;
@@ -160,6 +163,7 @@ export class InMemoryGrantsRepository implements GrantsRepository {
         grant.credentialPushExhaustedAt = failure.exhaustedAt;
         break;
       case "delete":
+        grant.status = "delete_error";
         grant.deleteAttempts = failure.attempts;
         grant.deleteNextRetryAt = failure.nextRetryAt;
         grant.deleteLastError = failure.error;
@@ -172,10 +176,7 @@ export class InMemoryGrantsRepository implements GrantsRepository {
   async clearCredentialPushRetry(courseId: number): Promise<void> {
     const grant = this.grants.find((row) => row.courseId === courseId);
     if (grant === undefined) return;
-    grant.credentialPushAttempts = 0;
-    grant.credentialPushNextRetryAt = null;
-    grant.credentialPushLastError = null;
-    grant.credentialPushExhaustedAt = null;
+    Object.assign(grant, clearedCredentialPushRetry());
     grant.updatedAt = new Date();
   }
 
@@ -184,6 +185,7 @@ export class InMemoryGrantsRepository implements GrantsRepository {
     if (grant === undefined || grant.credentialPushExhaustedAt !== null) return;
     grant.credentialPushNextRetryAt = new Date();
     grant.credentialPushLastError = error;
+    grant.lastSyncError = error;
   }
 
   async listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]> {
@@ -243,10 +245,7 @@ export class InMemoryCourseTeachersRepository implements CourseTeachersRepositor
       ) {
         row.status = "revoked";
         row.revokedAt = new Date();
-        row.revokeAttempts = 0;
-        row.revokeNextRetryAt = null;
-        row.revokeLastError = null;
-        row.revokeExhaustedAt = null;
+        Object.assign(row, clearedRevokeRetry());
         row.updatedAt = new Date();
       }
     }
@@ -264,10 +263,7 @@ export class InMemoryCourseTeachersRepository implements CourseTeachersRepositor
       row.status = status;
       if (status === "revoked") {
         row.revokedAt = new Date();
-        row.revokeAttempts = 0;
-        row.revokeNextRetryAt = null;
-        row.revokeLastError = null;
-        row.revokeExhaustedAt = null;
+        Object.assign(row, clearedRevokeRetry());
       }
       row.updatedAt = new Date();
     }

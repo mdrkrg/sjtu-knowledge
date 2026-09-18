@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { runCourseManagement } from "./course-management.ts";
+import { type ManagementRetryPolicy, runCourseManagement } from "./course-management.ts";
 import type { DaemonDeps } from "./deps.ts";
 import { type DlqBackoff, runDlqReplay } from "./dlq/replay.ts";
 import { runProvisionPending } from "./pipeline/provision.ts";
@@ -11,6 +11,8 @@ export interface WatchOptions {
   /** How often the loop replays due dlq entries. */
   dlqReplayIntervalMs: number;
   dlqBackoff: DlqBackoff;
+  /** Retry budget for the course-management converge loops. */
+  managementRetry: ManagementRetryPolicy;
   signal: AbortSignal;
   /** Port for the /healthz liveness endpoint; the server is skipped when omitted. */
   healthPort?: number;
@@ -51,6 +53,7 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
     sweepIntervalHours,
     dlqReplayIntervalMs,
     dlqBackoff,
+    managementRetry,
     signal,
     healthPort,
   } = options;
@@ -91,7 +94,7 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
     if (provisionRunning || stopped) return;
     provisionRunning = true;
     void runSafely(async () => {
-      await runCourseManagement(deps);
+      await runCourseManagement(deps, managementRetry);
       await runProvisionPending(deps);
     }).finally(() => {
       provisionRunning = false;

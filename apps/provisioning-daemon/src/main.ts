@@ -59,6 +59,11 @@ async function main(): Promise<void> {
           baseBackoffMs: config.dlqBaseBackoffMs,
           maxRetries: config.dlqMaxRetries,
         },
+        managementRetry: {
+          maxAttempts: config.managementMaxAttempts,
+          baseBackoffMs: config.managementBaseBackoffMs,
+          maxBackoffMs: config.managementMaxBackoffMs,
+        },
         signal: controller.signal,
         healthPort: config.healthPort,
       }),

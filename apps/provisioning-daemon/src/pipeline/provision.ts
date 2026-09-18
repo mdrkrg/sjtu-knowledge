@@ -1,4 +1,8 @@
-import { describeError, type Grant } from "@sjtu-knowledge/provisioning-core";
+import {
+  clearedSyncRequestRetry,
+  describeError,
+  type Grant,
+} from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "../deps.ts";
 import { backfillLtiContextId } from "../lti.ts";
 import { ensureTeacherMember } from "../roster/sweep.ts";
@@ -219,7 +223,13 @@ export async function provisionGrant(
   }
 
   if (syncPaused) {
-    if (current.syncRequestedAt === null) current = { ...current, syncRequestedAt: new Date() };
+    if (current.syncRequestedAt === null) {
+      current = {
+        ...current,
+        syncRequestedAt: new Date(),
+        ...clearedSyncRequestRetry(),
+      };
+    }
   } else {
     await runStep(PipelineStep.triggerSync, () => deps.weknora.triggerSync(tenantId, dsId));
   }

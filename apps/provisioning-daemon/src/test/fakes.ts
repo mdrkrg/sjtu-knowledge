@@ -5,6 +5,7 @@ import type {
   Grant,
   TeacherToken,
 } from "@sjtu-knowledge/provisioning-core";
+import type { ManagementRetryPolicy } from "../course-management.ts";
 import type { DaemonDeps } from "../deps.ts";
 import {
   type CallRecord,
@@ -128,6 +129,13 @@ export function makeCourseTeacher(overrides: Partial<CourseTeacher> = {}): Cours
     updatedAt: new Date(0),
     ...overrides,
   };
+}
+
+/** Zero-delay retry policy so tests drive converge loops without waiting. */
+export function makeRetryPolicy(
+  overrides: Partial<ManagementRetryPolicy> = {},
+): ManagementRetryPolicy {
+  return { maxAttempts: 5, baseBackoffMs: 0, maxBackoffMs: 0, ...overrides };
 }
 
 export function makeToken(overrides: Partial<TeacherToken> = {}): TeacherToken {

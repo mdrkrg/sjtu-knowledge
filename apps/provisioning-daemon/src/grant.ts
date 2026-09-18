@@ -1,3 +1,10 @@
+import {
+  clearedCredentialPushRetry,
+  clearedDeleteRetry,
+  clearedPauseRetry,
+  clearedRevokeRetry,
+  clearedSyncRequestRetry,
+} from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "./deps.ts";
 
 export interface GrantInput {
@@ -49,22 +56,10 @@ export async function recordGrant(deps: DaemonDeps, input: GrantInput): Promise<
     syncPausedBy: existing?.syncPausedBy ?? null,
     syncPauseReason: existing?.syncPauseReason ?? null,
     syncRequestedAt: existing?.syncRequestedAt ?? null,
-    syncPauseAttempts: 0,
-    syncPauseNextRetryAt: null,
-    syncPauseLastError: null,
-    syncPauseExhaustedAt: null,
-    syncRequestAttempts: 0,
-    syncRequestNextRetryAt: null,
-    syncRequestLastError: null,
-    syncRequestExhaustedAt: null,
-    credentialPushAttempts: 0,
-    credentialPushNextRetryAt: null,
-    credentialPushLastError: null,
-    credentialPushExhaustedAt: null,
-    deleteAttempts: 0,
-    deleteNextRetryAt: null,
-    deleteLastError: null,
-    deleteExhaustedAt: null,
+    ...clearedPauseRetry(),
+    ...clearedSyncRequestRetry(),
+    ...clearedCredentialPushRetry(),
+    ...clearedDeleteRetry(),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   });
@@ -75,10 +70,7 @@ export async function recordGrant(deps: DaemonDeps, input: GrantInput): Promise<
     status: "pending",
     authorizedAt: now,
     revokedAt: null,
-    revokeAttempts: 0,
-    revokeNextRetryAt: null,
-    revokeLastError: null,
-    revokeExhaustedAt: null,
+    ...clearedRevokeRetry(),
     updatedAt: now,
   });
 }

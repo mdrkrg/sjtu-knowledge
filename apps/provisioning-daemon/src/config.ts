@@ -27,6 +27,12 @@ export interface DaemonConfig {
   dlqReplayIntervalMs: number;
   dlqBaseBackoffMs: number;
   dlqMaxRetries: number;
+  /** Attempts before a management converge operation is marked exhausted. */
+  managementMaxAttempts: number;
+  /** First retry delay for a management converge operation. */
+  managementBaseBackoffMs: number;
+  /** Upper bound for management converge backoff. */
+  managementMaxBackoffMs: number;
   /** How long a left enrollment row is kept before deletion, in days. */
   leftEnrollmentRetentionDays: number;
   /** How long roster sync log entries are kept before deletion, in days. */
@@ -46,6 +52,9 @@ const DEFAULTS = {
   dlqReplayIntervalMs: 300_000,
   dlqBaseBackoffMs: 300_000,
   dlqMaxRetries: 10,
+  managementMaxAttempts: 5,
+  managementBaseBackoffMs: 30_000,
+  managementMaxBackoffMs: 1_800_000,
   leftEnrollmentRetentionDays: 30,
   rosterLogRetentionDays: 90,
   tokenRetentionDays: 90,
@@ -130,6 +139,21 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
     dlqReplayIntervalMs: positiveInt(env, "DLQ_REPLAY_INTERVAL_MS", DEFAULTS.dlqReplayIntervalMs),
     dlqBaseBackoffMs: positiveInt(env, "DLQ_BASE_BACKOFF_MS", DEFAULTS.dlqBaseBackoffMs),
     dlqMaxRetries: positiveInt(env, "DLQ_MAX_RETRIES", DEFAULTS.dlqMaxRetries),
+    managementMaxAttempts: positiveInt(
+      env,
+      "MANAGEMENT_MAX_ATTEMPTS",
+      DEFAULTS.managementMaxAttempts,
+    ),
+    managementBaseBackoffMs: positiveInt(
+      env,
+      "MANAGEMENT_BASE_BACKOFF_MS",
+      DEFAULTS.managementBaseBackoffMs,
+    ),
+    managementMaxBackoffMs: positiveInt(
+      env,
+      "MANAGEMENT_MAX_BACKOFF_MS",
+      DEFAULTS.managementMaxBackoffMs,
+    ),
     leftEnrollmentRetentionDays: positiveInt(
       env,
       "ENROLLMENT_LEFT_RETENTION_DAYS",

@@ -1,4 +1,5 @@
-import { and, eq, gt, isNotNull, isNull, or } from "drizzle-orm";
+import { clearedRevokeRetry } from "@sjtu-knowledge/provisioning-core";
+import { and, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { encryptCredential } from "@/server/auth/credential-vault";
 import type { PortalDatabase } from "@/server/db/client";
 import { getDatabase } from "@/server/db/client";
@@ -91,7 +92,19 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
     await this.activeDb()
       .insert(courseTeachers)
       .values(teacher)
-      .onConflictDoNothing({ target: [courseTeachers.courseId, courseTeachers.teacherEmail] });
+      .onConflictDoUpdate({
+        target: [courseTeachers.courseId, courseTeachers.teacherEmail],
+        set: {
+          // A previously revoked (or exhausted) authorization is a closed
+          // cycle; re-authorizing the same retained course opens a new one.
+          status: "pending",
+          authorizedAt: teacher.authorizedAt,
+          revokedAt: null,
+          ...clearedRevokeRetry(),
+          updatedAt: new Date(),
+        },
+        setWhere: inArray(courseTeachers.status, ["revoked", "revoke_failed"]),
+      });
   }
 
   async restorePrimary(courseId: number, teacherEmail: string): Promise<boolean> {

@@ -4,12 +4,10 @@ import {
   describeError,
   type Grant,
 } from "@sjtu-knowledge/provisioning-core";
-import { deleteWorkspace } from "../course-management.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { provisionGrant } from "../pipeline/provision.ts";
 import {
   ADD_MEMBER_OPERATION,
-  DELETE_WORKSPACE_OPERATION,
   PROVISION_OPERATIONS,
   REMOVE_MEMBER_OPERATION,
 } from "../pipeline/steps.ts";
@@ -121,18 +119,6 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
       );
     }
     await removeStudent(deps, await requireGrant(deps, courseId), sisUserId);
-    return;
-  }
-  if (entry.operation === DELETE_WORKSPACE_OPERATION) {
-    if (courseId === undefined) {
-      throw new UnreplayableEntryError(`${DELETE_WORKSPACE_OPERATION} entry is missing course id`);
-    }
-    const grant = await requireGrant(deps, courseId);
-    if (grant.status === "archived" || grant.status === "purged") return;
-    if (grant.status !== "deleting" && grant.status !== "delete_error") {
-      throw new UnreplayableEntryError(`course ${courseId} is not pending deletion`);
-    }
-    await deleteWorkspace(deps, grant);
     return;
   }
   if (PROVISION_OPS.has(entry.operation)) {

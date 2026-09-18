@@ -44,31 +44,12 @@ export const REMOVE_MEMBER_OPERATION = "remove_member";
 /** Membership operations the roster sweep supersedes once it converges. */
 export const MEMBERSHIP_OPERATIONS = [ADD_MEMBER_OPERATION, REMOVE_MEMBER_OPERATION] as const;
 
-/** Bespoke replay handler for course workspace deletion. */
-export const DELETE_WORKSPACE_OPERATION = "delete_workspace";
-
-/**
- * Teacher-revocation failure record. Its retry owner is the persisted
- * course_teachers state and its convergence loop, not dlq replay.
- */
-export const REMOVE_TEACHER_MEMBER_OPERATION = "remove_teacher_member";
-
 /**
  * Every operation with a replay handler. A new dlq.enqueue call site must
- * use an operation from here or from STATE_DRIVEN_OPERATIONS; the
- * dlq-operations invariant test fails otherwise.
+ * use an operation from here; course-management side effects keep their
+ * retry state on the entity and never enqueue.
  */
 export const REPLAYABLE_OPERATIONS: ReadonlySet<string> = new Set([
   ...PROVISION_OPERATIONS,
   ...MEMBERSHIP_OPERATIONS,
-  DELETE_WORKSPACE_OPERATION,
-]);
-
-/**
- * Explicit "state-driven, not replayed" whitelist: operations recorded on
- * the dlq for diagnosis only, whose unfinished work lives in persisted
- * entity state. Replay deliberately has no handler for them.
- */
-export const STATE_DRIVEN_OPERATIONS: ReadonlySet<string> = new Set([
-  REMOVE_TEACHER_MEMBER_OPERATION,
 ]);

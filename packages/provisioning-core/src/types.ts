@@ -65,6 +65,60 @@ export interface CourseTeacher {
   updatedAt: Date;
 }
 
+/** Grant-owned side effects whose retry budgets are tracked per operation. */
+export type ManagementOperation = "pause" | "sync_request" | "credential_push" | "delete";
+
+/**
+ * Fresh retry budgets for grant-owned operations. A new desired state must
+ * reset the operation it drives, or a spent budget would make the operation
+ * terminal immediately.
+ */
+export function clearedPauseRetry() {
+  return {
+    syncPauseAttempts: 0,
+    syncPauseNextRetryAt: null,
+    syncPauseLastError: null,
+    syncPauseExhaustedAt: null,
+  };
+}
+
+export function clearedSyncRequestRetry() {
+  return {
+    syncRequestAttempts: 0,
+    syncRequestNextRetryAt: null,
+    syncRequestLastError: null,
+    syncRequestExhaustedAt: null,
+  };
+}
+
+export function clearedCredentialPushRetry() {
+  return {
+    credentialPushAttempts: 0,
+    credentialPushNextRetryAt: null,
+    credentialPushLastError: null,
+    credentialPushExhaustedAt: null,
+  };
+}
+
+export function clearedDeleteRetry() {
+  return {
+    deleteAttempts: 0,
+    deleteNextRetryAt: null,
+    deleteLastError: null,
+    deleteExhaustedAt: null,
+  };
+}
+
+/** A fresh retry budget for a teacher revocation. */
+export function clearedRevokeRetry() {
+  return {
+    revokeAttempts: 0,
+    revokeNextRetryAt: null,
+    revokeLastError: null,
+    revokeExhaustedAt: null,
+  };
+}
+
 /** Encrypted Canvas credentials for one teacher. */
 export interface TeacherToken {
   teacherEmail: string;

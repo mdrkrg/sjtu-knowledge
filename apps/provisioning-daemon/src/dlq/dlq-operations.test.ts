@@ -3,25 +3,18 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ADD_MEMBER_OPERATION,
-  DELETE_WORKSPACE_OPERATION,
   PipelineStep,
   PROVISION_COURSE_OPERATION,
   PROVISION_OPERATIONS,
   REMOVE_MEMBER_OPERATION,
-  REMOVE_TEACHER_MEMBER_OPERATION,
   REPLAYABLE_OPERATIONS,
-  STATE_DRIVEN_OPERATIONS,
 } from "../pipeline/steps.ts";
-import { makeActiveGrant, makeDeps, makeDlqEntry } from "../test/fakes.ts";
-import { runDlqReplay } from "./replay.ts";
 
 /**
  * The enqueue ↔ replay contract: every dlq.enqueue call site must use an
- * operation that either has a replay handler or is on the explicit
- * "state-driven, not replayed" whitelist. Orphan operations — enqueued
- * strings no handler knows — are the root cause of the pause_datasource /
- * remove_teacher_member regressions, where entries parked immediately as
- * "unreplayable" and polluted the read-only diagnostics.
+ * operation with a replay handler. Course-management side effects are
+ * converge-owned and keep their retry state on the entity, so the converge
+ * loops must not enqueue at all.
  */
 
 const DAEMON_SRC = resolve(import.meta.dirname, "..");
@@ -73,8 +66,6 @@ function extractEnqueueSites(file: string, source: string): EnqueueSite[] {
 const OPERATION_CONSTANTS: Record<string, string> = {
   ADD_MEMBER_OPERATION,
   REMOVE_MEMBER_OPERATION,
-  DELETE_WORKSPACE_OPERATION,
-  REMOVE_TEACHER_MEMBER_OPERATION,
   PROVISION_COURSE_OPERATION,
 };
 
@@ -101,55 +92,44 @@ function resolveOperations(site: EnqueueSite): Set<string> {
   );
 }
 
+function perFileCounts(sites: EnqueueSite[]): Record<string, number> {
+  return sites.reduce<Record<string, number>>((counts, site) => {
+    counts[site.file] = (counts[site.file] ?? 0) + 1;
+    return counts;
+  }, {});
+}
+
 describe("dlq enqueue ↔ replay invariant", () => {
-  it("keeps every enqueue operation replayable or explicitly state-driven", async () => {
+  it("keeps every enqueue operation replayable", async () => {
     const sites = (await productionFiles()).flatMap(({ file, source }) =>
       extractEnqueueSites(file, source),
     );
-    const allowed = new Set([...REPLAYABLE_OPERATIONS, ...STATE_DRIVEN_OPERATIONS]);
     for (const site of sites) {
       for (const operation of resolveOperations(site)) {
         expect(
-          allowed.has(operation),
-          `${site.file}:${site.line} enqueues "${operation}" with no replay handler and no state-driven whitelist entry`,
+          REPLAYABLE_OPERATIONS.has(operation),
+          `${site.file}:${site.line} enqueues "${operation}" with no replay handler`,
         ).toBe(true);
       }
     }
     // Anti-vacuous guards: the scan must actually see the known production
     // call sites, so a broken scan fails instead of passing silently.
-    expect(sites.length).toBeGreaterThanOrEqual(7);
-    const perFile = sites.reduce<Record<string, number>>((counts, site) => {
-      counts[site.file] = (counts[site.file] ?? 0) + 1;
-      return counts;
-    }, {});
-    expect(perFile["course-management.ts"]).toBeGreaterThanOrEqual(3);
+    expect(sites.length).toBeGreaterThanOrEqual(4);
+    const perFile = perFileCounts(sites);
     expect(perFile["roster/sweep.ts"]).toBeGreaterThanOrEqual(3);
     expect(perFile["pipeline/provision.ts"]).toBeGreaterThanOrEqual(1);
   });
 
-  it("keeps the replayable and state-driven registries disjoint and complete", () => {
-    for (const operation of STATE_DRIVEN_OPERATIONS) {
-      expect(REPLAYABLE_OPERATIONS.has(operation)).toBe(false);
-    }
-    for (const operation of PROVISION_OPERATIONS) {
-      expect(REPLAYABLE_OPERATIONS.has(operation)).toBe(true);
-    }
+  it("never enqueues from the course-management converge loops", async () => {
+    const sites = (await productionFiles()).flatMap(({ file, source }) =>
+      extractEnqueueSites(file, source),
+    );
+    expect(perFileCounts(sites)["course-management.ts"]).toBeUndefined();
   });
 
-  it("parks every state-driven operation as unreplayable", async () => {
-    expect(STATE_DRIVEN_OPERATIONS.size).toBeGreaterThan(0);
-    for (const operation of STATE_DRIVEN_OPERATIONS) {
-      const deps = makeDeps();
-      deps.grants.grants = [makeActiveGrant()];
-      deps.dlq.entries = [makeDlqEntry({ operation, payload: {}, nextRetryAt: new Date() })];
-
-      await runDlqReplay(deps, { baseBackoffMs: 60_000, maxRetries: 3 });
-
-      // No handler may ever grow for these silently: the entry must park
-      // with the unreplayable marker, not loop through backoff.
-      expect(deps.dlq.entries).toHaveLength(1);
-      expect(deps.dlq.entries[0].error).toContain("unreplayable");
-      expect(deps.dlq.entries[0].error).toContain(operation);
+  it("keeps the replayable registry complete", () => {
+    for (const operation of PROVISION_OPERATIONS) {
+      expect(REPLAYABLE_OPERATIONS.has(operation)).toBe(true);
     }
   });
 });

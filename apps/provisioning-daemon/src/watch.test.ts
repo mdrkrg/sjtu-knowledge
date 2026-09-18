@@ -6,6 +6,7 @@ import {
   makeDeps,
   makeDlqEntry,
   makeGrant,
+  makeRetryPolicy,
   makeToken,
   type TestDeps,
 } from "./test/fakes.ts";
@@ -70,6 +71,7 @@ function startWatch(): { run: Promise<void>; controller: AbortController } {
     sweepIntervalHours: 6,
     dlqReplayIntervalMs: DLQ_INTERVAL,
     dlqBackoff: DLQ_BACKOFF,
+    managementRetry: makeRetryPolicy(),
     signal: controller.signal,
   });
   return { run, controller };
@@ -239,6 +241,7 @@ describe("runWatch health server", () => {
       sweepIntervalHours: 6,
       dlqReplayIntervalMs: DLQ_INTERVAL,
       dlqBackoff: DLQ_BACKOFF,
+      managementRetry: makeRetryPolicy(),
       signal: controller.signal,
       healthPort: port,
     });

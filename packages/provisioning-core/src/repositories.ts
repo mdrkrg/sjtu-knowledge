@@ -5,6 +5,7 @@ import type {
   DlqEntry,
   Enrollment,
   Grant,
+  ManagementOperation,
   RosterSyncStatus,
   TeacherToken,
 } from "./types.js";
@@ -16,13 +17,6 @@ import type {
  * (mapping fields already present are reused) converge any claim that lands
  * outside the lock window.
  */
-/**
- * Side effects owned by the course-management convergence loops. Each
- * operation keeps its own retry budget on the entity, so an exhausted
- * operation can stop on its own without stopping the others.
- */
-export type ManagementOperation = "pause" | "sync_request" | "credential_push" | "delete";
-
 /** The retry state recorded on an entity after a management operation fails. */
 export interface ManagementFailure {
   /** Total attempts made so far, including this failure. */

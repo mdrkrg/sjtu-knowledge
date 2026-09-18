@@ -321,40 +321,6 @@ describe("runDlqReplay", () => {
     expect(deps.weknora.calls).toEqual([]);
   });
 
-  it("retires delete_workspace entries for converged terminal states", async () => {
-    deps.grants.grants = [
-      makeGrant({ status: "archived", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
-      makeGrant({ courseId: 102, status: "purged", tenantId: "t2", kbId: "kb2", dsId: "ds2" }),
-    ];
-    deps.dlq.entries = [
-      makeDlqEntry({ id: 11, courseId: 101, operation: "delete_workspace", nextRetryAt: NOW }),
-      makeDlqEntry({ id: 12, courseId: 102, operation: "delete_workspace", nextRetryAt: NOW }),
-    ];
-
-    await runDlqReplay(deps, BACKOFF);
-
-    // Both terminal states are already converged; replaying the deletion
-    // must not call WeKnora again.
-    expect(deps.dlq.entries).toHaveLength(0);
-    expect(deps.weknora.calls).toEqual([]);
-  });
-
-  it("replays delete_workspace entries into full workspace deletion", async () => {
-    deps.grants.grants = [
-      makeGrant({ status: "deleting", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
-    ];
-    deps.dlq.entries = [makeDlqEntry({ operation: "delete_workspace", nextRetryAt: NOW })];
-
-    await runDlqReplay(deps, BACKOFF);
-
-    expect(deps.weknora.calls.map((call) => call.op)).toEqual([
-      "deleteKnowledgeBase",
-      "deleteTenant",
-    ]);
-    expect(deps.grants.grants[0].status).toBe("purged");
-    expect(deps.dlq.entries).toHaveLength(0);
-  });
-
   it("defers provisioning entries while the course is reauthorized", async () => {
     deps.grants.grants = [
       makeGrant({ status: "reauthorize", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),

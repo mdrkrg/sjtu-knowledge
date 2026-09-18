@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { runCourseManagement } from "./course-management.ts";
+import { nextFailure, runCourseManagement } from "./course-management.ts";
 import {
   makeActiveGrant,
   makeCourseTeacher,
   makeDeps,
+  makeRetryPolicy,
   makeToken,
   type TestDeps,
 } from "./test/fakes.ts";
 
 let deps: TestDeps;
+const policy = makeRetryPolicy();
 
 beforeEach(() => {
   deps = makeDeps();
@@ -18,8 +20,8 @@ beforeEach(() => {
 it("pauses the WeKnora datasource once for a newly paused course", async () => {
   deps.grants.grants = [makeActiveGrant({ syncPausedAt: new Date("2026-08-20T00:00:00Z") })];
 
-  await runCourseManagement(deps);
-  await runCourseManagement(deps);
+  await runCourseManagement(deps, policy);
+  await runCourseManagement(deps, policy);
 
   expect(deps.weknora.calls.filter((call) => call.op === "pauseDataSource")).toHaveLength(1);
   expect(deps.grants.grants[0]?.syncPauseAppliedAt).not.toBeNull();
@@ -29,13 +31,13 @@ it("records a failed pause on the grant and retries without a dlq entry", async 
   deps.grants.grants = [makeActiveGrant({ syncPausedAt: new Date("2026-08-20T00:00:00Z") })];
   deps.weknora.failNext("pauseDataSource", new Error("temporary"));
 
-  await runCourseManagement(deps);
+  await runCourseManagement(deps, policy);
 
   expect(deps.grants.grants[0]?.syncPauseAppliedAt).toBeNull();
   expect(deps.grants.grants[0]?.lastSyncError).toBe("temporary");
   expect(deps.dlq.entries).toHaveLength(0);
 
-  await runCourseManagement(deps);
+  await runCourseManagement(deps, policy);
 
   expect(deps.grants.grants[0]?.syncPauseAppliedAt).not.toBeNull();
   expect(deps.grants.grants[0]?.lastSyncError).toBeNull();
@@ -50,7 +52,7 @@ describe("course management convergence", () => {
     await deps.weknora.addMember("t1", { email: "alice@sjtu.edu.cn", role: "admin" });
     deps.weknora.calls = [];
 
-    await runCourseManagement(deps);
+    await runCourseManagement(deps, policy);
 
     // A teacher without a resolvable sis id still matches her pre-rekey
     // account by its real email.
@@ -66,7 +68,7 @@ describe("course management convergence", () => {
     await deps.weknora.addMember("t1", { email: "1001@users.lti.invalid", role: "admin" });
     deps.weknora.calls = [];
 
-    await runCourseManagement(deps);
+    await runCourseManagement(deps, policy);
 
     // The active sync teacher's WeKnora account is keyed by the synthetic
     // email derived from the grant's sis id.
@@ -77,7 +79,7 @@ describe("course management convergence", () => {
   it("deletes the knowledge base before the tenant and purges its ledger", async () => {
     deps.grants.grants = [makeActiveGrant({ status: "deleting" })];
 
-    await runCourseManagement(deps);
+    await runCourseManagement(deps, policy);
 
     expect(deps.weknora.calls.map((call) => call.op)).toContain("deleteKnowledgeBase");
     expect(deps.weknora.calls.findIndex((call) => call.op === "deleteKnowledgeBase")).toBeLessThan(
@@ -92,7 +94,7 @@ describe("course management convergence", () => {
   it("deletes a workspace without a knowledge base mapping", async () => {
     deps.grants.grants = [makeActiveGrant({ status: "deleting", kbId: null, dsId: null })];
 
-    await runCourseManagement(deps);
+    await runCourseManagement(deps, policy);
 
     expect(deps.weknora.calls.map((call) => call.op)).toEqual(["deleteTenant"]);
     expect(deps.grants.grants[0]?.status).toBe("purged");
@@ -102,12 +104,12 @@ describe("course management convergence", () => {
     deps.grants.grants = [makeActiveGrant({ status: "deleting" })];
     deps.weknora.failNext("deleteKnowledgeBase", new Error("temporary"));
 
-    await runCourseManagement(deps);
+    await runCourseManagement(deps, policy);
 
     expect(deps.grants.grants[0]?.status).toBe("delete_error");
     expect(deps.weknora.calls.filter((call) => call.op === "deleteTenant")).toHaveLength(0);
 
-    await runCourseManagement(deps);
+    await runCourseManagement(deps, policy);
 
     // The failed attempt throws before the fake records it; the retry records
     // one converged KB deletion followed by the tenant deletion.
@@ -122,10 +124,10 @@ describe("course management convergence", () => {
     deps.grants.grants = [makeActiveGrant({ status: "deleting" })];
     deps.weknora.failNext("deleteTenant", new Error("temporary"));
 
-    await runCourseManagement(deps);
+    await runCourseManagement(deps, policy);
     expect(deps.grants.grants[0]?.status).toBe("delete_error");
 
-    await runCourseManagement(deps);
+    await runCourseManagement(deps, policy);
 
     expect(deps.weknora.calls.filter((call) => call.op === "deleteTenant")).toHaveLength(1);
     expect(deps.grants.grants[0]?.status).toBe("purged");
@@ -135,7 +137,7 @@ describe("course management convergence", () => {
     deps.grants.grants = [makeActiveGrant({ syncRequestedAt: new Date("2026-08-20T00:00:00Z") })];
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
 
-    await runCourseManagement(deps);
+    await runCourseManagement(deps, policy);
 
     expect(deps.weknora.calls.map((call) => call.op)).toEqual([
       "putCredentials",
@@ -147,5 +149,137 @@ describe("course management convergence", () => {
       refresh_token: "refresh",
     });
     expect(deps.grants.grants[0]?.syncRequestedAt).toBeNull();
+  });
+});
+
+describe("bounded management retries", () => {
+  it("waits the base delay first, doubles per attempt, then exhausts", () => {
+    const now = new Date("2026-08-20T00:00:00Z");
+    const retry = makeRetryPolicy({
+      maxAttempts: 5,
+      baseBackoffMs: 30_000,
+      maxBackoffMs: 1_800_000,
+    });
+
+    expect(nextFailure(1, "boom", retry, now)).toEqual({
+      attempts: 1,
+      error: "boom",
+      nextRetryAt: new Date(now.getTime() + 30_000),
+      exhaustedAt: null,
+    });
+    expect(nextFailure(4, "boom", retry, now).nextRetryAt).toEqual(
+      new Date(now.getTime() + 240_000),
+    );
+    expect(nextFailure(5, "boom", retry, now)).toEqual({
+      attempts: 5,
+      error: "boom",
+      nextRetryAt: null,
+      exhaustedAt: now,
+    });
+  });
+
+  it("backs off, then exhausts a failing pause without enqueuing", async () => {
+    deps.grants.grants = [makeActiveGrant({ syncPausedAt: new Date("2026-08-20T00:00:00Z") })];
+    const retry = makeRetryPolicy({ maxAttempts: 2, baseBackoffMs: 60_000, maxBackoffMs: 600_000 });
+    deps.weknora.failNext("pauseDataSource", new Error("permanent"));
+
+    await runCourseManagement(deps, retry);
+
+    const paused = deps.grants.grants[0];
+    expect(paused?.syncPauseAttempts).toBe(1);
+    expect(paused?.syncPauseNextRetryAt?.getTime()).toBeGreaterThan(Date.now());
+    expect(paused?.syncPauseExhaustedAt).toBeNull();
+
+    // Not due yet: the loop neither retries nor claims the row.
+    deps.weknora.calls = [];
+    await runCourseManagement(deps, retry);
+    expect(deps.weknora.calls).toHaveLength(0);
+
+    // Once due, the second failure marks the operation exhausted.
+    if (paused) paused.syncPauseNextRetryAt = new Date(0);
+    deps.weknora.failNext("pauseDataSource", new Error("permanent"));
+    await runCourseManagement(deps, retry);
+    expect(deps.grants.grants[0]?.syncPauseAttempts).toBe(2);
+    expect(deps.grants.grants[0]?.syncPauseExhaustedAt).not.toBeNull();
+
+    // An exhausted operation is never claimed again.
+    deps.weknora.calls = [];
+    await runCourseManagement(deps, retry);
+    expect(deps.weknora.calls).toHaveLength(0);
+    expect(deps.dlq.entries).toHaveLength(0);
+  });
+
+  it("exhausts a failing revocation on the teacher row", async () => {
+    deps.courseTeachers.rows = [
+      makeCourseTeacher({ teacherEmail: "alice@sjtu.edu.cn", status: "revoking" }),
+    ];
+    deps.weknora.failNext("listMembers", new Error("permanent"));
+    const retry = makeRetryPolicy({ maxAttempts: 1 });
+
+    await runCourseManagement(deps, retry);
+
+    expect(deps.courseTeachers.rows[0]?.status).toBe("revoke_failed");
+    expect(deps.courseTeachers.rows[0]?.revokeExhaustedAt).not.toBeNull();
+    expect(deps.dlq.entries).toHaveLength(0);
+
+    deps.weknora.calls = [];
+    await runCourseManagement(deps, retry);
+    expect(deps.weknora.calls).toHaveLength(0);
+  });
+
+  it("completes a revocation with nothing external to remove", async () => {
+    deps.grants.grants = [makeActiveGrant({ tenantId: null, kbId: null, dsId: null })];
+    deps.courseTeachers.rows = [makeCourseTeacher({ status: "revoking" })];
+
+    await runCourseManagement(deps, policy);
+
+    expect(deps.courseTeachers.rows[0]?.status).toBe("revoked");
+  });
+
+  it("resolves unfinished revocations when the workspace is deleted", async () => {
+    deps.grants.grants = [makeActiveGrant({ status: "deleting" })];
+    deps.courseTeachers.rows = [makeCourseTeacher({ status: "revoking" })];
+
+    await runCourseManagement(deps, policy);
+
+    expect(deps.grants.grants[0]?.status).toBe("purged");
+    expect(deps.courseTeachers.rows[0]?.status).toBe("revoked");
+  });
+
+  it("exhausts a failing resume sync while keeping the demand", async () => {
+    deps.grants.grants = [makeActiveGrant({ syncRequestedAt: new Date("2026-08-20T00:00:00Z") })];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.weknora.failNext("resumeDataSource", new Error("permanent"));
+    const retry = makeRetryPolicy({ maxAttempts: 1 });
+
+    await runCourseManagement(deps, retry);
+
+    expect(deps.grants.grants[0]?.syncRequestExhaustedAt).not.toBeNull();
+    expect(deps.grants.grants[0]?.syncRequestedAt).not.toBeNull();
+    expect(deps.dlq.entries).toHaveLength(0);
+
+    deps.weknora.calls = [];
+    await runCourseManagement(deps, retry);
+    expect(deps.weknora.calls).toHaveLength(0);
+  });
+
+  it("retries a failed credential push from the grant retry state", async () => {
+    deps.grants.grants = [
+      makeActiveGrant({
+        credentialPushAttempts: 1,
+        credentialPushNextRetryAt: new Date(0),
+        credentialPushLastError: "credential push failed: temporary",
+      }),
+    ];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+
+    await runCourseManagement(deps, policy);
+
+    expect(deps.weknora.calls).toContainEqual({
+      op: "putCredentials",
+      args: ["t1", "ds101", { access_token: "access", refresh_token: "refresh" }],
+    });
+    expect(deps.grants.grants[0]?.credentialPushAttempts).toBe(0);
+    expect(deps.grants.grants[0]?.credentialPushNextRetryAt).toBeNull();
   });
 });
