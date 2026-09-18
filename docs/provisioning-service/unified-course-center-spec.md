@@ -150,6 +150,7 @@ Canvas token 始终在服务端加密保存，不进入 Portal cookie。Portal c
 
 - Course Provisioning 状态和 `lastSyncError`；
 - DLQ operation、脱敏错误、retries、`nextRetryAt` 和创建时间；
+- 实体管理操作（暂停 / 恢复同步 / 凭证推送 / 删除 / 撤销）的重试次数、下次重试时间与是否耗尽；
 - 失败所属类别，例如供给、成员收敛或删除。
 
 DLQ 在 Portal 中完全只读。删除现有 DLQ retry API 和按钮。Portal 不声称已通知、已批准、已排队或已执行重放。自动重放由 daemon 的 watch 循环承担，Portal 不参与；运维人员仍可对 park 条目人工处置。恢复完成后，教师通过明确的页面刷新操作读取新状态。

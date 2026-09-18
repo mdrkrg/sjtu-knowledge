@@ -79,7 +79,7 @@ Portal 负责身份与权限校验、条件事务、状态变更、二次确认�
 49. As a daemon worker, I want a resume during an active run to request one follow-up run, so that changes accumulated during pause are eventually converged.
 50. As a daemon worker, I want deletion to wait for an active synchronization to finish, so that synchronization and deletion never mutate the same Course Workspace concurrently.
 51. As a daemon worker, I want new work blocked once the last authorization enters revocation, so that deletion cannot race with a newly claimed synchronization.
-52. As a daemon worker, I want exhausted access-removal retries parked for manual action, so that failures do not create unbounded background load.
+52. As a daemon worker, I want exhausted access-removal retries marked exhausted for manual action, so that failures do not create unbounded background load.
 53. As a Portal user, I want unstable, reauthorizing, erroneous, or deleting courses to reject pause and resume, so that incompatible lifecycle states do not combine.
 54. As a Portal user, I want stale concurrent commands to resolve from locked current state, so that one actor cannot overwrite daemon progress.
 55. As a teacher disconnecting Canvas, I want every one of my authorizations processed independently, so that courses with replacement teachers survive and only orphaned Course Workspaces are deleted.
@@ -100,7 +100,8 @@ Portal 负责身份与权限校验、条件事务、状态变更、二次确认�
 - Revocation immediately removes Portal management authority. WeKnora membership changes remain daemon-owned asynchronous side effects.
 - Teacher membership convergence distinguishes authorization-backed `admin` access from roster-backed `viewer` access. Removing teacher authorization removes or downgrades `admin`; an independently active StudentEnrollment retains `viewer` access.
 - Access removal has explicit pending, succeeded, and failed operational outcomes visible through course management queries. Failure never reactivates authorization.
-- Access-removal and Course Workspace deletion commands are represented in the existing failed-side-effect mechanism. Portal exposes their diagnostic state read-only; administrator and operator recovery occurs outside Portal through existing daemon operations.
+- Access-removal and Course Workspace deletion commands expose their bounded retry and terminal exhaustion state through course management queries. Portal exposes that diagnostic state read-only; administrator and operator recovery occurs outside Portal through existing daemon operations.
+- Course-management side effects (pause, resume demand, credential push, workspace deletion, and access removal) are level-triggered convergences owned by the daemon: attempts, backoff, and exhaustion are recorded on the affected entity, and the convergence never enqueues failed-side-effect entries. The failed-side-effect queue is reserved for replayable multi-step provisioning and roster membership work.
 - Course Workspace deletion begins only when no valid Teacher Course Authorization remains. It blocks new work, waits for an active synchronization lease to finish, then reliably removes the exact mapped WeKnora resources.
 - Completed Course Workspace deletion removes the course from the former teacher’s management list while retaining immutable audit records and the resource-mapping ledger required for reconciliation.
 - Course Sync Pause is one boolean course-level fact. Teacher and administrator operations write the same fact with identical effect; there are no per-actor or governance-specific pause flags.

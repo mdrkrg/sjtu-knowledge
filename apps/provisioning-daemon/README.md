@@ -1,7 +1,9 @@
 # provisioning-daemon
 
 自动化的课程开通守护进程：消费教师授权后产生的 pending grant，在 WeKnora 创建
-知识库与数据源，并从 Canvas 同步课程名单，失败操作进入 DLQ 退避重试。
+知识库与数据源，并从 Canvas 同步课程名单。可重放的供给与成员操作失败后进入 DLQ
+退避重试；课程管理副作用（暂停 / 恢复同步 / 凭证推送 / 删除 / 撤销）由实体上的
+有界重试收敛，耗尽后停止并等待人工（`MANAGEMENT_MAX_ATTEMPTS` 等）。
 
 配置见 `.env.example`（复制为 `.env` 后由 `main.ts` 自动加载），所有命令都可运行：
 
@@ -15,7 +17,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `watch`: 启动守护进程
 
-守护进程主循环。启动后立即执行一轮开通、一轮名单同步与一轮 DLQ 重放；之后每 30s 消费待开通的 grant（`PROVISION_POLL_INTERVAL_MS`），每 6h 同步一次全部课程名单（`ROSTER_SWEEP_INTERVAL_HOURS`），每 5 分钟重放到期 DLQ 条目（`DLQ_REPLAY_INTERVAL_MS`）。轮次之间不重叠，单轮失败只记录日志、不影响循环；`HEALTH_PORT`（默认 8080）上提供 `GET /healthz` 存活探针；SIGINT/SIGTERM 停止调度并等待正在执行的轮次结束后退出。
+守护进程主循环。启动后立即执行一轮开通、一轮名单同步与一轮 DLQ 重放；之后每 30s 消费待开通的 grant（`PROVISION_POLL_INTERVAL_MS`）并收敛课程管理命令，每 6h 同步一次全部课程名单（`ROSTER_SWEEP_INTERVAL_HOURS`），每 5 分钟重放到期 DLQ 条目（`DLQ_REPLAY_INTERVAL_MS`）。轮次之间不重叠，单轮失败只记录日志、不影响循环；`HEALTH_PORT`（默认 8080）上提供 `GET /healthz` 存活探针；SIGINT/SIGTERM 停止调度并等待正在执行的轮次结束后退出。
 
 ### `provision-pending`: 单次开通
 

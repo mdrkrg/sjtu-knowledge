@@ -29,7 +29,7 @@
 ## 5. 运维手工链路未自动化
 
 - 位置：`grants` / `course_teachers` / `tokens` 三张表的手工调整（文档实施计划 5 节"多教师"与"课程异常"）
-- 现象：主教师切换（调整 `course_teachers` 角色与 `grants` 主教师、凭证回写 WeKnora）、`archived → active` 人工兜底恢复、DLQ park/放弃条目的人工处置全部依赖运维直接查库改库，无 run-once 子命令；管理员 Portal 只读展示 DLQ 诊断，不提供控制操作。
+- 现象：主教师切换（调整 `course_teachers` 角色与 `grants` 主教师、凭证回写 WeKnora）、`archived → active` 人工兜底恢复、DLQ park/放弃条目与实体 `*_exhausted_at`（含 `revoke_failed`）的人工重置全部依赖运维直接查库改库，无 run-once 子命令；管理员 Portal 只读展示 DLQ 与实体重试诊断，不提供控制操作。
 - 原因：试点期异常面小、频率低，手工兜底可接受；管理员只读诊断与查库足以支撑。
 - 后续：试点暴露需求后再实现（如 `swap-primary-teacher <courseId> <teacherEmail>`、`dlq-list` / `dlq-purge`、`restore-grant <courseId>`），届时补契约测试与 dry-run 支持。
 
@@ -73,4 +73,14 @@
 - 现象：重新授权不消费旧 DLQ 条目，旧条目退避到期后仍会重放同一课程管线：最多产生一次额外的 `resume_datasource` + `trigger_sync`（幂等，无资源重复）；若重新授权后的续跑再次失败，会再入一条新 DLQ 条目，连续点击将线性增加条目数。
 - 原因：Portal 对 DLQ 完全只读（规格要求），不能标记旧条目成功；`grant.status` 回到 `pending` 与 DLQ 条目共存是两套独立的重试信号。
 - 后续：若观测到噪声，可由 daemon 在 `persist_active` 成功时清理同课程旧条目，或在 Portal 侧按 grant 状态对「已请求续跑」去重（同状态重复点击不重复写）。
-- 状态：已缓解。daemon 在 `persist_active` 成功后退役同课程的旧 provisioning 条目，不再有额外重放；Portal 的 `resetFailedProvisioning` 只在 `status='error'` 时写入，重复点击在 `pending` 期间不产生新条目。仅剩并发窗口内的极小概率重复，观测到再处理。
+- 状态：已缓解。daemon 在 `persist_active` 成功后退役同课程的旧 provisioning 条目，不再有额外重放；Portal 的 `resetFailedProvisioning` 只在 `status='error'` 时写入，重复点击在 `pending` 期间不产生新条目。同一重放批次内的快照退役竞态见 #17。
+
+## 17. DLQ 重放的生命周期竞态（claim 释放与快照退役）
+
+- 位置：`apps/provisioning-daemon/src/dlq/replay.ts`（`runDlqReplay` 的 `finally` 释放与 `claimDue` 快照）、`src/pipeline/provision.ts`（成功后 `deleteByCourse` 退役）
+- 现象：两项同实例竞态（均先于实体重试改造存在）：
+  1. 每轮重放在 `finally` 无条件 `releaseClaim(courseId)`，学生成员条目与「claim 被本实例其他 tick 持有」的 provision 条目都会释放不属于自己的 claim。watch 的 poll tick 与 dlq tick 可重叠，可能并发重跑同一课程管线；
+  2. `claimDue` 取快照后，某条目重放成功会 `deleteByCourse` 删掉同批次的后续 provision 条目，循环却仍处理快照中的它们，重复跑已完成课程。触发需要同一课程 ≥2 条待重放条目（例如重授权后续跑再次失败）。
+- 原因：claim 释放没有所有权判定；重放循环在快照选取后未复查条目是否仍存在。
+- 后续：评估严重性后处理（候选：只释放本次取得的 claim、批内按 id 复查存在性）；修复前按低频竞态接受。
+- 状态：保留（未处理）。

@@ -1,8 +1,9 @@
 # 供给失败恢复 Playbook
 
-面向运维与管理员：按 `grants.last_sync_error` 与 `dlq` 状态处置供给失败。
+面向运维与管理员：按 `grants.last_sync_error`、实体重试字段与 `dlq` 状态处置供给失败。
 自动重放由 daemon 的 `watch` 循环承担（`DLQ_REPLAY_INTERVAL_MS`，默认 5 分钟），
-本文只覆盖自动重放无法收敛的部分。
+本文只覆盖自动重放无法收敛的部分。课程管理副作用（暂停 / 恢复同步 / 删除 / 撤销 / 凭证推送）
+由实体字段做有界退避重试，耗尽后停止并等待人工。
 
 ## 1. 信号
 
@@ -14,6 +15,8 @@
 | `grants.status = 'reauthorize'` | 凭证失效 / 403 / 教师离课；教师重新授权后恢复 |
 | `dlq.error like 'retry cap reached:%'` | 自动重试预算耗尽，已 park，待人工 |
 | `dlq.error like 'unreplayable:%'` | 未知操作或 payload 缺参，已 park |
+| `grants.*_exhausted_at` 非空（`sync_pause_*` / `sync_request_*` / `credential_push_*` / `delete_*`） | 对应管理操作重试耗尽，自动重试已停止，待人工 |
+| `course_teachers.status = 'revoke_failed'` | 教师撤销重试耗尽（`revoke_exhausted_at` 非空），待人工 |
 
 park 的处置窗口：
 
@@ -30,6 +33,7 @@ park 的处置窗口：
 | **凭证过期 / 刷新失败** | `Expired access token.`、`token refresh failed` | 自动：管线与 sweep 遇 401 会刷新并重试；刷新令牌失效时标记 `reauthorize`，教师重新授权即可 |
 | **配置类失败** | `Insufficient scopes`、权限不足 | 与 scope 同类；需管理员先修配置，教师再授权 |
 | **基础设施失败** | `canvas down`、`db unavailable`、WeKnora 5xx | 自动重放（watch tick）处理；达上限 park 后按 §4 人工重跑 |
+| **管理副作用耗尽** | 某个 `*_exhausted_at` 非空，或 `course_teachers.status='revoke_failed'` | 确认外部依赖恢复后按 §4 重置该操作的预算；管理端课程详情「管理操作重试」只读展示 attempts / next / 最后错误 |
 | **`persist_*` 失败** | `db unavailable` 且 `dlq.operation in (persist_tenant, persist_knowledge_base, persist_datasource)` | 自动重放整条管线；重放不感知已创建资源，可能重复创建。达上限 park 后按 §4 核对 WeKnora 侧资源与映射 |
 | **成员收敛失败** | `add_member` / `remove_member` / `add_teacher_member` 条目 | 自动重放；退课后积压的 `add_member` 会在下一轮名单权威的 sweep 前短暂复活，届时收敛并退役旧条目（known-gaps #1） |
 
@@ -51,10 +55,22 @@ from grants where status in ('error', 'reauthorize') order by updated_at desc;
 -- ② 条目状态（判断是否已 park）
 select course_id, operation, error, retries, next_retry_at, created_at
 from dlq order by id desc limit 100;
+
+-- ③ 已耗尽的管理操作（自动重试已停止）
+select course_id, status, sync_pause_exhausted_at, sync_request_exhausted_at,
+       credential_push_exhausted_at, delete_exhausted_at
+from grants
+where sync_pause_exhausted_at is not null or sync_request_exhausted_at is not null
+   or credential_push_exhausted_at is not null or delete_exhausted_at is not null;
+
+select course_id, teacher_email, status, revoke_attempts, revoke_last_error, revoke_exhausted_at
+from course_teachers where status = 'revoke_failed';
 ```
 
-1. **scope / 凭证类**：确认 §3 后，让教师逐门点「重新授权」，或运维兜底
-   `update grants set status='pending' where course_id = ...;`。
+1. **scope / 凭证类**：确认 §3 后，让教师逐门点「重新授权」。运维兜底按当前状态：
+   `error` → `pending` 由管线续跑（`update grants set status='pending' where course_id = ...;`）；
+   `reauthorize` → `active` 不重跑管线（`update grants set status='active', last_sync_error = null
+   where course_id = ... and status = 'reauthorize';`）。
 2. **基础设施类 park 条目**（`retry cap reached:`）：确认外部依赖恢复后，**同时**清零重试计数并把
    `next_retry_at` 改回当前时间，否则下一轮会立即因达上限再次 park：
    `update dlq set retries = 0, next_retry_at = now() where id = ...;`
@@ -63,11 +79,26 @@ from dlq order by id desc limit 100;
    - 已创建 → 人工把映射写回 `grants`（`tenant_id` / `kb_id` / `ds_id`），或删除重复资源；
    - 然后**删除该 DLQ 条目**并把 grant 置回 `pending`（`update grants set status='pending' where
      course_id = ...;`），由常规管线按已落库映射续跑。
-4. 验收：`grants.status='active'`、`lti_context_id is not null`、该课程 `dlq` 无 due 条目、
+4. **管理副作用耗尽**：确认外部依赖恢复后重置对应操作的预算并令其立即到期（在 Portal 重新发起
+   同一命令也会自动重置预算）：
+
+   ```sql
+   -- 暂停 / 恢复同步 / 凭证推送 / 删除（按耗尽的那组字段替换前缀）
+   update grants
+   set sync_pause_attempts = 0, sync_pause_next_retry_at = null, sync_pause_exhausted_at = null
+   where course_id = ...;
+
+   -- 教师撤销
+   update course_teachers
+   set status = 'revoking', revoke_attempts = 0, revoke_next_retry_at = null, revoke_exhausted_at = null
+   where course_id = ... and teacher_email = '...';
+   ```
+
+5. 验收：`grants.status='active'`、`lti_context_id is not null`、该课程 `dlq` 无 due 条目、
    下一轮 roster 不再 failed。
 
 ## 5. 相关文档
 
 - `unified-course-center-spec.md`：自动续跑与 Portal 只读边界；
-- `db-schema.md`：`dlq` park 语义与保留策略；
+- `db-schema.md`：实体重试字段、`dlq` park 语义与保留策略；
 - `known-gaps.md`：#14（重授权入口在 Canvas 不可见时隐藏）、#15（重授权与 DLQ 重放并行）。

@@ -7,33 +7,42 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 | 列 | 类型 | 说明 |
 |---|---|---|
 | `course_id` | bigint | 主键，Canvas 课程 id |
-| `primary_teacher_email` | text | 主教师邮箱（Portal 授权与凭证键；非 WeKnora 账号键） |
-| `primary_teacher_sis_user_id` | text | 主教师学工号（教师 WeKnora 账号键：合成邮箱 `<sis>@users.lti.invalid`） |
+| `active_sync_teacher_email` | text | 当前 Active Sync Teacher 邮箱（Portal 授权与凭证键；非 WeKnora 账号键） |
+| `active_sync_teacher_sis_user_id` | text | 该教师学工号（教师 WeKnora 账号键：合成邮箱 `<sis>@users.lti.invalid`） |
 | `status` | text | `pending` / `active` / `error` / `reauthorize` / `archived` / `deleting` / `delete_error` / `purged` |
 | `tenant_id` | text | WeKnora 租户 id（供给成功后回填） |
 | `kb_id` | text | WeKnora 知识库 id |
 | `ds_id` | text | WeKnora 数据源 id |
 | `lti_context_id` | text | Canvas LTI context id（唯一索引；daemon 回填，web handoff 只读消费作课程路由键） |
-| `last_sync_error` | text | daemon 回写的同步 / 凭证异常原因（管理端展示用） |
+| `course_name` / `course_code` | text | Canvas 课程展示元数据（默认空串） |
+| `sync_paused_at` / `sync_pause_applied_at` / `sync_paused_by` / `sync_pause_reason` | timestamptz / timestamptz / text / text | 暂停期望态、已落地时间与发起人（见 course-management-spec） |
+| `sync_requested_at` | timestamptz | 去重的同步需求（level-triggered；成功后清空） |
+| `last_sync_error` | text | daemon 回写的最近失败原因（管理端展示用；每个 converge 操作另有自己的 `*_last_error`） |
+| `sync_pause_*` / `sync_request_*` / `credential_push_*` / `delete_*` | int / timestamptz / text / timestamptz | 每个 converge 操作的独立重试预算：`attempts`（默认 0）、`next_retry_at`、`last_error`、`exhausted_at`（终态标志，非空即不再被 claim，待人工） |
 | `term_id` | text | Canvas 学期 id（管理端展示元数据） |
 | `term_name` | text | Canvas 学期名（管理端展示元数据） |
 | `created_at` / `updated_at` | timestamptz | 默认当前时间；`updated_at` 由应用层维护 |
 
-索引：`status`（开通任务轮询）、`primary_teacher_email`（重授权扇出）。
+索引：`status`（开通任务轮询）、`active_sync_teacher_email`（重授权扇出）、`lti_context_id`（唯一）。
 
-保留策略：`grants` 行永不清除——它是 WeKnora 资源（tenant/kb/ds）映射账本，删除即丢失资源回收与 `archived → active` 人工恢复的路径；archived 课程的主教师凭证：WeKnora 侧副本在归档收敛时即被清除（pause 后 `DELETE /datasource/:id/credentials/credentials`），本地 vault 副本由 tokens 保留策略负责回收。终态语义区分两类归档：结课归档（`archived`，`last_sync_error` 记录原因）保留 WeKnora 资源、可人工恢复；删除收敛（`purged`，`last_sync_error` 为空）已物理清除 WeKnora 资源，不可恢复，仅作对账账本。人工 `archived → active` 恢复后，数据源仍处 paused 且凭证已被清除：需人工 resume 并等待教师 token 下次刷新回写凭证，或直接触发一次同步请求（`convergeSyncRequests` 会回写凭证并 resume），否则课程表面恢复而内容同步保持停摆。
+保留策略：`grants` 行永不清除——它是 WeKnora 资源（tenant/kb/ds）映射账本，删除即丢失资源回收与 `archived → active` 人工恢复的路径；archived 课程的 Active Sync Teacher 凭证：WeKnora 侧副本在归档收敛时即被清除（pause 后 `DELETE /datasource/:id/credentials/credentials`），本地 vault 副本由 tokens 保留策略负责回收。终态语义区分两类归档：结课归档（`archived`，`last_sync_error` 记录原因）保留 WeKnora 资源、可人工恢复；删除收敛（`purged`，`last_sync_error` 为空）已物理清除 WeKnora 资源，不可恢复，仅作对账账本。人工 `archived → active` 恢复后，数据源仍处 paused 且凭证已被清除：需人工 resume 并等待教师 token 下次刷新回写凭证，或直接触发一次同步请求（`convergeSyncRequests` 会回写凭证并 resume），否则课程表面恢复而内容同步保持停摆。
 
-## course_teachers — 课程教师成员关系（多教师）
+## course_teachers — 课程教师授权（多教师）
 
 | 列 | 类型 | 说明 |
 |---|---|---|
 | `course_id` | bigint | 联合主键 |
 | `teacher_email` | text | 联合主键 |
-| `role` | text | `primary`（主教师）/ `admin`（补充管理员） |
-| `status` | text | `pending` / `active`（pending = 待 daemon 加成员） |
+| `status` | text | `pending` / `active` / `revoking` / `revoked` / `revoke_failed` |
+| `authorized_at` | timestamptz | 当前授权周期开始时间（重授权开新周期） |
+| `revoked_at` | timestamptz | 撤销完成时间；未撤销为空 |
+| `revoke_attempts` | int | 撤销收敛重试次数（默认 0） |
+| `revoke_next_retry_at` | timestamptz | 下次撤销重试时间（指数退避） |
+| `revoke_last_error` | text | 最近一次撤销失败原因（管理端展示用） |
+| `revoke_exhausted_at` | timestamptz | 非空即重试耗尽（配合 `revoke_failed`），不再自动重试，待人工 |
 | `updated_at` | timestamptz | |
 
-索引：`(course_id, status)`（pending 消费扫描）。主教师行与 `grants.primary_teacher_email` 对应，换主教师由运维人工调整（更新角色与 grants 主教师、凭证回写 WeKnora）。
+索引：`(course_id, status)`（pending / revoking 消费扫描）。教师成员资格由 daemon 收敛：`pending` 由 sweep 加 admin；`revoking` 由撤销收敛移除 admin（保留独立的学生 viewer 资格）并置 `revoked`；重试耗尽置 `revoke_failed`；工作区删除完成后该课程未完成的撤销统一置 `revoked`。
 
 ## tokens — 教师凭证（vault）
 
@@ -80,11 +89,14 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 ## dlq — 失败重试队列
 
+只承载可重放的 **provisioning 管线**与**学生成员**条目；课程管理副作用（pause / resume demand /
+凭证推送 / 删除 / 教师撤销）的重试与终态在 `grants` / `course_teachers` 上，不写此表。
+
 | 列 | 类型 | 说明 |
 |---|---|---|
 | `id` | bigserial | 主键 |
 | `course_id` | bigint | |
-| `operation` | text | 供给步骤名（如 `create_tenant`、`create_datasource`） |
+| `operation` | text | 操作名（管线步骤或 `add_member` / `remove_member`） |
 | `payload` | jsonb | 操作参数（重放用） |
 | `error` | text | 最近失败原因 |
 | `retries` | int | 已重试次数（默认 0，指数退避） |
@@ -113,4 +125,5 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 - 映射表即幂等依据：查无记录才创建，记录存在则校验修复；
 - run-once 子命令消费任务时用 `FOR UPDATE SKIP LOCKED` 声明行：同一时刻的并发 claim 互斥，锁窗口之外的重复消费交由管线幂等步骤收敛；
-- WeKnora 侧副作用操作失败后可从 `dlq.payload` 重放。
+- WeKnora 侧副作用操作失败后可从 `dlq.payload` 重放（仅限 dlq 承载的 provisioning 与学生成员操作）；
+- 单步幂等管理命令不用队列：desired 状态已在实体行上，converge 按 `*_next_retry_at` 退避重试，按 `*_exhausted_at` 停止并等待人工。
