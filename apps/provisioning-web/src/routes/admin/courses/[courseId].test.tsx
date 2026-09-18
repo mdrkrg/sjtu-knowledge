@@ -8,12 +8,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function stubDetail(dlq: Array<Record<string, unknown>>): void {
+function stubDetail(
+  dlq: Array<Record<string, unknown>>,
+  grant: Record<string, unknown> | null = null,
+): void {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () =>
       Response.json({
-        grant: null,
+        grant,
         teachers: [],
         roster: [],
         content: [],
@@ -71,5 +74,47 @@ describe("AdminCourseDetail dlq section", () => {
     expect(screen.getByText("不可重放")).toBeTruthy();
     expect(screen.getByText("退避重试中")).toBeTruthy();
     expect(screen.getByText("待重放")).toBeTruthy();
+  });
+});
+
+describe("AdminCourseDetail management retries", () => {
+  it("shows backing-off and exhausted converge operations on the grant", async () => {
+    stubDetail([], {
+      status: "active",
+      courseName: "Course 101",
+      courseCode: "CS101",
+      lastSyncError: null,
+      tenantId: "t1",
+      kbId: "kb1",
+      dsId: "ds1",
+      syncPauseAttempts: 2,
+      syncPauseNextRetryAt: "2026-01-01T01:00:00.000Z",
+      syncPauseExhaustedAt: null,
+      syncPauseLastError: "temporary",
+      syncRequestAttempts: 0,
+      syncRequestNextRetryAt: null,
+      syncRequestExhaustedAt: null,
+      syncRequestLastError: null,
+      credentialPushAttempts: 0,
+      credentialPushNextRetryAt: null,
+      credentialPushExhaustedAt: null,
+      credentialPushLastError: null,
+      deleteAttempts: 5,
+      deleteNextRetryAt: null,
+      deleteExhaustedAt: "2026-01-01T00:00:00.000Z",
+      deleteLastError: "permanent",
+    });
+
+    render(() => (
+      <MetaProvider>
+        <AdminCourseDetail params={{ courseId: "101" }} />
+      </MetaProvider>
+    ));
+
+    expect(await screen.findByText("管理操作重试（只读）")).toBeTruthy();
+    expect(screen.getByText("暂停数据源")).toBeTruthy();
+    expect(screen.getByText("退避重试中")).toBeTruthy();
+    expect(screen.getByText("删除工作区")).toBeTruthy();
+    expect(screen.getByText("已耗尽，需人工")).toBeTruthy();
   });
 });

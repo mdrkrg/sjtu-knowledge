@@ -1,6 +1,14 @@
 import { DLQ_PARK_REASONS, type DlqParkReason } from "@sjtu-knowledge/provisioning-core";
 import { describe, expect, it } from "vitest";
-import { dlqDisposition, syncControlStatus, workspaceStatus } from "./course-status";
+import {
+  authorizationStatus,
+  dlqDisposition,
+  type GrantRetryState,
+  managementRetries,
+  retryDisposition,
+  syncControlStatus,
+  workspaceStatus,
+} from "./course-status";
 
 const activeCourse = {
   authorizationStatus: "active",
@@ -17,6 +25,12 @@ describe("syncControlStatus", () => {
         provisioningStatus: null,
       }).label,
     ).toBe("未启用");
+  });
+
+  it("surfaces a failed revocation instead of a generic disabled state", () => {
+    const status = syncControlStatus({ ...activeCourse, authorizationStatus: "revoke_failed" });
+    expect(status.label).toBe("撤销失败");
+    expect(status.tone).toBe("danger");
   });
 
   it("shows pending while authorization or provisioning is incomplete", () => {
@@ -72,5 +86,43 @@ describe("dlqDisposition", () => {
     expect(dlqDisposition(`later mentions ${DLQ_PARK_REASONS.unreplayable}`).label).toBe(
       "退避重试中",
     );
+  });
+});
+
+const retryGrant: GrantRetryState = {
+  syncPauseAttempts: 0,
+  syncPauseNextRetryAt: null,
+  syncPauseExhaustedAt: null,
+  syncPauseLastError: null,
+  syncRequestAttempts: 2,
+  syncRequestNextRetryAt: "2026-08-21T00:05:00Z",
+  syncRequestExhaustedAt: null,
+  syncRequestLastError: "temporary",
+  credentialPushAttempts: 0,
+  credentialPushNextRetryAt: null,
+  credentialPushExhaustedAt: null,
+  credentialPushLastError: null,
+  deleteAttempts: 5,
+  deleteNextRetryAt: null,
+  deleteExhaustedAt: "2026-08-21T00:00:00Z",
+  deleteLastError: "permanent",
+};
+
+describe("management retry diagnostics", () => {
+  it("lists only the operations that failed at least once", () => {
+    const retries = managementRetries(retryGrant);
+    expect(retries.map((retry) => retry.key)).toEqual(["sync_request", "delete"]);
+    expect(retries[1]?.exhaustedAt).toBe("2026-08-21T00:00:00Z");
+  });
+
+  it("distinguishes exhausted operations from ones still backing off", () => {
+    expect(retryDisposition(null).label).toBe("退避重试中");
+    expect(retryDisposition("2026-08-21T00:00:00Z").label).toBe("已耗尽，需人工");
+    expect(retryDisposition("2026-08-21T00:00:00Z").tone).toBe("danger");
+  });
+
+  it("shows a failed revocation as an explicit authorization state", () => {
+    expect(authorizationStatus("revoke_failed").label).toBe("撤销失败");
+    expect(authorizationStatus("revoke_failed").tone).toBe("danger");
   });
 });

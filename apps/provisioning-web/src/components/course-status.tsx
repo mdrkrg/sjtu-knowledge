@@ -31,6 +31,7 @@ const AUTHORIZATION_STATUS: Record<string, StatusView> = {
   active: { label: "已授权", tone: "success", icon: CheckCircle2 },
   revoking: { label: "撤销中", tone: "warning", icon: Clock3 },
   revoked: { label: "未授权", tone: "neutral", icon: CircleDashed },
+  revoke_failed: { label: "撤销失败", tone: "danger", icon: XCircle },
 };
 
 const CONTENT_STATUS: Record<string, StatusView> = {
@@ -100,6 +101,9 @@ export function syncControlStatus(course: {
   if (authorization === "revoking") {
     return { label: "撤销处理中", tone: "warning", icon: Clock3 };
   }
+  if (authorization === "revoke_failed") {
+    return { label: "撤销失败", tone: "danger", icon: XCircle };
+  }
   if (authorization === "pending" || course.provisioningStatus !== "active") {
     return { label: "等待开通", tone: "info", icon: LoaderCircle };
   }
@@ -114,6 +118,84 @@ export function pauseStatus(paused: boolean): StatusView {
   return paused
     ? { label: "已暂停", tone: "warning", icon: PauseCircle }
     : { label: "已启用", tone: "success", icon: CheckCircle2 };
+}
+
+/** Grant fields carrying one converge-owned operation's retry state. */
+export interface GrantRetryState {
+  syncPauseAttempts: number;
+  syncPauseNextRetryAt: string | null;
+  syncPauseExhaustedAt: string | null;
+  syncPauseLastError: string | null;
+  syncRequestAttempts: number;
+  syncRequestNextRetryAt: string | null;
+  syncRequestExhaustedAt: string | null;
+  syncRequestLastError: string | null;
+  credentialPushAttempts: number;
+  credentialPushNextRetryAt: string | null;
+  credentialPushExhaustedAt: string | null;
+  credentialPushLastError: string | null;
+  deleteAttempts: number;
+  deleteNextRetryAt: string | null;
+  deleteExhaustedAt: string | null;
+  deleteLastError: string | null;
+}
+
+export interface ManagementRetryView {
+  key: string;
+  label: string;
+  attempts: number;
+  nextRetryAt: string | null;
+  exhaustedAt: string | null;
+  lastError: string | null;
+}
+
+/**
+ * Retry state of the converge-owned management side effects, limited to the
+ * operations that failed at least once. Read-only diagnostic for admins.
+ */
+export function managementRetries(grant: GrantRetryState): ManagementRetryView[] {
+  const operations: ManagementRetryView[] = [
+    {
+      key: "pause",
+      label: "暂停数据源",
+      attempts: grant.syncPauseAttempts,
+      nextRetryAt: grant.syncPauseNextRetryAt,
+      exhaustedAt: grant.syncPauseExhaustedAt,
+      lastError: grant.syncPauseLastError,
+    },
+    {
+      key: "sync_request",
+      label: "恢复同步",
+      attempts: grant.syncRequestAttempts,
+      nextRetryAt: grant.syncRequestNextRetryAt,
+      exhaustedAt: grant.syncRequestExhaustedAt,
+      lastError: grant.syncRequestLastError,
+    },
+    {
+      key: "credential_push",
+      label: "凭证推送",
+      attempts: grant.credentialPushAttempts,
+      nextRetryAt: grant.credentialPushNextRetryAt,
+      exhaustedAt: grant.credentialPushExhaustedAt,
+      lastError: grant.credentialPushLastError,
+    },
+    {
+      key: "delete",
+      label: "删除工作区",
+      attempts: grant.deleteAttempts,
+      nextRetryAt: grant.deleteNextRetryAt,
+      exhaustedAt: grant.deleteExhaustedAt,
+      lastError: grant.deleteLastError,
+    },
+  ];
+  return operations.filter((operation) => operation.attempts > 0);
+}
+
+/** Read-only management operation disposition: exhausted or backing off. */
+export function retryDisposition(exhaustedAt: string | null): StatusView {
+  return exhaustedAt !== null
+    ? { label: "已耗尽，需人工", tone: "danger", icon: Ban }
+    : { label: "退避重试中", tone: "warning", icon: Clock3 };
 }
 
 const DLQ_PARKED: Record<Exclude<DlqParkReason, null>, StatusView> = {

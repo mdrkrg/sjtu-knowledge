@@ -114,6 +114,7 @@ function coursePriority(course: TeacherCourseSummary): number {
   if (
     course.authorizationStatus === "pending" ||
     course.authorizationStatus === "revoking" ||
+    course.authorizationStatus === "revoke_failed" ||
     course.provisioningStatus === "pending" ||
     course.provisioningStatus === "deleting"
   )

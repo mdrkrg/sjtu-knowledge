@@ -2,8 +2,11 @@ import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { Title } from "@solidjs/meta";
 import { createResource, For, Show } from "solid-js";
 import {
+  authorizationStatus,
   contentStatus,
   dlqDisposition,
+  managementRetries,
+  retryDisposition,
   rosterStatus,
   StatusBadge,
   workspaceStatus,
@@ -23,8 +26,31 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
         tenantId: string | null;
         kbId: string | null;
         dsId: string | null;
+        syncPauseAttempts: number;
+        syncPauseNextRetryAt: string | null;
+        syncPauseExhaustedAt: string | null;
+        syncPauseLastError: string | null;
+        syncRequestAttempts: number;
+        syncRequestNextRetryAt: string | null;
+        syncRequestExhaustedAt: string | null;
+        syncRequestLastError: string | null;
+        credentialPushAttempts: number;
+        credentialPushNextRetryAt: string | null;
+        credentialPushExhaustedAt: string | null;
+        credentialPushLastError: string | null;
+        deleteAttempts: number;
+        deleteNextRetryAt: string | null;
+        deleteExhaustedAt: string | null;
+        deleteLastError: string | null;
       } | null;
-      teachers: Array<{ teacherEmail: string; status: string }>;
+      teachers: Array<{
+        teacherEmail: string;
+        status: string;
+        revokeAttempts: number;
+        revokeNextRetryAt: string | null;
+        revokeExhaustedAt: string | null;
+        revokeLastError: string | null;
+      }>;
       roster: Array<{ status: string; error: string | null; runAt: string }>;
       content: Array<{
         status: string;
@@ -72,12 +98,42 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
                 <Alert tone="danger">{value().grant?.lastSyncError}</Alert>
               </Show>
             </section>
+            <Show when={value().grant}>
+              {(grant) => (
+                <Show when={managementRetries(grant()).length > 0}>
+                  <section class="course-card">
+                    <h2>管理操作重试（只读）</h2>
+                    <p>由 daemon 收敛循环在实体上重试；已耗尽的需运维人工处理。</p>
+                    <For each={managementRetries(grant())}>
+                      {(retry) => (
+                        <div class="alert alert--warning">
+                          <strong>{retry.label}</strong>
+                          <StatusBadge status={retryDisposition(retry.exhaustedAt)} />
+                          <span>attempts {retry.attempts}</span>
+                          <span>next {retry.nextRetryAt ?? "—"}</span>
+                          <Show when={retry.lastError}>
+                            <span>{retry.lastError}</span>
+                          </Show>
+                        </div>
+                      )}
+                    </For>
+                  </section>
+                </Show>
+              )}
+            </Show>
             <section class="course-card">
               <h2>教师授权</h2>
               <For each={value().teachers} fallback={<p>无记录</p>}>
                 {(teacher) => (
                   <p>
-                    {teacher.teacherEmail} · {teacher.status}
+                    {teacher.teacherEmail} ·{" "}
+                    <StatusBadge status={authorizationStatus(teacher.status)} />
+                    <Show when={teacher.revokeExhaustedAt}>
+                      <StatusBadge status={retryDisposition(teacher.revokeExhaustedAt)} />
+                    </Show>
+                    <Show when={teacher.revokeLastError}>
+                      <span> {teacher.revokeLastError}</span>
+                    </Show>
                   </p>
                 )}
               </For>

@@ -22,7 +22,7 @@ export async function listTeacherCourses(teacherEmail: string, db: PortalDatabas
     .where(
       and(
         eq(courseTeachers.teacherEmail, teacherEmail),
-        inArray(courseTeachers.status, ["pending", "active", "revoking"]),
+        inArray(courseTeachers.status, ["pending", "active", "revoking", "revoke_failed"]),
       ),
     )
     .orderBy(grants.courseId);
