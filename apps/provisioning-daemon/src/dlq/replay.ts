@@ -7,7 +7,12 @@ import {
 import { deleteWorkspace } from "../course-management.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { provisionGrant } from "../pipeline/provision.ts";
-import { PROVISION_OPERATIONS } from "../pipeline/steps.ts";
+import {
+  ADD_MEMBER_OPERATION,
+  DELETE_WORKSPACE_OPERATION,
+  PROVISION_OPERATIONS,
+  REMOVE_MEMBER_OPERATION,
+} from "../pipeline/steps.ts";
 import { ensureStudentActive, removeStudent } from "../roster/sweep.ts";
 
 export interface DlqBackoff {
@@ -98,25 +103,29 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
     | { courseId?: number; sisUserId?: string; email?: string }
     | undefined;
   const courseId = payload?.courseId ?? entry.courseId;
-  if (entry.operation === "add_member") {
+  if (entry.operation === ADD_MEMBER_OPERATION) {
     const { sisUserId, email } = payload ?? {};
     if (courseId === undefined || sisUserId === undefined) {
-      throw new UnreplayableEntryError(`add_member entry is missing course id or sis user id`);
+      throw new UnreplayableEntryError(
+        `${ADD_MEMBER_OPERATION} entry is missing course id or sis user id`,
+      );
     }
     await ensureStudentActive(deps, await requireGrant(deps, courseId), sisUserId, email ?? null);
     return;
   }
-  if (entry.operation === "remove_member") {
+  if (entry.operation === REMOVE_MEMBER_OPERATION) {
     const { sisUserId } = payload ?? {};
     if (courseId === undefined || sisUserId === undefined) {
-      throw new UnreplayableEntryError(`remove_member entry is missing course id or sis user id`);
+      throw new UnreplayableEntryError(
+        `${REMOVE_MEMBER_OPERATION} entry is missing course id or sis user id`,
+      );
     }
     await removeStudent(deps, await requireGrant(deps, courseId), sisUserId);
     return;
   }
-  if (entry.operation === "delete_workspace") {
+  if (entry.operation === DELETE_WORKSPACE_OPERATION) {
     if (courseId === undefined) {
-      throw new UnreplayableEntryError("delete_workspace entry is missing course id");
+      throw new UnreplayableEntryError(`${DELETE_WORKSPACE_OPERATION} entry is missing course id`);
     }
     const grant = await requireGrant(deps, courseId);
     if (grant.status === "archived" || grant.status === "purged") return;

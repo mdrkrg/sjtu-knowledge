@@ -1,5 +1,10 @@
 import { describeError, type Grant } from "@sjtu-knowledge/provisioning-core";
 import type { DaemonDeps } from "./deps.ts";
+import {
+  DELETE_WORKSPACE_OPERATION,
+  PipelineStep,
+  REMOVE_TEACHER_MEMBER_OPERATION,
+} from "./pipeline/steps.ts";
 import { syntheticEmail } from "./roster/sweep.ts";
 
 const LIMIT = 100;
@@ -72,7 +77,9 @@ async function convergeRevocations(deps: DaemonDeps): Promise<void> {
     } catch (error) {
       await deps.dlq.enqueue({
         courseId: teacher.courseId,
-        operation: "remove_teacher_member",
+        // Diagnosed on the dlq but deliberately not replayable: the
+        // convergence loop above owns the retry (see STATE_DRIVEN_OPERATIONS).
+        operation: REMOVE_TEACHER_MEMBER_OPERATION,
         payload: { courseId: teacher.courseId, teacherEmail: teacher.teacherEmail },
         error: describeError(error),
       });
@@ -118,7 +125,7 @@ async function failDeletion(deps: DaemonDeps, grant: Grant, error: unknown): Pro
   });
   await deps.dlq.enqueue({
     courseId: grant.courseId,
-    operation: "delete_workspace",
+    operation: DELETE_WORKSPACE_OPERATION,
     payload: { courseId: grant.courseId },
     error: message,
   });
@@ -141,7 +148,7 @@ async function convergeSyncRequests(deps: DaemonDeps): Promise<void> {
     } catch (error) {
       await deps.dlq.enqueue({
         courseId: grant.courseId,
-        operation: "trigger_sync",
+        operation: PipelineStep.triggerSync,
         payload: { courseId: grant.courseId },
         error: describeError(error),
       });

@@ -7,11 +7,13 @@ import {
 } from "../canvas.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { backfillLtiContextId } from "../lti.ts";
-import { PipelineStep } from "../pipeline/steps.ts";
+import {
+  ADD_MEMBER_OPERATION,
+  MEMBERSHIP_OPERATIONS,
+  PipelineStep,
+  REMOVE_MEMBER_OPERATION,
+} from "../pipeline/steps.ts";
 import { type TokenRetryOutcome, withTeacherTokenRetry } from "../tokens/refresh.ts";
-
-/** Membership operations the roster sweep supersedes once it converges. */
-const MEMBERSHIP_OPERATIONS = ["add_member", "remove_member"] as const;
 
 /**
  * Sweep every active course: run health checks, refresh the roster, and
@@ -451,7 +453,7 @@ async function convergeRoster(
       errors.push(message);
       await deps.dlq.enqueue({
         courseId: grant.courseId,
-        operation: "add_member",
+        operation: ADD_MEMBER_OPERATION,
         payload: { courseId: grant.courseId, sisUserId, email: remoteItem.email ?? null },
         error: message,
       });
@@ -482,7 +484,7 @@ async function convergeRoster(
         errors.push(message);
         await deps.dlq.enqueue({
           courseId: grant.courseId,
-          operation: "remove_member",
+          operation: REMOVE_MEMBER_OPERATION,
           payload: { courseId: grant.courseId, sisUserId: row.studentSisUserId },
           error: message,
         });
