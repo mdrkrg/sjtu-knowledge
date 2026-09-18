@@ -18,7 +18,7 @@ export async function runCourseManagement(deps: DaemonDeps): Promise<void> {
 }
 
 async function convergePauses(deps: DaemonDeps): Promise<void> {
-  for (const grant of await deps.grants.claimActiveForManagement(LIMIT)) {
+  for (const grant of await deps.grants.claimActiveForManagement(LIMIT, new Date())) {
     if (!grant.syncPausedAt || grant.syncPauseAppliedAt || !grant.tenantId || !grant.dsId) continue;
     try {
       await deps.weknora.pauseDataSource(grant.tenantId, grant.dsId);
@@ -43,7 +43,7 @@ async function convergePauses(deps: DaemonDeps): Promise<void> {
 }
 
 async function convergeRevocations(deps: DaemonDeps): Promise<void> {
-  for (const teacher of await deps.courseTeachers.listRevoking(LIMIT)) {
+  for (const teacher of await deps.courseTeachers.listRevoking(LIMIT, new Date())) {
     const grant = await deps.grants.getByCourseId(teacher.courseId);
     if (!grant?.tenantId) continue;
     try {
@@ -88,7 +88,7 @@ async function convergeRevocations(deps: DaemonDeps): Promise<void> {
 }
 
 async function convergeDeletions(deps: DaemonDeps): Promise<void> {
-  for (const grant of await deps.grants.claimDeleting(LIMIT)) {
+  for (const grant of await deps.grants.claimDeleting(LIMIT, new Date())) {
     try {
       await deleteWorkspace(deps, grant);
     } catch (error) {

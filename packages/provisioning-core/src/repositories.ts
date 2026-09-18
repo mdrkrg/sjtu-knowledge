@@ -16,6 +16,24 @@ import type {
  * (mapping fields already present are reused) converge any claim that lands
  * outside the lock window.
  */
+/**
+ * Side effects owned by the course-management convergence loops. Each
+ * operation keeps its own retry budget on the entity, so an exhausted
+ * operation can stop on its own without stopping the others.
+ */
+export type ManagementOperation = "pause" | "sync_request" | "credential_push" | "delete";
+
+/** The retry state recorded on an entity after a management operation fails. */
+export interface ManagementFailure {
+  /** Total attempts made so far, including this failure. */
+  attempts: number;
+  error: string;
+  /** When the operation is eligible again; null only when it is exhausted. */
+  nextRetryAt: Date | null;
+  /** Set when the retry budget is spent; the operation stays terminal until reset. */
+  exhaustedAt: Date | null;
+}
+
 export interface GrantsRepository {
   claimPending(limit: number): Promise<Grant[]>;
   /**
@@ -33,15 +51,43 @@ export interface GrantsRepository {
   getByCourseId(courseId: number): Promise<Grant | null>;
   update(grant: Grant): Promise<void>;
   claimActiveForSweep(limit: number): Promise<Grant[]>;
-  claimActiveForManagement(limit: number): Promise<Grant[]>;
-  claimDeleting(limit: number): Promise<Grant[]>;
+  /** Paused grants whose pause has not been applied and whose retry is due. */
+  claimActiveForManagement(limit: number, now: Date): Promise<Grant[]>;
+  /** Deletions whose retry is due and whose budget is not exhausted. */
+  claimDeleting(limit: number, now: Date): Promise<Grant[]>;
+  /** Retained resume demands whose projection retry is due. */
+  claimDueSyncRequests(limit: number, now: Date): Promise<Grant[]>;
+  /** Failed credential pushes whose retry is due. */
+  claimDueCredentialPushes(limit: number, now: Date): Promise<Grant[]>;
+  /**
+   * Record a failed converge attempt on the operation's own retry columns.
+   * The write is targeted: it never overwrites another operation's state.
+   */
+  recordOperationFailure(
+    courseId: number,
+    operation: ManagementOperation,
+    failure: ManagementFailure,
+  ): Promise<void>;
+  /** Clear the credential-push retry state after a successful push. */
+  clearCredentialPushRetry(courseId: number): Promise<void>;
+  /** Re-arm a failed credential push without touching its attempt count. */
+  markCredentialPushPending(courseId: number, error: string): Promise<void>;
   listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]>;
 }
 
 export interface CourseTeachersRepository {
   listByCourse(courseId: number): Promise<CourseTeacher[]>;
   listPendingByCourse(courseId: number): Promise<CourseTeacher[]>;
-  listRevoking(limit: number): Promise<CourseTeacher[]>;
+  /** Revocations whose retry is due and whose budget is not exhausted. */
+  listRevoking(limit: number, now: Date): Promise<CourseTeacher[]>;
+  /** Record a failed revocation attempt on the row's own retry columns. */
+  recordRevokeFailure(
+    courseId: number,
+    teacherEmail: string,
+    failure: ManagementFailure,
+  ): Promise<void>;
+  /** Resolve every unfinished revocation of a deleted workspace as revoked. */
+  resolveRevocationsForCourse(courseId: number): Promise<void>;
   updateStatus(
     courseId: number,
     teacherEmail: string,

@@ -29,11 +29,27 @@ export interface Grant {
   syncPausedBy: string | null;
   syncPauseReason: string | null;
   syncRequestedAt: Date | null;
+  syncPauseAttempts: number;
+  syncPauseNextRetryAt: Date | null;
+  syncPauseLastError: string | null;
+  syncPauseExhaustedAt: Date | null;
+  syncRequestAttempts: number;
+  syncRequestNextRetryAt: Date | null;
+  syncRequestLastError: string | null;
+  syncRequestExhaustedAt: Date | null;
+  credentialPushAttempts: number;
+  credentialPushNextRetryAt: Date | null;
+  credentialPushLastError: string | null;
+  credentialPushExhaustedAt: Date | null;
+  deleteAttempts: number;
+  deleteNextRetryAt: Date | null;
+  deleteLastError: string | null;
+  deleteExhaustedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
-export type CourseTeacherStatus = "pending" | "active" | "revoking" | "revoked";
+export type CourseTeacherStatus = "pending" | "active" | "revoking" | "revoked" | "revoke_failed";
 
 /** One teacher's explicit, revocable authorization for one course. */
 export interface CourseTeacher {
@@ -42,6 +58,10 @@ export interface CourseTeacher {
   status: CourseTeacherStatus;
   authorizedAt: Date;
   revokedAt: Date | null;
+  revokeAttempts: number;
+  revokeNextRetryAt: Date | null;
+  revokeLastError: string | null;
+  revokeExhaustedAt: Date | null;
   updatedAt: Date;
 }
 

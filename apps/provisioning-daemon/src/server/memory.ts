@@ -10,6 +10,8 @@ import type {
   EnrollmentsRepository,
   Grant,
   GrantsRepository,
+  ManagementFailure,
+  ManagementOperation,
   RosterSyncLogEntry,
   RosterSyncLogRepository,
   RosterSyncStatus,
@@ -82,21 +84,106 @@ export class InMemoryGrantsRepository implements GrantsRepository {
       .filter((grant) => grant.status === "active" && grant.syncPausedAt === null)
       .slice(0, limit);
   }
-  async claimActiveForManagement(limit: number): Promise<Grant[]> {
+  async claimActiveForManagement(limit: number, now: Date): Promise<Grant[]> {
     return this.grants
       .filter(
         (grant) =>
           grant.status === "active" &&
           grant.syncPausedAt !== null &&
-          grant.syncPauseAppliedAt === null,
+          grant.syncPauseAppliedAt === null &&
+          grant.syncPauseExhaustedAt === null &&
+          (grant.syncPauseNextRetryAt === null || grant.syncPauseNextRetryAt <= now),
       )
       .slice(0, limit);
   }
 
-  async claimDeleting(limit: number): Promise<Grant[]> {
+  async claimDeleting(limit: number, now: Date): Promise<Grant[]> {
     return this.grants
-      .filter((grant) => grant.status === "deleting" || grant.status === "delete_error")
+      .filter(
+        (grant) =>
+          (grant.status === "deleting" || grant.status === "delete_error") &&
+          grant.deleteExhaustedAt === null &&
+          (grant.deleteNextRetryAt === null || grant.deleteNextRetryAt <= now),
+      )
       .slice(0, limit);
+  }
+
+  async claimDueSyncRequests(limit: number, now: Date): Promise<Grant[]> {
+    return this.grants
+      .filter(
+        (grant) =>
+          grant.status === "active" &&
+          grant.syncPausedAt === null &&
+          grant.syncRequestedAt !== null &&
+          grant.syncRequestExhaustedAt === null &&
+          (grant.syncRequestNextRetryAt === null || grant.syncRequestNextRetryAt <= now),
+      )
+      .slice(0, limit);
+  }
+
+  async claimDueCredentialPushes(limit: number, now: Date): Promise<Grant[]> {
+    return this.grants
+      .filter(
+        (grant) =>
+          grant.status === "active" &&
+          grant.credentialPushNextRetryAt !== null &&
+          grant.credentialPushExhaustedAt === null &&
+          grant.credentialPushNextRetryAt <= now,
+      )
+      .slice(0, limit);
+  }
+
+  async recordOperationFailure(
+    courseId: number,
+    operation: ManagementOperation,
+    failure: ManagementFailure,
+  ): Promise<void> {
+    const grant = this.grants.find((row) => row.courseId === courseId);
+    if (grant === undefined) return;
+    switch (operation) {
+      case "pause":
+        grant.syncPauseAttempts = failure.attempts;
+        grant.syncPauseNextRetryAt = failure.nextRetryAt;
+        grant.syncPauseLastError = failure.error;
+        grant.syncPauseExhaustedAt = failure.exhaustedAt;
+        break;
+      case "sync_request":
+        grant.syncRequestAttempts = failure.attempts;
+        grant.syncRequestNextRetryAt = failure.nextRetryAt;
+        grant.syncRequestLastError = failure.error;
+        grant.syncRequestExhaustedAt = failure.exhaustedAt;
+        break;
+      case "credential_push":
+        grant.credentialPushAttempts = failure.attempts;
+        grant.credentialPushNextRetryAt = failure.nextRetryAt;
+        grant.credentialPushLastError = failure.error;
+        grant.credentialPushExhaustedAt = failure.exhaustedAt;
+        break;
+      case "delete":
+        grant.deleteAttempts = failure.attempts;
+        grant.deleteNextRetryAt = failure.nextRetryAt;
+        grant.deleteLastError = failure.error;
+        grant.deleteExhaustedAt = failure.exhaustedAt;
+        break;
+    }
+    grant.updatedAt = new Date();
+  }
+
+  async clearCredentialPushRetry(courseId: number): Promise<void> {
+    const grant = this.grants.find((row) => row.courseId === courseId);
+    if (grant === undefined) return;
+    grant.credentialPushAttempts = 0;
+    grant.credentialPushNextRetryAt = null;
+    grant.credentialPushLastError = null;
+    grant.credentialPushExhaustedAt = null;
+    grant.updatedAt = new Date();
+  }
+
+  async markCredentialPushPending(courseId: number, error: string): Promise<void> {
+    const grant = this.grants.find((row) => row.courseId === courseId);
+    if (grant === undefined || grant.credentialPushExhaustedAt !== null) return;
+    grant.credentialPushNextRetryAt = new Date();
+    grant.credentialPushLastError = error;
   }
 
   async listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]> {
@@ -120,8 +207,49 @@ export class InMemoryCourseTeachersRepository implements CourseTeachersRepositor
   async listPendingByCourse(courseId: number): Promise<CourseTeacher[]> {
     return this.rows.filter((row) => row.courseId === courseId && row.status === "pending");
   }
-  async listRevoking(limit: number): Promise<CourseTeacher[]> {
-    return this.rows.filter((row) => row.status === "revoking").slice(0, limit);
+  async listRevoking(limit: number, now: Date): Promise<CourseTeacher[]> {
+    return this.rows
+      .filter(
+        (row) =>
+          row.status === "revoking" &&
+          row.revokeExhaustedAt === null &&
+          (row.revokeNextRetryAt === null || row.revokeNextRetryAt <= now),
+      )
+      .slice(0, limit);
+  }
+
+  async recordRevokeFailure(
+    courseId: number,
+    teacherEmail: string,
+    failure: ManagementFailure,
+  ): Promise<void> {
+    const row = this.rows.find(
+      (candidate) => candidate.courseId === courseId && candidate.teacherEmail === teacherEmail,
+    );
+    if (row === undefined) return;
+    row.status = failure.exhaustedAt === null ? "revoking" : "revoke_failed";
+    row.revokeAttempts = failure.attempts;
+    row.revokeNextRetryAt = failure.nextRetryAt;
+    row.revokeLastError = failure.error;
+    row.revokeExhaustedAt = failure.exhaustedAt;
+    row.updatedAt = new Date();
+  }
+
+  async resolveRevocationsForCourse(courseId: number): Promise<void> {
+    for (const row of this.rows) {
+      if (
+        row.courseId === courseId &&
+        (row.status === "revoking" || row.status === "revoke_failed")
+      ) {
+        row.status = "revoked";
+        row.revokedAt = new Date();
+        row.revokeAttempts = 0;
+        row.revokeNextRetryAt = null;
+        row.revokeLastError = null;
+        row.revokeExhaustedAt = null;
+        row.updatedAt = new Date();
+      }
+    }
   }
 
   async updateStatus(
@@ -134,6 +262,13 @@ export class InMemoryCourseTeachersRepository implements CourseTeachersRepositor
     );
     if (row) {
       row.status = status;
+      if (status === "revoked") {
+        row.revokedAt = new Date();
+        row.revokeAttempts = 0;
+        row.revokeNextRetryAt = null;
+        row.revokeLastError = null;
+        row.revokeExhaustedAt = null;
+      }
       row.updatedAt = new Date();
     }
   }
@@ -143,8 +278,8 @@ export class InMemoryCourseTeachersRepository implements CourseTeachersRepositor
       (candidate) =>
         candidate.courseId === teacher.courseId && candidate.teacherEmail === teacher.teacherEmail,
     );
-    if (index >= 0) this.rows[index] = teacher;
-    else this.rows.push(teacher);
+    if (index >= 0) this.rows[index] = { ...teacher };
+    else this.rows.push({ ...teacher });
   }
 }
 

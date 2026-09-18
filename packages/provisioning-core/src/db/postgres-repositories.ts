@@ -1,4 +1,19 @@
-import { and, asc, desc, eq, gte, inArray, lt, lte, notExists, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  notExists,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type {
@@ -7,6 +22,8 @@ import type {
   DlqRepository,
   EnrollmentsRepository,
   GrantsRepository,
+  ManagementFailure,
+  ManagementOperation,
   RosterSyncLogRepository,
   TokensRepository,
 } from "../repositories.js";
@@ -62,6 +79,48 @@ function toContentSyncEntry(row: ContentSyncRow): ContentSyncLogEntry {
 
 function toDlqEntry(row: DlqRow): DlqEntry {
   return row;
+}
+
+/**
+ * The targeted column set for one operation's retry state: a failure write
+ * must never overwrite another operation's budget on the same grant.
+ */
+function managementRetrySet(operation: ManagementOperation, failure: ManagementFailure) {
+  const updatedAt = new Date();
+  switch (operation) {
+    case "pause":
+      return {
+        syncPauseAttempts: failure.attempts,
+        syncPauseNextRetryAt: failure.nextRetryAt,
+        syncPauseLastError: failure.error,
+        syncPauseExhaustedAt: failure.exhaustedAt,
+        updatedAt,
+      };
+    case "sync_request":
+      return {
+        syncRequestAttempts: failure.attempts,
+        syncRequestNextRetryAt: failure.nextRetryAt,
+        syncRequestLastError: failure.error,
+        syncRequestExhaustedAt: failure.exhaustedAt,
+        updatedAt,
+      };
+    case "credential_push":
+      return {
+        credentialPushAttempts: failure.attempts,
+        credentialPushNextRetryAt: failure.nextRetryAt,
+        credentialPushLastError: failure.error,
+        credentialPushExhaustedAt: failure.exhaustedAt,
+        updatedAt,
+      };
+    case "delete":
+      return {
+        deleteAttempts: failure.attempts,
+        deleteNextRetryAt: failure.nextRetryAt,
+        deleteLastError: failure.error,
+        deleteExhaustedAt: failure.exhaustedAt,
+        updatedAt,
+      };
+  }
 }
 
 /**
@@ -152,6 +211,22 @@ export class PostgresGrantsRepository implements GrantsRepository {
           syncPausedBy: grant.syncPausedBy,
           syncPauseReason: grant.syncPauseReason,
           syncRequestedAt: grant.syncRequestedAt,
+          syncPauseAttempts: grant.syncPauseAttempts,
+          syncPauseNextRetryAt: grant.syncPauseNextRetryAt,
+          syncPauseLastError: grant.syncPauseLastError,
+          syncPauseExhaustedAt: grant.syncPauseExhaustedAt,
+          syncRequestAttempts: grant.syncRequestAttempts,
+          syncRequestNextRetryAt: grant.syncRequestNextRetryAt,
+          syncRequestLastError: grant.syncRequestLastError,
+          syncRequestExhaustedAt: grant.syncRequestExhaustedAt,
+          credentialPushAttempts: grant.credentialPushAttempts,
+          credentialPushNextRetryAt: grant.credentialPushNextRetryAt,
+          credentialPushLastError: grant.credentialPushLastError,
+          credentialPushExhaustedAt: grant.credentialPushExhaustedAt,
+          deleteAttempts: grant.deleteAttempts,
+          deleteNextRetryAt: grant.deleteNextRetryAt,
+          deleteLastError: grant.deleteLastError,
+          deleteExhaustedAt: grant.deleteExhaustedAt,
           createdAt: grant.createdAt,
           updatedAt: grant.updatedAt,
         },
@@ -167,7 +242,7 @@ export class PostgresGrantsRepository implements GrantsRepository {
       .limit(limit);
     return rows.map(toGrant);
   }
-  async claimActiveForManagement(limit: number): Promise<Grant[]> {
+  async claimActiveForManagement(limit: number, now: Date): Promise<Grant[]> {
     const rows = await this.db
       .select()
       .from(grants)
@@ -175,6 +250,8 @@ export class PostgresGrantsRepository implements GrantsRepository {
         and(
           eq(grants.status, "active"),
           sql`(${grants.syncPausedAt} is not null and ${grants.syncPauseAppliedAt} is null)`,
+          isNull(grants.syncPauseExhaustedAt),
+          or(isNull(grants.syncPauseNextRetryAt), lte(grants.syncPauseNextRetryAt, now)),
         ),
       )
       .orderBy(asc(grants.courseId))
@@ -182,17 +259,89 @@ export class PostgresGrantsRepository implements GrantsRepository {
     return rows.map(toGrant);
   }
 
-  async claimDeleting(limit: number): Promise<Grant[]> {
+  async claimDeleting(limit: number, now: Date): Promise<Grant[]> {
     const rows = await this.db.transaction((tx) =>
       tx
         .select()
         .from(grants)
-        .where(inArray(grants.status, ["deleting", "delete_error"]))
+        .where(
+          and(
+            inArray(grants.status, ["deleting", "delete_error"]),
+            isNull(grants.deleteExhaustedAt),
+            or(isNull(grants.deleteNextRetryAt), lte(grants.deleteNextRetryAt, now)),
+          ),
+        )
         .orderBy(asc(grants.courseId))
         .limit(limit)
         .for("update", { skipLocked: true }),
     );
     return rows.map(toGrant);
+  }
+
+  async claimDueSyncRequests(limit: number, now: Date): Promise<Grant[]> {
+    const rows = await this.db
+      .select()
+      .from(grants)
+      .where(
+        and(
+          eq(grants.status, "active"),
+          isNull(grants.syncPausedAt),
+          isNotNull(grants.syncRequestedAt),
+          isNull(grants.syncRequestExhaustedAt),
+          or(isNull(grants.syncRequestNextRetryAt), lte(grants.syncRequestNextRetryAt, now)),
+        ),
+      )
+      .orderBy(asc(grants.courseId))
+      .limit(limit);
+    return rows.map(toGrant);
+  }
+
+  async claimDueCredentialPushes(limit: number, now: Date): Promise<Grant[]> {
+    const rows = await this.db
+      .select()
+      .from(grants)
+      .where(
+        and(
+          eq(grants.status, "active"),
+          isNotNull(grants.credentialPushNextRetryAt),
+          isNull(grants.credentialPushExhaustedAt),
+          lte(grants.credentialPushNextRetryAt, now),
+        ),
+      )
+      .orderBy(asc(grants.courseId))
+      .limit(limit);
+    return rows.map(toGrant);
+  }
+
+  async recordOperationFailure(
+    courseId: number,
+    operation: ManagementOperation,
+    failure: ManagementFailure,
+  ): Promise<void> {
+    await this.db
+      .update(grants)
+      .set(managementRetrySet(operation, failure))
+      .where(eq(grants.courseId, courseId));
+  }
+
+  async clearCredentialPushRetry(courseId: number): Promise<void> {
+    await this.db
+      .update(grants)
+      .set({
+        credentialPushAttempts: 0,
+        credentialPushNextRetryAt: null,
+        credentialPushLastError: null,
+        credentialPushExhaustedAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(grants.courseId, courseId));
+  }
+
+  async markCredentialPushPending(courseId: number, error: string): Promise<void> {
+    await this.db
+      .update(grants)
+      .set({ credentialPushNextRetryAt: new Date(), credentialPushLastError: error })
+      .where(and(eq(grants.courseId, courseId), isNull(grants.credentialPushExhaustedAt)));
   }
 
   async listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]> {
@@ -223,14 +372,60 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
       .where(and(eq(courseTeachers.courseId, courseId), eq(courseTeachers.status, "pending")));
     return rows.map(toCourseTeacher);
   }
-  async listRevoking(limit: number): Promise<CourseTeacher[]> {
+  async listRevoking(limit: number, now: Date): Promise<CourseTeacher[]> {
     const rows = await this.db
       .select()
       .from(courseTeachers)
-      .where(eq(courseTeachers.status, "revoking"))
+      .where(
+        and(
+          eq(courseTeachers.status, "revoking"),
+          isNull(courseTeachers.revokeExhaustedAt),
+          or(isNull(courseTeachers.revokeNextRetryAt), lte(courseTeachers.revokeNextRetryAt, now)),
+        ),
+      )
       .orderBy(asc(courseTeachers.updatedAt))
       .limit(limit);
     return rows.map(toCourseTeacher);
+  }
+
+  async recordRevokeFailure(
+    courseId: number,
+    teacherEmail: string,
+    failure: ManagementFailure,
+  ): Promise<void> {
+    await this.db
+      .update(courseTeachers)
+      .set({
+        status: failure.exhaustedAt === null ? "revoking" : "revoke_failed",
+        revokeAttempts: failure.attempts,
+        revokeNextRetryAt: failure.nextRetryAt,
+        revokeLastError: failure.error,
+        revokeExhaustedAt: failure.exhaustedAt,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(courseTeachers.courseId, courseId), eq(courseTeachers.teacherEmail, teacherEmail)),
+      );
+  }
+
+  async resolveRevocationsForCourse(courseId: number): Promise<void> {
+    await this.db
+      .update(courseTeachers)
+      .set({
+        status: "revoked",
+        revokedAt: new Date(),
+        revokeAttempts: 0,
+        revokeNextRetryAt: null,
+        revokeLastError: null,
+        revokeExhaustedAt: null,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(courseTeachers.courseId, courseId),
+          inArray(courseTeachers.status, ["revoking", "revoke_failed"]),
+        ),
+      );
   }
 
   async updateStatus(
@@ -243,6 +438,14 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
       .set({
         status,
         revokedAt: status === "revoked" ? new Date() : undefined,
+        ...(status === "revoked"
+          ? {
+              revokeAttempts: 0,
+              revokeNextRetryAt: null,
+              revokeLastError: null,
+              revokeExhaustedAt: null,
+            }
+          : {}),
         updatedAt: new Date(),
       })
       .where(
@@ -260,6 +463,10 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
           status: teacher.status,
           authorizedAt: teacher.authorizedAt,
           revokedAt: teacher.revokedAt,
+          revokeAttempts: 0,
+          revokeNextRetryAt: null,
+          revokeLastError: null,
+          revokeExhaustedAt: null,
           updatedAt: teacher.updatedAt,
         },
       });

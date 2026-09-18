@@ -197,6 +197,10 @@ describe("runRetentionCleanup", () => {
         status: "active",
         authorizedAt: recent,
         revokedAt: null,
+        revokeAttempts: 0,
+        revokeNextRetryAt: null,
+        revokeLastError: null,
+        revokeExhaustedAt: null,
         updatedAt: recent,
       },
     ];
