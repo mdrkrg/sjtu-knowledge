@@ -1,4 +1,9 @@
-import { type DlqEntry, describeError, type Grant } from "@sjtu-knowledge/provisioning-core";
+import {
+  DLQ_PARK_REASONS,
+  type DlqEntry,
+  describeError,
+  type Grant,
+} from "@sjtu-knowledge/provisioning-core";
 import { deleteWorkspace } from "../course-management.ts";
 import type { DaemonDeps } from "../deps.ts";
 import { provisionGrant } from "../pipeline/provision.ts";
@@ -14,7 +19,7 @@ export interface DlqBackoff {
 const PARK_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
 
 /** The park marker operators grep for; a re-park must not nest it. */
-const RETRY_CAP_MARKER = "retry cap reached:";
+const RETRY_CAP_MARKER = `${DLQ_PARK_REASONS.retryCapReached}:`;
 
 /**
  * Raised when an entry can never succeed as recorded: an unknown operation
@@ -57,7 +62,7 @@ export async function runDlqReplay(deps: DaemonDeps, backoff: DlqBackoff): Promi
       await deps.dlq.markSucceeded(entry.id);
     } catch (error) {
       if (error instanceof UnreplayableEntryError) {
-        await park(deps, entry, `unreplayable: ${error.message}`);
+        await park(deps, entry, `${DLQ_PARK_REASONS.unreplayable}: ${error.message}`);
         continue;
       }
       if (error instanceof ClaimContendedError) {

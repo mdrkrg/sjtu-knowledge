@@ -236,6 +236,11 @@ export class PortalAdminRepository {
         .select({
           id: dlq.id,
           operation: dlq.operation,
+          // The sanitized diagnostic the daemon recorded (never the payload,
+          // which holds student PII and resource ids): the park markers
+          // ("retry cap reached" / "unreplayable") distinguish terminal
+          // entries from backoff.
+          error: dlq.error,
           retries: dlq.retries,
           nextRetryAt: dlq.nextRetryAt,
           createdAt: dlq.createdAt,

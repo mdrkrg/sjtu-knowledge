@@ -1,4 +1,8 @@
-import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
+import {
+  type DlqParkReason,
+  dlqParkReason,
+  type GrantStatus,
+} from "@sjtu-knowledge/provisioning-core";
 import {
   AlertTriangle,
   Ban,
@@ -110,6 +114,20 @@ export function pauseStatus(paused: boolean): StatusView {
   return paused
     ? { label: "已暂停", tone: "warning", icon: PauseCircle }
     : { label: "已启用", tone: "success", icon: CheckCircle2 };
+}
+
+const DLQ_PARKED: Record<Exclude<DlqParkReason, null>, StatusView> = {
+  retryCapReached: { label: "重试预算耗尽", tone: "danger", icon: Ban },
+  unreplayable: { label: "不可重放", tone: "danger", icon: XCircle },
+};
+
+/** Read-only dlq entry disposition: parked terminally, backing off, or pending. */
+export function dlqDisposition(error: string | null): StatusView {
+  const parked = dlqParkReason(error);
+  if (parked !== null) return DLQ_PARKED[parked];
+  return error === null
+    ? { label: "待重放", tone: "neutral", icon: CircleDashed }
+    : { label: "退避重试中", tone: "warning", icon: Clock3 };
 }
 
 export function StatusBadge(props: { status: StatusView }) {

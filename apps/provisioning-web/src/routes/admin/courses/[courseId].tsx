@@ -3,6 +3,7 @@ import { Title } from "@solidjs/meta";
 import { createResource, For, Show } from "solid-js";
 import {
   contentStatus,
+  dlqDisposition,
   rosterStatus,
   StatusBadge,
   workspaceStatus,
@@ -34,6 +35,7 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
       dlq: Array<{
         id: number;
         operation: string;
+        error: string | null;
         retries: number;
         nextRetryAt: string;
         createdAt: string;
@@ -109,10 +111,14 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
                 {(entry) => (
                   <div class="alert alert--warning">
                     <strong>{entry.operation}</strong>
+                    <StatusBadge status={dlqDisposition(entry.error)} />
                     <span>{failureCategory(entry.operation)}</span>
                     <span>retries {entry.retries}</span>
                     <span>next {entry.nextRetryAt}</span>
                     <span>created {entry.createdAt}</span>
+                    <Show when={entry.error}>
+                      <span>{entry.error}</span>
+                    </Show>
                   </div>
                 )}
               </For>
