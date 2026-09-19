@@ -23,30 +23,11 @@ start-web: setup
     pnpm --filter @sjtu-knowledge/web run build
     pnpm --filter @sjtu-knowledge/web run start
 
+check: sync
+    node scripts/verify-scope.mjs --task check
+
 verify: sync
-    pnpm --filter @sjtu-knowledge/weknora-sdk exec biome check .
-    pnpm --filter @sjtu-knowledge/weknora-sdk run typecheck
-    pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage
-    pnpm --filter @sjtu-knowledge/weknora-sdk run build
-    pnpm --filter @sjtu-knowledge/web run codegen
-    pnpm --filter @sjtu-knowledge/web run cssgen
-    pnpm --filter @sjtu-knowledge/web exec biome check .
-    pnpm --filter @sjtu-knowledge/web run typecheck
-    pnpm --filter @sjtu-knowledge/web run test:coverage
-    pnpm --filter @sjtu-knowledge/web run build
-    pnpm --filter @sjtu-knowledge/provisioning-core exec biome check .
-    pnpm --filter @sjtu-knowledge/provisioning-core run typecheck
-    pnpm --filter @sjtu-knowledge/provisioning-core run build
-    pnpm --filter @sjtu-knowledge/provisioning-core run test
-    pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome check .
-    pnpm --filter @sjtu-knowledge/provisioning-daemon run typecheck
-    pnpm --filter @sjtu-knowledge/provisioning-daemon run test
-    pnpm --filter @sjtu-knowledge/provisioning-web exec biome check .
-    pnpm --filter @sjtu-knowledge/provisioning-web run typecheck
-    pnpm --filter @sjtu-knowledge/provisioning-web run test
-    pnpm exec biome check e2e
-    pnpm --filter @sjtu-knowledge/e2e run typecheck
-    pnpm --filter @sjtu-knowledge/e2e run test:fakes
+    pnpm -r --workspace-concurrency=4 --stream run verify
 
 verify-local: verify
     pnpm --filter @sjtu-knowledge/web run test:local
