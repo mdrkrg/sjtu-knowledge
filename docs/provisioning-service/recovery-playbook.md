@@ -34,7 +34,7 @@ park 的处置窗口：
 | **配置类失败** | `Insufficient scopes`、权限不足 | 与 scope 同类；需管理员先修配置，教师再授权 |
 | **基础设施失败** | `canvas down`、`db unavailable`、WeKnora 5xx | 自动重放（watch tick）处理；达上限 park 后按 §4 人工重跑 |
 | **管理副作用耗尽** | 某个 `*_exhausted_at` 非空，或 `course_teachers.status='revoke_failed'` | 确认外部依赖恢复后按 §4 重置该操作的预算；管理端课程详情「管理操作重试」只读展示 attempts / next / 最后错误 |
-| **`persist_*` 失败** | `db unavailable` 且 `dlq.operation in (persist_tenant, persist_knowledge_base, persist_datasource)` | 自动重放整条管线；重放不感知已创建资源，可能重复创建。达上限 park 后按 §4 核对 WeKnora 侧资源与映射 |
+| **`persist_*` 失败** | `db unavailable` 且 `dlq.operation in (persist_tenant, persist_knowledge_base, persist_datasource)` | 自动：整管线重放按确定性名称 find-or-create 补写映射并续跑（不重复建资源） |
 | **成员收敛失败** | `add_member` / `remove_member` / `add_teacher_member` 条目 | 自动重放；退课后积压的 `add_member` 会在下一轮名单权威的 sweep 前短暂复活，届时收敛并退役旧条目（known-gaps #1） |
 
 ## 3. scope 修复前置条件
@@ -74,11 +74,7 @@ from course_teachers where status = 'revoke_failed';
 2. **基础设施类 park 条目**（`retry cap reached:`）：确认外部依赖恢复后，**同时**清零重试计数并把
    `next_retry_at` 改回当前时间，否则下一轮会立即因达上限再次 park：
    `update dlq set retries = 0, next_retry_at = now() where id = ...;`
-3. **`persist_*` park 条目**：这些条目会整管线重放，但重放不感知已创建资源，可能重复创建。
-   先核对 WeKnora 是否已创建资源：
-   - 已创建 → 人工把映射写回 `grants`（`tenant_id` / `kb_id` / `ds_id`），或删除重复资源；
-   - 然后**删除该 DLQ 条目**并把 grant 置回 `pending`（`update grants set status='pending' where
-     course_id = ...;`），由常规管线按已落库映射续跑。
+3. **`persist_*` 条目**：watch 整管线重放时按确定性名称 find-or-create，自动补写映射并续跑，无需人工。
 4. **管理副作用耗尽**：确认外部依赖恢复后重置对应操作的预算并令其立即到期。
    **哪些能靠 Portal 重发重置**（其余只能走下面的 SQL）：
 

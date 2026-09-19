@@ -105,7 +105,13 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 索引：`next_retry_at`（回放扫描）、`course_id`。
 
-不可重放条目（未知操作、payload 缺参）由 daemon 标记 `unreplayable: <原因>` 并 park：`next_retry_at` 一次性推到约一年后，届时空放一次仍失败则再次 park；`retries` 达到上限的条目同样被 park（标记 `retry cap reached: <原错误>`），不再每轮 claim 后跳过。
+终态处置：
+
+- **不可重放**（未知操作、payload 缺参）：标记 `unreplayable: <原因>` 并 park。
+- **重试达上限**：标记 `retry cap reached: <原错误>` 并 park，不再每轮 claim 后跳过。
+- **`persist_*` 失败**：整管线重放，按确定性名称 find-or-create 补写映射并续跑（不重复建资源）；payload 不再记录创建时 id。
+
+park 即把 `next_retry_at` 推到约一年后；届时空放一次仍失败则再次 park。
 
 保留策略：
 

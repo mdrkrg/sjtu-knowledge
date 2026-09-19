@@ -51,11 +51,12 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 
 ## 2. WeKnora（控制面）
 
-平台 API Key 调用，能力集：`system_tenants_manage`、`system_users_manage`、`manage_kbs`、`manage_datasources`、`manage_members`；租户定位靠 `X-Tenant-ID` 头（平台 key 必带，缺省 409；例外：`POST /api/v1/tenants` 与 `/system/admin/*` 不需携带）；平台成员角色有 `owner` / `admin` / `contributor` / `viewer` 四种，本方案只赋 `admin` / `viewer`（API key 赋 `owner` 会被拒 403）。
+平台 API Key 调用，能力集：`system_tenants_manage`、`system_users_manage`、`manage_kbs`、`manage_datasources`、`manage_members`，以及 `retrieve`（`GET /knowledge-bases` 列表策略只认该能力；平台 key 无更新端点，需删除重建并同步部署配置）；租户定位靠 `X-Tenant-ID` 头（平台 key 必带，缺省 409；例外：`POST /api/v1/tenants` 与 `/system/admin/*` 不需携带）；平台成员角色有 `owner` / `admin` / `contributor` / `viewer` 四种，本方案只赋 `admin` / `viewer`（API key 赋 `owner` 会被拒 403）。
 
 ### 3.1 租户与成员
 
 - `POST /api/v1/tenants`：建租户（不要求 `X-Tenant-ID`）
+- `GET /api/v1/tenants/search`：跨租户按名搜索（平台 key 走 system 面，不受 `EnableCrossTenantAccess` 限制）；query `keyword`（LIKE）、`tenant_id`、`page`（默认 1）、`page_size`（默认 20、上限 100）；响应 `{items:[{id,name}],total,page,page_size}`。供给用于按确定性名称 find-or-create
 - `POST /tenants/:id/members` `{email, role}`：加成员，用户须已存在；响应含用户 id，写入 `enrollments.weknora_user_id`
 - `GET /tenants/:id/members`：成员列表（`weknora_user_id` 缺失按合成邮箱补映射）；默认 20 条/页、上限 100，须翻页
 - `DELETE /tenants/:id/members/:user_id`：移除成员（退课）
@@ -63,9 +64,11 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 ### 3.2 知识库与数据源
 
 - `POST /api/v1/knowledge-bases`：建知识库（名称参数）
+- `GET /api/v1/knowledge-bases`：租户内知识库全量列表（需 `retrieve` 能力）；供给用于按确定性名称 find-or-create
 - `DELETE /api/v1/knowledge-bases/:id`：删知识库；WeKnora 同步停止其下数据源（移除 cron 计划、取消 in-flight 同步、软删数据源）并异步清理向量/文件；对不存在的知识库返回错误（daemon 网关将 404 归一为成功以支持删除重试）
 - `DELETE /api/v1/workspaces/:id`：删租户；**仅删除租户行与成员表，不级联知识库/数据源/凭据**（源码 `tenantRepository.DeleteTenant` 证实）
 - `POST /api/v1/datasource`：建数据源，body `{type: canvas, name: "course-<id>", knowledge_base_id, config: {resource_ids: ["course:<id>"]}, sync_mode: "incremental", sync_schedule: "0 */6 * * *", sync_deletions: true}`
+- `GET /api/v1/datasource?kb_id=`：知识库下数据源列表（裸 DataSource 数组，`kb_id` 必填）；供给用于按确定性名称 find-or-create
 - `PUT /datasource/:id/credentials`：注入 / 刷新后回写教师凭证，全量替换，明文（daemon 回写前解 vault 信封）
 - `DELETE /datasource/:id/credentials/credentials`：清空数据源凭证副本（子路径 `field` 固定为 `credentials`），幂等，无请求体，响应 204；结课归档时用于抹除教师 Canvas 凭证副本
 - `POST /datasource/:id/sync`：触发同步（响应为裸 SyncLog 对象）；`POST /datasource/:id/pause` / `resume`：暂停 / 恢复
@@ -85,8 +88,11 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 ### 3.4 SDK 扩展点（`@sjtu-knowledge/weknora-sdk`，均已实现）
 
 - `system` 模块：`POST /api/v1/system/admin/users/create`（相对路径走 `/api/v1` 前缀）；
-- `data-sources` 模块：create、`putCredentials`、pause、resume、triggerSync、`listSyncLogs`；
+- `tenants` 模块：create、`search({keyword, tenantId, page, pageSize})`（跨租户搜索，`http.data` 解包）；
+- `data-sources` 模块：create、list、`putCredentials`、pause、resume、triggerSync、`listSyncLogs`；
+- `knowledge-bases` 模块：create、list（租户内全量）；
 - 租户作用域调用（成员、知识库、数据源）经 `client.withWorkspace(id)` 注入 `X-Tenant-ID` 头；平台 key 模式每个租户作用域调用都必须携带。
+- daemon 网关在 create 前按确定性名称 `course-<courseId>` 查找（tenant 搜索 / KB list / DS list），精确同名首个命中即收养，未命中才创建。
 
 ### 3.5 WeKnora 部署侧前提（不属本项目配置，但预建用户方案依赖）
 

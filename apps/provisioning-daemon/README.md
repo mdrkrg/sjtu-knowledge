@@ -21,7 +21,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `provision-pending`: 单次开通
 
-处理所有 pending 的 grant，每个 grant 依次创建 WeKnora tenant、知识库、数据源并写入凭据、开通成员，逐步回写进度；失败步骤连同上下文进入 DLQ。
+处理所有 pending 的 grant，每个 grant 按确定性名称（`course-<courseId>`）查找或创建 WeKnora tenant、知识库、数据源并写入凭据、开通成员，逐步回写进度；失败步骤连同上下文进入 DLQ。
 
 ### `roster-sweep`: 单次名单同步
 
@@ -29,7 +29,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `dlq-replay`: 单次 DLQ 重放
 
-按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作；超过 `DLQ_MAX_RETRIES` 次或不可重放时被 park，标记 `retry cap reached` / `unreplayable`，等待人工处置。`watch` 按 `DLQ_REPLAY_INTERVAL_MS` 自动运行同一逻辑。park 的处置窗口：
+按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作；超过 `DLQ_MAX_RETRIES` 次或不可重放时被 park，标记 `retry cap reached` / `unreplayable`，等待人工处置。`persist_*` 条目与其他供给步骤一样整管线重放：create 前按确定性名称 find-or-create，已存在资源被收养并补写映射，不重复建资源。`watch` 按 `DLQ_REPLAY_INTERVAL_MS` 自动运行相同逻辑。park 的处置窗口：
 
 - `next_retry_at` 推后固定 365 天（不随保留期变化）；
 - 默认保留期 `DLQ_RETENTION_DAYS=365` 下，条目在 resurface 前被 `retention-cleanup` 清除；
