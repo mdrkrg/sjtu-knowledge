@@ -7,6 +7,7 @@ import type {
 } from "@sjtu-knowledge/provisioning-core";
 import type { ManagementRetryPolicy } from "../course-management.ts";
 import type { DaemonDeps } from "../deps.ts";
+import { syncScheduleForCourse } from "../pipeline/provision.ts";
 import {
   type CallRecord,
   InMemoryCanvasClient,
@@ -149,7 +150,7 @@ export function makeCanvasDataSourceInput(
     name: `course-${courseId}`,
     knowledgeBaseId,
     resourceIds: [`course:${courseId}`],
-    syncSchedule: "0 */6 * * *",
+    syncSchedule: syncScheduleForCourse(courseId),
     syncMode: "incremental",
     syncDeletions: true,
   };

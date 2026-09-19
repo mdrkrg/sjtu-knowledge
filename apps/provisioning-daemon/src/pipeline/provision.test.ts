@@ -15,7 +15,7 @@ import {
   makeToken,
   type TestDeps,
 } from "../test/fakes.ts";
-import { provisionGrant, runProvisionPending } from "./provision.ts";
+import { provisionGrant, runProvisionPending, syncScheduleForCourse } from "./provision.ts";
 
 /** Grants repo that throws on a chosen update call, then recovers. */
 class FailingUpdateGrants extends InMemoryGrantsRepository {
@@ -244,7 +244,7 @@ describe("provisionGrant", () => {
       name: "course-101",
       knowledgeBaseId: grant.kbId,
       resourceIds: ["course:101"],
-      syncSchedule: "0 */6 * * *",
+      syncSchedule: "41 1,7,13,19 * * *",
       syncMode: "incremental",
       syncDeletions: true,
     });
@@ -641,5 +641,32 @@ describe("provisionGrant", () => {
       payload: { courseId: 101 },
       error: "db unavailable",
     });
+  });
+});
+
+describe("syncScheduleForCourse", () => {
+  it("gives a course a stable slot on the six-hour grid", () => {
+    expect(syncScheduleForCourse(101)).toBe("41 1,7,13,19 * * *");
+    expect(syncScheduleForCourse(300)).toBe("0 5,11,17,23 * * *");
+  });
+
+  it("keeps every generated schedule a valid, distinct four-run day", () => {
+    for (const courseId of [0, 59, 60, 101, 359, 360, 999_999]) {
+      const [minuteField, hourField] = syncScheduleForCourse(courseId).split(" ");
+      const minute = Number(minuteField);
+      const hours = (hourField ?? "").split(",").map(Number);
+      expect(minute).toBeGreaterThanOrEqual(0);
+      expect(minute).toBeLessThan(60);
+      expect(hours).toHaveLength(4);
+      expect(new Set(hours).size).toBe(4);
+      expect(hours.every((hour) => hour >= 0 && hour <= 23)).toBe(true);
+      for (let index = 1; index < hours.length; index += 1) {
+        expect(hours[index] - hours[index - 1]).toBe(6);
+      }
+    }
+  });
+
+  it("spreads neighbouring courses across different minutes", () => {
+    expect(syncScheduleForCourse(101)).not.toBe(syncScheduleForCourse(102));
   });
 });

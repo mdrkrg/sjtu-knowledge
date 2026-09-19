@@ -9,7 +9,20 @@ import { ensureTeacherMember } from "../roster/sweep.ts";
 import { withTeacherTokenRetry } from "../tokens/refresh.ts";
 import { PipelineStep, PROVISION_COURSE_OPERATION, PROVISION_OPERATIONS } from "./steps.ts";
 
-const SYNC_SCHEDULE = "0 */6 * * *";
+/**
+ * WeKnora cron schedule for a course's Canvas datasource. Every datasource
+ * sharing one wall-clock trigger enqueues its sync at the same minute,
+ * monopolising the shared maintenance pool for the whole drain window; a
+ * stable per-course slot keeps the six-hour cadence while spreading the
+ * fleet across the grid. The hour list is explicit so the schedule does not
+ * depend on step-syntax parsing.
+ */
+export function syncScheduleForCourse(courseId: number): string {
+  const minute = courseId % 60;
+  const hourOffset = Math.floor(courseId / 60) % 6;
+  const hours = [0, 6, 12, 18].map((hour) => hour + hourOffset);
+  return `${minute} ${hours.join(",")} * * *`;
+}
 
 /** A pipeline step failure carrying the step name and step context for the dlq. */
 class ProvisionStepError extends Error {
@@ -202,7 +215,7 @@ export async function provisionGrant(
           name: courseName,
           knowledgeBaseId: kbId,
           resourceIds: [`course:${current.courseId}`],
-          syncSchedule: SYNC_SCHEDULE,
+          syncSchedule: syncScheduleForCourse(current.courseId),
           syncMode: "incremental",
           syncDeletions: true,
         }),
