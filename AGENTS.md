@@ -38,7 +38,7 @@ Run focused quality checks from the repository root:
 ```sh
 just fix
 pnpm typecheck
-pnpm test
+just check
 ```
 
 ```sh
@@ -51,9 +51,9 @@ Will run `biome` `write` and `format` with `--write` for quick fix
 
 - Run the narrowest relevant test for behavioral changes.
 - Run `pnpm typecheck` after TypeScript changes.
-- Before considering a substantial change complete, run: `just verify`, which runs Panda code generation, Biome checks, TypeScript checking, Vitest, and a production build.
+- While iterating, run `just check`: only workspaces changed against `origin/main` and their dependents, without coverage or production builds.
+- Before considering a substantial change complete, run `just verify`: the full gate for every workspace.
 - Run `just test-e2e` when LTI entry, handoff, roster sweep, or provisioning change; it is opt-in and not part of `just verify`.
-
 - After a feature added, run `just fix` for lint
 
 ## E2E tests
