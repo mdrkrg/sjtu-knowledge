@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CanvasApiError } from "../canvas.ts";
 import {
   makeActiveGrant,
@@ -9,7 +9,7 @@ import {
   makeToken,
   type TestDeps,
 } from "../test/fakes.ts";
-import { runRosterSweep, sweepCourse } from "./sweep.ts";
+import { ensureStudentActive, runRosterSweep, sweepCourse } from "./sweep.ts";
 
 let deps: TestDeps;
 
@@ -253,6 +253,64 @@ describe("runRosterSweep", () => {
       { op: "removeMember", args: ["t1", "u2"] },
     ]);
     expect(deps.rosterLog.entries[0].status).toBe("success");
+  });
+
+  it("reads the local roster once per sweep for joins and departures", async () => {
+    seedCourse(101);
+    deps.enrollments.rows = [
+      makeEnrollment({
+        studentSisUserId: "2002",
+        studentEmail: "s2@sjtu.edu.cn",
+        weknoraUserId: "u2",
+      }),
+    ];
+    deps.canvas.enrollmentPages.set(101, [
+      {
+        items: [
+          { sisUserId: "2001", email: "s1@sjtu.edu.cn" },
+          { sisUserId: "2003", email: "s3@sjtu.edu.cn" },
+        ],
+        nextPage: null,
+      },
+    ]);
+    const listByCourse = vi.spyOn(deps.enrollments, "listByCourse");
+
+    await runRosterSweep(deps);
+
+    expect(listByCourse).toHaveBeenCalledTimes(1);
+    expect(deps.enrollments.rows.map((row) => [row.studentSisUserId, row.status]).sort()).toEqual([
+      ["2001", "active"],
+      ["2002", "left"],
+      ["2003", "active"],
+    ]);
+  });
+
+  it("keeps a departed student's email when they re-enroll", async () => {
+    seedCourse(101);
+    deps.enrollments.rows = [
+      makeEnrollment({
+        studentSisUserId: "2001",
+        studentEmail: "old@sjtu.edu.cn",
+        weknoraUserId: "u1",
+        status: "left",
+      }),
+    ];
+    deps.canvas.enrollmentPages.set(101, [{ items: [{ sisUserId: "2001" }], nextPage: null }]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.enrollments.rows).toHaveLength(1);
+    expect(deps.enrollments.rows[0].status).toBe("active");
+    expect(deps.enrollments.rows[0].studentEmail).toBe("old@sjtu.edu.cn");
+  });
+
+  it("keeps the single-entry lookup for callers without a roster snapshot", async () => {
+    const listByCourse = vi.spyOn(deps.enrollments, "listByCourse");
+
+    await ensureStudentActive(deps, deps.grants.grants[0], "2001", "s1@sjtu.edu.cn");
+
+    expect(listByCourse).toHaveBeenCalledTimes(1);
+    expect(deps.enrollments.rows[0].studentSisUserId).toBe("2001");
   });
 
   it("falls back to a member lookup when the stored user id is missing", async () => {

@@ -265,13 +265,16 @@ export async function ensureStudentActive(
   grant: Grant,
   sisUserId: string,
   email: string | null,
+  localBySisUserId?: ReadonlyMap<string, Enrollment>,
 ): Promise<{ userId: string }> {
   const tenantId = grant.tenantId;
   if (tenantId === null) throw new Error("grant has no tenant mapping");
   const accountEmail = syntheticEmail(sisUserId);
-  const existing = (await deps.enrollments.listByCourse(grant.courseId)).find(
-    (row) => row.studentSisUserId === sisUserId,
-  );
+  const existing = localBySisUserId
+    ? localBySisUserId.get(sisUserId)
+    : (await deps.enrollments.listByCourse(grant.courseId)).find(
+        (row) => row.studentSisUserId === sisUserId,
+      );
   await deps.weknora.ensureUser(accountEmail, sisUserId);
   const member = await deps.weknora.addMember(tenantId, { email: accountEmail, role: "viewer" });
   await deps.enrollments.upsert({
@@ -375,12 +378,15 @@ export async function removeStudent(
   deps: DaemonDeps,
   grant: Grant,
   sisUserId: string,
+  localBySisUserId?: ReadonlyMap<string, Enrollment>,
 ): Promise<void> {
   const tenantId = grant.tenantId;
   if (tenantId === null) throw new Error("grant has no tenant mapping");
-  const row = (await deps.enrollments.listByCourse(grant.courseId)).find(
-    (candidate) => candidate.studentSisUserId === sisUserId,
-  );
+  const row = localBySisUserId
+    ? localBySisUserId.get(sisUserId)
+    : (await deps.enrollments.listByCourse(grant.courseId)).find(
+        (candidate) => candidate.studentSisUserId === sisUserId,
+      );
   let userId = row?.weknoraUserId ?? null;
   if (userId === null) {
     const members = await deps.weknora.listMembers(tenantId);
@@ -405,9 +411,12 @@ export async function removeStudent(
   });
 }
 
-function findLocalMatch(remoteItem: CanvasEnrollment, local: Enrollment[]): Enrollment | undefined {
+function findLocalMatch(
+  remoteItem: CanvasEnrollment,
+  activeBySisUserId: ReadonlyMap<string, Enrollment>,
+): Enrollment | undefined {
   if (remoteItem.sisUserId === undefined) return undefined;
-  return local.find((row) => row.studentSisUserId === remoteItem.sisUserId);
+  return activeBySisUserId.get(remoteItem.sisUserId);
 }
 
 async function convergeRoster(
@@ -420,23 +429,27 @@ async function convergeRoster(
   /** Whether this read may retire queued membership operations. */
   removalsAuthoritative: boolean;
 }> {
-  const activeLocal = (await deps.enrollments.listByCourse(grant.courseId)).filter(
-    (row) => row.status === "active",
-  );
+  // One read of the course's local rows serves matching, additions, and
+  // removals; per-student lookups turned a 200-student course into 200+
+  // queries.
+  const localRows = await deps.enrollments.listByCourse(grant.courseId);
+  const localBySisUserId = new Map(localRows.map((row) => [row.studentSisUserId, row] as const));
+  const activeLocal = localRows.filter((row) => row.status === "active");
+  const activeBySisUserId = new Map(activeLocal.map((row) => [row.studentSisUserId, row] as const));
   const errors: string[] = [];
   let removalsAuthoritative = true;
 
-  const matched = new Set<Enrollment>();
+  const matched = new Set<string>();
   for (const remoteItem of remote) {
-    const match = findLocalMatch(remoteItem, activeLocal);
-    if (match) matched.add(match);
+    const match = findLocalMatch(remoteItem, activeBySisUserId);
+    if (match) matched.add(match.studentSisUserId);
   }
 
   for (const remoteItem of remote) {
     // The roster endpoint returns every enrollment type; only students get
     // tenant membership.
     if (remoteItem.type !== undefined && remoteItem.type !== "StudentEnrollment") continue;
-    if (findLocalMatch(remoteItem, activeLocal)) continue;
+    if (findLocalMatch(remoteItem, activeBySisUserId)) continue;
     const sisUserId = remoteItem.sisUserId;
     if (sisUserId === undefined) {
       // The email is display-only and cannot identify a WeKnora account, so
@@ -447,7 +460,7 @@ async function convergeRoster(
       continue;
     }
     try {
-      await ensureStudentActive(deps, grant, sisUserId, remoteItem.email ?? null);
+      await ensureStudentActive(deps, grant, sisUserId, remoteItem.email ?? null, localBySisUserId);
     } catch (error) {
       const message = describeError(error);
       errors.push(message);
@@ -476,9 +489,9 @@ async function convergeRoster(
     );
   } else {
     for (const row of activeLocal) {
-      if (matched.has(row)) continue;
+      if (matched.has(row.studentSisUserId)) continue;
       try {
-        await removeStudent(deps, grant, row.studentSisUserId);
+        await removeStudent(deps, grant, row.studentSisUserId, localBySisUserId);
       } catch (error) {
         const message = describeError(error);
         errors.push(message);
