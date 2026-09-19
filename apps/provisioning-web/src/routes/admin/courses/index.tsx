@@ -1,6 +1,6 @@
 import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { Title } from "@solidjs/meta";
-import { createResource, createSignal, For, onMount, Show } from "solid-js";
+import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
 import { pauseStatus, StatusBadge, workspaceStatus } from "@/components/course-status";
 import { Alert, Button } from "@/components/ui";
 
@@ -22,16 +22,30 @@ interface CourseSummary {
   dsId: string | null;
 }
 
+interface CoursePage {
+  courses: CourseSummary[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
 export default function AdminCourses() {
   const [mounted, setMounted] = createSignal(false);
   onMount(() => setMounted(true));
-  const [courses, { refetch }] = createResource(mounted, async () => {
-    const response = await fetch("/api/admin/courses");
+  const [page, setPage] = createSignal(1);
+  const query = createMemo(() => (mounted() ? page() : null));
+  const [courses, { refetch }] = createResource(query, async (pageNumber) => {
+    if (pageNumber === null) return undefined;
+    const response = await fetch(`/api/admin/courses?page=${pageNumber}`);
     if (response.status === 401) throw new Error("请先使用 Canvas 登录。");
     if (response.status === 403) throw new Error("当前 Canvas 邮箱没有管理员权限。");
     if (!response.ok) throw new Error("无法加载供给状态，请稍后重试。");
-    return (await response.json()) as { courses: CourseSummary[] };
+    return (await response.json()) as CoursePage;
   });
+  const pageCount = () => {
+    const value = courses();
+    return value ? Math.max(1, Math.ceil(value.total / value.pageSize)) : 1;
+  };
   const [busyCourseId, setBusyCourseId] = createSignal<number>();
   const [message, setMessage] = createSignal<string>();
   const setPaused = async (course: CourseSummary) => {
@@ -131,6 +145,29 @@ export default function AdminCourses() {
               </article>
             )}
           </For>
+          <Show when={(courses()?.courses.length ?? 0) > 0}>
+            <nav class="roster-pagination" aria-label="课程分页">
+              <Button
+                type="button"
+                tone="quiet"
+                disabled={page() <= 1}
+                onClick={() => setPage(page() - 1)}
+              >
+                上一页
+              </Button>
+              <span>
+                第 {page()} / {pageCount()} 页，共 {courses()?.total ?? 0} 门
+              </span>
+              <Button
+                type="button"
+                tone="quiet"
+                disabled={page() >= pageCount()}
+                onClick={() => setPage(page() + 1)}
+              >
+                下一页
+              </Button>
+            </nav>
+          </Show>
         </Show>
       </Show>
     </main>
