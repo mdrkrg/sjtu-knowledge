@@ -7,6 +7,7 @@ import {
   InMemoryGrantsRepository,
 } from "../server/memory.ts";
 import {
+  makeCanvasDataSourceInput,
   makeCourseTeacher,
   makeDeps,
   makeDlqEntry,
@@ -196,13 +197,16 @@ describe("provisionGrant", () => {
 
     await runProvisionPending(deps);
 
-    // The full sequence is tenant, teacher members, knowledge base,
-    // datasource, credentials, first sync.
+    // The full sequence is find-or-create for tenant, teacher membership,
+    // knowledge base, datasource, then credentials and the first sync.
     expect(deps.weknora.calls.map((call) => call.op)).toEqual([
+      "findTenantByName",
       "createTenant",
       "ensureUser",
       "addMember",
+      "findKnowledgeBaseByName",
       "createKnowledgeBase",
+      "findDataSourceByName",
       "createDataSource",
       "putCredentials",
       "triggerSync",
@@ -336,6 +340,66 @@ describe("provisionGrant", () => {
     });
     // No sync is triggered for a course that never finished provisioning.
     expect(deps.weknora.calls.some((call) => call.op === "triggerSync")).toBe(false);
+  });
+
+  it("adopts an orphaned tenant, knowledge base, and datasource by name", async () => {
+    const tenant = await deps.weknora.createTenant("course-101");
+    const kb = await deps.weknora.createKnowledgeBase(tenant.id, "course-101");
+    const ds = await deps.weknora.createDataSource(
+      tenant.id,
+      makeCanvasDataSourceInput(101, kb.id),
+    );
+    deps.weknora.calls = [];
+    deps.courseTeachers.rows = [makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn" })];
+
+    await runProvisionPending(deps);
+
+    const grant = deps.grants.grants[0];
+    expect(grant.status).toBe("active");
+    expect(grant.tenantId).toBe(tenant.id);
+    expect(grant.kbId).toBe(kb.id);
+    expect(grant.dsId).toBe(ds.id);
+    // Nothing is recreated; the adopted datasource is resumed and synced.
+    expect(deps.weknora.calls.filter((call) => call.op.startsWith("create"))).toEqual([]);
+    const ops = deps.weknora.calls.map((call) => call.op);
+    expect(ops).toContain("resumeDataSource");
+    expect(ops).toContain("triggerSync");
+
+    // Re-running the converged course changes nothing and enqueues nothing.
+    deps.weknora.calls = [];
+    await provisionGrant(deps, deps.grants.grants[0], new Date());
+    expect(deps.weknora.calls.filter((call) => call.op.startsWith("create"))).toEqual([]);
+    expect(deps.dlq.entries).toEqual([]);
+  });
+
+  it("adopts the tenant left by a crash and creates the missing resources", async () => {
+    const tenant = await deps.weknora.createTenant("course-101");
+    deps.weknora.calls = [];
+    deps.courseTeachers.rows = [makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn" })];
+
+    await runProvisionPending(deps);
+
+    const grant = deps.grants.grants[0];
+    expect(grant.status).toBe("active");
+    expect(grant.tenantId).toBe(tenant.id);
+    expect(grant.kbId).toMatch(/^kb-\d+$/);
+    expect(grant.dsId).toMatch(/^ds-\d+$/);
+    expect(deps.weknora.calls.some((call) => call.op === "createTenant")).toBe(false);
+    expect(deps.weknora.calls.some((call) => call.op === "createKnowledgeBase")).toBe(true);
+    expect(deps.weknora.calls.some((call) => call.op === "createDataSource")).toBe(true);
+  });
+
+  it("enqueues a failed find as its own step", async () => {
+    deps.weknora.failures.set("findTenantByName", new Error("weknora down"));
+
+    await runProvisionPending(deps);
+
+    expect(deps.grants.grants[0].status).toBe("error");
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "find_tenant",
+      payload: { courseId: 101 },
+      error: "weknora down",
+    });
   });
 
   it("fails the grant when no teacher token is stored", async () => {
@@ -484,7 +548,7 @@ describe("provisionGrant", () => {
     await runProvisionPending(deps);
 
     // The tenant exists in WeKnora but the mapping could not be persisted;
-    // the failure is named so replay can re-run the course pipeline.
+    // replay recovers it by finding the tenant by its deterministic name.
     expect(deps.weknora.calls.some((call) => call.op === "createTenant")).toBe(true);
     const grant = deps.grants.grants[0];
     expect(grant.status).toBe("error");
@@ -494,6 +558,25 @@ describe("provisionGrant", () => {
       operation: "persist_tenant",
       payload: { courseId: 101 },
       error: "db unavailable",
+    });
+  });
+
+  it("records the knowledge base mapping write as a named step when it fails", async () => {
+    const grants = new FailingUpdateGrants();
+    grants.grants = [makeGrant({ tenantId: "t1", kbId: null, dsId: null })];
+    deps = makeDeps({ grants });
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.courses.set(101, { id: 101, workflowState: "available" });
+    // The first update persists nothing here (tenant is preset); fail the
+    // knowledge-base mapping write instead.
+    grants.failNextUpdate();
+
+    await runProvisionPending(deps);
+
+    expect(deps.grants.grants[0]?.kbId).toBeNull();
+    expect(deps.dlq.entries[0]).toMatchObject({
+      operation: "persist_knowledge_base",
+      payload: { courseId: 101 },
     });
   });
 

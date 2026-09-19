@@ -4,10 +4,13 @@
  * sweep, and the dlq replay agree on the same strings.
  */
 export const PipelineStep = {
+  findTenant: "find_tenant",
   createTenant: "create_tenant",
   loadPendingTeachers: "load_pending_teachers",
   addTeacherMember: "add_teacher_member",
+  findKnowledgeBase: "find_knowledge_base",
   createKnowledgeBase: "create_knowledge_base",
+  findDataSource: "find_datasource",
   createDataSource: "create_datasource",
   loadToken: "load_token",
   putCredentials: "put_credentials",

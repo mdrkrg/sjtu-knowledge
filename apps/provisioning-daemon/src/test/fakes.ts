@@ -20,6 +20,7 @@ import {
   InMemoryVault,
   InMemoryWeKnoraGateway,
 } from "../server/memory.ts";
+import type { WeKnoraDataSourceInput } from "../weknora.ts";
 
 let nextId = 1;
 
@@ -136,6 +137,22 @@ export function makeRetryPolicy(
   overrides: Partial<ManagementRetryPolicy> = {},
 ): ManagementRetryPolicy {
   return { maxAttempts: 5, baseBackoffMs: 0, maxBackoffMs: 0, ...overrides };
+}
+
+/** Canvas datasource input matching the one the provisioning pipeline creates. */
+export function makeCanvasDataSourceInput(
+  courseId: number,
+  knowledgeBaseId: string,
+): WeKnoraDataSourceInput {
+  return {
+    type: "canvas",
+    name: `course-${courseId}`,
+    knowledgeBaseId,
+    resourceIds: [`course:${courseId}`],
+    syncSchedule: "0 */6 * * *",
+    syncMode: "incremental",
+    syncDeletions: true,
+  };
 }
 
 export function makeToken(overrides: Partial<TeacherToken> = {}): TeacherToken {

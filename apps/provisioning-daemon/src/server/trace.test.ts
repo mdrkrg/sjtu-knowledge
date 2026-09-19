@@ -49,8 +49,9 @@ describe("traceDeps", () => {
     expect(stored?.kbId).toBeNull();
     expect(stored?.dsId).toBeNull();
     expect(await deps.dlq.claimDue(10)).toEqual([]);
-    // Only the writes are report-only; the pipeline never reaches the
-    // gateway for them.
+    // Only the writes are report-only: the find reads pass through and the
+    // pipeline never reaches the gateway for a create.
+    expect(deps.weknora.calls.map((call) => call.op)).toContain("findTenantByName");
     expect(deps.weknora.calls.filter((call) => WEKNORA_WRITE_OPS.has(call.op))).toEqual([]);
     const trace = notes.join("\n");
     expect(trace).toContain("weknora.createTenant(course-101)");

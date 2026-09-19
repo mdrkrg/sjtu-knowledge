@@ -37,6 +37,22 @@ async function runStep<T>(
 }
 
 /**
+ * Run the find step and adopt the first exact match; otherwise run the
+ * create step. Find and create failures keep their own step names in the
+ * dlq, so replay converges both the same way.
+ */
+async function findOrCreate<T>(
+  findStep: string,
+  find: () => Promise<T | null>,
+  createStep: string,
+  create: () => Promise<T>,
+): Promise<{ value: T; adopted: boolean }> {
+  const found = await runStep(findStep, find);
+  if (found !== null) return { value: found, adopted: true };
+  return { value: await runStep(createStep, create), adopted: false };
+}
+
+/**
  * Consume every pending grant and run the provisioning pipeline for it.
  * A failing course is recorded as error and enqueued to the dlq while the
  * remaining courses keep processing.
@@ -118,14 +134,22 @@ export async function provisionGrant(
   runStartedAt: Date,
 ): Promise<void> {
   let current = grant;
+  // Every WeKnora resource shares the deterministic course name so a crash
+  // between create and mapping is recovered by finding the orphan by name.
+  const courseName = `course-${current.courseId}`;
 
   let tenantId = current.tenantId;
   if (tenantId === null) {
-    const tenant = await runStep(PipelineStep.createTenant, () =>
-      deps.weknora.createTenant(`course-${current.courseId}`),
+    // Find first so a tenant created before a crash is adopted rather than
+    // recreated; the create step only runs when the name does not exist.
+    const { value: tenant } = await findOrCreate(
+      PipelineStep.findTenant,
+      () => deps.weknora.findTenantByName(courseName),
+      PipelineStep.createTenant,
+      () => deps.weknora.createTenant(courseName),
     );
     tenantId = tenant.id;
-    current = { ...current, tenantId: tenant.id, updatedAt: new Date() };
+    current = { ...current, tenantId, updatedAt: new Date() };
     await runStep(PipelineStep.persistTenant, () => deps.grants.update(current));
   }
 
@@ -154,30 +178,38 @@ export async function provisionGrant(
 
   let kbId = current.kbId;
   if (kbId === null) {
-    const kb = await runStep(PipelineStep.createKnowledgeBase, () =>
-      deps.weknora.createKnowledgeBase(tenantId, `course-${current.courseId}`),
+    const { value: kb } = await findOrCreate(
+      PipelineStep.findKnowledgeBase,
+      () => deps.weknora.findKnowledgeBaseByName(tenantId, courseName),
+      PipelineStep.createKnowledgeBase,
+      () => deps.weknora.createKnowledgeBase(tenantId, courseName),
     );
     kbId = kb.id;
-    current = { ...current, kbId: kb.id, updatedAt: new Date() };
+    current = { ...current, kbId, updatedAt: new Date() };
     await runStep(PipelineStep.persistKnowledgeBase, () => deps.grants.update(current));
   }
 
-  const hadDataSource = current.dsId !== null;
+  let adoptedDataSource = false;
   let dsId = current.dsId;
   if (dsId === null) {
-    const ds = await runStep(PipelineStep.createDataSource, () =>
-      deps.weknora.createDataSource(tenantId, {
-        type: "canvas",
-        name: `course-${current.courseId}`,
-        knowledgeBaseId: kbId,
-        resourceIds: [`course:${current.courseId}`],
-        syncSchedule: SYNC_SCHEDULE,
-        syncMode: "incremental",
-        syncDeletions: true,
-      }),
+    const { value: ds, adopted } = await findOrCreate(
+      PipelineStep.findDataSource,
+      () => deps.weknora.findDataSourceByName(tenantId, kbId, courseName),
+      PipelineStep.createDataSource,
+      () =>
+        deps.weknora.createDataSource(tenantId, {
+          type: "canvas",
+          name: courseName,
+          knowledgeBaseId: kbId,
+          resourceIds: [`course:${current.courseId}`],
+          syncSchedule: SYNC_SCHEDULE,
+          syncMode: "incremental",
+          syncDeletions: true,
+        }),
     );
+    adoptedDataSource = adopted;
     dsId = ds.id;
-    current = { ...current, dsId: ds.id, updatedAt: new Date() };
+    current = { ...current, dsId, updatedAt: new Date() };
     await runStep(PipelineStep.persistDataSource, () => deps.grants.update(current));
   }
 
@@ -212,6 +244,10 @@ export async function provisionGrant(
     };
     await deps.weknora.putCredentials(tenantId, dsId, credentials);
   });
+
+  // A datasource mapped before this run, or one adopted by name, must be
+  // resumed; only a freshly created one is already active.
+  const hadDataSource = grant.dsId !== null || adoptedDataSource;
 
   // A paused course keeps its datasource paused: record the pending sync
   // demand instead of resuming or triggering it, so resume projects it.
