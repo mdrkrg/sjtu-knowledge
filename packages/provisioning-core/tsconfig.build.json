@@ -5,6 +5,8 @@
     "declarationMap": true,
     "emitDeclarationOnly": false,
     "noEmit": false,
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.build.tsbuildinfo",
     "outDir": "dist",
     "rootDir": "src",
     "sourceMap": true
