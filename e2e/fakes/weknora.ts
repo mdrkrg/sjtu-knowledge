@@ -524,6 +524,37 @@ function handlePlatform(
     .split("/")
     .filter(Boolean);
 
+  /** Resolve the X-Tenant-ID header, answering 404 when the workspace is unknown. */
+  function tenantIdOr404(): number | null {
+    const tenantId = Number(request.headers["x-tenant-id"]);
+    if (state.tenants.has(tenantId)) return tenantId;
+    const error = envelopeError(404, "workspace not found", ForkErrorCode.notFound);
+    json(response, error.status, error.body);
+    return null;
+  }
+
+  if (method === "GET" && pathname === "/api/v1/tenants/search") {
+    // Fork semantics: keyword LIKE over the tenant name, 1-based pages, page
+    // size clamped to 100; items carry the cross-tenant response shape.
+    const keyword = url.searchParams.get("keyword") ?? "";
+    const page = Math.max(Number(url.searchParams.get("page") ?? "1") || 1, 1);
+    const requestedSize = Number(url.searchParams.get("page_size") ?? "20") || 20;
+    const pageSize = Math.min(Math.max(requestedSize, 1), 100);
+    const matches = [...state.tenants.values()].filter((tenant) => tenant.name.includes(keyword));
+    const start = (page - 1) * pageSize;
+    const result = envelope({
+      items: matches.slice(start, start + pageSize).map((tenant) => ({
+        id: String(tenant.id),
+        name: tenant.name,
+      })),
+      total: matches.length,
+      page,
+      page_size: pageSize,
+    });
+    json(response, result.status, result.body);
+    return;
+  }
+
   if (method === "POST" && pathname === "/api/v1/tenants") {
     const input = (body ?? {}) as { name?: string };
     const tenant = state.createTenant(input.name ?? "fake-workspace");
@@ -572,13 +603,20 @@ function handlePlatform(
     return;
   }
 
+  if (method === "GET" && pathname === "/api/v1/knowledge-bases") {
+    const tenantId = tenantIdOr404();
+    if (tenantId === null) return;
+    const items = [...state.knowledgeBases.values()]
+      .filter((kb) => kb.tenantId === tenantId)
+      .map((kb) => ({ id: kb.id, name: kb.name, tenant_id: kb.tenantId }));
+    const result = envelope(items);
+    json(response, result.status, result.body);
+    return;
+  }
+
   if (method === "POST" && pathname === "/api/v1/knowledge-bases") {
-    const tenantId = Number(request.headers["x-tenant-id"]);
-    if (!state.tenants.has(tenantId)) {
-      const error = envelopeError(404, "workspace not found", ForkErrorCode.notFound);
-      json(response, error.status, error.body);
-      return;
-    }
+    const tenantId = tenantIdOr404();
+    if (tenantId === null) return;
     const input = (body ?? {}) as { name?: string };
     const id = `fake-kb-${state.knowledgeBases.size + 1}`;
     state.knowledgeBases.set(id, { id, tenantId, name: input.name ?? "kb" });
@@ -595,6 +633,30 @@ function handlePlatform(
       return;
     }
     const result = envelope(null);
+    json(response, result.status, result.body);
+    return;
+  }
+
+  if (method === "GET" && pathname === "/api/v1/datasource") {
+    const tenantId = tenantIdOr404();
+    if (tenantId === null) return;
+    const kbId = url.searchParams.get("kb_id") ?? "";
+    // Fork semantics: the kb_id query is required and must be owned by the
+    // tenant; the response is a bare DataSource array inside the envelope.
+    if (kbId === "" || !state.knowledgeBases.has(kbId)) {
+      const error = envelopeError(404, "knowledge base not found", ForkErrorCode.notFound);
+      json(response, error.status, error.body);
+      return;
+    }
+    const items = [...state.datasources.values()]
+      .filter((ds) => ds.tenantId === tenantId && ds.knowledgeBaseId === kbId)
+      .map((ds) => ({
+        id: ds.id,
+        tenant_id: ds.tenantId,
+        knowledge_base_id: ds.knowledgeBaseId,
+        name: ds.name,
+      }));
+    const result = envelope(items);
     json(response, result.status, result.body);
     return;
   }

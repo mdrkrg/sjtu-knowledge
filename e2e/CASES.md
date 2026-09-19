@@ -100,6 +100,7 @@ watch 是 daemon 的长驻驱动（poll/dlq/sweep 三个独立 tick 共用一个
 | T5.1 | 注入一次 `POST /api/v1/knowledge-bases` 500，watch 内首次供给失败 | 一次性注入被消费：请求日志恰好 2 次建 KB（失败首跑 + dlq 重放）；不轮询 <1s 的中间态（`error` grant、DLQ 行） |
 | T5.2 | 同一 watch 进程的 dlq tick 重放该条目 | `grants.status='active'`、`tenant/kb/ds` 非空、DLQ 清空；`error` grant 只能经 dlq 置回 active（守住 claim 释放回归：同进程 pollTick claim 后 dlqTick 必须能再 claim） |
 | T5.3 | 供给成功时退役陈旧条目（specs/watch-superseded-entry.spec.ts） | 预置一条未到期的 `trigger_sync` DLQ，watch 收敛后该条目被 `deleteByCourse` 清除 |
+| T5.4 | 崩溃孤儿收养与 `persist_*` 重放（specs/watch-persist-recovery.spec.ts） | ①预置 `course-<id>` 租户、grant pending/映射空、无 DLQ：watch 按名收养，`tenant_id` = 预置租户，fake **未**再收 `POST /tenants`，KB/DS 建在其下并触发 sync；②grant error + 无捕获 id 的 `persist_tenant` 条目：重放同样收养收敛、无重复资源 |
 
 fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: {method, path, status, body, bodyMatch}`；`bodyMatch` 匹配顶层 body 字段，命中即消费）。注入器是浅合并语义：body 里出现的键才覆盖（`null` 清除），未出现的键保持原值；`auth/refresh`、`auth/me` 在注入检查之前处理，不可注入。
 
@@ -122,7 +123,7 @@ fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: 
 ## fake-weknora 面（`e2e/fakes/weknora.ts`，行为对齐 fork 源码）
 
 - **LTI**：`POST /lti/tickets/redeem`（Bearer 共享密钥；401/400/410/409/403 `no_workspace`/`not_a_member`；consume-first + 失败退票）；`POST /api/v1/auth/switch-tenant`（成员校验 403；LoginResult 响应）。
-- **平台 API**（envelope `{success,data}` + `X-API-Key`，错误走 fork ErrorHandler envelope `{success:false,error:{code,message,details}}`，数字错误码 1001/1002/1003/1005/1010）：tenants（建/查/删，**新建 201**、成员增删查分页，**加成员 201、重复加 409；email 缺失/格式非法 → 400 绑定错误、role 非白名单 → 400、未注册 email → 404**）、`system/admin/users/create`（**新建 201**；email+username 双标识一致才 **200-noop**，部分身份冲突 **409**，对齐上游 ba03be7（`deploy/260912` 已含同语义的 `adminCreateUserOnDuplicate`）；**响应为裸体** `{user[,generated_password]}` / `{error}`，不经 envelope；harness 侧读法见「响应体形状」）、knowledge-bases、datasource（创建/凭证/pause/resume/sync/logs）、`auth/me`。redeem 的 `tenant_id` 按 fork 的 `*uint64` 绑定语义校验（null/缺省 → 默认工作区；负数/非整数 → 400）；switch-tenant 按 `uint64 binding:"required"` 校验（0/缺省/负数/非整数 → 400）。未建模路径一律 404（白名单）。
+- **平台 API**（envelope `{success,data}` + `X-API-Key`，错误走 fork ErrorHandler envelope `{success:false,error:{code,message,details}}`，数字错误码 1001/1002/1003/1005/1010）：tenants（建/查/删、**新建 201**、`GET /tenants/search` keyword LIKE + 分页、成员增删查分页，**加成员 201、重复加 409；email 缺失/格式非法 → 400 绑定错误、role 非白名单 → 400、未注册 email → 404**）、`system/admin/users/create`（**新建 201**；email+username 双标识一致才 **200-noop**，部分身份冲突 **409**，对齐上游 ba03be7（`deploy/260912` 已含同语义的 `adminCreateUserOnDuplicate`）；**响应为裸体** `{user[,generated_password]}` / `{error}`，不经 envelope；harness 侧读法见「响应体形状」）、knowledge-bases（建/删/`GET` 租户内全量列表）、datasource（创建/`GET` 按 `kb_id` 过滤列表/凭证/pause/resume/sync/logs）、`auth/me`。redeem 的 `tenant_id` 按 fork 的 `*uint64` 绑定语义校验（null/缺省 → 默认工作区；负数/非整数 → 400）；switch-tenant 按 `uint64 binding:"required"` 校验（0/缺省/负数/非整数 → 400）。未建模路径一律 404（白名单）。
 - **测试端点**：`POST /__test/tickets` 铸票、`POST /__test/config` 注入失败响应、`GET /__test/state|requests`、`POST /__test/reset`。
 
 ## fake-canvas 面（`e2e/fakes/canvas.ts`）

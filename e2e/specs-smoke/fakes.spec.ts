@@ -111,6 +111,80 @@ test("fake weknora + canvas behave per contract", async () => {
     );
     expect(badRole.status).toBe(400);
 
+    // Tenant search: LIKE keyword, 1-based pages, page_size clamp, and the
+    // cross-tenant item shape are all part of the daemon's adoption contract.
+    const search = await fetch(
+      `http://127.0.0.1:${PORT}/api/v1/tenants/search?keyword=ws-a&page_size=1`,
+      { headers: { "X-API-Key": API_KEY } },
+    );
+    const searchBody = (await search.json()) as {
+      data: {
+        items: Array<{ id: string; name: string }>;
+        total: number;
+        page: number;
+        page_size: number;
+      };
+    };
+    expect(search.status).toBe(200);
+    expect(searchBody.data).toMatchObject({ total: 1, page: 1, page_size: 1 });
+    expect(searchBody.data.items).toEqual([{ id: "1", name: "ws-a" }]);
+
+    const searchPage2 = await fetch(
+      `http://127.0.0.1:${PORT}/api/v1/tenants/search?keyword=ws&page=2&page_size=1`,
+      { headers: { "X-API-Key": API_KEY } },
+    );
+    const searchPage2Body = (await searchPage2.json()) as {
+      data: { items: Array<{ id: string }>; total: number };
+    };
+    expect(searchPage2Body.data.total).toBe(1);
+    expect(searchPage2Body.data.items).toEqual([]);
+
+    const tenantScoped = { "X-API-Key": API_KEY, "X-Tenant-ID": "1" };
+    const kbCreated = await post(
+      `http://127.0.0.1:${PORT}/api/v1/knowledge-bases`,
+      { name: "course-101" },
+      tenantScoped,
+    );
+    expect(kbCreated.status).toBe(200);
+    const kbId = kbCreated.body.data.id as string;
+
+    const kbList = await fetch(`http://127.0.0.1:${PORT}/api/v1/knowledge-bases`, {
+      headers: tenantScoped,
+    });
+    const kbListBody = (await kbList.json()) as {
+      data: Array<{ id: string; name: string; tenant_id: number }>;
+    };
+    expect(kbList.status).toBe(200);
+    expect(kbListBody.data).toContainEqual({ id: kbId, name: "course-101", tenant_id: 1 });
+
+    const dsCreated = await post(
+      `http://127.0.0.1:${PORT}/api/v1/datasource`,
+      { type: "canvas", name: "course-101", knowledge_base_id: kbId },
+      tenantScoped,
+    );
+    expect(dsCreated.status).toBe(200);
+    const dsId = dsCreated.body.data.id as string;
+
+    const dsList = await fetch(
+      `http://127.0.0.1:${PORT}/api/v1/datasource?kb_id=${encodeURIComponent(kbId)}`,
+      { headers: tenantScoped },
+    );
+    const dsListBody = (await dsList.json()) as {
+      data: Array<{ id: string; name: string; tenant_id: number; knowledge_base_id: string }>;
+    };
+    expect(dsList.status).toBe(200);
+    expect(dsListBody.data).toContainEqual({
+      id: dsId,
+      name: "course-101",
+      tenant_id: 1,
+      knowledge_base_id: kbId,
+    });
+
+    const missingKbList = await fetch(`http://127.0.0.1:${PORT}/api/v1/datasource?kb_id=missing`, {
+      headers: tenantScoped,
+    });
+    expect(missingKbList.status).toBe(404);
+
     const mint = await post(`http://127.0.0.1:${PORT}/__test/tickets`, {
       user_id: "1001",
       context_id: "c".repeat(40),
@@ -188,6 +262,12 @@ test("fake weknora + canvas behave per contract", async () => {
       { name: "ws-b" },
       { "X-API-Key": API_KEY },
     );
+    // The knowledge-base list is tenant-scoped: tenant 2 has no KBs.
+    const otherTenantKbList = await fetch(`http://127.0.0.1:${PORT}/api/v1/knowledge-bases`, {
+      headers: { "X-API-Key": API_KEY, "X-Tenant-ID": "2" },
+    });
+    expect(((await otherTenantKbList.json()) as { data: unknown[] }).data).toEqual([]);
+
     const mint2 = await post(`http://127.0.0.1:${PORT}/__test/tickets`, { user_id: "1001" });
     const redeem2 = await post(
       `http://127.0.0.1:${PORT}/lti/tickets/redeem`,
