@@ -43,6 +43,58 @@ describe("TenantsApi", () => {
     expect(await request.json()).toEqual({ name: "course-101" });
   });
 
+  it("searches tenants by keyword with pagination parameters", async () => {
+    const { requests, client } = mockClient(() =>
+      json({
+        success: true,
+        data: {
+          items: [{ id: 9, name: "course-101" }],
+          total: 1,
+          page: 1,
+          page_size: 100,
+        },
+      }),
+    );
+
+    const result = await client.tenants.search({ keyword: "course-101", pageSize: 100 });
+
+    expect(result).toEqual({
+      items: [{ id: 9, name: "course-101" }],
+      total: 1,
+      page: 1,
+      page_size: 100,
+    });
+    const request = requests[0]!;
+    expect(request.method).toBe("GET");
+    expect(request.url).toBe(
+      "https://weknora.test/api/v1/tenants/search?keyword=course-101&page_size=100",
+    );
+    expect(request.headers.get("X-API-Key")).toBe("platform-key");
+    expect(request.headers.has("X-Tenant-ID")).toBe(false);
+  });
+
+  it("omits empty search parameters and maps the tenant id filter", async () => {
+    const { requests, client } = mockClient(() =>
+      json({ success: true, data: { items: [], total: 0, page: 1, page_size: 20 } }),
+    );
+
+    await client.tenants.search({ tenantId: 7, page: 2 });
+
+    expect(requests[0]!.url).toBe("https://weknora.test/api/v1/tenants/search?tenant_id=7&page=2");
+  });
+
+  it("propagates tenant search failures", async () => {
+    const { client } = mockClient(() =>
+      json({ success: false, message: "forbidden" }, { status: 403 }),
+    );
+
+    await expect(client.tenants.search({ keyword: "course-101" })).rejects.toMatchObject({
+      name: "WeKnoraApiError",
+      status: 403,
+      message: "forbidden",
+    });
+  });
+
   it("lists every member across pages with the X-Tenant-ID header", async () => {
     const { requests, client } = mockClient((request) => {
       const page = Number(new URL(request.url).searchParams.get("page"));

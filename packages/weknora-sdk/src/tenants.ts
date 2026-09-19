@@ -19,6 +19,25 @@ interface TenantMemberPage {
   page_size: number;
 }
 
+/** One page of a cross-tenant tenant search; the backend caps page_size at 100. */
+export interface TenantSearchPage {
+  items: Tenant[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface TenantSearchParams {
+  /** Match keyword; the backend performs a LIKE search over the tenant name. */
+  keyword?: string;
+  /** Restrict the search to one tenant id. */
+  tenantId?: number;
+  /** 1-based page number. */
+  page?: number;
+  /** Requested page size; the backend caps it at 100. */
+  pageSize?: number;
+}
+
 const MEMBERS_PAGE_SIZE = 100;
 
 function tenantHeaders(tenantId: string | number): Record<string, string> {
@@ -41,6 +60,22 @@ export class TenantsApi {
    */
   create(name: string, options?: RequestOptions): Promise<Tenant> {
     return this.http.data("tenants", { method: "post", json: { name }, ...options });
+  }
+
+  /**
+   * Search tenants across the platform by keyword. Requires a platform API
+   * key; tenant-scoped credentials cannot see other tenants.
+   */
+  search(params: TenantSearchParams = {}, options?: RequestOptions): Promise<TenantSearchPage> {
+    return this.http.data("tenants/search", {
+      ...options,
+      searchParams: searchParams({
+        keyword: params.keyword,
+        tenant_id: params.tenantId,
+        page: params.page,
+        page_size: params.pageSize,
+      }),
+    });
   }
 
   /** Every active member of the tenant, paged through until the total is reached. */
