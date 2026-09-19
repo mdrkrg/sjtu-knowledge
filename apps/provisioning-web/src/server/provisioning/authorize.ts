@@ -89,12 +89,17 @@ export async function authorizeCourses(
 ): Promise<void> {
   const email = input.teacherEmail.trim().toLowerCase();
   await store.transact(async () => {
-    const grants = await Promise.all(
-      input.courses.map((course) => store.getGrantForUpdate(course.id)),
-    );
+    // Lock the grant rows in a deterministic order. Concurrent authorizations
+    // that overlap on courses would otherwise acquire the same row locks in
+    // opposite orders and deadlock (Postgres aborts one side).
+    const courses = [...input.courses].sort((left, right) => left.id - right.id);
+    const grants: (ExistingGrant | null)[] = [];
+    for (const course of courses) {
+      grants.push(await store.getGrantForUpdate(course.id));
+    }
     if (input.credential) await store.saveToken(email, input.credential);
     for (const [index, grant] of grants.entries()) {
-      const course = input.courses[index];
+      const course = courses[index];
       if (!course) continue;
       if (!grant) {
         await store.insertGrant({

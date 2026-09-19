@@ -125,6 +125,27 @@ describe("teacher course authorization transaction", () => {
     });
   });
 
+  it("acquires grant row locks in ascending course id order", async () => {
+    const getGrantForUpdate = vi.fn().mockResolvedValue(null);
+    const target = store({ getGrantForUpdate });
+
+    await authorizeCourses(target, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: "1001",
+      credential,
+      courses: [
+        { id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null },
+        { id: 7, name: "Algorithms", code: "CS201", termId: null, termName: null },
+        { id: 13, name: "Databases", code: "CS301", termId: null, termName: null },
+      ],
+      policyVersion: "2026-08",
+      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+    });
+
+    expect(getGrantForUpdate.mock.calls.map((call) => call[0])).toEqual([7, 13, 42]);
+    expect(target.insertGrant).toHaveBeenCalledTimes(3);
+  });
+
   it("treats a repeated active authorization as idempotent", async () => {
     const target = store({
       getGrantForUpdate: vi.fn().mockResolvedValue({
