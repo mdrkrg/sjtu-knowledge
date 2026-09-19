@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   makeActiveGrant,
+  makeCanvasDataSourceInput,
   makeCourseTeacher,
   makeDeps,
   makeDlqEntry,
@@ -177,6 +178,73 @@ describe("runDlqReplay", () => {
     await runDlqReplay(deps, BACKOFF);
     expect(deps.dlq.entries[0].error).toBe("retry cap reached: canvas down");
     expect(deps.dlq.entries[0].retries).toBe(BACKOFF.maxRetries);
+  });
+
+  it("replays a persist_tenant entry by finding the tenant by name", async () => {
+    const tenant = await deps.weknora.createTenant("course-101");
+    deps.weknora.calls = [];
+    deps.grants.grants = [makeGrant({ status: "error", tenantId: null, kbId: null, dsId: null })];
+    deps.dlq.entries = [
+      makeDlqEntry({
+        operation: "persist_tenant",
+        // No captured id: the mapping is recovered by deterministic name.
+        payload: { courseId: 101 },
+        nextRetryAt: NOW,
+      }),
+    ];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    const grant = deps.grants.grants[0];
+    expect(grant.status).toBe("active");
+    expect(grant.tenantId).toBe(tenant.id);
+    // The tenant is found, not recreated, and the pipeline resumes.
+    expect(deps.weknora.calls.some((call) => call.op === "createTenant")).toBe(false);
+    expect(deps.weknora.calls.some((call) => call.op === "createKnowledgeBase")).toBe(true);
+    expect(deps.dlq.entries).toHaveLength(0);
+  });
+
+  it("replays a persist_knowledge_base entry by finding the knowledge base by name", async () => {
+    const kb = await deps.weknora.createKnowledgeBase("t1", "course-101");
+    deps.weknora.calls = [];
+    deps.grants.grants = [makeGrant({ status: "error", tenantId: "t1", kbId: null, dsId: null })];
+    deps.dlq.entries = [
+      makeDlqEntry({
+        operation: "persist_knowledge_base",
+        payload: { courseId: 101 },
+        nextRetryAt: NOW,
+      }),
+    ];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    const grant = deps.grants.grants[0];
+    expect(grant.status).toBe("active");
+    expect(grant.kbId).toBe(kb.id);
+    expect(deps.weknora.calls.some((call) => call.op === "createKnowledgeBase")).toBe(false);
+    expect(deps.weknora.calls.some((call) => call.op === "createDataSource")).toBe(true);
+    expect(deps.dlq.entries).toHaveLength(0);
+  });
+
+  it("replays a persist_datasource entry by finding the datasource by name", async () => {
+    const ds = await deps.weknora.createDataSource("t1", makeCanvasDataSourceInput(101, "kb1"));
+    deps.weknora.calls = [];
+    deps.grants.grants = [makeGrant({ status: "error", tenantId: "t1", kbId: "kb1", dsId: null })];
+    deps.dlq.entries = [
+      makeDlqEntry({
+        operation: "persist_datasource",
+        payload: { courseId: 101 },
+        nextRetryAt: NOW,
+      }),
+    ];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    const grant = deps.grants.grants[0];
+    expect(grant.status).toBe("active");
+    expect(grant.dsId).toBe(ds.id);
+    expect(deps.weknora.calls.some((call) => call.op === "createDataSource")).toBe(false);
+    expect(deps.dlq.entries).toHaveLength(0);
   });
 
   it("replays membership entries with their own handlers", async () => {
