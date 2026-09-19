@@ -42,6 +42,11 @@ export interface WeKnoraSyncLogEntry {
  */
 export interface WeKnoraGateway {
   createTenant(name: string): Promise<{ id: string }>;
+  /**
+   * Find a tenant by its exact name, returning the first match or null.
+   * Used to adopt a resource created before a crash instead of recreating it.
+   */
+  findTenantByName(name: string): Promise<{ id: string } | null>;
   deleteTenant(tenantId: string): Promise<void>;
   ensureUser(email: string, username: string): Promise<{ userId: string }>;
   addMember(
@@ -52,6 +57,11 @@ export interface WeKnoraGateway {
   removeMember(tenantId: string, userId: string): Promise<void>;
   createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }>;
   /**
+   * Find a knowledge base by its exact name inside the tenant, returning the
+   * first match or null. Used to adopt a resource created before a crash.
+   */
+  findKnowledgeBaseByName(tenantId: string, name: string): Promise<{ id: string } | null>;
+  /**
    * Deletes the knowledge base and resolves once it is gone, including when
    * it was already deleted (upstream 404), so deletion retries converge.
    * WeKnora stops the bound datasources: cron schedules are removed,
@@ -59,6 +69,15 @@ export interface WeKnoraGateway {
    */
   deleteKnowledgeBase(tenantId: string, kbId: string): Promise<void>;
   createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }>;
+  /**
+   * Find a datasource by its exact name inside the knowledge base, returning
+   * the first match or null. Used to adopt a resource created before a crash.
+   */
+  findDataSourceByName(
+    tenantId: string,
+    knowledgeBaseId: string,
+    name: string,
+  ): Promise<{ id: string } | null>;
   putCredentials(
     tenantId: string,
     dataSourceId: string,

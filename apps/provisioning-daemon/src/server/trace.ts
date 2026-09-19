@@ -245,6 +245,10 @@ function tracedWeKnora(
       format: (args) => `weknora.createTenant(${arg<string>(args, 0)})`,
       synthetic: () => ({ id: `tenant-${nextTenantId++}` }),
     },
+    findTenantByName: {
+      level: "debug",
+      format: (args) => `weknora.findTenantByName(${arg<string>(args, 0)})`,
+    },
     ensureUser: {
       level: "info",
       format: (args) => `weknora.ensureUser(${arg<string>(args, 0)})`,
@@ -268,6 +272,11 @@ function tracedWeKnora(
         `weknora.createKnowledgeBase(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
       synthetic: () => ({ id: `kb-${nextKbId++}` }),
     },
+    findKnowledgeBaseByName: {
+      level: "debug",
+      format: (args) =>
+        `weknora.findKnowledgeBaseByName(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
+    },
     createDataSource: {
       level: "info",
       format: (args) => {
@@ -275,6 +284,11 @@ function tracedWeKnora(
         return `weknora.createDataSource(${arg<string>(args, 0)}, ${input.resourceIds.join(",")})`;
       },
       synthetic: () => ({ id: `ds-${nextDsId++}` }),
+    },
+    findDataSourceByName: {
+      level: "debug",
+      format: (args) =>
+        `weknora.findDataSourceByName(${arg<string>(args, 0)}, ${arg<string>(args, 1)}, ${arg<string>(args, 2)})`,
     },
     putCredentials: {
       level: "info",

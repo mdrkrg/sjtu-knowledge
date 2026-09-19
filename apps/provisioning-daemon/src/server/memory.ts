@@ -525,6 +525,12 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
   private failNextOps = new Map<string, Error>();
   membersByTenant = new Map<string, WeKnoraMember[]>();
   syncLogs = new Map<string, WeKnoraSyncLogEntry[]>();
+  private tenants = new Map<string, { id: string; name: string }>();
+  private knowledgeBases = new Map<string, { id: string; tenantId: string; name: string }>();
+  private dataSources = new Map<
+    string,
+    { id: string; tenantId: string; kbId: string; name: string }
+  >();
   private ensured = new Map<string, string>();
   private emailToUsername = new Map<string, string>();
   private usernameToEmail = new Map<string, string>();
@@ -552,15 +558,38 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
     this.calls.push({ op, args });
   }
 
+  /** The first stored value matching the predicate, or null when none does. */
+  private firstMatch<T>(values: Iterable<T>, matches: (value: T) => boolean): T | null {
+    for (const value of values) {
+      if (matches(value)) return value;
+    }
+    return null;
+  }
+
   async createTenant(name: string): Promise<{ id: string }> {
     this.maybeFail("createTenant");
     this.record("createTenant", [name]);
-    return { id: `tenant-${this.nextTenantId++}` };
+    const id = `tenant-${this.nextTenantId++}`;
+    this.tenants.set(id, { id, name });
+    return { id };
+  }
+  async findTenantByName(name: string): Promise<{ id: string } | null> {
+    this.maybeFail("findTenantByName");
+    this.record("findTenantByName", [name]);
+    const match = this.firstMatch(this.tenants.values(), (tenant) => tenant.name === name);
+    return match === null ? null : { id: match.id };
   }
   async deleteTenant(tenantId: string): Promise<void> {
     this.maybeFail("deleteTenant");
     this.record("deleteTenant", [tenantId]);
     this.membersByTenant.delete(tenantId);
+    this.tenants.delete(tenantId);
+    for (const [id, kb] of this.knowledgeBases) {
+      if (kb.tenantId === tenantId) this.knowledgeBases.delete(id);
+    }
+    for (const [id, ds] of this.dataSources) {
+      if (ds.tenantId === tenantId) this.dataSources.delete(id);
+    }
   }
 
   async ensureUser(email: string, username: string): Promise<{ userId: string }> {
@@ -615,18 +644,55 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
   async createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }> {
     this.maybeFail("createKnowledgeBase");
     this.record("createKnowledgeBase", [tenantId, name]);
-    return { id: `kb-${this.nextKbId++}` };
+    const id = `kb-${this.nextKbId++}`;
+    this.knowledgeBases.set(id, { id, tenantId, name });
+    return { id };
+  }
+
+  async findKnowledgeBaseByName(tenantId: string, name: string): Promise<{ id: string } | null> {
+    this.maybeFail("findKnowledgeBaseByName");
+    this.record("findKnowledgeBaseByName", [tenantId, name]);
+    const match = this.firstMatch(
+      this.knowledgeBases.values(),
+      (kb) => kb.tenantId === tenantId && kb.name === name,
+    );
+    return match === null ? null : { id: match.id };
   }
 
   async deleteKnowledgeBase(tenantId: string, kbId: string): Promise<void> {
     this.maybeFail("deleteKnowledgeBase");
     this.record("deleteKnowledgeBase", [tenantId, kbId]);
+    this.knowledgeBases.delete(kbId);
+    for (const [id, ds] of this.dataSources) {
+      if (ds.kbId === kbId) this.dataSources.delete(id);
+    }
   }
 
   async createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }> {
     this.maybeFail("createDataSource");
     this.record("createDataSource", [tenantId, input]);
-    return { id: `ds-${this.nextDsId++}` };
+    const id = `ds-${this.nextDsId++}`;
+    this.dataSources.set(id, {
+      id,
+      tenantId,
+      kbId: input.knowledgeBaseId,
+      name: input.name,
+    });
+    return { id };
+  }
+
+  async findDataSourceByName(
+    tenantId: string,
+    knowledgeBaseId: string,
+    name: string,
+  ): Promise<{ id: string } | null> {
+    this.maybeFail("findDataSourceByName");
+    this.record("findDataSourceByName", [tenantId, knowledgeBaseId, name]);
+    const match = this.firstMatch(
+      this.dataSources.values(),
+      (ds) => ds.tenantId === tenantId && ds.kbId === knowledgeBaseId && ds.name === name,
+    );
+    return match === null ? null : { id: match.id };
   }
 
   async putCredentials(

@@ -12,6 +12,17 @@ import type {
  * key. Tenant-scoped calls carry the X-Tenant-ID header; system user
  * creation and tenant creation are the documented exceptions.
  */
+
+/** Requested tenant search page size; the backend caps page_size at 100. */
+const TENANT_SEARCH_PAGE_SIZE = 100;
+/** Search pages to walk before giving up on a pathological result set. */
+const TENANT_SEARCH_MAX_PAGES = 10;
+
+/** The first item whose name matches exactly, or null when none does. */
+function exactNameMatch<T extends { name: string }>(items: readonly T[], name: string): T | null {
+  return items.find((item) => item.name === name) ?? null;
+}
+
 export class HttpWeKnoraGateway implements WeKnoraGateway {
   private readonly client: WeKnoraClient;
 
@@ -26,6 +37,21 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
     const tenant = await this.client.tenants.create(name);
     return { id: String(tenant.id) };
   }
+
+  async findTenantByName(name: string): Promise<{ id: string } | null> {
+    for (let page = 1; page <= TENANT_SEARCH_MAX_PAGES; page++) {
+      const result = await this.client.tenants.search({
+        keyword: name,
+        page,
+        pageSize: TENANT_SEARCH_PAGE_SIZE,
+      });
+      const match = exactNameMatch(result.items, name);
+      if (match !== null) return { id: String(match.id) };
+      if (result.items.length === 0 || page * result.page_size >= result.total) return null;
+    }
+    return null;
+  }
+
   async deleteTenant(tenantId: string): Promise<void> {
     await this.client.withWorkspace(Number(tenantId)).workspaces.delete();
   }
@@ -76,6 +102,12 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
     return { id: kb.id };
   }
 
+  async findKnowledgeBaseByName(tenantId: string, name: string): Promise<{ id: string } | null> {
+    const knowledgeBases = await this.client.withWorkspace(Number(tenantId)).knowledgeBases.list();
+    const match = exactNameMatch(knowledgeBases, name);
+    return match === null ? null : { id: match.id };
+  }
+
   async createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }> {
     const ds = await this.client.withWorkspace(Number(tenantId)).dataSources.create({
       type: input.type,
@@ -87,6 +119,18 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
       sync_deletions: input.syncDeletions,
     });
     return { id: ds.id };
+  }
+
+  async findDataSourceByName(
+    tenantId: string,
+    knowledgeBaseId: string,
+    name: string,
+  ): Promise<{ id: string } | null> {
+    const dataSources = await this.client
+      .withWorkspace(Number(tenantId))
+      .dataSources.list(knowledgeBaseId);
+    const match = exactNameMatch(dataSources, name);
+    return match === null ? null : { id: match.id };
   }
 
   async putCredentials(

@@ -6,17 +6,23 @@ const BASE = "https://weknora.test";
 let captured: Request[] = [];
 let bodies: string[] = [];
 
-/** Stub fetch, capturing the request while its body is still readable. */
-function mockFetch(body: unknown, status = 200): void {
+/**
+ * Stub fetch, capturing the request while its body is still readable. A body
+ * array is a response queue: one response per call, the last one repeating.
+ */
+function mockFetch(body: unknown | unknown[], status = 200): void {
+  const responses = Array.isArray(body) ? body : [body];
   captured = [];
   bodies = [];
+  let index = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: Request | URL | string, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(input, init);
       bodies.push(await request.text());
       captured.push(request);
-      return new Response(JSON.stringify(body), { status });
+      const next = responses[Math.min(index++, responses.length - 1)];
+      return new Response(JSON.stringify(next), { status });
     }),
   );
 }
@@ -48,6 +54,103 @@ describe("HttpWeKnoraGateway", () => {
     expect(request.headers.get("X-API-Key")).toBe("platform-key");
     expect(request.headers.has("X-Tenant-ID")).toBe(false);
     expect(capturedBody()).toEqual({ name: "course-101" });
+  });
+
+  it("finds a tenant by exact name through the search endpoint", async () => {
+    mockFetch({
+      success: true,
+      data: {
+        items: [
+          { id: 8, name: "course-100" },
+          { id: 9, name: "course-101" },
+        ],
+        total: 2,
+        page: 1,
+        page_size: 100,
+      },
+    });
+    const tenant = await makeGateway().findTenantByName("course-101");
+    expect(tenant).toEqual({ id: "9" });
+    const request = capturedRequest();
+    expect(request.method).toBe("GET");
+    expect(request.url).toBe(
+      `${BASE}/api/v1/tenants/search?keyword=course-101&page=1&page_size=100`,
+    );
+    expect(request.headers.get("X-API-Key")).toBe("platform-key");
+    expect(request.headers.has("X-Tenant-ID")).toBe(false);
+  });
+
+  it("returns null when no tenant name matches exactly", async () => {
+    mockFetch({
+      success: true,
+      data: {
+        items: [{ id: 9, name: "course-101-other" }],
+        total: 1,
+        page: 1,
+        page_size: 100,
+      },
+    });
+    await expect(makeGateway().findTenantByName("course-101")).resolves.toBeNull();
+  });
+
+  it("pages tenant search until the exact name is found", async () => {
+    const pages = [
+      { items: [{ id: 8, name: "course-100" }], total: 2, page: 1, page_size: 1 },
+      { items: [{ id: 9, name: "course-101" }], total: 2, page: 2, page_size: 1 },
+    ];
+    mockFetch(pages.map((page) => ({ success: true, data: page })));
+
+    await expect(makeGateway().findTenantByName("course-101")).resolves.toEqual({ id: "9" });
+    expect(captured.map((request) => new URL(request.url).searchParams.get("page"))).toEqual([
+      "1",
+      "2",
+    ]);
+  });
+
+  it("propagates tenant search failures", async () => {
+    mockFetch({ success: false, message: "forbidden" }, 403);
+    await expect(makeGateway().findTenantByName("course-101")).rejects.toMatchObject({
+      name: "WeKnoraApiError",
+      status: 403,
+    });
+  });
+
+  it("finds a knowledge base by exact name inside the tenant", async () => {
+    mockFetch({
+      success: true,
+      data: [
+        { id: "kb-1", name: "course-100", tenant_id: 9 },
+        { id: "kb-2", name: "course-101", tenant_id: 9 },
+      ],
+    });
+    const kb = await makeGateway().findKnowledgeBaseByName("9", "course-101");
+    expect(kb).toEqual({ id: "kb-2" });
+    const request = capturedRequest();
+    expect(request.method).toBe("GET");
+    expect(request.url).toBe(`${BASE}/api/v1/knowledge-bases`);
+    expect(request.headers.get("X-Tenant-ID")).toBe("9");
+
+    mockFetch({ success: true, data: [{ id: "kb-1", name: "course-100", tenant_id: 9 }] });
+    await expect(makeGateway().findKnowledgeBaseByName("9", "course-101")).resolves.toBeNull();
+  });
+
+  it("finds a datasource by exact name inside the knowledge base", async () => {
+    mockFetch({
+      success: true,
+      data: [
+        { id: "ds-1", name: "course-100", knowledge_base_id: "kb-1" },
+        { id: "ds-2", name: "course-101", knowledge_base_id: "kb-1" },
+      ],
+    });
+    const ds = await makeGateway().findDataSourceByName("9", "kb-1", "course-101");
+    expect(ds).toEqual({ id: "ds-2" });
+    const request = capturedRequest();
+    expect(request.method).toBe("GET");
+    expect(request.url).toBe(`${BASE}/api/v1/datasource?kb_id=kb-1`);
+    expect(request.headers.get("X-Tenant-ID")).toBe("9");
+
+    mockFetch({ success: true, data: [] });
+    await expect(makeGateway().findDataSourceByName("9", "kb-1", "course-101")).resolves.toBeNull();
   });
 
   it("pre-creates users through the system endpoint and resolves duplicates idempotently", async () => {

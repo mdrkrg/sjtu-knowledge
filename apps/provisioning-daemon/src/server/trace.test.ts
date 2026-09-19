@@ -33,7 +33,7 @@ function dryRunSink(): { sink: TraceSink; notes: string[] } {
 }
 
 describe("traceDeps", () => {
-  it("traces the provisioning steps without touching weknora or the repositories", async () => {
+  it("traces the provisioning steps without writing to weknora or the repositories", async () => {
     const deps = makeDeps();
     await deps.grants.update(makeGrant());
     await deps.tokens.save(makeToken());
@@ -49,7 +49,9 @@ describe("traceDeps", () => {
     expect(stored?.kbId).toBeNull();
     expect(stored?.dsId).toBeNull();
     expect(await deps.dlq.claimDue(10)).toEqual([]);
-    expect(deps.weknora.calls).toEqual([]);
+    // Only the writes are report-only; the pipeline never reaches the
+    // gateway for them.
+    expect(deps.weknora.calls.filter((call) => WEKNORA_WRITE_OPS.has(call.op))).toEqual([]);
     const trace = notes.join("\n");
     expect(trace).toContain("weknora.createTenant(course-101)");
     expect(trace).toContain("weknora.ensureUser(1001@users.lti.invalid)");
