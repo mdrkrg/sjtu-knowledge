@@ -7,6 +7,7 @@ const querySchema = z.object({
   courseId: z.coerce.number().int().positive().optional(),
   activeSyncTeacherEmail: z.string().optional(),
   term: z.string().optional(),
+  page: z.coerce.number().int().positive().default(1),
 });
 
 export async function GET({ request }: { request: Request }): Promise<Response> {
@@ -14,5 +15,6 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
   const url = new URL(request.url);
   const parsed = querySchema.safeParse(Object.fromEntries(url.searchParams));
   if (!parsed.success) return Response.json({ error: "INVALID_FILTER" }, { status: 400 });
-  return Response.json({ courses: await new PortalAdminRepository().listCourses(parsed.data) });
+  const { page, ...filter } = parsed.data;
+  return Response.json(await new PortalAdminRepository().listCourses(filter, page));
 }

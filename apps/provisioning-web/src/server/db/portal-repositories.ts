@@ -86,6 +86,16 @@ export interface AdminCourseSummary {
   syncRequestedAt: Date | null;
   activeTeacherCount: number;
 }
+
+/** Page size of the administrator course list; mirrors the roster snapshot. */
+export const ADMIN_COURSE_PAGE_SIZE = 25;
+
+export interface AdminCoursePage {
+  courses: AdminCourseSummary[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
 export interface AuditActor {
   canvasUserId: string;
   email: string;
@@ -182,38 +192,49 @@ export async function readRosterSnapshot(
 export class PortalAdminRepository {
   constructor(private readonly db: PortalDatabase = getDatabase()) {}
 
-  async listCourses(filter: GrantFilter = {}): Promise<AdminCourseSummary[]> {
+  async listCourses(filter: GrantFilter = {}, page = 1): Promise<AdminCoursePage> {
     const conditions = [];
     if (filter.status) conditions.push(eq(grants.status, filter.status));
     if (filter.courseId !== undefined) conditions.push(eq(grants.courseId, filter.courseId));
     if (filter.activeSyncTeacherEmail)
       conditions.push(ilike(grants.activeSyncTeacherEmail, `%${filter.activeSyncTeacherEmail}%`));
     if (filter.term) conditions.push(ilike(grants.termName, `%${filter.term}%`));
-    const rows = await this.db
-      .select({
-        grant: grants,
-        activeStudents: this.db.$count(
-          enrollments,
-          and(eq(enrollments.courseId, grants.courseId), eq(enrollments.status, "active")),
-        ),
-        leftStudents: this.db.$count(
-          enrollments,
-          and(eq(enrollments.courseId, grants.courseId), eq(enrollments.status, "left")),
-        ),
-        activeTeacherCount: this.db.$count(
-          courseTeachers,
-          and(eq(courseTeachers.courseId, grants.courseId), eq(courseTeachers.status, "active")),
-        ),
-      })
-      .from(grants)
-      .where(conditions.length ? and(...conditions) : undefined)
-      .orderBy(asc(grants.courseId));
-    return rows.map(({ grant, activeStudents, leftStudents, activeTeacherCount }) => ({
-      ...grant,
-      activeStudents,
-      leftStudents,
-      activeTeacherCount,
-    }));
+    const where = conditions.length ? and(...conditions) : undefined;
+    const [rows, total] = await Promise.all([
+      this.db
+        .select({
+          grant: grants,
+          activeStudents: this.db.$count(
+            enrollments,
+            and(eq(enrollments.courseId, grants.courseId), eq(enrollments.status, "active")),
+          ),
+          leftStudents: this.db.$count(
+            enrollments,
+            and(eq(enrollments.courseId, grants.courseId), eq(enrollments.status, "left")),
+          ),
+          activeTeacherCount: this.db.$count(
+            courseTeachers,
+            and(eq(courseTeachers.courseId, grants.courseId), eq(courseTeachers.status, "active")),
+          ),
+        })
+        .from(grants)
+        .where(where)
+        .orderBy(asc(grants.courseId))
+        .limit(ADMIN_COURSE_PAGE_SIZE)
+        .offset((page - 1) * ADMIN_COURSE_PAGE_SIZE),
+      this.db.$count(grants, where),
+    ]);
+    return {
+      courses: rows.map(({ grant, activeStudents, leftStudents, activeTeacherCount }) => ({
+        ...grant,
+        activeStudents,
+        leftStudents,
+        activeTeacherCount,
+      })),
+      page,
+      pageSize: ADMIN_COURSE_PAGE_SIZE,
+      total,
+    };
   }
 
   async detail(courseId: number) {
@@ -247,7 +268,8 @@ export class PortalAdminRepository {
         })
         .from(dlq)
         .where(eq(dlq.courseId, courseId))
-        .orderBy(desc(dlq.createdAt)),
+        .orderBy(desc(dlq.createdAt))
+        .limit(100),
     ]);
     return { grant: grant[0] ?? null, teachers, roster, content, dlq: failures };
   }
