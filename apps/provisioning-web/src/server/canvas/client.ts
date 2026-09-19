@@ -3,6 +3,7 @@ import {
   exchangeCanvasCode as requestCanvasCode,
 } from "@sjtu-knowledge/provisioning-core";
 import { z } from "zod";
+import { logger } from "@/server/logger";
 
 const profileSchema = z.object({
   id: z.number(),
@@ -46,6 +47,17 @@ export interface CanvasTeacherCourse {
   termName: string | null;
 }
 
+/** Canvas JSON calls must not hang an SSR request when Canvas is unresponsive. */
+const CANVAS_REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * Hard cap on course-list pages (Canvas serves 100 courses per page). The
+ * list is scoped to the calling teacher, so this is a data-quality backstop,
+ * not a realistic limit: truncating with a warning keeps the portal
+ * responsive instead of paging forever.
+ */
+const MAX_COURSE_PAGES = 20;
+
 function canvasUrl(path: string): URL {
   const base = process.env.CANVAS_BASE_URL;
   if (!base) throw new Error("CANVAS_BASE_URL is required");
@@ -53,7 +65,12 @@ function canvasUrl(path: string): URL {
 }
 
 async function canvasJsonResponse(url: URL, accessToken: string): Promise<Response> {
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    // An unresponsive Canvas must fail the request instead of hanging an SSR
+    // request (and its worker) forever.
+    signal: AbortSignal.timeout(CANVAS_REQUEST_TIMEOUT_MS),
+  });
   if (!response.ok) {
     throw new CanvasApiError(`Canvas request failed with ${response.status}`, response.status);
   }
@@ -109,12 +126,20 @@ export async function listCanvasTeacherCourses(
   const url = canvasUrl("api/v1/courses");
   url.searchParams.set("enrollment_state", "active");
   url.searchParams.append("include[]", "term");
-  url.searchParams.append("include[]", "total_scores");
   const courses = [];
   let nextUrl: URL | null = url;
+  let pages = 0;
   while (nextUrl) {
+    if (pages >= MAX_COURSE_PAGES) {
+      logger.warn(
+        { maxPages: MAX_COURSE_PAGES, fetched: courses.length },
+        "canvas_course_list_truncated",
+      );
+      break;
+    }
     const response = await canvasJsonResponse(nextUrl, accessToken);
     courses.push(...z.array(courseSchema).parse(await response.json()));
+    pages += 1;
     const next = response.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/i)?.[1];
     nextUrl = next ? new URL(next) : null;
   }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getCanvasTeacherProfile } from "./client.ts";
+import { getCanvasTeacherProfile, listCanvasTeacherCourses } from "./client.ts";
 
 const BASE = "https://canvas.test";
 
@@ -8,6 +8,38 @@ function mockFetch(body: unknown, status = 200): void {
     "fetch",
     vi.fn(async () => new Response(JSON.stringify(body), { status })),
   );
+}
+
+interface MockResponse {
+  body: unknown;
+  status?: number;
+  link?: string;
+}
+
+function mockFetchSequence(responses: MockResponse[]) {
+  const fetchMock = vi.fn(
+    async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
+      const next = responses.shift();
+      if (!next) throw new Error("unexpected fetch");
+      const headers = new Headers();
+      if (next.link) headers.set("link", next.link);
+      return new Response(JSON.stringify(next.body), { status: next.status ?? 200, headers });
+    },
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+const TEACHER_ENROLLMENT = [{ type: "teacher", enrollment_state: "active" }];
+
+function course(id: number, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    name: `Course ${id}`,
+    course_code: `C${id}`,
+    workflow_state: "available",
+    ...overrides,
+  };
 }
 
 describe("getCanvasTeacherProfile", () => {
@@ -42,5 +74,102 @@ describe("getCanvasTeacherProfile", () => {
     const profile = await getCanvasTeacherProfile("token");
 
     expect(profile.sisUserId).toBeNull();
+  });
+});
+
+describe("listCanvasTeacherCourses", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("requests the caller's active courses without total_scores", async () => {
+    vi.stubEnv("CANVAS_BASE_URL", BASE);
+    const fetchMock = mockFetchSequence([
+      {
+        body: [
+          course(1, { enrollments: TEACHER_ENROLLMENT }),
+          course(2, { enrollments: [{ type: "teacher", enrollment_state: "inactive" }] }),
+          course(3, { enrollments: [{ type: "student", enrollment_state: "active" }] }),
+          course(4, {
+            workflow_state: "completed",
+            enrollments: TEACHER_ENROLLMENT,
+          }),
+        ],
+      },
+    ]);
+
+    const courses = await listCanvasTeacherCourses("token");
+
+    expect(courses).toEqual([
+      {
+        id: 1,
+        name: "Course 1",
+        code: "C1",
+        workflowState: "available",
+        termId: null,
+        termName: null,
+      },
+    ]);
+    const [requested, init] = fetchMock.mock.calls[0] ?? [];
+    const requestedUrl = new URL(String(requested));
+    expect(requestedUrl.searchParams.get("enrollment_state")).toBe("active");
+    expect(requestedUrl.searchParams.getAll("include[]")).toEqual(["term"]);
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("follows Link pagination and maps term metadata", async () => {
+    vi.stubEnv("CANVAS_BASE_URL", BASE);
+    const fetchMock = mockFetchSequence([
+      {
+        body: [
+          course(1, {
+            enrollments: TEACHER_ENROLLMENT,
+            term: { id: 9, name: "2026 Spring" },
+          }),
+        ],
+        link: `<${BASE}/api/v1/courses?enrollment_state=active&page=2>; rel="next"`,
+      },
+      { body: [course(2, { enrollments: TEACHER_ENROLLMENT })] },
+    ]);
+
+    const courses = await listCanvasTeacherCourses("token");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+      `${BASE}/api/v1/courses?enrollment_state=active&page=2`,
+    );
+    expect(courses).toEqual([
+      {
+        id: 1,
+        name: "Course 1",
+        code: "C1",
+        workflowState: "available",
+        termId: "9",
+        termName: "2026 Spring",
+      },
+      {
+        id: 2,
+        name: "Course 2",
+        code: "C2",
+        workflowState: "available",
+        termId: null,
+        termName: null,
+      },
+    ]);
+  });
+
+  it("stops after the page cap instead of paging forever", async () => {
+    vi.stubEnv("CANVAS_BASE_URL", BASE);
+    const responses = Array.from({ length: 21 }, (_, index) => ({
+      body: [course(index + 1, { enrollments: TEACHER_ENROLLMENT })],
+      link: `<${BASE}/api/v1/courses?page=${index + 2}>; rel="next"`,
+    }));
+    const fetchMock = mockFetchSequence(responses);
+
+    const courses = await listCanvasTeacherCourses("token");
+
+    expect(fetchMock).toHaveBeenCalledTimes(20);
+    expect(courses).toHaveLength(20);
   });
 });
