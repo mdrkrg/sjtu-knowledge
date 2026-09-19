@@ -15,7 +15,9 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "clean": "rm -rf dist",
+    "check": "biome check . && pnpm run typecheck && pnpm run test && pnpm run build",
+    "verify": "biome check . && pnpm run typecheck && pnpm run test && pnpm run build",
+    "clean": "rm -rf dist node_modules/.cache/tsconfig.build.tsbuildinfo",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node dist/db/migrate-cli.js",
     "format": "biome format --write .",

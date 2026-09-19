@@ -9,7 +9,8 @@
   "scripts": {
     "coverage": "pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage && pnpm --filter @sjtu-knowledge/web run test:coverage",
     "hooks:install": "prek install",
-    "hooks:check": "prek validate-config prek.toml && prek run --all-files"
+    "hooks:check": "prek validate-config prek.toml && prek run --all-files",
+    "typecheck": "pnpm -r --workspace-concurrency=4 --stream run typecheck"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",

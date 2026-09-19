@@ -8,6 +8,8 @@
     "cssgen": "panda cssgen --outfile styled-system/styles.css",
     "dev": "vinxi dev --host 0.0.0.0",
     "build": "vinxi build",
+    "check": "pnpm run codegen && biome check . && pnpm run typecheck && pnpm run test",
+    "verify": "pnpm run codegen && pnpm run cssgen && biome check . && pnpm run typecheck && pnpm run test:coverage && pnpm run build",
     "browser:install": "playwright install chromium",
     "start": "node server.mjs",
     "db:generate": "drizzle-kit generate",
