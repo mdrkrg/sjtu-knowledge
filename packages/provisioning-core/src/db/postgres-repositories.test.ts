@@ -402,6 +402,166 @@ dbDescribe("postgres repositories", () => {
       expect(row?.deleteLastError).toBeNull();
       expect(row?.credentialPushNextRetryAt).toEqual(due);
     });
+
+    const claimCases: Array<{
+      operation: string;
+      rows: (past: Date, future: Date) => Partial<Grant>[];
+      claim: (now: Date) => Promise<Grant[]>;
+    }> = [
+      {
+        operation: "management pauses",
+        rows: (past, future) => [
+          { status: "active", syncPausedAt: past, syncPauseNextRetryAt: past },
+          { status: "active", syncPausedAt: past, syncPauseNextRetryAt: future },
+          {
+            status: "active",
+            syncPausedAt: past,
+            syncPauseNextRetryAt: past,
+            syncPauseExhaustedAt: past,
+          },
+          { status: "active", syncPausedAt: past, syncPauseAppliedAt: past },
+        ],
+        claim: (now) => backend.grants.claimActiveForManagement(10, now),
+      },
+      {
+        operation: "deletions",
+        rows: (past, future) => [
+          { status: "deleting", deleteNextRetryAt: past },
+          { status: "delete_error", deleteNextRetryAt: future },
+          { status: "deleting", deleteNextRetryAt: past, deleteExhaustedAt: past },
+          { status: "active", deleteNextRetryAt: past },
+        ],
+        claim: (now) => backend.grants.claimDeleting(10, now),
+      },
+      {
+        operation: "sync requests",
+        rows: (past, future) => [
+          { status: "active", syncRequestedAt: past, syncRequestNextRetryAt: past },
+          { status: "active", syncRequestedAt: past, syncRequestNextRetryAt: future },
+          {
+            status: "active",
+            syncRequestedAt: past,
+            syncRequestNextRetryAt: past,
+            syncRequestExhaustedAt: past,
+          },
+          { status: "active", syncRequestedAt: past, syncPausedAt: past },
+        ],
+        claim: (now) => backend.grants.claimDueSyncRequests(10, now),
+      },
+      {
+        operation: "credential pushes",
+        rows: (past, future) => [
+          { status: "active", credentialPushNextRetryAt: past },
+          { status: "active", credentialPushNextRetryAt: future },
+          { status: "active", credentialPushNextRetryAt: past, credentialPushExhaustedAt: past },
+          { status: "pending", credentialPushNextRetryAt: past },
+        ],
+        claim: (now) => backend.grants.claimDueCredentialPushes(10, now),
+      },
+    ];
+
+    it.each(claimCases)("claims only due, unexhausted $operation", async ({ rows, claim }) => {
+      const now = new Date("2026-08-21T00:00:00Z");
+      const past = new Date("2026-08-20T00:00:00Z");
+      const future = new Date("2026-08-22T00:00:00Z");
+      for (const [index, row] of rows(past, future).entries()) {
+        await backend.grants.update(makeGrant(101 + index, row));
+      }
+
+      expect((await claim(now)).map((grant) => grant.courseId)).toEqual([101]);
+    });
+
+    it("records a failure for one operation without touching the other retry groups", async () => {
+      const due = new Date("2026-08-21T00:00:00Z");
+      await backend.grants.update(
+        makeGrant(101, {
+          status: "deleting",
+          syncPauseAttempts: 1,
+          syncPauseLastError: "pause",
+          syncPauseNextRetryAt: due,
+          syncRequestAttempts: 2,
+          syncRequestLastError: "sync",
+          syncRequestNextRetryAt: due,
+          credentialPushAttempts: 3,
+          credentialPushLastError: "push",
+          credentialPushNextRetryAt: due,
+          deleteAttempts: 4,
+          deleteLastError: "delete",
+          deleteNextRetryAt: due,
+        }),
+      );
+
+      await backend.grants.recordOperationFailure(101, "delete", {
+        attempts: 5,
+        error: "boom",
+        nextRetryAt: due,
+        exhaustedAt: null,
+      });
+
+      const row = await backend.grants.getByCourseId(101);
+      expect(row?.status).toBe("delete_error");
+      expect(row?.deleteAttempts).toBe(5);
+      expect(row?.deleteLastError).toBe("boom");
+      expect(row?.deleteNextRetryAt).toEqual(due);
+      expect(row?.syncPauseAttempts).toBe(1);
+      expect(row?.syncPauseLastError).toBe("pause");
+      expect(row?.syncPauseNextRetryAt).toEqual(due);
+      expect(row?.syncRequestAttempts).toBe(2);
+      expect(row?.syncRequestLastError).toBe("sync");
+      expect(row?.credentialPushAttempts).toBe(3);
+      expect(row?.credentialPushLastError).toBe("push");
+      expect(row?.credentialPushNextRetryAt).toEqual(due);
+    });
+
+    it("clears only the credential push retry state", async () => {
+      const due = new Date("2026-08-21T00:00:00Z");
+      await backend.grants.update(
+        makeGrant(101, {
+          status: "active",
+          credentialPushAttempts: 3,
+          credentialPushNextRetryAt: due,
+          credentialPushLastError: "down",
+          credentialPushExhaustedAt: due,
+          syncRequestAttempts: 2,
+          syncRequestNextRetryAt: due,
+        }),
+      );
+
+      await backend.grants.clearCredentialPushRetry(101);
+
+      const row = await backend.grants.getByCourseId(101);
+      expect(row?.credentialPushAttempts).toBe(0);
+      expect(row?.credentialPushNextRetryAt).toBeNull();
+      expect(row?.credentialPushLastError).toBeNull();
+      expect(row?.credentialPushExhaustedAt).toBeNull();
+      expect(row?.syncRequestAttempts).toBe(2);
+      expect(row?.syncRequestNextRetryAt).toEqual(due);
+    });
+
+    it("marks a credential push pending without spending the retry budget", async () => {
+      await backend.grants.update(makeGrant(101, { status: "active", credentialPushAttempts: 2 }));
+
+      await backend.grants.markCredentialPushPending(101, "down");
+
+      const row = await backend.grants.getByCourseId(101);
+      expect(row?.credentialPushAttempts).toBe(2);
+      expect(row?.credentialPushNextRetryAt).not.toBeNull();
+      expect(row?.credentialPushLastError).toBe("down");
+      expect(row?.lastSyncError).toBe("down");
+    });
+
+    it("ignores a credential push request after the budget exhausted", async () => {
+      await backend.grants.update(
+        makeGrant(101, { status: "active", credentialPushExhaustedAt: new Date(0) }),
+      );
+
+      await backend.grants.markCredentialPushPending(101, "down");
+
+      const row = await backend.grants.getByCourseId(101);
+      expect(row?.credentialPushNextRetryAt).toBeNull();
+      expect(row?.credentialPushLastError).toBeNull();
+      expect(row?.lastSyncError).toBeNull();
+    });
   });
 
   describe("course_teachers", () => {
@@ -437,6 +597,81 @@ dbDescribe("postgres repositories", () => {
       await backend.courseTeachers.updateStatus(101, "teacher@example.edu", "active");
 
       expect(await backend.courseTeachers.listPendingByCourse(101)).toHaveLength(0);
+    });
+
+    it("lists only due, unexhausted revocations", async () => {
+      const now = new Date("2026-08-21T00:00:00Z");
+      const past = new Date("2026-08-20T00:00:00Z");
+      const future = new Date("2026-08-22T00:00:00Z");
+      await backend.courseTeachers.upsert(
+        makeTeacher(101, {
+          teacherEmail: "a@example.edu",
+          status: "revoking",
+          revokeNextRetryAt: past,
+        }),
+      );
+      await backend.courseTeachers.upsert(
+        makeTeacher(101, {
+          teacherEmail: "b@example.edu",
+          status: "revoking",
+          revokeNextRetryAt: future,
+        }),
+      );
+      await backend.courseTeachers.upsert(
+        makeTeacher(101, {
+          teacherEmail: "c@example.edu",
+          status: "revoking",
+          revokeNextRetryAt: past,
+          revokeExhaustedAt: past,
+        }),
+      );
+      await backend.courseTeachers.upsert(
+        makeTeacher(101, {
+          teacherEmail: "d@example.edu",
+          status: "revoke_failed",
+          revokeNextRetryAt: past,
+        }),
+      );
+
+      const rows = await backend.courseTeachers.listRevoking(10, now);
+
+      expect(rows.map((row) => row.teacherEmail)).toEqual(["a@example.edu"]);
+    });
+
+    it("resolves every revocation of one course without touching another", async () => {
+      const due = new Date("2026-08-21T00:00:00Z");
+      await backend.courseTeachers.upsert(
+        makeTeacher(101, {
+          teacherEmail: "a@example.edu",
+          status: "revoking",
+          revokeAttempts: 2,
+          revokeLastError: "boom",
+          revokeNextRetryAt: due,
+        }),
+      );
+      await backend.courseTeachers.upsert(
+        makeTeacher(101, { teacherEmail: "b@example.edu", status: "revoke_failed" }),
+      );
+      await backend.courseTeachers.upsert(
+        makeTeacher(102, { teacherEmail: "c@example.edu", status: "revoking" }),
+      );
+
+      await backend.courseTeachers.resolveRevocationsForCourse(101);
+
+      const resolved = await backend.courseTeachers.listByCourse(101);
+      expect(resolved.map((row) => row.status)).toEqual(["revoked", "revoked"]);
+      expect(resolved.every((row) => row.revokedAt !== null)).toBe(true);
+      expect(
+        resolved.every(
+          (row) =>
+            row.revokeAttempts === 0 &&
+            row.revokeNextRetryAt === null &&
+            row.revokeLastError === null &&
+            row.revokeExhaustedAt === null,
+        ),
+      ).toBe(true);
+      const other = await backend.courseTeachers.listByCourse(102);
+      expect(other[0]?.status).toBe("revoking");
     });
 
     it("does not record a revocation failure after the status resolved", async () => {
