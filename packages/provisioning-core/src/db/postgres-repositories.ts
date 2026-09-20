@@ -16,15 +16,17 @@ import {
 } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import type {
-  ContentSyncLogRepository,
-  CourseTeachersRepository,
-  DlqRepository,
-  EnrollmentsRepository,
-  GrantsRepository,
-  ManagementFailure,
-  RosterSyncLogRepository,
-  TokensRepository,
+import {
+  type ContentSyncLogRepository,
+  type CourseTeachersRepository,
+  type DlqRepository,
+  type EnrollmentsRepository,
+  type GrantsRepository,
+  type ManagementFailure,
+  managementFailureFields,
+  type RosterSyncLogRepository,
+  revokeFailureFields,
+  type TokensRepository,
 } from "../repositories.js";
 import {
   type ContentSyncLogEntry,
@@ -84,55 +86,6 @@ function toContentSyncEntry(row: ContentSyncRow): ContentSyncLogEntry {
 
 function toDlqEntry(row: DlqRow): DlqEntry {
   return row;
-}
-
-/**
- * The targeted column set for one operation's retry state: a failure write
- * must never overwrite another operation's budget on the same grant. The
- * latest error is mirrored to last_sync_error for the admin view.
- */
-function managementRetrySet(operation: ManagementOperation, failure: ManagementFailure) {
-  const updatedAt = new Date();
-  const lastSyncError = failure.error;
-  switch (operation) {
-    case "pause":
-      return {
-        syncPauseAttempts: failure.attempts,
-        syncPauseNextRetryAt: failure.nextRetryAt,
-        syncPauseLastError: failure.error,
-        syncPauseExhaustedAt: failure.exhaustedAt,
-        lastSyncError,
-        updatedAt,
-      };
-    case "sync_request":
-      return {
-        syncRequestAttempts: failure.attempts,
-        syncRequestNextRetryAt: failure.nextRetryAt,
-        syncRequestLastError: failure.error,
-        syncRequestExhaustedAt: failure.exhaustedAt,
-        lastSyncError,
-        updatedAt,
-      };
-    case "credential_push":
-      return {
-        credentialPushAttempts: failure.attempts,
-        credentialPushNextRetryAt: failure.nextRetryAt,
-        credentialPushLastError: failure.error,
-        credentialPushExhaustedAt: failure.exhaustedAt,
-        lastSyncError,
-        updatedAt,
-      };
-    case "delete":
-      return {
-        status: "delete_error",
-        deleteAttempts: failure.attempts,
-        deleteNextRetryAt: failure.nextRetryAt,
-        deleteLastError: failure.error,
-        deleteExhaustedAt: failure.exhaustedAt,
-        lastSyncError,
-        updatedAt,
-      };
-  }
 }
 
 /**
@@ -351,7 +304,7 @@ export class PostgresGrantsRepository implements GrantsRepository {
   ): Promise<void> {
     await this.db
       .update(grants)
-      .set(managementRetrySet(operation, failure))
+      .set({ ...managementFailureFields(operation, failure), updatedAt: new Date() })
       .where(and(eq(grants.courseId, courseId), desiredStateGuard(operation)));
   }
 
@@ -462,14 +415,7 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
   ): Promise<void> {
     await this.db
       .update(courseTeachers)
-      .set({
-        status: failure.exhaustedAt === null ? "revoking" : "revoke_failed",
-        revokeAttempts: failure.attempts,
-        revokeNextRetryAt: failure.nextRetryAt,
-        revokeLastError: failure.error,
-        revokeExhaustedAt: failure.exhaustedAt,
-        updatedAt: new Date(),
-      })
+      .set({ ...revokeFailureFields(failure), updatedAt: new Date() })
       .where(
         and(
           eq(courseTeachers.courseId, courseId),

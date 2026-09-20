@@ -17,9 +17,11 @@ import {
   type GrantsRepository,
   type ManagementFailure,
   type ManagementOperation,
+  managementFailureFields,
   type RosterSyncLogEntry,
   type RosterSyncLogRepository,
   type RosterSyncStatus,
+  revokeFailureFields,
   type TeacherToken,
   type TokensRepository,
 } from "@sjtu-knowledge/provisioning-core";
@@ -159,35 +161,7 @@ export class InMemoryGrantsRepository implements GrantsRepository {
   ): Promise<void> {
     const grant = this.grants.find((row) => row.courseId === courseId);
     if (grant === undefined || !managementDesiredState(grant, operation)) return;
-    grant.lastSyncError = failure.error;
-    switch (operation) {
-      case "pause":
-        grant.syncPauseAttempts = failure.attempts;
-        grant.syncPauseNextRetryAt = failure.nextRetryAt;
-        grant.syncPauseLastError = failure.error;
-        grant.syncPauseExhaustedAt = failure.exhaustedAt;
-        break;
-      case "sync_request":
-        grant.syncRequestAttempts = failure.attempts;
-        grant.syncRequestNextRetryAt = failure.nextRetryAt;
-        grant.syncRequestLastError = failure.error;
-        grant.syncRequestExhaustedAt = failure.exhaustedAt;
-        break;
-      case "credential_push":
-        grant.credentialPushAttempts = failure.attempts;
-        grant.credentialPushNextRetryAt = failure.nextRetryAt;
-        grant.credentialPushLastError = failure.error;
-        grant.credentialPushExhaustedAt = failure.exhaustedAt;
-        break;
-      case "delete":
-        grant.status = "delete_error";
-        grant.deleteAttempts = failure.attempts;
-        grant.deleteNextRetryAt = failure.nextRetryAt;
-        grant.deleteLastError = failure.error;
-        grant.deleteExhaustedAt = failure.exhaustedAt;
-        break;
-    }
-    grant.updatedAt = new Date();
+    Object.assign(grant, managementFailureFields(operation, failure), { updatedAt: new Date() });
   }
 
   async clearCredentialPushRetry(courseId: number): Promise<void> {
@@ -275,12 +249,7 @@ export class InMemoryCourseTeachersRepository implements CourseTeachersRepositor
       (candidate) => candidate.courseId === courseId && candidate.teacherEmail === teacherEmail,
     );
     if (row === undefined || (row.status !== "revoking" && row.status !== "revoke_failed")) return;
-    row.status = failure.exhaustedAt === null ? "revoking" : "revoke_failed";
-    row.revokeAttempts = failure.attempts;
-    row.revokeNextRetryAt = failure.nextRetryAt;
-    row.revokeLastError = failure.error;
-    row.revokeExhaustedAt = failure.exhaustedAt;
-    row.updatedAt = new Date();
+    Object.assign(row, revokeFailureFields(failure), { updatedAt: new Date() });
   }
 
   async resolveRevocationsForCourse(courseId: number): Promise<void> {

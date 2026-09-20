@@ -22,6 +22,66 @@ export interface ManagementFailure {
 }
 
 /**
+ * The targeted entity fields one failed management attempt writes. Both
+ * backends share this mapping so a new operation cannot drift between them;
+ * only the failing operation's retry group is written, and the latest error
+ * is mirrored to {@link Grant.lastSyncError} for the admin view. The
+ * `satisfies` checks tie the field names and the status literals to the
+ * entity types, which `Object.assign` and a drizzle spread would not.
+ */
+export function managementFailureFields(
+  operation: ManagementOperation,
+  failure: ManagementFailure,
+) {
+  switch (operation) {
+    case "pause":
+      return {
+        syncPauseAttempts: failure.attempts,
+        syncPauseNextRetryAt: failure.nextRetryAt,
+        syncPauseLastError: failure.error,
+        syncPauseExhaustedAt: failure.exhaustedAt,
+        lastSyncError: failure.error,
+      } satisfies Partial<Grant>;
+    case "sync_request":
+      return {
+        syncRequestAttempts: failure.attempts,
+        syncRequestNextRetryAt: failure.nextRetryAt,
+        syncRequestLastError: failure.error,
+        syncRequestExhaustedAt: failure.exhaustedAt,
+        lastSyncError: failure.error,
+      } satisfies Partial<Grant>;
+    case "credential_push":
+      return {
+        credentialPushAttempts: failure.attempts,
+        credentialPushNextRetryAt: failure.nextRetryAt,
+        credentialPushLastError: failure.error,
+        credentialPushExhaustedAt: failure.exhaustedAt,
+        lastSyncError: failure.error,
+      } satisfies Partial<Grant>;
+    case "delete":
+      return {
+        status: "delete_error" as const,
+        deleteAttempts: failure.attempts,
+        deleteNextRetryAt: failure.nextRetryAt,
+        deleteLastError: failure.error,
+        deleteExhaustedAt: failure.exhaustedAt,
+        lastSyncError: failure.error,
+      } satisfies Partial<Grant>;
+  }
+}
+
+/** The teacher row fields one failed revocation attempt writes. */
+export function revokeFailureFields(failure: ManagementFailure) {
+  return {
+    status: failure.exhaustedAt === null ? ("revoking" as const) : ("revoke_failed" as const),
+    revokeAttempts: failure.attempts,
+    revokeNextRetryAt: failure.nextRetryAt,
+    revokeLastError: failure.error,
+    revokeExhaustedAt: failure.exhaustedAt,
+  } satisfies Partial<CourseTeacher>;
+}
+
+/**
  * Claim methods hand out each row at most once per run. The PostgreSQL
  * implementation takes FOR UPDATE SKIP LOCKED, which excludes simultaneous
  * claims from concurrent daemon instances; the idempotent pipeline steps
