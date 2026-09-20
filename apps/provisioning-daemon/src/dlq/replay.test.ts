@@ -262,19 +262,26 @@ describe("runDlqReplay", () => {
     expect(deps.dlq.entries).toHaveLength(0);
   });
 
-  it("backs off provisioning replay while the grant row is claimed elsewhere", async () => {
+  it("does not spend the retry budget while the grant row is claimed elsewhere", async () => {
     // Another daemon instance currently holds the grant row lock.
     await deps.grants.claimById(101);
     deps.dlq.entries = [makeDlqEntry({ operation: "create_knowledge_base", nextRetryAt: NOW })];
 
     await runDlqReplay(deps, BACKOFF);
 
-    // The entry is not retired: it backs off so the concurrent run can
-    // finish provisioning without the pipeline running twice.
+    // The entry is untouched: contention is not a failure, so the next pass
+    // retries it once the row frees up instead of backing off toward the cap.
     expect(deps.dlq.entries).toHaveLength(1);
-    expect(deps.dlq.entries[0].error).toContain("claimed");
-    expect(deps.dlq.entries[0].retries).toBe(1);
+    expect(deps.dlq.entries[0].error).toBeNull();
+    expect(deps.dlq.entries[0].retries).toBe(0);
+    expect(deps.dlq.entries[0].nextRetryAt.toISOString()).toBe(NOW.toISOString());
     expect(deps.weknora.calls).toEqual([]);
+
+    // Once the other run releases the row, the replay converges.
+    await deps.grants.releaseClaim(101);
+    await runDlqReplay(deps, BACKOFF);
+    expect(deps.dlq.entries).toHaveLength(0);
+    expect(deps.grants.grants[0]?.status).toBe("active");
   });
 
   it("retires provisioning entries for archived courses", async () => {

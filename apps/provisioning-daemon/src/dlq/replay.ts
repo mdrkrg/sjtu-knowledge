@@ -19,6 +19,12 @@ const PARK_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
  */
 export class UnreplayableEntryError extends Error {}
 
+/**
+ * Raised when another run already holds the entry's grant row. The entry is
+ * left for the next pass without spending its retry budget.
+ */
+export class ClaimContendedError extends Error {}
+
 /** Every pipeline step replays the course pipeline. */
 const PROVISION_OPS: ReadonlySet<string> = new Set(PROVISION_OPERATIONS);
 
@@ -49,6 +55,12 @@ export async function runDlqReplay(deps: DaemonDeps, backoff: DlqBackoff): Promi
     } catch (error) {
       if (error instanceof UnreplayableEntryError) {
         await park(deps, entry, `unreplayable: ${error.message}`);
+        continue;
+      }
+      if (error instanceof ClaimContendedError) {
+        // The row is being processed by another run; leave the entry alone so
+        // contention does not consume its retry budget and park a healthy
+        // entry.
         continue;
       }
       const message = describeError(error);
@@ -110,7 +122,9 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
     const runStartedAt = new Date();
     const grant = await deps.grants.claimById(courseId);
     if (grant === null) {
-      throw new Error(`grant for course ${courseId} is missing or claimed by another run`);
+      throw new ClaimContendedError(
+        `grant for course ${courseId} is missing or claimed by another run`,
+      );
     }
     try {
       if (grant.status === "archived" || grant.status === "purged") {
