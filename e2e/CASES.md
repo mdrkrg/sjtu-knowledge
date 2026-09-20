@@ -12,7 +12,7 @@ pnpm --filter @sjtu-knowledge/e2e run test:fakes   # 仅验证两个 fake 的契
 
 无 docker 时 harness 自动回退 `podman compose`（`LTI_E2E_COMPOSE_COMMAND` 可指定自定义 argv）。
 
-端口基线 `4300`（`LTI_E2E_PORT_BASE` 覆盖）：web=4300、portal=4301、fake-weknora=4302、fake-canvas=4303。每次运行 drop/recreate `sjtu_knowledge_e2e` 与 `provisioning_e2e` 两个库后迁移。
+端口基线 `4300`（`LTI_E2E_PORT_BASE` 覆盖）：web=4300、portal=4301、fake-weknora=4302、fake-canvas=4303、daemon health=4304。每次运行 drop/recreate `sjtu_knowledge_e2e` 与 `provisioning_e2e` 两个库后迁移。
 
 ## 架构
 
@@ -20,7 +20,7 @@ pnpm --filter @sjtu-knowledge/e2e run test:fakes   # 仅验证两个 fake 的契
 Playwright ──浏览器──> web (真实 dev server)
                         │ redeem / switch-tenant / auth-me / 平台 API
                         ▼
-                   fake-weknora   <──平台 API── daemon（T1/T3 用 CLI run-once；T5 启动 watch 长驻）
+                   fake-weknora   <──平台 API── daemon（T1/T3/T6/T7 用 CLI run-once；T5 启动 watch 长驻）
 provisioning-web (portal) ──OAuth/REST──> fake-canvas
 两库：web e2e 库 + provisioning e2e 库（断言直查）
 ```
@@ -101,7 +101,7 @@ watch 是 daemon 的长驻驱动（poll/dlq/sweep 三个独立 tick 共用一个
 | T5.2 | 同一 watch 进程的 dlq tick 重放该条目 | `grants.status='active'`、`tenant/kb/ds` 非空、DLQ 清空；`error` grant 只能经 dlq 置回 active（守住 claim 释放回归：同进程 pollTick claim 后 dlqTick 必须能再 claim） |
 | T5.3 | 供给成功时退役陈旧条目（specs/watch-superseded-entry.spec.ts） | 预置一条未到期的 `trigger_sync` DLQ，watch 收敛后该条目被 `deleteByCourse` 清除 |
 
-fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: {method, path, status, body}`，命中即消费）。
+fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: {method, path, status, body, bodyMatch}`；`bodyMatch` 匹配顶层 body 字段，命中即消费）。注入器是浅合并语义：body 里出现的键才覆盖（`null` 清除），未出现的键保持原值；`auth/refresh`、`auth/me` 在注入检查之前处理，不可注入。
 
 ### T6 教师重新授权续跑 + 审计（specs/re-authorization.spec.ts，portal + daemon run-once + fake ×2）
 
@@ -114,6 +114,8 @@ fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: 
 | ID | 场景 | 关键断言 |
 |---|---|---|
 | T7.1 | 跑一次 `retention-cleanup` | 超期 `left` enrollment 与超期 DLQ 被删；保留期内 `left`、`active` enrollment 与近期 DLQ 保留 |
+
+保留期清理共 5 类删除（`left` enrollment、`roster_sync_log`、`content_sync_log`、DLQ、inactive token）；本用例只覆盖超期 `left` enrollment 与 DLQ 两类，其余三类由 daemon 单测覆盖。
 
 不自动化的：Safari 逃逸、真 iframe/CHIPS 分区、真 launch 验签（WeKnora fork 职责）→ 延后到远端真环境用例。rig 全在 127.0.0.1（同站），第三方 cookie 语义（SameSite=None/Partitioned 的实际效果）不在 e2e 覆盖范围内。
 

@@ -65,5 +65,5 @@ just test-e2e                                     # full rig: test Postgres + fa
 ```
 
 - `just test-e2e` brings up the `test` compose profile itself; it prefers `docker compose`, falls back to `podman compose`, and accepts `LTI_E2E_COMPOSE_COMMAND` for another provider.
-- Ports derive from `LTI_E2E_PORT_BASE` (default `4300`: web 4300, portal 4301, fake WeKnora 4302, fake Canvas 4303); raise it when local ports are occupied, otherwise the rig aborts with a port-in-use error.
+- Ports derive from `LTI_E2E_PORT_BASE` (default `4300`: web 4300, portal 4301, fake WeKnora 4302, fake Canvas 4303, daemon health 4304); raise it when local ports are occupied, otherwise the rig aborts with a port-in-use error.
 - Each run drops and recreates the `sjtu_knowledge_e2e` and `provisioning_e2e` databases, then migrates them. Case inventory: `e2e/CASES.md`.
