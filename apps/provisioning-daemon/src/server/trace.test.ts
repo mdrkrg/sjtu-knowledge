@@ -174,4 +174,32 @@ describe("traceDeps", () => {
     expect(debug).toContain("grants.claimPending(100)");
     expect(debug).toContain("tokens.get(teacher@sjtu.edu.cn)");
   });
+
+  it("traces the management retry and claim entry points", async () => {
+    const deps = makeDeps();
+    const notes: string[] = [];
+    const debug: string[] = [];
+    const traced = traceDeps(
+      deps,
+      { debug: (line) => debug.push(line), info: (line) => notes.push(line) },
+      false,
+    );
+
+    await traced.grants.listByActiveSyncTeacher("teacher@sjtu.edu.cn");
+    await traced.grants.claimActiveForManagement(10, new Date());
+    await traced.grants.recordOperationFailure(101, "pause", {
+      attempts: 1,
+      error: "canvas down",
+      nextRetryAt: new Date(),
+      exhaustedAt: null,
+    });
+    await traced.courseTeachers.resolveRevocationsForCourse(101);
+    await traced.dlq.findById(1);
+
+    expect(debug).toContain("grants.listByActiveSyncTeacher(teacher@sjtu.edu.cn)");
+    expect(debug).toContain("grants.claimActiveForManagement(10)");
+    expect(debug).toContain("dlq.findById(1)");
+    expect(notes).toContain("grants.recordOperationFailure(course 101, pause)");
+    expect(notes).toContain("courseTeachers.resolveRevocationsForCourse(course 101)");
+  });
 });

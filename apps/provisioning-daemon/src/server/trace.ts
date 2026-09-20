@@ -90,9 +90,25 @@ function tracedRepositories(
       level: "debug",
       format: (args) => `grants.claimActiveForSweep(${arg<number>(args, 0)})`,
     },
-    listByPrimaryTeacher: {
+    claimActiveForManagement: {
       level: "debug",
-      format: (args) => `grants.listByPrimaryTeacher(${arg<string>(args, 0)})`,
+      format: (args) => `grants.claimActiveForManagement(${arg<number>(args, 0)})`,
+    },
+    claimDeleting: {
+      level: "debug",
+      format: (args) => `grants.claimDeleting(${arg<number>(args, 0)})`,
+    },
+    claimDueSyncRequests: {
+      level: "debug",
+      format: (args) => `grants.claimDueSyncRequests(${arg<number>(args, 0)})`,
+    },
+    claimDueCredentialPushes: {
+      level: "debug",
+      format: (args) => `grants.claimDueCredentialPushes(${arg<number>(args, 0)})`,
+    },
+    listByActiveSyncTeacher: {
+      level: "debug",
+      format: (args) => `grants.listByActiveSyncTeacher(${arg<string>(args, 0)})`,
     },
     update: {
       level: "info",
@@ -101,11 +117,48 @@ function tracedRepositories(
         return `grants.update(course ${grant.courseId} -> ${grant.status})`;
       },
     },
+    releaseClaim: {
+      level: "info",
+      format: (args) => `grants.releaseClaim(${arg<number>(args, 0)})`,
+    },
+    recordOperationFailure: {
+      level: "info",
+      format: (args) => {
+        const courseId = arg<number>(args, 0);
+        const operation = arg<string>(args, 1);
+        return `grants.recordOperationFailure(course ${courseId}, ${operation})`;
+      },
+    },
+    clearCredentialPushRetry: {
+      level: "info",
+      format: (args) => `grants.clearCredentialPushRetry(course ${arg<number>(args, 0)})`,
+    },
+    markCredentialPushPending: {
+      level: "info",
+      format: (args) => {
+        const courseId = arg<number>(args, 0);
+        const error = arg<string>(args, 1);
+        return `grants.markCredentialPushPending(course ${courseId}): ${error}`;
+      },
+    },
   });
   const courseTeachers: CourseTeachersRepository = traced(deps.courseTeachers, sink, reportOnly, {
     listPendingByCourse: {
       level: "debug",
       format: (args) => `courseTeachers.listPendingByCourse(${arg<number>(args, 0)})`,
+    },
+    recordRevokeFailure: {
+      level: "info",
+      format: (args) => {
+        const courseId = arg<number>(args, 0);
+        const teacherEmail = arg<string>(args, 1);
+        return `courseTeachers.recordRevokeFailure(course ${courseId}, ${teacherEmail})`;
+      },
+    },
+    resolveRevocationsForCourse: {
+      level: "info",
+      format: (args) =>
+        `courseTeachers.resolveRevocationsForCourse(course ${arg<number>(args, 0)})`,
     },
     updateStatus: {
       level: "info",
@@ -190,6 +243,10 @@ function tracedRepositories(
     claimDue: {
       level: "debug",
       format: (args) => `dlq.claimDue(${arg<number>(args, 0)})`,
+    },
+    findById: {
+      level: "debug",
+      format: (args) => `dlq.findById(${arg<number>(args, 0)})`,
     },
     markSucceeded: {
       level: "info",
