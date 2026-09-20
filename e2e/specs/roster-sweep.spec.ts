@@ -5,7 +5,7 @@ import { runDaemonOnce } from "../harness/daemon";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, dropCanvasEnrollments, seedCanvas } from "../harness/fake-control";
 import {
-  insertActiveEnrollment,
+  insertEnrollment,
   listRosterLogs,
   readEnrollment,
   readGrant,
@@ -245,7 +245,11 @@ test.describe
     test("a roster where every student lacks a SIS id is partial and removal-safe", async () => {
       // Simulate a converged roster from an earlier sweep; the current
       // Canvas roster carries no SIS ids at all.
-      await insertActiveEnrollment(config, courseNoSis.id, "25529999");
+      await insertEnrollment(config, {
+        courseId: courseNoSis.id,
+        studentSisUserId: "25529999",
+        status: "active",
+      });
       await clearWeknoraRequests(config);
 
       await runDaemonOnce(config, "roster-sweep");

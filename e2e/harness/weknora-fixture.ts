@@ -124,6 +124,11 @@ export async function configureWeknoraInjectors(
   if (!response.ok) throw new Error(`configure injectors failed: ${response.status}`);
 }
 
+/** Clear every injector; the config endpoint merges, so nulls are explicit. */
+export async function clearWeknoraInjectors(config: E2eConfig): Promise<void> {
+  await configureWeknoraInjectors(config, { redeem: null, switchTenant: null, platform: null });
+}
+
 /** Fail the next matching platform API call once (e.g. a knowledge-base create). */
 export async function failNextWeknoraPlatform(
   config: E2eConfig,

@@ -33,6 +33,13 @@ function daemonEnv(config: E2eConfig, overrides: NodeJS.ProcessEnv = {}): NodeJS
     WEKNORA_PLATFORM_API_KEY: config.weknoraPlatformApiKey,
     VAULT_ENCRYPTION_KEY: E2E_VAULT_ENCRYPTION_KEY,
     LOG_LEVEL: "warn",
+    // Pin the retention windows to the daemon defaults: the child env inherits
+    // the developer shell, and an ambient override would change what the
+    // retention spec's 400d/5d rows mean.
+    ENROLLMENT_LEFT_RETENTION_DAYS: "30",
+    ROSTER_LOG_RETENTION_DAYS: "90",
+    TOKEN_RETENTION_DAYS: "90",
+    DLQ_RETENTION_DAYS: "365",
     ...overrides,
   };
 }
@@ -76,6 +83,8 @@ export async function startDaemonWatch(
       PROVISION_POLL_INTERVAL_MS: String(options.pollIntervalMs ?? 1000),
       DLQ_REPLAY_INTERVAL_MS: String(options.dlqReplayIntervalMs ?? 1000),
       DLQ_BASE_BACKOFF_MS: String(options.dlqBaseBackoffMs ?? 2000),
+      // Pinned so an ambient override cannot shrink the tick; the immediate
+      // startup sweep is what the specs rely on, not the interval.
       ROSTER_SWEEP_INTERVAL_HOURS: "1",
       HEALTH_PORT: String(config.daemonHealthPort),
     }),

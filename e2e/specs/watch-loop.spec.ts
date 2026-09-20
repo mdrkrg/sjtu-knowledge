@@ -6,7 +6,7 @@ import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, seedCanvas } from "../harness/fake-control";
 import { listDlqForCourse, readGrant } from "../harness/provisioning-seed";
 import {
-  configureWeknoraInjectors,
+  clearWeknoraInjectors,
   failNextWeknoraPlatform,
   listWeknoraRequests,
 } from "../harness/weknora-fixture";
@@ -61,7 +61,7 @@ test.describe
 
     test.afterAll(async () => {
       // Clear any unconsumed injector so it cannot leak into another spec.
-      await configureWeknoraInjectors(config, {});
+      await clearWeknoraInjectors(config);
       if (watch) await stopProcess(watch);
       if (portal) await stopProcess(portal);
     });

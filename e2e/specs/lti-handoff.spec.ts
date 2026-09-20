@@ -3,6 +3,7 @@ import { resolveConfig, UI_BOOT_TIMEOUT_MS } from "../harness/config";
 import { seedGrants } from "../harness/provisioning-seed";
 import {
   addWeknoraMember,
+  clearWeknoraInjectors,
   clearWeknoraRequests,
   configureWeknoraInjectors,
   createWeknoraTenant,
@@ -73,7 +74,7 @@ test.describe("handoff routing and failure semantics", () => {
   });
 
   test.beforeEach(async () => {
-    await configureWeknoraInjectors(config, {});
+    await clearWeknoraInjectors(config);
     await clearWeknoraRequests(config);
   });
 

@@ -119,25 +119,6 @@ export async function readEnrollment(
   });
 }
 
-/**
- * Pre-insert an active enrollment row, simulating a converged roster from an
- * earlier sweep (used to guard against over-eager removals).
- */
-export async function insertActiveEnrollment(
-  config: E2eConfig,
-  courseId: number,
-  studentSisUserId: string,
-): Promise<void> {
-  await withClient(config.provisioningDbUrl, async (client) => {
-    await client.query(
-      `INSERT INTO enrollments (course_id, student_sis_user_id, student_email, status)
-       VALUES ($1, $2, NULL, 'active')
-       ON CONFLICT (course_id, student_sis_user_id) DO UPDATE SET status = 'active'`,
-      [courseId, studentSisUserId],
-    );
-  });
-}
-
 /** Insert or replace an enrollment row with an explicit status and timestamp. */
 export async function insertEnrollment(
   config: E2eConfig,
@@ -188,7 +169,11 @@ export async function insertDlqEntry(config: E2eConfig, entry: DlqSeed): Promise
   });
 }
 
-/** Update selected grant columns; only the keys present in the patch are set. */
+/**
+ * Update selected grant columns. Only keys carrying a defined value are set;
+ * an explicit null clears a nullable column. A key that is present but
+ * undefined is ignored, so callers can spread optional patches safely.
+ */
 export async function updateGrant(
   config: E2eConfig,
   courseId: number,
@@ -206,11 +191,11 @@ export async function updateGrant(
     values.push(value);
     assignments.push(`${column} = $${values.length}`);
   };
-  if ("status" in patch) set("status", patch.status ?? null);
-  if ("tenantId" in patch) set("tenant_id", patch.tenantId ?? null);
-  if ("kbId" in patch) set("kb_id", patch.kbId ?? null);
-  if ("dsId" in patch) set("ds_id", patch.dsId ?? null);
-  if ("lastSyncError" in patch) set("last_sync_error", patch.lastSyncError ?? null);
+  if (patch.status !== undefined) set("status", patch.status);
+  if (patch.tenantId !== undefined) set("tenant_id", patch.tenantId);
+  if (patch.kbId !== undefined) set("kb_id", patch.kbId);
+  if (patch.dsId !== undefined) set("ds_id", patch.dsId);
+  if (patch.lastSyncError !== undefined) set("last_sync_error", patch.lastSyncError);
   if (assignments.length === 0) return;
   await withClient(config.provisioningDbUrl, async (client) => {
     await client.query(`UPDATE grants SET ${assignments.join(", ")} WHERE course_id = $1`, values);

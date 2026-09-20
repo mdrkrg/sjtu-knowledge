@@ -47,18 +47,16 @@ export interface FakeWeknoraTicket {
   consumed: boolean;
 }
 
-interface InjectorFailure {
+export interface InjectorFailure {
   status: number;
   body?: unknown;
 }
 
 /** A one-shot failure for the next matching platform API call. */
-export interface FakeWeknoraPlatformFailure {
+export interface FakeWeknoraPlatformFailure extends InjectorFailure {
   method: string;
   /** Exact request path, e.g. /api/v1/knowledge-bases. */
   path: string;
-  status: number;
-  body?: unknown;
   /**
    * Also require these top-level body fields to match, so an injector aimed at
    * one course does not fire on another course's request in a shared world.
@@ -296,11 +294,15 @@ export async function startFakeWeknora(options: FakeWeknoraOptions): Promise<Fak
       }
 
       if (pathname === "/__test/config" && method === "POST") {
+        // Shallow merge: a key present in the body replaces that injector (null
+        // clears it), absent keys keep their current value. A whole-object
+        // replace would silently drop an injector staged by an earlier call.
         const input = (body ?? {}) as FakeWeknoraInjectors;
         state.injectors = {
-          redeem: input.redeem ?? null,
-          switchTenant: input.switchTenant ?? null,
-          platform: input.platform ?? null,
+          redeem: "redeem" in input ? (input.redeem ?? null) : state.injectors.redeem,
+          switchTenant:
+            "switchTenant" in input ? (input.switchTenant ?? null) : state.injectors.switchTenant,
+          platform: "platform" in input ? (input.platform ?? null) : state.injectors.platform,
         };
         json(response, 200, { ok: true, injectors: state.injectors });
         return;
