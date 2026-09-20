@@ -322,6 +322,14 @@ export class InMemoryDlqRepository implements DlqRepository {
     }
   }
 
+  async markParked(id: number, error: string, nextRetryAt: Date): Promise<void> {
+    const row = this.entries.find((entry) => entry.id === id);
+    if (row) {
+      row.error = error;
+      row.nextRetryAt = nextRetryAt;
+    }
+  }
+
   async deleteByCourse(
     courseId: number,
     operations: readonly string[],

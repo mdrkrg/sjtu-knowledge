@@ -204,6 +204,15 @@ function tracedRepositories(
         return `dlq.markFailed(${id}): ${error}, retry at ${nextRetryAt.toISOString()}`;
       },
     },
+    markParked: {
+      level: "info",
+      format: (args) => {
+        const id = arg<number>(args, 0);
+        const error = arg<string>(args, 1);
+        const nextRetryAt = arg<Date>(args, 2);
+        return `dlq.markParked(${id}): ${error}, parked until ${nextRetryAt.toISOString()}`;
+      },
+    },
     deleteByCourse: {
       level: "info",
       format: (args) => {

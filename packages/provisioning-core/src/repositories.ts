@@ -103,6 +103,12 @@ export interface DlqRepository {
   markSucceeded(id: number): Promise<void>;
   markFailed(id: number, error: string, nextRetryAt: Date): Promise<void>;
   /**
+   * Mark an entry as parked: record the terminal reason and push it out of
+   * the retry window. Parking is not a failed attempt, so unlike
+   * {@link markFailed} the retry counter is left untouched.
+   */
+  markParked(id: number, error: string, nextRetryAt: Date): Promise<void>;
+  /**
    * Delete a course's entries for the given operations, optionally only those
    * created before a cutoff. Retires operations superseded once the state they
    * targeted became authoritative, returning the number removed.

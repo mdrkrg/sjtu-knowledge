@@ -129,15 +129,17 @@ describe("runWatch", () => {
     const { run, controller } = startWatch();
 
     await vi.advanceTimersByTimeAsync(0);
-    expect(deps.dlq.entries.find((entry) => entry.id === 1)?.retries).toBe(1);
-    expect(deps.dlq.entries.find((entry) => entry.id === 1)?.error).toContain("unreplayable");
+    const first = deps.dlq.entries.find((entry) => entry.id === 1);
+    expect(first?.error).toContain("unreplayable");
+    // Park is terminal, so the retry counter is not spent.
+    expect(first?.retries).toBe(0);
 
     // A newly due entry is picked up on the next replay interval.
     deps.dlq.entries.push(
       makeDlqEntry({ id: 2, operation: "nope", payload: {}, nextRetryAt: new Date(0) }),
     );
     await vi.advanceTimersByTimeAsync(DLQ_INTERVAL);
-    expect(deps.dlq.entries.find((entry) => entry.id === 2)?.retries).toBe(1);
+    expect(deps.dlq.entries.find((entry) => entry.id === 2)?.error).toContain("unreplayable");
 
     await abortAndSettle(run, controller);
   });

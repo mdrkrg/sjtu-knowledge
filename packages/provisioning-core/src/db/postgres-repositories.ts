@@ -475,6 +475,10 @@ export class PostgresDlqRepository implements DlqRepository {
       .where(eq(dlq.id, id));
   }
 
+  async markParked(id: number, error: string, nextRetryAt: Date): Promise<void> {
+    await this.db.update(dlq).set({ error, nextRetryAt }).where(eq(dlq.id, id));
+  }
+
   async deleteByCourse(
     courseId: number,
     operations: readonly string[],

@@ -161,16 +161,22 @@ describe("runDlqReplay", () => {
 
     expect(deps.dlq.entries).toHaveLength(1);
     expect(deps.dlq.entries[0].error).toBe("retry cap reached: canvas down");
+    // Parking is a terminal marker, not another failed attempt.
+    expect(deps.dlq.entries[0].retries).toBe(BACKOFF.maxRetries);
     // Parked a year out so it is no longer due.
     expect(deps.dlq.entries[0].nextRetryAt.getTime()).toBeGreaterThan(
       NOW.getTime() + 300 * 24 * 60 * 60 * 1000,
     );
 
     // A later pass must not claim and re-park the entry.
-    const parkedRetries = deps.dlq.entries[0].retries;
     await runDlqReplay(deps, BACKOFF);
-    expect(deps.dlq.entries[0].retries).toBe(parkedRetries);
     expect(deps.weknora.calls).toEqual([]);
+
+    // When it does resurface, the marker and the exhausted counter hold.
+    deps.dlq.entries[0].nextRetryAt = new Date(NOW.getTime() - 1000);
+    await runDlqReplay(deps, BACKOFF);
+    expect(deps.dlq.entries[0].error).toBe("retry cap reached: canvas down");
+    expect(deps.dlq.entries[0].retries).toBe(BACKOFF.maxRetries);
   });
 
   it("replays membership entries with their own handlers", async () => {
@@ -397,7 +403,8 @@ describe("runDlqReplay", () => {
     await runDlqReplay(deps, BACKOFF);
 
     expect(deps.dlq.entries).toHaveLength(1);
-    expect(deps.dlq.entries[0].retries).toBe(1);
+    // Park is terminal, so the retry counter is not spent.
+    expect(deps.dlq.entries[0].retries).toBe(0);
     expect(deps.dlq.entries[0].error).toContain("unreplayable");
   });
 });

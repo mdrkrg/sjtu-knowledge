@@ -585,6 +585,26 @@ dbDescribe("postgres repositories", () => {
       expect(rows[0]?.nextRetryAt.getTime()).toBeGreaterThan(Date.now());
     });
 
+    it("parks an entry without spending a retry", async () => {
+      const entry = await backend.dlq.enqueue({
+        courseId: 101,
+        operation: "create_tenant",
+        payload: { courseId: 101 },
+        error: "canvas down",
+      });
+      const nextRetryAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+
+      await backend.dlq.markParked(entry.id, "retry cap reached: canvas down", nextRetryAt);
+
+      const rows = await sql<
+        DlqEntry[]
+      >`select id::int, course_id as "courseId", operation, payload, error, retries, next_retry_at as "nextRetryAt", created_at as "createdAt" from dlq`;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.retries).toBe(0);
+      expect(rows[0]?.error).toBe("retry cap reached: canvas down");
+      expect(rows[0]?.nextRetryAt.getTime()).toBe(nextRetryAt.getTime());
+    });
+
     it("deletes only entries older than the cutoff", async () => {
       await backend.dlq.enqueue({
         courseId: 101,

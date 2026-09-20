@@ -13,6 +13,9 @@ export interface DlqBackoff {
 /** How long a parked entry waits before resurfacing for manual handling. */
 const PARK_DURATION_MS = 365 * 24 * 60 * 60 * 1000;
 
+/** The park marker operators grep for; a re-park must not nest it. */
+const RETRY_CAP_MARKER = "retry cap reached:";
+
 /**
  * Raised when an entry can never succeed as recorded: an unknown operation
  * or a malformed payload. The entry is parked instead of backing off.
@@ -46,7 +49,7 @@ export async function runDlqReplay(deps: DaemonDeps, backoff: DlqBackoff): Promi
       // The retry budget is spent: park instead of claiming and skipping
       // the entry on every pass, so diagnostics show a terminal state
       // rather than a due entry that is never replayed.
-      await park(deps, entry, `retry cap reached: ${entry.error ?? "unknown error"}`);
+      await park(deps, entry, retryCapReason(entry.error));
       continue;
     }
     try {
@@ -73,7 +76,16 @@ export async function runDlqReplay(deps: DaemonDeps, backoff: DlqBackoff): Promi
 
 /** Push an entry out of the retry window for manual handling. */
 async function park(deps: DaemonDeps, entry: DlqEntry, reason: string): Promise<void> {
-  await deps.dlq.markFailed(entry.id, reason, new Date(Date.now() + PARK_DURATION_MS));
+  await deps.dlq.markParked(entry.id, reason, new Date(Date.now() + PARK_DURATION_MS));
+}
+
+/**
+ * The park reason for an entry whose retry budget is spent. An entry parked
+ * once and resurfacing keeps its original marker instead of nesting it.
+ */
+function retryCapReason(error: string | null): string {
+  if (error?.startsWith(RETRY_CAP_MARKER)) return error;
+  return `${RETRY_CAP_MARKER} ${error ?? "unknown error"}`;
 }
 
 async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
