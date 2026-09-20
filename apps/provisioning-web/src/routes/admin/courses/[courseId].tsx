@@ -5,6 +5,7 @@ import {
   authorizationStatus,
   contentStatus,
   dlqDisposition,
+  type GrantRetryState,
   managementRetries,
   retryDisposition,
   rosterStatus,
@@ -18,31 +19,17 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
     const response = await fetch(`/api/admin/courses/${props.params.courseId}`);
     if (!response.ok) throw new Error("无法加载课程详情");
     return response.json() as Promise<{
-      grant: {
-        status: GrantStatus;
-        courseName: string;
-        courseCode: string;
-        lastSyncError: string | null;
-        tenantId: string | null;
-        kbId: string | null;
-        dsId: string | null;
-        syncPauseAttempts: number;
-        syncPauseNextRetryAt: string | null;
-        syncPauseExhaustedAt: string | null;
-        syncPauseLastError: string | null;
-        syncRequestAttempts: number;
-        syncRequestNextRetryAt: string | null;
-        syncRequestExhaustedAt: string | null;
-        syncRequestLastError: string | null;
-        credentialPushAttempts: number;
-        credentialPushNextRetryAt: string | null;
-        credentialPushExhaustedAt: string | null;
-        credentialPushLastError: string | null;
-        deleteAttempts: number;
-        deleteNextRetryAt: string | null;
-        deleteExhaustedAt: string | null;
-        deleteLastError: string | null;
-      } | null;
+      grant:
+        | ({
+            status: GrantStatus;
+            courseName: string;
+            courseCode: string;
+            lastSyncError: string | null;
+            tenantId: string | null;
+            kbId: string | null;
+            dsId: string | null;
+          } & GrantRetryState)
+        | null;
       teachers: Array<{
         teacherEmail: string;
         status: string;
