@@ -133,6 +133,25 @@ function managementRetrySet(operation: ManagementOperation, failure: ManagementF
 }
 
 /**
+ * The desired state a failure write must still observe. A Portal command can
+ * revoke the desired state while an attempt is in flight; without this guard
+ * the stale failure would resurrect a cleared budget (or flip a purged grant
+ * back to delete_error) after the operation was already cancelled.
+ */
+function desiredStateGuard(operation: ManagementOperation) {
+  switch (operation) {
+    case "pause":
+      return and(isNotNull(grants.syncPausedAt), isNull(grants.syncPauseAppliedAt));
+    case "sync_request":
+      return isNotNull(grants.syncRequestedAt);
+    case "credential_push":
+      return isNotNull(grants.credentialPushNextRetryAt);
+    case "delete":
+      return inArray(grants.status, ["deleting", "delete_error"]);
+  }
+}
+
+/**
  * The six daemon repositories backed by a shared PostgreSQL database. The
  * claim methods take FOR UPDATE SKIP LOCKED, which excludes simultaneous
  * claims from concurrent daemon instances; the idempotent pipeline steps
@@ -330,7 +349,7 @@ export class PostgresGrantsRepository implements GrantsRepository {
     await this.db
       .update(grants)
       .set(managementRetrySet(operation, failure))
-      .where(eq(grants.courseId, courseId));
+      .where(and(eq(grants.courseId, courseId), desiredStateGuard(operation)));
   }
 
   async clearCredentialPushRetry(courseId: number): Promise<void> {
@@ -411,7 +430,11 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
         updatedAt: new Date(),
       })
       .where(
-        and(eq(courseTeachers.courseId, courseId), eq(courseTeachers.teacherEmail, teacherEmail)),
+        and(
+          eq(courseTeachers.courseId, courseId),
+          eq(courseTeachers.teacherEmail, teacherEmail),
+          inArray(courseTeachers.status, ["revoking", "revoke_failed"]),
+        ),
       );
   }
 

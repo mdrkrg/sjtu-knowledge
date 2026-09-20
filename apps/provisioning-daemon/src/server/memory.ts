@@ -42,6 +42,20 @@ export interface CallRecord {
   args: unknown[];
 }
 
+/** Mirrors the PostgreSQL desired-state guard for management failure writes. */
+function managementDesiredState(grant: Grant, operation: ManagementOperation): boolean {
+  switch (operation) {
+    case "pause":
+      return grant.syncPausedAt !== null && grant.syncPauseAppliedAt === null;
+    case "sync_request":
+      return grant.syncRequestedAt !== null;
+    case "credential_push":
+      return grant.credentialPushNextRetryAt !== null;
+    case "delete":
+      return grant.status === "deleting" || grant.status === "delete_error";
+  }
+}
+
 /**
  * In-memory dev backend for the daemon: every repository and client is
  * backed by plain collections, so the CLI runs without Postgres. State is
@@ -141,7 +155,7 @@ export class InMemoryGrantsRepository implements GrantsRepository {
     failure: ManagementFailure,
   ): Promise<void> {
     const grant = this.grants.find((row) => row.courseId === courseId);
-    if (grant === undefined) return;
+    if (grant === undefined || !managementDesiredState(grant, operation)) return;
     grant.lastSyncError = failure.error;
     switch (operation) {
       case "pause":
@@ -228,7 +242,7 @@ export class InMemoryCourseTeachersRepository implements CourseTeachersRepositor
     const row = this.rows.find(
       (candidate) => candidate.courseId === courseId && candidate.teacherEmail === teacherEmail,
     );
-    if (row === undefined) return;
+    if (row === undefined || (row.status !== "revoking" && row.status !== "revoke_failed")) return;
     row.status = failure.exhaustedAt === null ? "revoking" : "revoke_failed";
     row.revokeAttempts = failure.attempts;
     row.revokeNextRetryAt = failure.nextRetryAt;

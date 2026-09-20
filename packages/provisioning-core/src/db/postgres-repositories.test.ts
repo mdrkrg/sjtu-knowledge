@@ -1,13 +1,14 @@
 import { resolve } from "node:path";
 import postgres, { type Sql } from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type {
-  CourseTeacher,
-  DlqEntry,
-  Enrollment,
-  Grant,
-  RosterSyncLogEntry,
-  TeacherToken,
+import {
+  type CourseTeacher,
+  clearedPauseRetry,
+  type DlqEntry,
+  type Enrollment,
+  type Grant,
+  type RosterSyncLogEntry,
+  type TeacherToken,
 } from "../types.js";
 import { runMigrations } from "./migrate.js";
 import { createPostgresRepositories, type PostgresRepositories } from "./postgres-repositories.js";
@@ -265,6 +266,37 @@ dbDescribe("postgres repositories", () => {
         ),
       ).toEqual([101, 103]);
     });
+
+    it("does not record a failure whose desired state was cancelled", async () => {
+      const failure = (attempts: number, error: string) => ({
+        attempts,
+        error,
+        nextRetryAt: null,
+        exhaustedAt: new Date("2026-08-20T00:00:00Z"),
+      });
+      await backend.grants.update(makeGrant(101, { status: "active", syncPausedAt: new Date(0) }));
+
+      await backend.grants.recordOperationFailure(101, "pause", failure(8, "boom"));
+      expect((await backend.grants.getByCourseId(101))?.syncPauseExhaustedAt).not.toBeNull();
+
+      // A portal resume clears the desire and the budget; the stale failure
+      // must not resurrect them.
+      const paused = await backend.grants.getByCourseId(101);
+      if (paused === null) throw new Error("grant disappeared");
+      await backend.grants.update({
+        ...paused,
+        syncPausedAt: null,
+        lastSyncError: null,
+        ...clearedPauseRetry(),
+      });
+      await backend.grants.recordOperationFailure(101, "pause", failure(8, "stale"));
+
+      const row = await backend.grants.getByCourseId(101);
+      expect(row?.syncPauseAttempts).toBe(0);
+      expect(row?.syncPauseExhaustedAt).toBeNull();
+      expect(row?.syncPauseLastError).toBeNull();
+      expect(row?.lastSyncError).toBeNull();
+    });
   });
 
   describe("course_teachers", () => {
@@ -300,6 +332,23 @@ dbDescribe("postgres repositories", () => {
       await backend.courseTeachers.updateStatus(101, "teacher@example.edu", "active");
 
       expect(await backend.courseTeachers.listPendingByCourse(101)).toHaveLength(0);
+    });
+
+    it("does not record a revocation failure after the status resolved", async () => {
+      const now = new Date("2026-08-20T00:00:00Z");
+      await backend.courseTeachers.upsert(makeTeacher(101, { status: "revoked", revokedAt: now }));
+
+      await backend.courseTeachers.recordRevokeFailure(101, "teacher@example.edu", {
+        attempts: 8,
+        error: "stale",
+        nextRetryAt: null,
+        exhaustedAt: now,
+      });
+
+      const row = (await backend.courseTeachers.listByCourse(101))[0];
+      expect(row?.status).toBe("revoked");
+      expect(row?.revokeAttempts).toBe(0);
+      expect(row?.revokeExhaustedAt).toBeNull();
     });
   });
 
