@@ -5,10 +5,10 @@ import {
   ADD_MEMBER_OPERATION,
   PipelineStep,
   PROVISION_COURSE_OPERATION,
-  PROVISION_OPERATIONS,
   REMOVE_MEMBER_OPERATION,
   REPLAYABLE_OPERATIONS,
 } from "../pipeline/steps.ts";
+import { replayHandlers } from "./replay.ts";
 
 /**
  * The enqueue ↔ replay contract: every dlq.enqueue call site must use an
@@ -127,9 +127,15 @@ describe("dlq enqueue ↔ replay invariant", () => {
     expect(perFileCounts(sites)["course-management.ts"]).toBeUndefined();
   });
 
-  it("keeps the replayable registry complete", () => {
-    for (const operation of PROVISION_OPERATIONS) {
-      expect(REPLAYABLE_OPERATIONS.has(operation)).toBe(true);
+  it("gives every replayable operation a handler", () => {
+    for (const operation of REPLAYABLE_OPERATIONS) {
+      expect(replayHandlers[operation], `no handler for ${operation}`).toBeDefined();
+    }
+    for (const operation of Object.keys(replayHandlers)) {
+      expect(
+        REPLAYABLE_OPERATIONS.has(operation),
+        `handler for ${operation} is not a replayable operation`,
+      ).toBe(true);
     }
   });
 });

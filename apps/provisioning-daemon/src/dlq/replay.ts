@@ -36,8 +36,19 @@ export class UnreplayableEntryError extends Error {}
  */
 export class ClaimContendedError extends Error {}
 
-/** Every pipeline step replays the course pipeline. */
-const PROVISION_OPS: ReadonlySet<string> = new Set(PROVISION_OPERATIONS);
+type ReplayHandler = (deps: DaemonDeps, entry: DlqEntry) => Promise<void>;
+
+/**
+ * Every operation with a replay handler, keyed by operation. This registry is
+ * the single source of truth for what can be replayed: a new enqueue site must
+ * use an operation listed in REPLAYABLE_OPERATIONS, and the invariant test
+ * asserts that its handler exists here.
+ */
+export const replayHandlers: Readonly<Record<string, ReplayHandler>> = {
+  [ADD_MEMBER_OPERATION]: replayAddMember,
+  [REMOVE_MEMBER_OPERATION]: replayRemoveMember,
+  ...Object.fromEntries(PROVISION_OPERATIONS.map((operation) => [operation, replayProvision])),
+};
 
 /**
  * Replay every due dlq entry. Provisioning step entries re-run the course
@@ -97,66 +108,74 @@ function retryCapReason(error: string | null): string {
 }
 
 async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
+  const handler = replayHandlers[entry.operation];
+  if (handler === undefined) {
+    throw new UnreplayableEntryError(`no handler for operation ${entry.operation}`);
+  }
+  await handler(deps, entry);
+}
+
+async function replayAddMember(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
   const payload = entry.payload as
     | { courseId?: number; sisUserId?: string; email?: string }
     | undefined;
   const courseId = payload?.courseId ?? entry.courseId;
-  if (entry.operation === ADD_MEMBER_OPERATION) {
-    const { sisUserId, email } = payload ?? {};
-    if (courseId === undefined || sisUserId === undefined) {
-      throw new UnreplayableEntryError(
-        `${ADD_MEMBER_OPERATION} entry is missing course id or sis user id`,
-      );
-    }
-    await ensureStudentActive(deps, await requireGrant(deps, courseId), sisUserId, email ?? null);
-    return;
+  const { sisUserId, email } = payload ?? {};
+  if (courseId === undefined || sisUserId === undefined) {
+    throw new UnreplayableEntryError(
+      `${ADD_MEMBER_OPERATION} entry is missing course id or sis user id`,
+    );
   }
-  if (entry.operation === REMOVE_MEMBER_OPERATION) {
-    const { sisUserId } = payload ?? {};
-    if (courseId === undefined || sisUserId === undefined) {
-      throw new UnreplayableEntryError(
-        `${REMOVE_MEMBER_OPERATION} entry is missing course id or sis user id`,
-      );
-    }
-    await removeStudent(deps, await requireGrant(deps, courseId), sisUserId);
-    return;
+  await ensureStudentActive(deps, await requireGrant(deps, courseId), sisUserId, email ?? null);
+}
+
+async function replayRemoveMember(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
+  const payload = entry.payload as { courseId?: number; sisUserId?: string } | undefined;
+  const courseId = payload?.courseId ?? entry.courseId;
+  const { sisUserId } = payload ?? {};
+  if (courseId === undefined || sisUserId === undefined) {
+    throw new UnreplayableEntryError(
+      `${REMOVE_MEMBER_OPERATION} entry is missing course id or sis user id`,
+    );
   }
-  if (PROVISION_OPS.has(entry.operation)) {
-    if (courseId === undefined) {
-      throw new UnreplayableEntryError(`entry ${entry.operation} is missing course id`);
-    }
-    // Re-claim the grant row (FOR UPDATE SKIP LOCKED in Postgres) so a
-    // concurrent watch or replay does not claim the same course twice at
-    // the same time. The claim is released only when this entry acquired
-    // it, so a row another run holds is never released from under it. The
-    // start time bounds the success-time retirement to entries older than
-    // this replay.
-    const runStartedAt = new Date();
-    const grant = await deps.grants.claimById(courseId);
-    if (grant === null) {
-      // claimById cannot tell a missing row from one another run holds. A
-      // missing row never appears on its own, so it must back off toward the
-      // retry cap and park; only a held row is contention and is skipped.
-      const latest = await deps.grants.getByCourseId(courseId);
-      if (latest === null) throw new Error(`no grant for course ${courseId}`);
-      throw new ClaimContendedError(`grant for course ${courseId} is claimed by another run`);
-    }
-    try {
-      if (grant.status === "archived" || grant.status === "purged") {
-        // The course is gone; the failed provisioning is moot.
-        return;
-      }
-      if (grant.status === "reauthorize") {
-        // Replay once the teacher re-authorizes and the course is pending again.
-        throw new Error(`course ${courseId} is reauthorized, provisioning deferred`);
-      }
-      await provisionGrant(deps, grant, runStartedAt);
-    } finally {
-      await deps.grants.releaseClaim(courseId);
-    }
-    return;
+  await removeStudent(deps, await requireGrant(deps, courseId), sisUserId);
+}
+
+async function replayProvision(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
+  const payload = entry.payload as { courseId?: number } | undefined;
+  const courseId = payload?.courseId ?? entry.courseId;
+  if (courseId === undefined) {
+    throw new UnreplayableEntryError(`entry ${entry.operation} is missing course id`);
   }
-  throw new UnreplayableEntryError(`no handler for operation ${entry.operation}`);
+  // Re-claim the grant row (FOR UPDATE SKIP LOCKED in Postgres) so a
+  // concurrent watch or replay does not claim the same course twice at
+  // the same time. The claim is released only when this entry acquired
+  // it, so a row another run holds is never released from under it. The
+  // start time bounds the success-time retirement to entries older than
+  // this replay.
+  const runStartedAt = new Date();
+  const grant = await deps.grants.claimById(courseId);
+  if (grant === null) {
+    // claimById cannot tell a missing row from one another run holds. A
+    // missing row never appears on its own, so it must back off toward the
+    // retry cap and park; only a held row is contention and is skipped.
+    const latest = await deps.grants.getByCourseId(courseId);
+    if (latest === null) throw new Error(`no grant for course ${courseId}`);
+    throw new ClaimContendedError(`grant for course ${courseId} is claimed by another run`);
+  }
+  try {
+    if (grant.status === "archived" || grant.status === "purged") {
+      // The course is gone; the failed provisioning is moot.
+      return;
+    }
+    if (grant.status === "reauthorize") {
+      // Replay once the teacher re-authorizes and the course is pending again.
+      throw new Error(`course ${courseId} is reauthorized, provisioning deferred`);
+    }
+    await provisionGrant(deps, grant, runStartedAt);
+  } finally {
+    await deps.grants.releaseClaim(courseId);
+  }
 }
 
 async function requireGrant(deps: DaemonDeps, courseId: number): Promise<Grant> {
