@@ -1,6 +1,6 @@
 # 已知 Gap 记录
 
-本文件记录评审中识别、经评估后暂不处理的 gap，避免后续重复评估。已关闭条目已删除：原 #2/#7/#8/#9 随身份键转为 `sis_user_id`；#12/#13 由 DLQ park 与兜底可重放修复。
+本文件记录评审中识别、经评估后暂不处理的 gap，避免后续重复评估。已关闭条目已删除：原 #2/#7/#8/#9 随身份键转为 `sis_user_id`；#12/#13 由 DLQ park 与兜底可重放修复；#17 由 claim 释放配对与退役条目复查修复。
 
 条目请以标题而非编号引用，编号保留历史空洞。
 
@@ -73,14 +73,4 @@
 - 现象：重新授权不消费旧 DLQ 条目，旧条目退避到期后仍会重放同一课程管线：最多产生一次额外的 `resume_datasource` + `trigger_sync`（幂等，无资源重复）；若重新授权后的续跑再次失败，会再入一条新 DLQ 条目，连续点击将线性增加条目数。
 - 原因：Portal 对 DLQ 完全只读（规格要求），不能标记旧条目成功；`grant.status` 回到 `pending` 与 DLQ 条目共存是两套独立的重试信号。
 - 后续：若观测到噪声，可由 daemon 在 `persist_active` 成功时清理同课程旧条目，或在 Portal 侧按 grant 状态对「已请求续跑」去重（同状态重复点击不重复写）。
-- 状态：已缓解。daemon 在 `persist_active` 成功后退役同课程的旧 provisioning 条目，不再有额外重放；Portal 的 `resetFailedProvisioning` 只在 `status='error'` 时写入，重复点击在 `pending` 期间不产生新条目。同一重放批次内的快照退役竞态见 #17。
-
-## 17. DLQ 重放的生命周期竞态（claim 释放与快照退役）
-
-- 位置：`apps/provisioning-daemon/src/dlq/replay.ts`（`runDlqReplay` 的 `finally` 释放与 `claimDue` 快照）、`src/pipeline/provision.ts`（成功后 `deleteByCourse` 退役）
-- 现象：两项同实例竞态（均先于实体重试改造存在）：
-  1. 每轮重放在 `finally` 无条件 `releaseClaim(courseId)`，学生成员条目与「claim 被本实例其他 tick 持有」的 provision 条目都会释放不属于自己的 claim。watch 的 poll tick 与 dlq tick 可重叠，可能并发重跑同一课程管线；
-  2. `claimDue` 取快照后，某条目重放成功会 `deleteByCourse` 删掉同批次的后续 provision 条目，循环却仍处理快照中的它们，重复跑已完成课程。触发需要同一课程 ≥2 条待重放条目（例如重授权后续跑再次失败）。
-- 原因：claim 释放没有所有权判定；重放循环在快照选取后未复查条目是否仍存在。
-- 后续：评估严重性后处理（候选：只释放本次取得的 claim、批内按 id 复查存在性）；修复前按低频竞态接受。
-- 状态：保留（未处理）。
+- 状态：已缓解。daemon 在 `persist_active` 成功后退役同课程的旧 provisioning 条目，不再有额外重放；Portal 的 `resetFailedProvisioning` 只在 `status='error'` 时写入，重复点击在 `pending` 期间不产生新条目。同一重放批次内的快照退役竞态已一并修复（claim 所有权释放 + 重放前按 id 复查条目存在性）。
