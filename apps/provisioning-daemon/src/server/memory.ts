@@ -5,7 +5,10 @@ import {
   type CourseTeacher,
   type CourseTeachersRepository,
   clearedCredentialPushRetry,
+  clearedDeleteRetry,
+  clearedPauseRetry,
   clearedRevokeRetry,
+  clearedSyncRequestRetry,
   type DlqEntry,
   type DlqRepository,
   type Enrollment,
@@ -200,6 +203,35 @@ export class InMemoryGrantsRepository implements GrantsRepository {
     grant.credentialPushNextRetryAt = new Date();
     grant.credentialPushLastError = error;
     grant.lastSyncError = error;
+  }
+
+  async markPauseApplied(courseId: number): Promise<void> {
+    const grant = this.grants.find((row) => row.courseId === courseId);
+    if (grant === undefined || grant.syncPausedAt === null) return;
+    grant.syncPauseAppliedAt = new Date();
+    Object.assign(grant, clearedPauseRetry());
+    grant.lastSyncError = null;
+    grant.updatedAt = new Date();
+  }
+
+  async clearSyncRequest(courseId: number): Promise<void> {
+    const grant = this.grants.find((row) => row.courseId === courseId);
+    if (grant === undefined || grant.syncRequestedAt === null) return;
+    grant.syncRequestedAt = null;
+    Object.assign(grant, clearedSyncRequestRetry());
+    grant.lastSyncError = null;
+    grant.updatedAt = new Date();
+  }
+
+  async markPurged(courseId: number): Promise<void> {
+    const grant = this.grants.find((row) => row.courseId === courseId);
+    if (grant === undefined || (grant.status !== "deleting" && grant.status !== "delete_error")) {
+      return;
+    }
+    grant.status = "purged";
+    Object.assign(grant, clearedDeleteRetry());
+    grant.lastSyncError = null;
+    grant.updatedAt = new Date();
   }
 
   async listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]> {

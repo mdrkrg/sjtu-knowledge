@@ -43,6 +43,34 @@ it("records a failed pause on the grant and retries without a dlq entry", async 
   expect(deps.grants.grants[0]?.lastSyncError).toBeNull();
 });
 
+it("keeps retry state written during a successful pause attempt", async () => {
+  deps.grants.grants = [makeActiveGrant({ syncPausedAt: new Date("2026-08-20T00:00:00Z") })];
+  const due = new Date(Date.now() + 3_600_000);
+  const pause = deps.weknora.pauseDataSource.bind(deps.weknora);
+  deps.weknora.pauseDataSource = async (tenantId, dataSourceId) => {
+    // Simulate the sweep tick's credential fan-out landing between the claim
+    // snapshot and the success write: a full-row write would restore the old
+    // copy and silently drop the scheduled push.
+    const current = deps.grants.grants[0];
+    if (current) {
+      deps.grants.grants[0] = {
+        ...current,
+        credentialPushAttempts: 2,
+        credentialPushNextRetryAt: due,
+        credentialPushLastError: "down",
+      };
+    }
+    await pause(tenantId, dataSourceId);
+  };
+
+  await runCourseManagement(deps, policy);
+
+  expect(deps.grants.grants[0]?.syncPauseAppliedAt).not.toBeNull();
+  expect(deps.grants.grants[0]?.credentialPushAttempts).toBe(2);
+  expect(deps.grants.grants[0]?.credentialPushNextRetryAt).toEqual(due);
+  expect(deps.grants.grants[0]?.credentialPushLastError).toBe("down");
+});
+
 describe("course management convergence", () => {
   it("removes a revoking teacher admin membership and marks authorization revoked", async () => {
     deps.courseTeachers.rows = [
@@ -133,6 +161,22 @@ describe("course management convergence", () => {
     expect(deps.grants.grants[0]?.status).toBe("purged");
   });
 
+  it("keeps retry state written during a successful deletion attempt", async () => {
+    deps.grants.grants = [makeActiveGrant({ status: "deleting" })];
+    const due = new Date("2026-08-21T00:00:00Z");
+    const deleteKnowledgeBase = deps.weknora.deleteKnowledgeBase.bind(deps.weknora);
+    deps.weknora.deleteKnowledgeBase = async (tenantId, kbId) => {
+      const current = deps.grants.grants[0];
+      if (current) deps.grants.grants[0] = { ...current, credentialPushNextRetryAt: due };
+      await deleteKnowledgeBase(tenantId, kbId);
+    };
+
+    await runCourseManagement(deps, policy);
+
+    expect(deps.grants.grants[0]?.status).toBe("purged");
+    expect(deps.grants.grants[0]?.credentialPushNextRetryAt).toEqual(due);
+  });
+
   it("applies one requested resume sync and clears the demand only after success", async () => {
     deps.grants.grants = [makeActiveGrant({ syncRequestedAt: new Date("2026-08-20T00:00:00Z") })];
     deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
@@ -149,6 +193,26 @@ describe("course management convergence", () => {
       refresh_token: "refresh",
     });
     expect(deps.grants.grants[0]?.syncRequestedAt).toBeNull();
+  });
+
+  it("clears an exhausted credential push when a sync request pushes the credentials", async () => {
+    const exhaustedAt = new Date("2026-08-20T00:00:00Z");
+    deps.grants.grants = [
+      makeActiveGrant({
+        syncRequestedAt: exhaustedAt,
+        credentialPushAttempts: 8,
+        credentialPushExhaustedAt: exhaustedAt,
+        credentialPushLastError: "credential push failed: down",
+      }),
+    ];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+
+    await runCourseManagement(deps, policy);
+
+    expect(deps.grants.grants[0]?.syncRequestedAt).toBeNull();
+    expect(deps.grants.grants[0]?.credentialPushAttempts).toBe(0);
+    expect(deps.grants.grants[0]?.credentialPushExhaustedAt).toBeNull();
+    expect(deps.grants.grants[0]?.credentialPushLastError).toBeNull();
   });
 });
 

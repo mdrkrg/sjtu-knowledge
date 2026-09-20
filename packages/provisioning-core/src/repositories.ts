@@ -10,13 +10,6 @@ import type {
   TeacherToken,
 } from "./types.js";
 
-/**
- * Claim methods hand out each row at most once per run. The PostgreSQL
- * implementation takes FOR UPDATE SKIP LOCKED, which excludes simultaneous
- * claims from concurrent daemon instances; the idempotent pipeline steps
- * (mapping fields already present are reused) converge any claim that lands
- * outside the lock window.
- */
 /** The retry state recorded on an entity after a management operation fails. */
 export interface ManagementFailure {
   /** Total attempts made so far, including this failure. */
@@ -28,6 +21,13 @@ export interface ManagementFailure {
   exhaustedAt: Date | null;
 }
 
+/**
+ * Claim methods hand out each row at most once per run. The PostgreSQL
+ * implementation takes FOR UPDATE SKIP LOCKED, which excludes simultaneous
+ * claims from concurrent daemon instances; the idempotent pipeline steps
+ * (mapping fields already present are reused) converge any claim that lands
+ * outside the lock window.
+ */
 export interface GrantsRepository {
   claimPending(limit: number): Promise<Grant[]>;
   /**
@@ -66,6 +66,16 @@ export interface GrantsRepository {
   clearCredentialPushRetry(courseId: number): Promise<void>;
   /** Re-arm a failed credential push without touching its attempt count. */
   markCredentialPushPending(courseId: number, error: string): Promise<void>;
+  /**
+   * Land a successful pause: mark it applied and clear the pause retry state.
+   * The write is targeted like {@link recordOperationFailure}, so a slow
+   * attempt cannot roll back another operation's concurrent state.
+   */
+  markPauseApplied(courseId: number): Promise<void>;
+  /** Land a successful resume sync: consume the request and clear its retry state. */
+  clearSyncRequest(courseId: number): Promise<void>;
+  /** Land a successful workspace deletion: purge the grant and clear the delete retry state. */
+  markPurged(courseId: number): Promise<void>;
   listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]>;
 }
 

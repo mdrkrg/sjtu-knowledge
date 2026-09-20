@@ -297,6 +297,111 @@ dbDescribe("postgres repositories", () => {
       expect(row?.syncPauseLastError).toBeNull();
       expect(row?.lastSyncError).toBeNull();
     });
+
+    it("keeps a purged grant purged when a stale delete failure lands", async () => {
+      const now = new Date("2026-08-20T00:00:00Z");
+      await backend.grants.update(makeGrant(101, { status: "deleting" }));
+
+      await backend.grants.recordOperationFailure(101, "delete", {
+        attempts: 1,
+        error: "boom",
+        nextRetryAt: now,
+        exhaustedAt: null,
+      });
+      expect((await backend.grants.getByCourseId(101))?.status).toBe("delete_error");
+
+      // The workspace landed purged while this attempt was still in flight;
+      // the stale failure must not resurrect the delete state or its budget.
+      await backend.grants.markPurged(101);
+      await backend.grants.recordOperationFailure(101, "delete", {
+        attempts: 2,
+        error: "stale",
+        nextRetryAt: now,
+        exhaustedAt: now,
+      });
+
+      const row = await backend.grants.getByCourseId(101);
+      expect(row?.status).toBe("purged");
+      expect(row?.deleteAttempts).toBe(0);
+      expect(row?.deleteExhaustedAt).toBeNull();
+      expect(row?.lastSyncError).toBeNull();
+    });
+
+    it("lands a pause without clobbering another operation's retry state", async () => {
+      const due = new Date("2026-08-21T00:00:00Z");
+      await backend.grants.update(
+        makeGrant(101, {
+          status: "active",
+          syncPausedAt: new Date(0),
+          syncPauseAttempts: 2,
+          syncPauseLastError: "old pause error",
+          credentialPushAttempts: 1,
+          credentialPushNextRetryAt: due,
+          credentialPushLastError: "down",
+        }),
+      );
+
+      await backend.grants.markPauseApplied(101);
+
+      const row = await backend.grants.getByCourseId(101);
+      expect(row?.syncPauseAppliedAt).not.toBeNull();
+      expect(row?.syncPauseAttempts).toBe(0);
+      expect(row?.syncPauseLastError).toBeNull();
+      expect(row?.lastSyncError).toBeNull();
+      // The concurrent credential push state survives the success write.
+      expect(row?.credentialPushAttempts).toBe(1);
+      expect(row?.credentialPushNextRetryAt).toEqual(due);
+      expect(row?.credentialPushLastError).toBe("down");
+    });
+
+    it("does not land a pause after the portal resumed", async () => {
+      await backend.grants.update(makeGrant(101, { status: "active", syncPausedAt: null }));
+
+      await backend.grants.markPauseApplied(101);
+
+      expect((await backend.grants.getByCourseId(101))?.syncPauseAppliedAt).toBeNull();
+    });
+
+    it("consumes a sync request without clobbering another operation's retry state", async () => {
+      const due = new Date("2026-08-21T00:00:00Z");
+      await backend.grants.update(
+        makeGrant(101, {
+          status: "active",
+          syncRequestedAt: new Date(0),
+          syncRequestAttempts: 3,
+          syncRequestLastError: "old sync error",
+          credentialPushNextRetryAt: due,
+        }),
+      );
+
+      await backend.grants.clearSyncRequest(101);
+
+      const row = await backend.grants.getByCourseId(101);
+      expect(row?.syncRequestedAt).toBeNull();
+      expect(row?.syncRequestAttempts).toBe(0);
+      expect(row?.syncRequestLastError).toBeNull();
+      expect(row?.credentialPushNextRetryAt).toEqual(due);
+    });
+
+    it("purges a deleting grant without clobbering another operation's retry state", async () => {
+      const due = new Date("2026-08-21T00:00:00Z");
+      await backend.grants.update(
+        makeGrant(101, {
+          status: "deleting",
+          deleteAttempts: 2,
+          deleteLastError: "old delete error",
+          credentialPushNextRetryAt: due,
+        }),
+      );
+
+      await backend.grants.markPurged(101);
+
+      const row = await backend.grants.getByCourseId(101);
+      expect(row?.status).toBe("purged");
+      expect(row?.deleteAttempts).toBe(0);
+      expect(row?.deleteLastError).toBeNull();
+      expect(row?.credentialPushNextRetryAt).toEqual(due);
+    });
   });
 
   describe("course_teachers", () => {

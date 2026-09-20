@@ -56,16 +56,7 @@ async function convergePauses(
     if (!grant.syncPausedAt || grant.syncPauseAppliedAt || !grant.tenantId || !grant.dsId) continue;
     try {
       await deps.weknora.pauseDataSource(grant.tenantId, grant.dsId);
-      await deps.grants.update({
-        ...grant,
-        syncPauseAppliedAt: new Date(),
-        syncPauseAttempts: 0,
-        syncPauseNextRetryAt: null,
-        syncPauseLastError: null,
-        syncPauseExhaustedAt: null,
-        lastSyncError: null,
-        updatedAt: new Date(),
-      });
+      await deps.grants.markPauseApplied(grant.courseId);
     } catch (error) {
       // Pause is a level-triggered convergence: the grant keeps syncPausedAt
       // set and syncPauseAppliedAt null, so the next due poll retries. The
@@ -156,18 +147,9 @@ export async function deleteWorkspace(deps: DaemonDeps, grant: Grant): Promise<v
     await deps.weknora.deleteKnowledgeBase(grant.tenantId, grant.kbId);
   }
   if (grant.tenantId) await deps.weknora.deleteTenant(grant.tenantId);
-  await deps.grants.update({
-    ...grant,
-    // Deletion convergence lands in its own terminal state so it never
-    // merges with the recoverable course-completion archive.
-    status: "purged",
-    lastSyncError: null,
-    deleteAttempts: 0,
-    deleteNextRetryAt: null,
-    deleteLastError: null,
-    deleteExhaustedAt: null,
-    updatedAt: new Date(),
-  });
+  // Deletion convergence lands in its own terminal state so it never
+  // merges with the recoverable course-completion archive.
+  await deps.grants.markPurged(grant.courseId);
   // The workspace is gone, so any teacher revocation still converging has
   // nothing left to remove.
   await deps.courseTeachers.resolveRevocationsForCourse(grant.courseId);
@@ -187,17 +169,13 @@ async function convergeSyncRequests(
         access_token: await deps.vault.decrypt(token.encryptedAccessToken),
         refresh_token: await deps.vault.decrypt(token.encryptedRefreshToken),
       });
+      // The push accepted the same fresh credentials the credential-push
+      // convergence retries, so its budget is spent: leaving an exhaustion
+      // marker behind would report a failed push that actually succeeded.
+      await deps.grants.clearCredentialPushRetry(grant.courseId);
       await deps.weknora.resumeDataSource(grant.tenantId, grant.dsId);
       await deps.weknora.triggerSync(grant.tenantId, grant.dsId);
-      await deps.grants.update({
-        ...grant,
-        syncRequestedAt: null,
-        syncRequestAttempts: 0,
-        syncRequestNextRetryAt: null,
-        syncRequestLastError: null,
-        syncRequestExhaustedAt: null,
-        updatedAt: new Date(),
-      });
+      await deps.grants.clearSyncRequest(grant.courseId);
     } catch (error) {
       await deps.grants.recordOperationFailure(
         grant.courseId,

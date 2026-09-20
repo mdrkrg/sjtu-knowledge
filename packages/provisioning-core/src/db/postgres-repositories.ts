@@ -32,7 +32,10 @@ import {
   type CourseTeacher,
   type CourseTeacherStatus,
   clearedCredentialPushRetry,
+  clearedDeleteRetry,
+  clearedPauseRetry,
   clearedRevokeRetry,
+  clearedSyncRequestRetry,
   type DlqEntry,
   type Enrollment,
   type EnrollmentStatus,
@@ -368,6 +371,44 @@ export class PostgresGrantsRepository implements GrantsRepository {
         lastSyncError: error,
       })
       .where(and(eq(grants.courseId, courseId), isNull(grants.credentialPushExhaustedAt)));
+  }
+
+  async markPauseApplied(courseId: number): Promise<void> {
+    await this.db
+      .update(grants)
+      .set({
+        syncPauseAppliedAt: new Date(),
+        ...clearedPauseRetry(),
+        lastSyncError: null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(grants.courseId, courseId), isNotNull(grants.syncPausedAt)));
+  }
+
+  async clearSyncRequest(courseId: number): Promise<void> {
+    await this.db
+      .update(grants)
+      .set({
+        syncRequestedAt: null,
+        ...clearedSyncRequestRetry(),
+        lastSyncError: null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(grants.courseId, courseId), isNotNull(grants.syncRequestedAt)));
+  }
+
+  async markPurged(courseId: number): Promise<void> {
+    await this.db
+      .update(grants)
+      .set({
+        status: "purged",
+        ...clearedDeleteRetry(),
+        lastSyncError: null,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(grants.courseId, courseId), inArray(grants.status, ["deleting", "delete_error"])),
+      );
   }
 
   async listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]> {

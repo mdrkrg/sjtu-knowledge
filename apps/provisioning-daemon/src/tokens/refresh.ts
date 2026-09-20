@@ -56,8 +56,8 @@ export async function withTeacherTokenRetry<T>(
  * active datasource of that teacher. Returns false when no token is stored or
  * the refresh fails, leaving the caller free to reauthorize the courses. A
  * failed credential push records the reason on the course and does not fail
- * the refresh: the vault already holds the fresh token and the next sweep
- * retries the push.
+ * the refresh: the vault already holds the fresh token and the watch loop's
+ * credential-push convergence retries the push.
  */
 export async function refreshTeacherToken(
   deps: DaemonDeps,
