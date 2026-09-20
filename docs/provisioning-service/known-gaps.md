@@ -29,7 +29,7 @@
 ## 5. 运维手工链路未自动化
 
 - 位置：`grants` / `course_teachers` / `tokens` 三张表的手工调整（文档实施计划 5 节"多教师"与"课程异常"）
-- 现象：主教师切换（调整 `course_teachers` 角色与 `grants` 主教师、凭证回写 WeKnora）、`archived → active` 人工兜底恢复、DLQ park/放弃条目与实体 `*_exhausted_at`（含 `revoke_failed`）的人工重置全部依赖运维直接查库改库，无 run-once 子命令；管理员 Portal 只读展示 DLQ 与实体重试诊断，不提供控制操作。
+- 现象：主教师切换（调整 `course_teachers` 角色与 `grants` 主教师、凭证回写 WeKnora）、`archived → active` 人工兜底恢复、DLQ park/放弃条目与实体 `*_exhausted_at`（含 `revoke_failed`）的人工重置全部依赖运维直接查库改库，无 run-once 子命令；管理员 Portal 只读展示 DLQ 与实体重试诊断，不提供控制操作。教师课程卡片对 `revoke_failed` 同样只读（仅展示撤销失败，不提供重新授权或重试撤销入口），无接替教师时由工作区删除收敛统一置 `revoked`。
 - 原因：试点期异常面小、频率低，手工兜底可接受；管理员只读诊断与查库足以支撑。
 - 后续：试点暴露需求后再实现（如 `swap-primary-teacher <courseId> <teacherEmail>`、`dlq-list` / `dlq-purge`、`restore-grant <courseId>`），届时补契约测试与 dry-run 支持。
 

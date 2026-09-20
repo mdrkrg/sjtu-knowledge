@@ -79,18 +79,30 @@ from course_teachers where status = 'revoke_failed';
    - 已创建 → 人工把映射写回 `grants`（`tenant_id` / `kb_id` / `ds_id`），或删除重复资源；
    - 然后**删除该 DLQ 条目**并把 grant 置回 `pending`（`update grants set status='pending' where
      course_id = ...;`），由常规管线按已落库映射续跑。
-4. **管理副作用耗尽**：确认外部依赖恢复后重置对应操作的预算并令其立即到期（在 Portal 重新发起
-   同一命令也会自动重置预算）：
+4. **管理副作用耗尽**：确认外部依赖恢复后重置对应操作的预算并令其立即到期。
+   **哪些能靠 Portal 重发重置**（其余只能走下面的 SQL）：
+
+   - `sync_request`：卡片「恢复同步」重发会重置（`resync` 清空 sync request 预算）；
+   - `delete`：由最后一次撤销触发（无剩余教师时置 `deleting` 并清 delete 预算）；
+   - `revoke`：无接替教师时由工作区删除收敛统一置 `revoked`，无需重置；有接替教师时教师卡片
+     不提供「重新授权」入口，按下面 SQL 把该行置回 `revoking` 并清零预算；
+   - `pause`：必须先「恢复同步」（resume 清 pause / sync_request 预算）再重新「暂停同步」；已处于
+     目标状态时 Portal 直接返回 unchanged，不会重置；
+   - `credential_push`：没有任何 Portal 命令驱动，只会由一次成功的凭证刷新扇出清空，否则用下面的 SQL。
 
    ```sql
-   -- 暂停 / 恢复同步 / 凭证推送 / 删除（按耗尽的那组字段替换前缀）
+   -- 暂停 / 恢复同步 / 凭证推送 / 删除（按耗尽的那组字段替换前缀），
+   -- 同时清掉 *_last_error 与 last_sync_error（管理端顶部 Alert 读后者）：
    update grants
-   set sync_pause_attempts = 0, sync_pause_next_retry_at = null, sync_pause_exhausted_at = null
+   set sync_pause_attempts = 0, sync_pause_next_retry_at = null,
+       sync_pause_exhausted_at = null, sync_pause_last_error = null,
+       last_sync_error = null
    where course_id = ...;
 
    -- 教师撤销
    update course_teachers
-   set status = 'revoking', revoke_attempts = 0, revoke_next_retry_at = null, revoke_exhausted_at = null
+   set status = 'revoking', revoke_attempts = 0, revoke_next_retry_at = null,
+       revoke_exhausted_at = null, revoke_last_error = null
    where course_id = ... and teacher_email = '...';
    ```
 
