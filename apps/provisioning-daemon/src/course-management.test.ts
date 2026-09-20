@@ -156,7 +156,7 @@ describe("bounded management retries", () => {
   it("waits the base delay first, doubles per attempt, then exhausts", () => {
     const now = new Date("2026-08-20T00:00:00Z");
     const retry = makeRetryPolicy({
-      maxAttempts: 5,
+      maxAttempts: 8,
       baseBackoffMs: 30_000,
       maxBackoffMs: 1_800_000,
     });
@@ -170,8 +170,13 @@ describe("bounded management retries", () => {
     expect(nextFailure(4, "boom", retry, now).nextRetryAt).toEqual(
       new Date(now.getTime() + 240_000),
     );
-    expect(nextFailure(5, "boom", retry, now)).toEqual({
-      attempts: 5,
+    // The default budget must be able to reach the documented 30m cap: the
+    // seventh delay is the first one clamped by maxBackoffMs.
+    expect(nextFailure(7, "boom", retry, now).nextRetryAt).toEqual(
+      new Date(now.getTime() + 1_800_000),
+    );
+    expect(nextFailure(8, "boom", retry, now)).toEqual({
+      attempts: 8,
       error: "boom",
       nextRetryAt: null,
       exhaustedAt: now,

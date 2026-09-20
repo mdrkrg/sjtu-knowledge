@@ -52,7 +52,7 @@ const DEFAULTS = {
   dlqReplayIntervalMs: 300_000,
   dlqBaseBackoffMs: 300_000,
   dlqMaxRetries: 10,
-  managementMaxAttempts: 5,
+  managementMaxAttempts: 8,
   managementBaseBackoffMs: 30_000,
   managementMaxBackoffMs: 1_800_000,
   leftEnrollmentRetentionDays: 30,
