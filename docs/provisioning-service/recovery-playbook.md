@@ -18,6 +18,10 @@
 | `grants.*_exhausted_at` 非空（`sync_pause_*` / `sync_request_*` / `credential_push_*` / `delete_*`） | 对应管理操作重试耗尽，自动重试已停止，待人工 |
 | `course_teachers.status = 'revoke_failed'` | 教师撤销重试耗尽（`revoke_exhausted_at` 非空），待人工 |
 
+迁移语义：升级前入队的 `pause_datasource` / `delete_workspace` / `remove_teacher_member` 条目已无重放
+handler（对应副作用改由实体收敛循环重试）。它们首轮重放即 park 为 `unreplayable:`，属预期迁移路径而非
+故障，实际状态仍由实体字段收敛；条目无需人工处置，留待保留期清理。
+
 park 的处置窗口：
 
 - park 把 `next_retry_at` 推后固定 365 天（不随保留期变化）；
