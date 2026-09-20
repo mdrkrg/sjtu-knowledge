@@ -155,8 +155,13 @@ export default function TeacherCourses() {
     const course = value.courses.find((entry) => entry.courseId === courseId);
     if (!course) return;
     setPendingCourse(course);
-    // An active course is refreshing its credential, not authorizing afresh.
-    setPendingAction(course.authorizationStatus === "active" ? "reauthorize" : "authorize");
+    // An active course is refreshing its credential, not authorizing afresh;
+    // a failed provisioning is retried through the same refresh path.
+    setPendingAction(
+      course.authorizationStatus === "active" || course.provisioningStatus === "error"
+        ? "reauthorize"
+        : "authorize",
+    );
     setIntendedCourseId(undefined);
   });
   const begin = (course: TeacherCourseSummary, action: CourseAction) => {
@@ -443,7 +448,11 @@ function CourseCard(props: {
             !primary() && ["pending", "deleting"].includes(props.course.provisioningStatus ?? "")
           }
         >
-          <span class="progress-text">处理中，请稍候…</span>
+          <span class="progress-text">
+            {props.course.provisioningStatus === "deleting"
+              ? "删除进行中，点击「刷新状态」查看进度"
+              : "等待开通，点击「刷新状态」查看进度"}
+          </span>
         </Show>
       </footer>
     </article>
@@ -462,16 +471,17 @@ function StatusCell(props: { label: string; status: StatusView; at: string | nul
 
 /** The extra re-authorize entry point: shown for a live workspace and for a
  * failed provisioning, where a stale or under-scoped credential is a common
- * cause and the confirmation requeues the grant for the daemon. Courses whose
- * primary action already restarts OAuth, and courses Canvas no longer shows,
- * are excluded. */
+ * cause and the confirmation requeues the grant for the daemon. A failed
+ * workspace leaves the teacher role pending until membership provisioning
+ * succeeds, so the error state is offered without an active role. Courses
+ * whose primary action already restarts OAuth, and courses Canvas no longer
+ * shows, are excluded. */
 function canReauthorize(course: TeacherCourseSummary): boolean {
-  if (!course.canvasVisible || course.authorizationStatus !== "active") return false;
-  return (
-    course.provisioningStatus === null ||
-    course.provisioningStatus === "active" ||
-    course.provisioningStatus === "error"
-  );
+  if (!course.canvasVisible) return false;
+  if (course.provisioningStatus === "error")
+    return course.authorizationStatus === "active" || course.authorizationStatus === "pending";
+  if (course.authorizationStatus !== "active") return false;
+  return course.provisioningStatus === null || course.provisioningStatus === "active";
 }
 
 function primaryAction(course: TeacherCourseSummary): CourseAction | null {

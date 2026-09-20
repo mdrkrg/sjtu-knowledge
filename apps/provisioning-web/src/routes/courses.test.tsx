@@ -139,6 +139,28 @@ describe("TeacherCourses re-authorization", () => {
     expect(link.getAttribute("href")).toBe("/api/auth/canvas/start?courseId=3");
   });
 
+  it("offers re-authorization for a failed course whose teacher role is still pending", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              authorizationStatus: "pending",
+              provisioningStatus: "error",
+              workspaceAvailable: true,
+            },
+          ],
+        }),
+      ),
+    );
+    renderCourses();
+
+    const link = (await screen.findByRole("link", { name: "重新授权" })) as HTMLAnchorElement;
+    expect(link.getAttribute("href")).toBe("/api/auth/canvas/start?courseId=3");
+  });
+
   it("hides re-authorization for a course Canvas no longer shows", async () => {
     vi.stubGlobal(
       "fetch",
@@ -191,6 +213,38 @@ describe("TeacherCourses re-authorization", () => {
     expect(screen.getByText(/确认后系统会继续尝试创建/)).toBeTruthy();
   });
 
+  it("retries a failed course when the OAuth return finds the teacher role still pending", async () => {
+    window.history.replaceState(null, "", "/courses?authorize=3#course-3");
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | URL | string, init?: RequestInit) => {
+        if (init?.body) bodies.push(JSON.parse(String(init.body)));
+        if (String(input).endsWith("/api/authorize/confirm")) {
+          return Response.json({ accepted: [3] }, { status: 202 });
+        }
+        return centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              authorizationStatus: "pending",
+              provisioningStatus: "error",
+              workspaceAvailable: true,
+            },
+          ],
+        });
+      }),
+    );
+    renderCourses();
+
+    expect(await screen.findByRole("heading", { name: "重新授权 Recovered Course" })).toBeTruthy();
+    expect(screen.getByText(/确认后系统会继续尝试创建/)).toBeTruthy();
+    screen.getByRole("button", { name: "确认重新授权" }).click();
+
+    await screen.findByText("重新授权请求已接受。");
+    expect(bodies).toEqual([{ courseIds: [3], policyVersion: expect.any(String), recovery: true }]);
+  });
+
   it("refreshes the credential when the OAuth return confirms re-authorization", async () => {
     window.history.replaceState(null, "", "/courses?authorize=3#course-3");
     const bodies: unknown[] = [];
@@ -215,6 +269,36 @@ describe("TeacherCourses re-authorization", () => {
 
     await screen.findByText("重新授权请求已接受。");
     expect(bodies).toEqual([{ courseIds: [3], policyVersion: expect.any(String), recovery: true }]);
+  });
+});
+
+describe("TeacherCourses provisioning progress copy", () => {
+  it("points pending and deleting courses at the manual refresh instead of asking to wait", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              authorizationStatus: "pending",
+              provisioningStatus: "pending",
+            },
+            {
+              ...activeCourse,
+              courseId: 4,
+              name: "Deleting Course",
+              provisioningStatus: "deleting",
+            },
+          ],
+        }),
+      ),
+    );
+    renderCourses();
+
+    expect(await screen.findByText("等待开通，点击「刷新状态」查看进度")).toBeTruthy();
+    expect(screen.getByText("删除进行中，点击「刷新状态」查看进度")).toBeTruthy();
+    expect(screen.queryByText(/请稍候/)).toBeNull();
   });
 });
 
