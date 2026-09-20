@@ -122,9 +122,12 @@ async function replayEntry(deps: DaemonDeps, entry: DlqEntry): Promise<void> {
     const runStartedAt = new Date();
     const grant = await deps.grants.claimById(courseId);
     if (grant === null) {
-      throw new ClaimContendedError(
-        `grant for course ${courseId} is missing or claimed by another run`,
-      );
+      // claimById cannot tell a missing row from one another run holds. A
+      // missing row never appears on its own, so it must back off toward the
+      // retry cap and park; only a held row is contention and is skipped.
+      const latest = await deps.grants.getByCourseId(courseId);
+      if (latest === null) throw new Error(`no grant for course ${courseId}`);
+      throw new ClaimContendedError(`grant for course ${courseId} is claimed by another run`);
     }
     try {
       if (grant.status === "archived" || grant.status === "purged") {

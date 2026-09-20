@@ -284,6 +284,22 @@ describe("runDlqReplay", () => {
     expect(deps.grants.grants[0]?.status).toBe("active");
   });
 
+  it("backs off a provisioning entry whose grant row is missing", async () => {
+    deps.grants.grants = [];
+    deps.dlq.entries = [
+      makeDlqEntry({ id: 7, operation: "create_knowledge_base", nextRetryAt: NOW }),
+    ];
+
+    await runDlqReplay(deps, BACKOFF);
+
+    // No grant row can appear on its own: the entry must consume its retry
+    // budget toward the park path instead of spinning due forever.
+    expect(deps.dlq.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0].error).toBe("no grant for course 101");
+    expect(deps.dlq.entries[0].retries).toBe(1);
+    expect(deps.weknora.calls).toEqual([]);
+  });
+
   it("retires provisioning entries for archived courses", async () => {
     deps.grants.grants = [
       makeGrant({ status: "archived", tenantId: "t1", kbId: "kb1", dsId: "ds1" }),
