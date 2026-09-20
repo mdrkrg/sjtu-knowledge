@@ -1,11 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
-import { resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
+import { type E2eConfig, resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
 import { startDaemonWatch } from "../harness/daemon";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, seedCanvas } from "../harness/fake-control";
 import { listDlqForCourse, readGrant } from "../harness/provisioning-seed";
-import { configureWeknoraInjectors, failNextWeknoraPlatform } from "../harness/weknora-fixture";
+import {
+  configureWeknoraInjectors,
+  failNextWeknoraPlatform,
+  listWeknoraRequests,
+} from "../harness/weknora-fixture";
 
 const config = resolveConfig();
 
@@ -83,20 +87,38 @@ test.describe
 
       watch = startDaemonWatch(config);
 
-      // The failure lands as an error grant plus a dlq entry.
+      // Only terminal states are asserted: the intermediate `error` state and
+      // the dlq row live for less than one 1s tick and would race the interval
+      // grid. The result alone is already hard evidence of the replay: an
+      // `error` grant is claimable only through the dlq (`claimPending` takes
+      // `pending` rows), so `active` can only come from the same-process dlq
+      // tick, and the retired entry must leave the dlq empty.
       await expect
-        .poll(async () => (await readGrant(config, course.id))?.status, { timeout: 60_000 })
-        .toBe("error");
-      await expect
-        .poll(async () => (await listDlqForCourse(config, course.id)).length, { timeout: 30_000 })
-        .toBeGreaterThan(0);
-
-      // The dlq tick replays it in the same process and the course converges.
-      await expect
-        .poll(async () => (await readGrant(config, course.id))?.status, { timeout: 90_000 })
+        .poll(async () => (await readGrant(config, course.id))?.status, { timeout: 120_000 })
         .toBe("active");
+      const converged = await readGrant(config, course.id);
+      expect(String(converged?.tenant_id ?? "")).not.toBe("");
+      expect(String(converged?.kb_id ?? "")).not.toBe("");
+      expect(String(converged?.ds_id ?? "")).not.toBe("");
       await expect
         .poll(async () => (await listDlqForCourse(config, course.id)).length, { timeout: 30_000 })
         .toBe(0);
+
+      // The consumed one-shot 500 injector is the remaining evidence: the
+      // request log must show exactly two create attempts for this course's
+      // knowledge base (the failed first run and the replay).
+      await expect
+        .poll(async () => countKnowledgeBaseCreates(config, course.id), { timeout: 30_000 })
+        .toBe(2);
     });
   });
+
+/** Count recorded knowledge-base create attempts for one course. */
+async function countKnowledgeBaseCreates(config: E2eConfig, courseId: number): Promise<number> {
+  const requests = await listWeknoraRequests(config);
+  return requests.filter((request) => {
+    if (request.method !== "POST" || request.path !== "/api/v1/knowledge-bases") return false;
+    const body = request.body as { name?: string } | undefined;
+    return body?.name === `course-${courseId}`;
+  }).length;
+}

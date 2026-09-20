@@ -97,8 +97,8 @@ watch 是 daemon 的长驻驱动（poll/dlq/sweep 三个独立 tick 共用一个
 
 | ID | 场景 | 关键断言 |
 |---|---|---|
-| T5.1 | 注入一次 `POST /api/v1/knowledge-bases` 500，watch 内首次供给失败 | `grants.status='error'`，DLQ 出现 `create_knowledge_base` 条目 |
-| T5.2 | 同一 watch 进程的 dlq tick 重放该条目 | `grants.status='active'`、`tenant/kb/ds` 非空、DLQ 条目清空（守住 claim 释放回归：同进程 pollTick claim 后 dlqTick 必须能再 claim） |
+| T5.1 | 注入一次 `POST /api/v1/knowledge-bases` 500，watch 内首次供给失败 | 一次性注入被消费：请求日志恰好 2 次建 KB（失败首跑 + dlq 重放）；不轮询 <1s 的中间态（`error` grant、DLQ 行） |
+| T5.2 | 同一 watch 进程的 dlq tick 重放该条目 | `grants.status='active'`、`tenant/kb/ds` 非空、DLQ 清空；`error` grant 只能经 dlq 置回 active（守住 claim 释放回归：同进程 pollTick claim 后 dlqTick 必须能再 claim） |
 | T5.3 | 供给成功时退役陈旧条目（specs/watch-superseded-entry.spec.ts） | 预置一条未到期的 `trigger_sync` DLQ，watch 收敛后该条目被 `deleteByCourse` 清除 |
 
 fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: {method, path, status, body}`，命中即消费）。
