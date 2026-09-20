@@ -74,7 +74,7 @@ test.describe
         nextRetryAt: new Date(Date.now() + 60 * 60 * 1000),
       });
 
-      watch = startDaemonWatch(config);
+      watch = await startDaemonWatch(config);
       try {
         await expect
           .poll(async () => (await readGrant(config, course.id))?.status, { timeout: 90_000 })

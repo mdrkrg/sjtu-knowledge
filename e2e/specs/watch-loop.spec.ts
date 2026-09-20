@@ -85,7 +85,7 @@ test.describe
         bodyMatch: { name: `course-${course.id}` },
       });
 
-      watch = startDaemonWatch(config);
+      watch = await startDaemonWatch(config);
 
       // Only terminal states are asserted: the intermediate `error` state and
       // the dlq row live for less than one 1s tick and would race the interval

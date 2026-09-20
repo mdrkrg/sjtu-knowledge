@@ -1,7 +1,14 @@
 import path from "node:path";
 import { E2E_CANVAS_CLIENT_ID, E2E_CANVAS_CLIENT_SECRET, E2E_VAULT_ENCRYPTION_KEY } from "./apps";
 import type { E2eConfig } from "./config";
-import { type ProcessHandle, run, startProcess } from "./exec";
+import {
+  ensurePortAvailable,
+  type ProcessHandle,
+  run,
+  startProcess,
+  stopProcess,
+  waitForUrl,
+} from "./exec";
 
 export type DaemonRunOnceSubcommand = "provision-pending" | "roster-sweep" | "retention-cleanup";
 
@@ -54,13 +61,16 @@ export interface DaemonWatchOptions {
 /**
  * Start the daemon watch loop as a long-lived process against the e2e
  * databases and fakes, with short intervals so tests converge quickly. The
- * caller must stop it with stopProcess in afterAll.
+ * caller must stop it with stopProcess in afterAll. The promise resolves only
+ * once the health endpoint answers, so a boot failure (port in use, bad env)
+ * surfaces here instead of as an unexplained 90s poll timeout.
  */
-export function startDaemonWatch(
+export async function startDaemonWatch(
   config: E2eConfig,
   options: DaemonWatchOptions = {},
-): ProcessHandle {
-  return startProcess("daemon-watch", process.execPath, ["src/main.ts", "watch"], {
+): Promise<ProcessHandle> {
+  await ensurePortAvailable(config.daemonHealthPort);
+  const handle = startProcess("daemon-watch", process.execPath, ["src/main.ts", "watch"], {
     cwd: daemonDir(config),
     env: daemonEnv(config, {
       PROVISION_POLL_INTERVAL_MS: String(options.pollIntervalMs ?? 1000),
@@ -71,4 +81,12 @@ export function startDaemonWatch(
     }),
     logDir: config.logDir,
   });
+  try {
+    await waitForUrl(`http://127.0.0.1:${config.daemonHealthPort}/healthz`, 30_000, "daemon watch");
+  } catch (error) {
+    // Do not leak a half-started process group when readiness fails.
+    await stopProcess(handle);
+    throw error;
+  }
+  return handle;
 }
