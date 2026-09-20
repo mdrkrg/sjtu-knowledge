@@ -14,3 +14,5 @@ The Portal remains a database-backed control and read surface, not a daemon exec
 ## Consequences
 
 Provisioning Web needs a merged Canvas-and-local teacher read model and a daemon-owned content-sync projection. `/courses` becomes the only teacher workflow, authorization becomes a single-course confirmed action, and internal provisioning failures produce support-facing teacher status plus read-only administrator diagnostics. Existing Portal DLQ scheduling endpoints and controls are removed; daemon watch and CLI behavior remain unchanged.
+
+Superseded in part by 0007 (`0007-daemon-owned-dlq-replay.md`).
