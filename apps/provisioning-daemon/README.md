@@ -27,7 +27,11 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `dlq-replay`: 单次 DLQ 重放
 
-按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作；超过 `DLQ_MAX_RETRIES` 次或不可重放时被 park（`next_retry_at` 推到保留期外，标记 `retry cap reached` / `unreplayable`），等待人工处置。`watch` 按 `DLQ_REPLAY_INTERVAL_MS` 自动运行同一逻辑。
+按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作；超过 `DLQ_MAX_RETRIES` 次或不可重放时被 park，标记 `retry cap reached` / `unreplayable`，等待人工处置。`watch` 按 `DLQ_REPLAY_INTERVAL_MS` 自动运行同一逻辑。park 的处置窗口：
+
+- `next_retry_at` 推后固定 365 天（不随保留期变化）；
+- 默认保留期 `DLQ_RETENTION_DAYS=365` 下，条目在 resurface 前被 `retention-cleanup` 清除；
+- 保留期调到 365 天以上时，条目会先 resurface 再被 park（marker 不叠加）。
 
 ### `retention-cleanup`: 单次保留期清理
 

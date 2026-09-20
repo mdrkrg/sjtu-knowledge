@@ -15,8 +15,12 @@
 | `dlq.error like 'retry cap reached:%'` | 自动重试预算耗尽，已 park，待人工 |
 | `dlq.error like 'unreplayable:%'` | 未知操作或 payload 缺参，已 park |
 
-park 条目的 `next_retry_at` 被推到保留期（`DLQ_RETENTION_DAYS`，默认 365 天）之外，
-`retention-cleanup` 会在其 resurface 前删除，人工处置窗口以条目创建时间为起点。
+park 的处置窗口：
+
+- park 把 `next_retry_at` 推后固定 365 天（不随保留期变化）；
+- 默认保留期 `DLQ_RETENTION_DAYS=365`（按 `created_at` 计算）：条目在 resurface 前被
+  `retention-cleanup` 删除，人工处置窗口以条目创建时间为起点；
+- 保留期调到 365 天以上：条目会先 resurface 并被再次 park（marker 不叠加），仍需按 [一次性恢复 runbook](#4-一次性恢复-runbook) 人工处置。
 
 ## 2. 分类处置
 
