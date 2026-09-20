@@ -12,12 +12,14 @@
 - 后续：若窗口不可接受，可在重放前以 `enrollments` 当前状态为准收敛，届时同步处理相反操作共存的排序问题。
 - 状态：保留（窗口上界为一个 sweep 间隔，试点观察）。
 
-## 3. abort 不等待 in-flight tick
+## 3. 硬杀进程不保证等待 in-flight tick
 
-- 位置：`apps/provisioning-daemon/src/watch.ts`、`src/main.ts`
-- 现象：SIGTERM/INT 后 in-flight tick 不等待，进程退出前 tick 可能仍在运行。
-- 原因：防重叠是有意设计；postgres 连接池关闭会等待未完成查询自然结束，in-flight tick 最多少跑几十秒。等待 in-flight 需暴露运行中 promise 并 `Promise.all`，收益低且有等待死锁面。
-- 后续：如编排侧对优雅停机有严格超时要求再处理。
+- 位置：`apps/provisioning-daemon/src/watch.ts`（abort 路径 `await Promise.allSettled([...inFlight])`）、`src/main.ts`
+- 现象：`kill -9`、容器被强制回收或节点断电时，正在执行的 tick 不会被等待，进程随时可能消失；优雅停机
+  （SIGTERM/INT）由 watch 排空 in-flight 后再退出，正常部署与重启不受影响。
+- 原因：可等待性只覆盖可捕获的退出信号；不可捕获的强杀没有可等待的执行上下文，残留的半成品只能靠管线幂等
+  （按名 find-or-create，见 ADR 0006）在重放时收敛。
+- 后续：无需在 daemon 侧补等待逻辑；若编排侧使用强杀，接受一次幂等重放。
 
 ## 4. DLQ `claimDue` 无同实例去重、PG 锁窗口短
 
