@@ -12,8 +12,8 @@
       "import": "./dist/index.js"
     },
     "./status": {
-      "types": "./dist/types.d.ts",
-      "import": "./dist/types.js"
+      "types": "./dist/status.d.ts",
+      "import": "./dist/status.js"
     }
   },
   "types": "./dist/index.d.ts",

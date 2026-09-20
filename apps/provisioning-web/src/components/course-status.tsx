@@ -1,8 +1,5 @@
-import {
-  type DlqParkReason,
-  dlqParkReason,
-  type GrantStatus,
-} from "@sjtu-knowledge/provisioning-core/status";
+import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
+import { type DlqParkReason, dlqParkReason } from "@sjtu-knowledge/provisioning-core/status";
 import {
   AlertTriangle,
   Ban,

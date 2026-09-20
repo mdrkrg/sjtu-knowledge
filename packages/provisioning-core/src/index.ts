@@ -5,5 +5,6 @@ export * from "./db/postgres-repositories.js";
 export * from "./db/schema.js";
 export * from "./errors.js";
 export * from "./repositories.js";
+export * from "./status.js";
 export * from "./types.js";
 export * from "./vault.js";

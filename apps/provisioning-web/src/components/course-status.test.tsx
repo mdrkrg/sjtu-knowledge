@@ -1,4 +1,4 @@
-import { DLQ_PARK_REASONS, type DlqParkReason } from "@sjtu-knowledge/provisioning-core";
+import { DLQ_PARK_REASONS, type DlqParkReason } from "@sjtu-knowledge/provisioning-core/status";
 import { describe, expect, it } from "vitest";
 import {
   authorizationStatus,
