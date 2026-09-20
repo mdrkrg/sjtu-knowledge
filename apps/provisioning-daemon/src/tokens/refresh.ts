@@ -6,11 +6,18 @@ export type TokenRetryOutcome<T> =
   | { kind: "value"; value: T; refreshed: boolean }
   | { kind: "unavailable"; reason: "no_token" | "refresh_failed" | "still_unauthorized" };
 
-/** Decrypt the teacher's stored access token, or null when none is stored. */
+/** Decrypt the teacher's stored access token, or null when none is usable. */
 async function loadAccessToken(deps: DaemonDeps, teacherEmail: string): Promise<string | null> {
   const stored = await deps.tokens.get(teacherEmail);
   if (stored === null) return null;
-  return deps.vault.decrypt(stored.encryptedAccessToken);
+  try {
+    return await deps.vault.decrypt(stored.encryptedAccessToken);
+  } catch {
+    // A corrupt envelope or a rotated vault key cannot be refreshed into a
+    // usable token; treat it as absent so callers reauthorize the course
+    // instead of failing every pass.
+    return null;
+  }
 }
 
 /**

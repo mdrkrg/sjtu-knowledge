@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeActiveGrant, makeDeps, makeToken, type TestDeps } from "../test/fakes.ts";
-import { refreshTeacherToken } from "./refresh.ts";
+import { refreshTeacherToken, withTeacherTokenRetry } from "./refresh.ts";
 
 let deps: TestDeps;
 
@@ -8,6 +8,24 @@ let deps: TestDeps;
 beforeEach(() => {
   deps = makeDeps();
   deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+});
+
+describe("withTeacherTokenRetry", () => {
+  it("maps a vault decrypt failure to no_token", async () => {
+    // An unmapped v1 envelope makes the in-memory vault throw, like a corrupt
+    // ciphertext or a rotated vault key.
+    deps.tokens.tokens.set(
+      "teacher@sjtu.edu.cn",
+      makeToken({ encryptedAccessToken: "v1.corrupt.nonce.tag" }),
+    );
+
+    const outcome = await withTeacherTokenRetry(deps, "teacher@sjtu.edu.cn", async () => "ok");
+
+    // Callers can only reauthorize on an unavailable token, so a decode
+    // failure must surface as one instead of propagating out of the sweep.
+    expect(outcome).toEqual({ kind: "unavailable", reason: "no_token" });
+    expect(deps.canvas.calls).toEqual([]);
+  });
 });
 
 describe("refreshTeacherToken", () => {
