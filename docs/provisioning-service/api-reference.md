@@ -11,7 +11,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 - confidential client **不轮换 refresh token**（刷新响应亦不含 `refresh_token` 字段）；
 - dev key 移除 scope 会自动吊销已发 token（生产环境经 delayed job 异步执行）；
 - `require_scopes` 开启时授权链接必须带 scope；
-- **同一 token 是 Portal 与 daemon 共用的教师凭证**（Portal 授权后写入 `tokens` 表，daemon 读取用于课程详情与名单），故授权链接的 scope 必须是两侧读取的并集；
+- **同一 token 是 Portal、daemon 与 WeKnora Canvas 连接器共用的教师凭证**（Portal 授权后写入 `tokens` 表，daemon 读取用于课程详情与名单，并经 `put_credentials` 推给 WeKnora；WeKnora 推送时同步用 `GET /api/v1/users/self` 校验，同步时读取课程文件夹/文件树），故授权链接的 scope 必须是三方读取的并集；
 - `require_scopes` 开启且 dev key 未开 `allow_includes` 时，Canvas 将 `include[]` 过滤到仅 `uuid`（`ALLOWED_SCOPE_INCLUDES`），`lti_context_id`/`sis_user_id`/`email`/`term` 会被静默剥离，因此 key 必须开启 allow includes；
 - token 响应含 `user` 对象，`expires_in` 仅在 dev key 开启自动过期时返回；
 - 授权码存 Redis 10 分钟、一次性；
@@ -25,6 +25,8 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 | `GET /courses/:id?include[]=term` | 单课程详情（健康检查：404 或 `workflow_state` 为 `completed`/`deleted` → 归档；`unpublished`/`claimed` 为**临时待发布态，不归档**——供给、同步与名单保持 active，发布后自动接续） |
 | `GET /courses/:id/enrollments?type[]=TeacherEnrollment&include[]=email&include[]=sis_user_id` | 教师列表（注意参数为 `type[]`，`enrollment_type[]` 仅 POST 创建用；教师学工号取自**嵌套 `user.sis_user_id`**，作教师 WeKnora 账号合成邮箱键；可见性由**课程级 `read_sis`** 决定——`read_sis` 的 `true_for` 含 `TeacherEnrollment`，教师默认可见，实例可覆写；健康检查：不再含主教师即触发换主教师 / 重授权，判定仍按 email） |
 | `GET /courses/:id/enrollments?include[]=email&include[]=sis_user_id` | 选课名单（名单刷新，每 6h；**默认 10 条/页、上限 100**，需处理分页；学工号取自**嵌套 `user.sis_user_id`**，为身份键，可见性由课程级 `read_sis` 决定，缺失即 fail-closed 不入列（known-gaps "无学工号的用户不入列、不建号、不授成员资格"）；`include[]=email` 拉取邮箱仅作展示列、非必填，需 `read_email_addresses` 权限） |
+| `GET /api/v1/users/self` | WeKnora `put_credentials` 时对推送凭据的同步校验（`internal/datasource/connector/canvas` 的 `Ping`）；scope 不足时按 `failed to update credentials: invalid credentials: {"errors":[{"message":"Insufficient scopes on access token."}]}` 失败，供给的 `put_credentials` 步骤随之入 DLQ |
+| `GET /api/v1/courses/:id/folders/root`、`GET /api/v1/folders/:id`、`GET /api/v1/folders/:id/folders`、`GET /api/v1/folders/:id/files`、`GET /api/v1/files/:id` | WeKnora 的内容同步：取课程根目录（以 `root` 作为 folder id），再逐层列目录/文件；均用推送过去的教师 token 调用，scope 缺失时同步失败 |
 
 > 学工号字段落点：enrollment 记录上存在两个 `sis_user_id`。
 > **嵌套 `user.sis_user_id`** 由 `user_json` 的 admin 分支在课程上下文中填充，教师调用者必得，
@@ -35,7 +37,11 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 > `include[]=sis_user_id` 本身不是可见性开关（Canvas 官方文档亦未列出该 include）；
 > 真正的判定是课程级 `read_sis`，因此**教师 token 缺失学工号时应先查实例的 `read_sis` 覆写**。
 
-文件同步由 WeKnora 数据源承担，daemon 不直接拉取文件。刷新策略：调用返回 401 → refresh → 重试一次 → 仍失败置 `reauthorize` 并回写失败原因。
+文件同步由 WeKnora 数据源承担，daemon 不直接拉取文件：
+
+- daemon 只经 `put_credentials` 注入凭据，WeKnora 的凭据校验与目录/文件读取都用同一份教师 token，因此 scope 并集必须包含上表全部读端点；
+- 文件下载用文件对象返回的 URL：2022-12-21 等旧版返回 web 路径 `/files/:id/download` + verifier（不经 scope 校验），新版返回 API 路径并由 `url:GET|/api/v1/files/:id` 的编译规则覆盖 `/download`、`/preview`；
+- 刷新策略：调用返回 401 → refresh → 重试一次 → 仍失败置 `reauthorize` 并回写失败原因。
 
 ### 1.1 Canvas 管理侧（bootstrap 夹具工具，admin token）
 
@@ -110,7 +116,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 | `VAULT_ENCRYPTION_KEY` | 凭证加密密钥（可选，缺省回退 `OPS_SESSION_ENCRYPTION_KEY`） |
 | `LOG_LEVEL` | 日志级别（debug / info / warn / error） |
 | `CANVAS_BASE_URL` / `CANVAS_CLIENT_ID` / `CANVAS_CLIENT_SECRET` | Canvas dev key（测试 / 生产独立配置） |
-| `CANVAS_OAUTH_SCOPES` | 授权链接请求的 scope，逗号分隔（Portal 与 daemon 共用；可选覆盖，默认读取二者的并集：`url:GET\|/api/v1/users/:user_id/profile`、`url:GET\|/api/v1/courses`、`url:GET\|/api/v1/courses/:id`、`url:GET\|/api/v1/courses/:course_id/enrollments`） |
+| `CANVAS_OAUTH_SCOPES` | 授权链接请求的 scope，逗号分隔（Portal 与 daemon 共用；可选覆盖，默认读取三方消费者的并集：`url:GET\|/api/v1/users/:user_id/profile`、`url:GET\|/api/v1/users/:id`、`url:GET\|/api/v1/courses`、`url:GET\|/api/v1/courses/:id`、`url:GET\|/api/v1/courses/:course_id/enrollments`、`url:GET\|/api/v1/courses/:course_id/folders/:id`、`url:GET\|/api/v1/folders/:id`、`url:GET\|/api/v1/folders/:id/folders`、`url:GET\|/api/v1/folders/:id/files`、`url:GET\|/api/v1/files/:id`；dev key 的 scope 列表必须包含每个请求项） |
 | `WEKNORA_BASE_URL` / `WEKNORA_PLATFORM_API_KEY` | WeKnora 控制面凭证 |
 | `OPS_EMAIL_WHITELIST` | 管理端 Canvas profile email 白名单，逗号分隔 |
 | `PROVISION_POLL_INTERVAL_MS` | 开通任务轮询间隔（默认 30s） |

@@ -33,7 +33,7 @@ park 的处置窗口：
 
 | 失败类别 | 典型 `last_sync_error` / 现象 | 处置 |
 |---|---|---|
-| **scope 不足** | `Insufficient scopes on access token.`（403，`backfill_lti_context_id` 或 sweep `getCourse`） | ① 管理员确认 Canvas dev key 已启用所需 scope（见 §3）；② 教师对受影响课程点「重新授权」（grant → `pending`，用新 scope 重签 token）；③ `refresh` 不扩权：已停在 `error` 的课程不会被 sweep 自动接管（`claimActiveForSweep` 只取 active），需教师重走 OAuth，或运维按 §4 把 grant 置回状态 |
+| **scope 不足** | `Insufficient scopes on access token.`（Canvas 403，三个入口见 [scope 不足](#3-scope-不足现象与修复前置条件)） | 按 [scope 不足](#3-scope-不足现象与修复前置条件) 补齐 dev key scope，再由教师重新授权；`refresh` 不扩权 |
 | **凭证过期 / 刷新失败** | `Expired access token.`、`token refresh failed` | 自动：管线与 sweep 遇 401 会刷新并重试；刷新令牌失效时标记 `reauthorize`，教师重新授权即可 |
 | **配置类失败** | `Insufficient scopes`、权限不足 | 与 scope 同类；需管理员先修配置，教师再授权 |
 | **基础设施失败** | `canvas down`、`db unavailable`、WeKnora 5xx | 自动重放（watch tick）处理；达上限 park 后按 §4 人工重跑 |
@@ -41,13 +41,22 @@ park 的处置窗口：
 | **`persist_*` 失败** | `db unavailable` 且 `dlq.operation in (persist_tenant, persist_knowledge_base, persist_datasource)` | 自动：整管线重放按确定性名称 find-or-create 补写映射并续跑（不重复建资源） |
 | **成员收敛失败** | `add_member` / `remove_member` / `add_teacher_member` 条目 | 自动重放；退课后积压的 `add_member` 会在下一轮名单权威的 sweep 前短暂复活，届时收敛并退役旧条目（known-gaps #1） |
 
-## 3. scope 修复前置条件
+## 3. scope 不足：现象与修复前置条件
 
-Canvas scope 在授权时确定，**refresh 不扩权**。因此：
+现象（同一错误的三个入口）：
 
-1. 在 Canvas dev key 上启用 `url:GET|/api/v1/courses/:id`（以及默认并集里的其它 scope），并开启 enforce scopes；
-2. 存量教师 token 仍缺 scope，**必须由教师本人再走一次 OAuth**（管理员与 CLI `grant` 都无法替代）；
-3. 新授权签发的 token 自动携带正确 scope，之后供给、sweep、LTI 路由自愈。
+- `put_credentials` 入 DLQ：`last_sync_error` 为 `failed to update credentials: invalid credentials: {"errors":[{"message":"Insufficient scopes on access token."}]}`，WeKnora 用推送的 token 调 `GET /api/v1/users/self` 校验凭据；
+- `backfill_lti_context_id` 或 sweep 的 `getCourse` 返回 403；
+- WeKnora 目录/文件同步以同一错误失败（此时供给可能已 active）。
+
+Canvas scope 在授权时确定，**refresh 不扩权**；修复必须先改 dev key 再发布代码——`require_scopes` 下请求列表里任一 scope 未在 key 上启用，Canvas 即拒绝签发 token（`must_only_include_valid_scopes`），提前发布会连带 Portal 登录失败。步骤：
+
+1. 在 Canvas dev key 上启用默认并集的全部 scope 并开启 enforce scopes（route 名已按 `release/2022-12-21.68` 与当前 master 双版本核对）：
+   - Portal / daemon：`url:GET|/api/v1/users/:user_id/profile`、`url:GET|/api/v1/courses`、`url:GET|/api/v1/courses/:id`、`url:GET|/api/v1/courses/:course_id/enrollments`；
+   - WeKnora Canvas 连接器：`url:GET|/api/v1/users/:id`（`Ping` 调 `/api/v1/users/self`，`:id` 即 `self`）、`url:GET|/api/v1/courses/:course_id/folders/:id`（根目录以 `root` 作 folder id）、`url:GET|/api/v1/folders/:id`、`url:GET|/api/v1/folders/:id/folders`、`url:GET|/api/v1/folders/:id/files`、`url:GET|/api/v1/files/:id`；
+   - key 的「allow includes」需开启（否则 `include[]` 被过滤，见 api-reference §1）。
+2. 存量教师 token 仍缺 scope，**必须由教师本人再走一次 OAuth**（管理员与 CLI `grant` 都无法替代）；已停在 `error` 的课程不会被 sweep 自动接管（`claimActiveForSweep` 只取 active），需教师重走 OAuth，或运维按 §4 把 grant 置回状态；
+3. 新授权签发的 token 自动携带正确 scope，之后供给、sweep、WeKnora 文件同步与 LTI 路由自愈。
 
 ## 4. 一次性恢复 runbook
 
