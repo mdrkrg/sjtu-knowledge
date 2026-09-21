@@ -68,14 +68,14 @@ describe("Canvas Authorization Session", () => {
     expect(authorization.url.searchParams.get("scope")).toBe("url:GET|/api/v1/courses/:id");
   });
 
-  it("defaults to the scopes both the portal and the daemon read with", async () => {
+  it("defaults to the scopes every consumer of the shared credential reads", async () => {
     const values = vi.fn().mockResolvedValue(undefined);
     fixture.insert.mockReturnValue({ values });
 
     const authorization = await createCanvasAuthorization(new Date("2026-08-20T00:00:00Z"));
 
     expect(authorization.url.searchParams.get("scope")).toBe(
-      "url:GET|/api/v1/users/:user_id/profile url:GET|/api/v1/courses url:GET|/api/v1/courses/:id url:GET|/api/v1/courses/:course_id/enrollments",
+      "url:GET|/api/v1/users/:user_id/profile url:GET|/api/v1/users/:id url:GET|/api/v1/courses url:GET|/api/v1/courses/:id url:GET|/api/v1/courses/:course_id/enrollments url:GET|/api/v1/courses/:course_id/folders/:id url:GET|/api/v1/folders/:id url:GET|/api/v1/folders/:id/folders url:GET|/api/v1/folders/:id/files url:GET|/api/v1/files/:id",
     );
   });
 

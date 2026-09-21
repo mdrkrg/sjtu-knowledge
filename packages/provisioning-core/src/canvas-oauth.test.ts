@@ -6,12 +6,18 @@ import {
 } from "./canvas-oauth.js";
 
 describe("parseCanvasOauthScopes", () => {
-  it("defaults to the shared portal and daemon union", () => {
+  it("defaults to the union every consumer of the shared credential reads", () => {
     expect(parseCanvasOauthScopes(undefined)).toEqual([
       "url:GET|/api/v1/users/:user_id/profile",
+      "url:GET|/api/v1/users/:id",
       "url:GET|/api/v1/courses",
       "url:GET|/api/v1/courses/:id",
       "url:GET|/api/v1/courses/:course_id/enrollments",
+      "url:GET|/api/v1/courses/:course_id/folders/:id",
+      "url:GET|/api/v1/folders/:id",
+      "url:GET|/api/v1/folders/:id/folders",
+      "url:GET|/api/v1/folders/:id/files",
+      "url:GET|/api/v1/files/:id",
     ]);
     expect(parseCanvasOauthScopes(undefined)).toEqual([...DEFAULT_CANVAS_OAUTH_SCOPES]);
   });
