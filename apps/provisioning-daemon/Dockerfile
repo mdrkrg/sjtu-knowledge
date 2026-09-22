@@ -1,7 +1,7 @@
 FROM node:26-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN npm install --global pnpm@11.22.0
+RUN npm install --global pnpm@12.5.1
 WORKDIR /workspace
 
 FROM base AS dependencies

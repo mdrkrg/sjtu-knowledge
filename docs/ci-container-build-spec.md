@@ -49,7 +49,7 @@ Each application receives its own Dockerfile, while the repository root remains 
 31. As a release operator, I want release tags to leave `latest` unchanged, so that only integration on the default branch controls that convenience tag.
 32. As an operator, I want each production container to run as the non-root Node user, so that application credentials and runtime processes do not receive unnecessary container privileges.
 33. As a maintainer, I want all container builds to target `linux/amd64` explicitly, so that runner architecture changes cannot silently alter published artifacts.
-34. As a maintainer, I want Node 26 Bookworm and pnpm 11.22.0 used consistently in CI and Docker builds, so that the build environment satisfies the repository's declared toolchain contract.
+34. As a maintainer, I want Node 26 Bookworm and pnpm 12.5.1 used consistently in CI and Docker builds, so that the build environment satisfies the repository's declared toolchain contract.
 35. As a maintainer, I want each Dockerfile to perform a complete reproducible application build from repository inputs, so that GitLab-specific build artifacts are not required for local or CI image construction.
 36. As a maintainer, I want the Provisioning Daemon to retain its existing Node 26 native TypeScript runtime model, so that CI restructuring does not introduce an unrelated compilation migration.
 37. As an operator, I want CI to stop after publishing images, so that manual Compose deployment remains an explicit operational action.
@@ -81,7 +81,7 @@ Each application receives its own Dockerfile, while the repository root remains 
 - The existing standalone Web application build artifact job is removed. No application `.output` or shared-package `dist` artifact is passed from a GitLab job into a Docker build.
 - Every Dockerfile uses the repository root as its build context, copies manifests before source code to preserve useful layer boundaries, installs from the frozen workspace lockfile, builds direct workspace dependencies, and assembles only the application runtime it owns.
 - The Web and Provisioning Portal images perform their SolidStart production builds inside Docker. The Provisioning Daemon image builds its workspace package dependencies but keeps Daemon source TypeScript and starts it directly through Node 26 with the `watch` command.
-- All runtime stages use `node:26-bookworm-slim`, own runtime files as `node:node`, and run as the `node` user. Builds use pnpm 11.22.0 explicitly. Base images remain pinned to Node major and Debian distribution rather than a patch or digest, and builds always pull the current matching base image.
+- All runtime stages use `node:26-bookworm-slim`, own runtime files as `node:node`, and run as the `node` user. Builds use pnpm 12.5.1 explicitly. Base images remain pinned to Node major and Debian distribution rather than a patch or digest, and builds always pull the current matching base image.
 - Container builds explicitly target `linux/amd64`. Multi-architecture manifests, QEMU, and ARM64 runners are not introduced.
 - Each application has one container job. All branches execute the same image build command. Ordinary branches stop after a successful local build. The default branch logs into the Registry and pushes the already-built local image as both commit SHA and `latest`. An application release tag pushes the already-built image as commit SHA and the SemVer value, without updating `latest`.
 - Registry names are independent subrepositories: Web, Provisioning Portal, and Provisioning Daemon do not share one tag namespace.
@@ -133,5 +133,5 @@ Each application receives its own Dockerfile, while the repository root remains 
 - `latest` is a convenience tag controlled only by the default branch. Manual production deployment should use immutable commit-SHA image references, but deployment configuration is outside this specification.
 - Application SemVer tags are independent. A release tag may publish only one application image; unaffected applications continue using their existing versions.
 - CI-specific terms such as **Affected Application Set** and **release gate** are implementation vocabulary and must not be added to the product-domain glossary.
-- The current repository declares pnpm 11.22.0 at the workspace root while the existing CI and README still mention 11.17.0. Implementation must align executable build paths with the root declaration; documentation correction is appropriate only where it describes the modified CI/toolchain contract.
+- The current repository declares pnpm 12.5.1 at the workspace root. Implementation must align executable build paths with the root declaration; documentation correction is appropriate only where it describes the modified CI/toolchain contract.
 - Real GitLab validation is a maintainer-operated final acceptance step because remote push is explicitly prohibited for the implementing agent.

@@ -2,7 +2,7 @@
 
 ## Project layout
 
-- pnpm workspace (`pnpm@11.22.0`); Node.js `>=26.7.0 <27`.
+- pnpm workspace (`pnpm@12.5.1`); Node.js `>=26.7.0 <27`.
 - Deployable applications live in `apps/*`. The current application is `apps/web` (`@sjtu-knowledge/web`).
 - `apps/web` is a SolidStart TypeScript SSR application.
   - `src/routes`: file-based UI routes and same-origin API routes.

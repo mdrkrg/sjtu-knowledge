@@ -19,7 +19,7 @@ hooks = [
   { id = "check-json" },
   { id = "check-toml" },
   { id = "trailing-whitespace", exclude = "^patches/" },
-  { id = "check-yaml" },
+  { id = "check-yaml", args = ["--allow-multiple-documents"] },
   { id = "end-of-file-fixer", exclude = "^patches/" },
   { id = "check-added-large-files" },
   { id = "check-json5" },

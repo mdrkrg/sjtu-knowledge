@@ -9,7 +9,7 @@ stages:
   - build
 
 variables:
-  PNPM_VERSION: "11.22.0"
+  PNPM_VERSION: "12.5.1"
 
 .node-job:
   image: node:26-bookworm-slim
