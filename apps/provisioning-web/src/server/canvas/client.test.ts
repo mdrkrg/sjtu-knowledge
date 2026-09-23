@@ -67,9 +67,15 @@ describe("getCanvasTeacherProfile", () => {
     });
   });
 
-  it("returns a null sis user id when Canvas omits the field", async () => {
+  // Both shapes must read as "no id": Canvas omits the key when SIS data is
+  // unreadable for the caller and sends null for a caller without a SIS
+  // pseudonym, and rejecting either one blocks OAuth login.
+  it.each([
+    { label: "omits the field", sisUserId: undefined },
+    { label: "sends null", sisUserId: null },
+  ])("returns a null sis user id when Canvas $label", async ({ sisUserId }) => {
     vi.stubEnv("CANVAS_BASE_URL", BASE);
-    mockFetch({ id: 7, primary_email: "teacher@sjtu.edu.cn" });
+    mockFetch({ id: 7, primary_email: "teacher@sjtu.edu.cn", sis_user_id: sisUserId });
 
     const profile = await getCanvasTeacherProfile("token");
 

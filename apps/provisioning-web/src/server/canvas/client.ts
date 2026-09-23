@@ -10,8 +10,9 @@ const profileSchema = z.object({
   primary_email: z.string().email(),
   name: z.string().min(1).optional(),
   // Present when any current/concluded teacher enrollment grants read_sis;
-  // silently omitted when SIS data is not readable for the caller.
-  sis_user_id: z.string().min(1).optional(),
+  // omitted when SIS data is not readable for the caller, and null for a
+  // caller without a SIS pseudonym (notably account admins).
+  sis_user_id: z.string().min(1).nullish(),
 });
 const courseSchema = z.object({
   id: z.number(),
