@@ -13,6 +13,8 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 - `require_scopes` 开启时授权链接必须带 scope；
 - **同一 token 是 Portal、daemon 与 WeKnora Canvas 连接器共用的教师凭证**（Portal 授权后写入 `tokens` 表，daemon 读取用于课程详情与名单，并经 `put_credentials` 推给 WeKnora；WeKnora 推送时同步用 `GET /api/v1/users/self` 校验，同步时读取课程文件夹/文件树），故授权链接的 scope 必须是三方读取的并集；
 - `require_scopes` 开启且 dev key 未开 `allow_includes` 时，Canvas 将 `include[]` 过滤到仅 `uuid`（`ALLOWED_SCOPE_INCLUDES`），`lti_context_id`/`sis_user_id`/`email`/`term` 会被静默剥离，因此 key 必须开启 allow includes；
+  - 该开关无配置文件/环境变量入口：改 dev key 行（runner `DeveloperKey#update!(allow_includes: true)`）或 `PUT /api/v1/developer_keys/:id`，改完即时生效、无需重启或教师重新授权；
+  - 2024-12 之前的版本 UI 复选框还需 SiteAdmin 隐藏 flag `developer_key_support_includes` 才显示。
 - token 响应含 `user` 对象，`expires_in` 仅在 dev key 开启自动过期时返回；
 - 授权码存 Redis 10 分钟、一次性；
 - `state` 仅原样回显，一次性 state 校验由 Portal 承担。
