@@ -13,13 +13,15 @@ export interface PortalIdentity {
   canvasUserId: string;
   email: string;
   displayName: string;
+  /** Canvas SIS user id captured at login time, when Canvas supplied it. */
+  sisUserId: string | null;
 }
 
 export interface NewPortalIdentity {
   email: string;
   canvasUserId: string;
   displayName: string;
-  /** Canvas SIS user id (jAccount) captured from the LTI custom claim, when present. */
+  /** Canvas SIS user id (jAccount) captured at login from either entry path, when present. */
   sisUserId?: string | null;
   /** LTI sub claim (platform-scoped UUID), kept for audit. */
   ltiSub?: string | null;
@@ -129,6 +131,7 @@ export async function resolvePortalSession(
       canvasUserId: portalSessions.canvasUserId,
       email: portalSessions.email,
       displayName: portalSessions.displayName,
+      sisUserId: portalSessions.sisUserId,
       expiresAt: portalSessions.expiresAt,
     })
     .from(portalSessions)
@@ -149,6 +152,7 @@ export async function resolvePortalSession(
     canvasUserId: session.canvasUserId,
     email: session.email,
     displayName: session.displayName,
+    sisUserId: session.sisUserId ?? null,
   };
 }
 

@@ -50,6 +50,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
       canvasUserId: String(profile.id),
       email: profile.primaryEmail,
       displayName: profile.displayName,
+      sisUserId: profile.sisUserId,
     });
     const linked = await getDatabase()
       .update(portalOauthTransactions)

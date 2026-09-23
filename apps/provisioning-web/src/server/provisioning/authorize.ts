@@ -46,6 +46,12 @@ export interface AuthorizationStore {
     revokedAt: null;
   }): Promise<void>;
   restorePrimary(courseId: number, teacherEmail: string): Promise<boolean>;
+  /** Null-only sis backfill for the primary teacher; see `GrantsRepository`. */
+  setActiveSyncTeacherSisUserId(
+    courseId: number,
+    teacherEmail: string,
+    sisUserId: string,
+  ): Promise<boolean>;
   /**
    * Return a failed provisioning to the daemon's pending queue. The pipeline
    * reuses the mappings persisted by the earlier attempt, so the rerun resumes
@@ -146,6 +152,14 @@ export async function authorizeCourses(
             metadata: {},
           });
         }
+      }
+      // The authorizing teacher is the primary on an existing grant: capture
+      // an id the earlier consent missed, so the daemon can pre-create their
+      // WeKnora membership without waiting for the next roster sweep. A
+      // co-teacher authorization writes nothing; the grant column keys the
+      // primary teacher.
+      if (grant && grant.activeSyncTeacherEmail === email && input.teacherSisUserId !== null) {
+        await store.setActiveSyncTeacherSisUserId(course.id, email, input.teacherSisUserId);
       }
       await store.saveConsent({
         teacherEmail: email,

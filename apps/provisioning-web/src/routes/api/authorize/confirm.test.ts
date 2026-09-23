@@ -30,7 +30,12 @@ vi.mock("@/server/logger", async () => {
 import { lastLog } from "@/server/test-support/logger";
 import { POST } from "./confirm";
 
-const identity = { id: "session-1", canvasUserId: "7", email: "teacher@sjtu.edu.cn" };
+const identity = {
+  id: "session-1",
+  canvasUserId: "7",
+  email: "teacher@sjtu.edu.cn",
+  sisUserId: null,
+};
 const candidate = {
   source: "temporary" as const,
   accessToken: "token",
@@ -90,6 +95,22 @@ describe("Authorize confirm route", () => {
     expect(input.teacherSisUserId).toBe("1001");
     expect(input.teacherEmail).toBe("teacher@sjtu.edu.cn");
     expect(input.portalIdentity.sessionId).toBe("session-1");
+  });
+
+  it("prefers the session sis id over a fresh profile read", async () => {
+    fixture.resolveSession.mockResolvedValue({ ...identity, sisUserId: "1001" });
+    fixture.getCanvasTeacherProfile.mockResolvedValue({
+      id: 7,
+      primaryEmail: "teacher@sjtu.edu.cn",
+      displayName: "Teacher",
+      sisUserId: "9999",
+    });
+
+    const response = await POST(confirmRequest());
+
+    expect(response.status).toBe(202);
+    expect(fixture.getCanvasTeacherProfile).not.toHaveBeenCalled();
+    expect(fixture.authorizeCourses.mock.calls[0][1].teacherSisUserId).toBe("1001");
   });
 
   it("degrades to a null sis user id when Canvas omits the field", async () => {

@@ -36,6 +36,7 @@ const identity = {
   canvasUserId: "42",
   email: "teacher@sjtu.edu.cn",
   displayName: "Teacher",
+  sisUserId: null,
 };
 
 function mockDatabase(durableRows: unknown[], temporaryRows: unknown[]): void {

@@ -57,17 +57,20 @@ async function authorizeRequest(request: Request): Promise<Response> {
   if (selected.length !== new Set(input.data.courseIds).size)
     return Response.json({ error: "COURSE_NOT_AUTHORIZED" }, { status: 403 });
   // Consent-time SIS capture seeds the deterministic WeKnora account key
-  // (<sis>@users.lti.invalid). The profile endpoint returns the caller's
-  // own sis_user_id when a current/concluded teacher enrollment grants
-  // read_sis. Capture is best-effort: the daemon sweep re-resolves the
-  // sis id from the Canvas teacher list, so a failure here degrades to
-  // null and must not block authorization.
-  let teacherSisUserId: string | null = null;
-  try {
-    teacherSisUserId = (await getCanvasTeacherProfile(selection.candidate.accessToken)).sisUserId;
-  } catch (error) {
-    logger.debug({ err: error }, "authorize.sis_capture_failed");
-    teacherSisUserId = null;
+  // (<sis>@users.lti.invalid). The login session already carries the sis id
+  // when Canvas supplied it at login (LTI custom claim, or the OAuth profile
+  // call); fall back to a fresh profile read when it does not. Capture is
+  // best-effort: the daemon sweep re-resolves the sis id from the Canvas
+  // teacher list, so a failure here degrades to null and must not block
+  // authorization.
+  let teacherSisUserId: string | null = session.sisUserId ?? null;
+  if (teacherSisUserId === null) {
+    try {
+      teacherSisUserId = (await getCanvasTeacherProfile(selection.candidate.accessToken)).sisUserId;
+    } catch (error) {
+      logger.debug({ err: error }, "authorize.sis_capture_failed");
+      teacherSisUserId = null;
+    }
   }
   await authorizeCourses(new PostgresAuthorizationStore(), {
     teacherEmail: session.email,

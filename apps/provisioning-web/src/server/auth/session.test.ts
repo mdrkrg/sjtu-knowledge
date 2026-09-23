@@ -25,7 +25,7 @@ describe("Portal session public boundary", () => {
     const values = vi.fn().mockResolvedValue(undefined);
     fixture.insert.mockReturnValue({ values });
     const created = await createPortalSession(
-      { canvasUserId: "42", email: "Alice@SJTU.EDU.CN", displayName: "Alice" },
+      { canvasUserId: "42", email: "Alice@SJTU.EDU.CN", displayName: "Alice", sisUserId: "1001" },
       new Date("2026-08-20T00:00:00Z"),
     );
     expect(created.token).not.toContain("alice");
@@ -34,6 +34,7 @@ describe("Portal session public boundary", () => {
         canvasUserId: "42",
         email: "alice@sjtu.edu.cn",
         displayName: "Alice",
+        sisUserId: "1001",
       }),
     );
     expect(portalSessionCookie(created.token)).toContain("HttpOnly");
@@ -45,6 +46,7 @@ describe("Portal session public boundary", () => {
           canvasUserId: "42",
           email: "alice@sjtu.edu.cn",
           displayName: "Alice",
+          sisUserId: "1001",
           expiresAt: new Date("2026-08-21T00:00:00Z"),
         },
       ]),
@@ -56,7 +58,11 @@ describe("Portal session public boundary", () => {
       }),
       new Date("2026-08-20T01:00:00Z"),
     );
-    expect(resolved).toMatchObject({ canvasUserId: "42", email: "alice@sjtu.edu.cn" });
+    expect(resolved).toMatchObject({
+      canvasUserId: "42",
+      email: "alice@sjtu.edu.cn",
+      sisUserId: "1001",
+    });
   });
 });
 

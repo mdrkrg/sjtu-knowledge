@@ -9,6 +9,7 @@ function store(overrides: Partial<AuthorizationStore> = {}): AuthorizationStore 
     insertGrant: vi.fn().mockResolvedValue(undefined),
     addCourseTeacher: vi.fn().mockResolvedValue(undefined),
     restorePrimary: vi.fn().mockResolvedValue(true),
+    setActiveSyncTeacherSisUserId: vi.fn().mockResolvedValue(true),
     resetFailedProvisioning: vi.fn().mockResolvedValue(undefined),
     appendAudit: vi.fn().mockResolvedValue(undefined),
     saveConsent: vi.fn().mockResolvedValue(undefined),
@@ -123,6 +124,67 @@ describe("teacher course authorization transaction", () => {
       courseId: 42,
       metadata: {},
     });
+  });
+
+  it("backs the primary teacher's sis id onto an existing grant", async () => {
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
+        status: "active",
+      }),
+    });
+    await authorizeCourses(target, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: "1001",
+      credential,
+      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      policyVersion: "2026-08",
+      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+    });
+    expect(target.setActiveSyncTeacherSisUserId).toHaveBeenCalledWith(
+      42,
+      "alice@sjtu.edu.cn",
+      "1001",
+    );
+  });
+
+  it("does not backfill a co-teacher's sis id onto the primary grant", async () => {
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        activeSyncTeacherEmail: "bob@sjtu.edu.cn",
+        status: "active",
+      }),
+    });
+    await authorizeCourses(target, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: "1001",
+      credential,
+      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      policyVersion: "2026-08",
+      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+    });
+    expect(target.setActiveSyncTeacherSisUserId).not.toHaveBeenCalled();
+  });
+
+  it("leaves an existing grant untouched when consent captured no sis id", async () => {
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
+        status: "active",
+      }),
+    });
+    await authorizeCourses(target, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: null,
+      credential: null,
+      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      policyVersion: "2026-08",
+      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+    });
+    expect(target.setActiveSyncTeacherSisUserId).not.toHaveBeenCalled();
   });
 
   it("acquires grant row locks in ascending course id order", async () => {

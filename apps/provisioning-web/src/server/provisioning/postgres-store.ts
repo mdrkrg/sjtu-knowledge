@@ -122,6 +122,29 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
     return rows.length === 1;
   }
 
+  /**
+   * Runs on the authorization transaction handle, so the portal keeps its own
+   * copy of `GrantsRepository`'s null-only, primary-email guarded write.
+   */
+  async setActiveSyncTeacherSisUserId(
+    courseId: number,
+    teacherEmail: string,
+    sisUserId: string,
+  ): Promise<boolean> {
+    const rows = await this.activeDb()
+      .update(grants)
+      .set({ activeSyncTeacherSisUserId: sisUserId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(grants.courseId, courseId),
+          eq(grants.activeSyncTeacherEmail, teacherEmail),
+          isNull(grants.activeSyncTeacherSisUserId),
+        ),
+      )
+      .returning({ courseId: grants.courseId });
+    return rows.length === 1;
+  }
+
   async resetFailedProvisioning(courseId: number, teacherEmail: string): Promise<void> {
     await this.activeDb()
       .update(grants)
