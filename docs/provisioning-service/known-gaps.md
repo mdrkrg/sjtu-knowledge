@@ -50,7 +50,11 @@
 
 - 位置：`apps/provisioning-daemon/src/roster/sweep.ts`（`convergeRoster` 无 sis 学生跳过、`convergeCourseTeachers` 无 sis 教师仅记 partial 不入 DLQ）、`apps/provisioning-daemon/src/pipeline/provision.ts`（consent-time sis 缺失时跳过教师供给）、`apps/provisioning-web/src/routes/api/authorize/confirm.ts`（session sis 优先、缺失时回退 profile，均无则落 null）
 - 现象：Canvas 侧无 `sis_user_id` 的学生不入 `enrollments`（远端行记 `partial`：`enrollment missing sis user id`）；无 sis id 的教师不建 WeKnora 账号、不授成员资格，sweep 每轮记 `teacher ... has no sis user id in Canvas; membership deferred`，行保持 pending。移除侧对称护栏：远端学生行存在但无一可识别时，本轮移除整体跳过并记 `partial`（视为数据质量故障而非名单真相，防全量误撤销成员资格）；空名单、仅教师行、或至少一行可识别时移除照常收敛。两类用户的 LTI launch 均渲染「名单尚未同步」失败页（或 claim 缺失时落「服务配置错误」页）。
-- 原因：`sis_user_id` 是唯一身份键，WeKnora 账号邮箱为其确定性编码（`<sis>@users.lti.invalid`，见 ADR 0003 `docs/adr/0003-lti-sis-identity-key.md`）；launch 解析只做该合成邮箱的精确等值查找、fail-closed 不建号。以真实 email 降级建号不可行：email 账号对 launch 解析不可达，且 sis 后到时会产生双账号、无清理路径。外部协作者、访客等无 SIS pseudonym 的账号属于此类。
+- 原因：
+  - `sis_user_id` 是唯一身份键，WeKnora 账号邮箱为其确定性编码（`<sis>@users.lti.invalid`，见 ADR 0003 `docs/adr/0003-lti-sis-identity-key.md`）；launch 解析只做该合成邮箱的精确等值查找、fail-closed 不建号。
+  - 以真实 email 降级建号不可行：email 账号对 launch 解析不可达，且 sis 后到时会产生双账号、无清理路径。
+  - 外部协作者、访客等无 SIS pseudonym 的账号属于此类。
+  - Canvas 在 SIS 数据可读时对无 SIS pseudonym 的用户返回 `sis_user_id: null` 而非缺键，连接器（`canvas-http.ts`）与 Portal profile 读取均把 `null`/空串归一为缺失。
 - 影响面：仅 LTI 免登（及租户内以该账号身份的操作）；Portal 授权（primary_email 键）、credential、供给、文件同步、常规注册/邀请路径不受影响，LTI 入口仅面向有学工号身份的师生。暂态缺失（Canvas 侧数据/权限后到）由 sweep 收敛自愈——教师经 Canvas 教师列表（嵌套 `user.sis_user_id`），学生经名单刷新；永久缺失（SIS 未覆盖该用户、课程级 `read_sis` 被实例覆写关闭）持续 partial 日志，即为观测面。
 - 后续：若部署侧出现大面积缺失，先核对 Canvas 课程级 `read_sis`（`true_for` 默认含 Teacher/StudentEnrollment，实例可覆写）与用户是否存在带学工号的根账号伪身份；不引入 email 兜底建号。若外部协作者场景出现，再议第二命名空间或拒登页文案分流。
 

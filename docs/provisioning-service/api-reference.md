@@ -22,7 +22,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 | 端点 | 用途 |
 |---|---|
 | Canvas OAuth 授权 / token 端点（`/login/oauth2/auth`、`/login/oauth2/token`，以部署实例为准） | 教师授权码流程；回调后得 access/refresh token，加密入库 |
-| `GET /api/v1/users/self/profile` | OAuth callback 后确认 Canvas user ID、profile email 和显示名称；`sis_user_id` 仅在该调用者满足 Canvas 的账号级判定（`user_json_is_admin?` → 根账号的 `manage_students`/`read_sis`/`view_user_logins`，或账号成员身份）时返回——**普通教师（仅有 TeacherEnrollment、无账号成员身份）拿不到该字段**（`lib/api/v1/user_profile.rb`），consent 捕获写入 `grants.active_sync_teacher_sis_user_id` 时应按可能为空处理 |
+| `GET /api/v1/users/self/profile` | OAuth callback 后确认 Canvas user ID、profile email 和显示名称；`sis_user_id` 仅在该调用者满足 Canvas 的账号级判定（`user_json_is_admin?` → 根账号的 `manage_students`/`read_sis`/`view_user_logins`，或账号成员身份）时返回——**普通教师（仅有 TeacherEnrollment、无账号成员身份）拿不到该字段**（`lib/api/v1/user_profile.rb`），consent 捕获写入 `grants.active_sync_teacher_sis_user_id` 时应按可能为空处理；**可读但无 SIS pseudonym 时返回 `null` 而非缺键**（如账号管理员），读取端将 `null` 归一为空 |
 | `GET /courses?enrollment_state=active&include[]=term` | 教师本人当前 Canvas 课程列表（Teacher Course Center 的 Canvas 侧来源，教师 token 仅见本人课程）；**`enrollments` 无需 include 即随课程返回**（`CourseJson#to_hash` 无条件写入），Portal 借此做 `type === "teacher"` 过滤 |
 | `GET /courses/:id?include[]=term` | 单课程详情（健康检查：404 或 `workflow_state` 为 `completed`/`deleted` → 归档；`unpublished`/`claimed` 为**临时待发布态，不归档**——供给、同步与名单保持 active，发布后自动接续） |
 | `GET /courses/:id/enrollments?type[]=TeacherEnrollment&include[]=email&include[]=sis_user_id` | 教师列表（注意参数为 `type[]`，`enrollment_type[]` 仅 POST 创建用；教师学工号取自**嵌套 `user.sis_user_id`**，作教师 WeKnora 账号合成邮箱键；可见性由**课程级 `read_sis`** 决定——`read_sis` 的 `true_for` 含 `TeacherEnrollment`，教师默认可见，实例可覆写；健康检查：不再含主教师即触发换主教师 / 重授权，判定仍按 email） |
@@ -33,6 +33,7 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 > 学工号字段落点：enrollment 记录上存在两个 `sis_user_id`。
 > **嵌套 `user.sis_user_id`** 由 `user_json` 的 admin 分支在课程上下文中填充，教师调用者必得，
 > 与 SIS 导入无关——这是 daemon 读取的字段，**不要改成顶层**。
+> 该字段可读但用户无 SIS pseudonym 时为 `null`（非缺键），daemon 将 `null`/空串一律视为缺失并 fail-closed。
 > **顶层 `record.sis_user_id`** 由 `SisPseudonym.for(..., type: :trusted)` 在 *enrollment* 上解析，
 > 但解析链会回落到 `SisPseudonym#find_in_home_account`（取根账号下任意带学工号的伪身份），
 > 因此**不依赖选课是否由 SIS 导入**；两者取值取决于该用户是否存在带学工号的根账号伪身份。

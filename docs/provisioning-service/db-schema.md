@@ -121,7 +121,7 @@ park 即把 `next_retry_at` 推到约一年后；届时空放一次仍失败则�
 
 ## Portal 身份与授权表
 
-- `portal_sessions`：opaque session，保存 Canvas user ID、当前 profile email/name 与 7 天到期时间；同一 Canvas user ID 可有多个独立 session。
+- `portal_sessions`：opaque session，保存 Canvas user ID、当前 profile email/name、登录时捕获的 Canvas sis_user_id（LTI custom claim 或 OAuth profile，可空）与 LTI sub，以及 7 天到期时间；同一 Canvas user ID 可有多个独立 session。
 - `portal_oauth_transactions`：一次性 state transaction。callback 后加密暂存 Canvas token 最多 10 分钟，并严格绑定 session ID、Canvas user ID 与 email；课程确认或登出后清空临时 token。
 - `portal_consents`：以 `(teacher_email, course_id)` 记录逐课 consent。
 - `portal_admin_allowlist`：以规范化 Canvas profile email 为主键；管理员权限不依赖 Canvas account role 或课程可见性。
