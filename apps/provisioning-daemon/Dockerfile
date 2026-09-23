@@ -23,7 +23,8 @@ RUN pnpm --filter @sjtu-knowledge/provisioning-core run build \
 FROM dependencies AS production-dependencies
 ENV NODE_ENV=production
 RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
-  && pnpm install --prod --frozen-lockfile --prefer-offline
+  && pnpm install --prod --frozen-lockfile --prefer-offline \
+  --filter "@sjtu-knowledge/provisioning-daemon..."
 
 FROM docker.io/library/node:26-alpine AS runtime
 ENV NODE_ENV=production

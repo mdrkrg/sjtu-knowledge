@@ -20,21 +20,11 @@ RUN pnpm --filter @sjtu-knowledge/provisioning-core run build \
   && pnpm --filter @sjtu-knowledge/provisioning-web run cssgen \
   && pnpm --filter @sjtu-knowledge/provisioning-web run build
 
-FROM dependencies AS production-dependencies
-ENV NODE_ENV=production
-RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
-  && pnpm install --prod --frozen-lockfile --prefer-offline
-
 FROM docker.io/library/node:26-alpine AS runtime
 ENV NODE_ENV=production
 ENV PORT=3000
 WORKDIR /app
 
-COPY --from=production-dependencies --chown=node:node /workspace/node_modules ./node_modules
-COPY --from=production-dependencies --chown=node:node /workspace/apps/provisioning-web/node_modules ./apps/provisioning-web/node_modules
-COPY --from=production-dependencies --chown=node:node /workspace/packages/provisioning-core/node_modules ./packages/provisioning-core/node_modules
-COPY --from=build --chown=node:node /workspace/packages/provisioning-core/dist ./packages/provisioning-core/dist
-COPY --from=build --chown=node:node /workspace/packages/provisioning-core/package.json ./packages/provisioning-core/package.json
 COPY --from=build --chown=node:node /workspace/apps/provisioning-web/.output ./apps/provisioning-web/.output
 COPY --from=build --chown=node:node /workspace/apps/provisioning-web/server.mjs ./apps/provisioning-web/server.mjs
 
