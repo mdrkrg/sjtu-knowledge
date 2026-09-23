@@ -228,6 +228,33 @@ dbDescribe("postgres repositories", () => {
       });
     });
 
+    it("backfills a null sis id once and never overwrites it", async () => {
+      await backend.grants.update(makeGrant(101, { activeSyncTeacherSisUserId: null }));
+
+      expect(
+        await backend.grants.backfillActiveSyncTeacherSisUserId(101, "teacher@example.edu", "2001"),
+      ).toBe(true);
+      expect((await backend.grants.getByCourseId(101))?.activeSyncTeacherSisUserId).toBe("2001");
+
+      expect(
+        await backend.grants.backfillActiveSyncTeacherSisUserId(101, "teacher@example.edu", "9999"),
+      ).toBe(false);
+      expect((await backend.grants.getByCourseId(101))?.activeSyncTeacherSisUserId).toBe("2001");
+    });
+
+    it("does not backfill through a different primary teacher email", async () => {
+      await backend.grants.update(makeGrant(101, { activeSyncTeacherSisUserId: null }));
+
+      expect(
+        await backend.grants.backfillActiveSyncTeacherSisUserId(
+          101,
+          "someone-else@example.edu",
+          "2001",
+        ),
+      ).toBe(false);
+      expect((await backend.grants.getByCourseId(101))?.activeSyncTeacherSisUserId).toBeNull();
+    });
+
     it("skips rows whose claim lock is held by another instance", async () => {
       await backend.grants.update(makeGrant(101));
       await backend.grants.update(makeGrant(102));

@@ -100,6 +100,23 @@ export class InMemoryGrantsRepository implements GrantsRepository {
     else this.grants.push(grant);
   }
 
+  async backfillActiveSyncTeacherSisUserId(
+    courseId: number,
+    teacherEmail: string,
+    sisUserId: string,
+  ): Promise<boolean> {
+    const grant = this.grants.find(
+      (row) =>
+        row.courseId === courseId &&
+        row.activeSyncTeacherEmail === teacherEmail &&
+        row.activeSyncTeacherSisUserId === null,
+    );
+    if (grant === undefined) return false;
+    grant.activeSyncTeacherSisUserId = sisUserId;
+    grant.updatedAt = new Date();
+    return true;
+  }
+
   async claimActiveForSweep(limit: number): Promise<Grant[]> {
     return this.grants
       .filter((grant) => grant.status === "active" && grant.syncPausedAt === null)

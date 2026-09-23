@@ -217,6 +217,26 @@ export class PostgresGrantsRepository implements GrantsRepository {
       });
   }
 
+  /** Null-only, primary-email guarded write; see `GrantsRepository` for the guard rationale. */
+  async backfillActiveSyncTeacherSisUserId(
+    courseId: number,
+    teacherEmail: string,
+    sisUserId: string,
+  ): Promise<boolean> {
+    const rows = await this.db
+      .update(grants)
+      .set({ activeSyncTeacherSisUserId: sisUserId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(grants.courseId, courseId),
+          eq(grants.activeSyncTeacherEmail, teacherEmail),
+          isNull(grants.activeSyncTeacherSisUserId),
+        ),
+      )
+      .returning({ courseId: grants.courseId });
+    return rows.length === 1;
+  }
+
   async claimActiveForSweep(limit: number): Promise<Grant[]> {
     const rows = await this.db
       .select()

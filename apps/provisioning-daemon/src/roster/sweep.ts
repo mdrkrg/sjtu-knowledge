@@ -56,14 +56,18 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   if (teachers.kind === "reauthorized") return;
   if (!(await checkPrimaryTeacher(deps, current, teachers.value))) return;
 
+  // Run before the teacher convergence so any membership DLQ entry enqueued
+  // below already finds the identity on the grant when it is replayed.
+  const backfillErrors = await backfillPrimaryTeacherSisUserId(deps, current, teachers.value);
   const teacherErrors = await convergeCourseTeachers(deps, current, teachers.value);
 
   const pull = await pullRoster(deps, current);
   if (pull.kind === "reauthorized") {
-    // Reauthorization supersedes this run, but teacher member failures from
-    // the convergence above would otherwise be dropped; surface them.
-    if (teacherErrors.length > 0) {
-      await deps.rosterLog.append(current.courseId, "failed", teacherErrors.join("; "));
+    // Reauthorization supersedes this run, but teacher member and backfill
+    // failures from above would otherwise be dropped; surface them.
+    const errors = [...teacherErrors, ...backfillErrors];
+    if (errors.length > 0) {
+      await deps.rosterLog.append(current.courseId, "failed", errors.join("; "));
     }
     return;
   }
@@ -90,14 +94,12 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
       // replay, so a cleanup failure must not fail the sweep.
     }
   }
-  const teachersFailed = teacherErrors.length > 0;
-  const error = teachersFailed
-    ? [...teacherErrors, outcome.error].filter((part) => part !== null).join("; ")
-    : outcome.error;
+  const sweepErrors = [...teacherErrors, ...backfillErrors];
+  const error = [...sweepErrors, outcome.error].filter((part) => part !== null).join("; ");
   await deps.rosterLog.append(
     current.courseId,
-    teachersFailed || outcome.status === "partial" ? "partial" : "success",
-    error,
+    error === "" ? "success" : "partial",
+    error || null,
   );
 }
 
@@ -371,6 +373,40 @@ async function convergeCourseTeachers(
     await deps.courseTeachers.updateStatus(grant.courseId, teacher.teacherEmail, "active");
   }
   return errors;
+}
+
+/**
+ * Persist the primary teacher's Canvas sis id when consent never captured
+ * one. Runs for every swept course, independent of pending teacher rows: a
+ * course whose teacher row already converged still needs the grant column for
+ * superseded-membership replays and for future sis-keyed comparisons. The
+ * repository write is null-only and email-guarded, so a concurrent portal
+ * capture is never overwritten from this sweep's snapshot. A failed write is
+ * non-fatal and surfaces as a partial roster log.
+ */
+async function backfillPrimaryTeacherSisUserId(
+  deps: DaemonDeps,
+  grant: Grant,
+  teachers: CanvasEnrollment[],
+): Promise<string[]> {
+  if (grant.activeSyncTeacherSisUserId !== null) return [];
+  // The primary check above guarantees one entry carries the email; prefer
+  // one that also carries the identity key, since Canvas may return several
+  // enrollment rows for the same teacher.
+  const sisUserId = teachers.find(
+    (teacher) => teacher.email === grant.activeSyncTeacherEmail && teacher.sisUserId !== undefined,
+  )?.sisUserId;
+  if (sisUserId === undefined) return [];
+  try {
+    await deps.grants.backfillActiveSyncTeacherSisUserId(
+      grant.courseId,
+      grant.activeSyncTeacherEmail,
+      sisUserId,
+    );
+  } catch (error) {
+    return [`grant sis backfill failed: ${describeError(error)}`];
+  }
+  return [];
 }
 
 /** Remove the student's tenant membership and mark them left. */

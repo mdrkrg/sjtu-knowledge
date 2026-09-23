@@ -104,6 +104,17 @@ export interface GrantsRepository {
   releaseClaim(courseId: number): Promise<void>;
   getByCourseId(courseId: number): Promise<Grant | null>;
   update(grant: Grant): Promise<void>;
+  /**
+   * Backfill the primary teacher's sis id when the grant still has none. The
+   * write is targeted, null-only, and primary-email guarded, so a value the
+   * portal captured at consent time is never overwritten from a sweep or
+   * replay snapshot. Returns whether a row was updated.
+   */
+  backfillActiveSyncTeacherSisUserId(
+    courseId: number,
+    teacherEmail: string,
+    sisUserId: string,
+  ): Promise<boolean>;
   claimActiveForSweep(limit: number): Promise<Grant[]>;
   /** Paused grants whose pause has not been applied and whose retry is due. */
   claimActiveForManagement(limit: number, now: Date): Promise<Grant[]>;

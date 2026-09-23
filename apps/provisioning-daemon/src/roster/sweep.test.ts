@@ -737,6 +737,50 @@ describe("runRosterSweep", () => {
     );
   });
 
+  it("backfills the grant sis id for an active course without pending teachers", async () => {
+    seedCourse(101);
+    deps.grants.grants = [makeActiveGrant({ activeSyncTeacherSisUserId: null })];
+    deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn", sisUserId: "9001" }]);
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+
+    await runRosterSweep(deps);
+
+    // Consent-time capture left the column null; the sweep resolves the
+    // identity from the Canvas teacher list even though no teacher row needed
+    // convergence, so replays and later sis-keyed checks find it.
+    expect(deps.grants.grants[0].activeSyncTeacherSisUserId).toBe("9001");
+    expect(deps.rosterLog.entries[0].status).toBe("success");
+  });
+
+  it("skips the grant sis backfill when the grant already carries an id", async () => {
+    seedCourse(101);
+    deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn", sisUserId: "9001" }]);
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+    const backfill = vi.spyOn(deps.grants, "backfillActiveSyncTeacherSisUserId");
+
+    await runRosterSweep(deps);
+
+    // makeActiveGrant seeds "1001"; the sweep returns before the write, so a
+    // stale sweep snapshot cannot even race the consent capture.
+    expect(backfill).not.toHaveBeenCalled();
+    expect(deps.grants.grants[0].activeSyncTeacherSisUserId).toBe("1001");
+  });
+
+  it("records a partial sweep when the grant sis backfill fails", async () => {
+    seedCourse(101);
+    deps.grants.grants = [makeActiveGrant({ activeSyncTeacherSisUserId: null })];
+    deps.canvas.teachers.set(101, [{ email: "teacher@sjtu.edu.cn", sisUserId: "9001" }]);
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+    vi.spyOn(deps.grants, "backfillActiveSyncTeacherSisUserId").mockRejectedValue(
+      new Error("db down"),
+    );
+
+    await runRosterSweep(deps);
+
+    expect(deps.rosterLog.entries[0].status).toBe("partial");
+    expect(deps.rosterLog.entries[0].error).toContain("grant sis backfill failed: db down");
+  });
+
   it("enqueues failed teacher member additions and reports partial", async () => {
     seedCourse(101);
     deps.canvas.teachers.set(101, [

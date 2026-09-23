@@ -117,6 +117,14 @@ function tracedRepositories(
         return `grants.update(course ${grant.courseId} -> ${grant.status})`;
       },
     },
+    backfillActiveSyncTeacherSisUserId: {
+      level: "info",
+      format: (args) => {
+        const courseId = arg<number>(args, 0);
+        const teacherEmail = arg<string>(args, 1);
+        return `grants.backfillActiveSyncTeacherSisUserId(course ${courseId}, ${teacherEmail})`;
+      },
+    },
     releaseClaim: {
       level: "info",
       format: (args) => `grants.releaseClaim(${arg<number>(args, 0)})`,
