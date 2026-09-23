@@ -144,6 +144,16 @@ describe("HttpCanvasClient", () => {
     expect(teachers).toEqual([{ sisUserId: "2002" }]);
   });
 
+  it("treats a null or empty Canvas sis user id as missing", async () => {
+    mockCanvasFetch([
+      { user: { email: "teacher@sjtu.edu.cn", sis_user_id: null } },
+      { user: { email: "co@sjtu.edu.cn", sis_user_id: "" } },
+    ]);
+    const teachers = await makeClient().listTeachers(101, TOKEN);
+
+    expect(teachers).toEqual([{ email: "teacher@sjtu.edu.cn" }, { email: "co@sjtu.edu.cn" }]);
+  });
+
   it("pages the teacher list through the Link header", async () => {
     mockCanvasFetchPages([
       {

@@ -16,7 +16,7 @@ const REQUEST_TIMEOUT_MS = 30_000;
 
 interface CanvasEnrollmentRecord {
   type?: string;
-  user?: { email?: string; sis_user_id?: string };
+  user?: { email?: string; sis_user_id?: string | null };
 }
 
 /** Parse the `Link: <url>; rel="next"` pagination header into the next URL. */
@@ -36,7 +36,11 @@ function toEnrollment(record: CanvasEnrollmentRecord): CanvasEnrollment {
   // The email include lands on the nested user object, not the record.
   if (record.type !== undefined) enrollment.type = record.type;
   if (record.user?.email !== undefined) enrollment.email = record.user.email;
-  if (record.user?.sis_user_id !== undefined) enrollment.sisUserId = record.user.sis_user_id;
+  // Canvas returns the key with null for a user without a SIS pseudonym when
+  // the caller may read SIS data; a null (or empty) id must read as missing,
+  // or a synthetic "null@users.lti.invalid" account is provisioned.
+  const sisUserId = record.user?.sis_user_id;
+  if (typeof sisUserId === "string" && sisUserId !== "") enrollment.sisUserId = sisUserId;
   return enrollment;
 }
 
