@@ -8,7 +8,7 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 |---|---|---|
 | `course_id` | bigint | 主键，Canvas 课程 id |
 | `active_sync_teacher_email` | text | 当前 Active Sync Teacher 邮箱（Portal 授权与凭证键；非 WeKnora 账号键） |
-| `active_sync_teacher_sis_user_id` | text | 该教师学工号（教师 WeKnora 账号键：合成邮箱 `<sis>@users.lti.invalid`） |
+| `active_sync_teacher_sis_user_id` | text | 该教师学工号（教师 WeKnora 账号键：合成邮箱 `<sis>@users.lti.invalid`）；consent 写入，缺失时由 sweep 从 Canvas 教师列表 null-only 回填 |
 | `status` | text | `pending` / `active` / `error` / `reauthorize` / `archived` / `deleting` / `delete_error` / `purged` |
 | `tenant_id` | text | WeKnora 租户 id（供给成功后回填） |
 | `kb_id` | text | WeKnora 知识库 id |

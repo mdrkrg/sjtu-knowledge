@@ -48,7 +48,7 @@
 
 ## 10. 无学工号的用户不入列、不建号、不授成员资格（fail-closed）
 
-- 位置：`apps/provisioning-daemon/src/roster/sweep.ts`（`convergeRoster` 无 sis 学生跳过、`convergeCourseTeachers` 无 sis 教师仅记 partial 不入 DLQ）、`src/pipeline/provision.ts`（consent-time sis 缺失时跳过教师供给）、`apps/provisioning-web/src/routes/api/authorize/confirm.ts`（profile 未返回 sis_user_id 时落 null）
+- 位置：`apps/provisioning-daemon/src/roster/sweep.ts`（`convergeRoster` 无 sis 学生跳过、`convergeCourseTeachers` 无 sis 教师仅记 partial 不入 DLQ）、`apps/provisioning-daemon/src/pipeline/provision.ts`（consent-time sis 缺失时跳过教师供给）、`apps/provisioning-web/src/routes/api/authorize/confirm.ts`（session sis 优先、缺失时回退 profile，均无则落 null）
 - 现象：Canvas 侧无 `sis_user_id` 的学生不入 `enrollments`（远端行记 `partial`：`enrollment missing sis user id`）；无 sis id 的教师不建 WeKnora 账号、不授成员资格，sweep 每轮记 `teacher ... has no sis user id in Canvas; membership deferred`，行保持 pending。移除侧对称护栏：远端学生行存在但无一可识别时，本轮移除整体跳过并记 `partial`（视为数据质量故障而非名单真相，防全量误撤销成员资格）；空名单、仅教师行、或至少一行可识别时移除照常收敛。两类用户的 LTI launch 均渲染「名单尚未同步」失败页（或 claim 缺失时落「服务配置错误」页）。
 - 原因：`sis_user_id` 是唯一身份键，WeKnora 账号邮箱为其确定性编码（`<sis>@users.lti.invalid`，见 ADR 0003 `docs/adr/0003-lti-sis-identity-key.md`）；launch 解析只做该合成邮箱的精确等值查找、fail-closed 不建号。以真实 email 降级建号不可行：email 账号对 launch 解析不可达，且 sis 后到时会产生双账号、无清理路径。外部协作者、访客等无 SIS pseudonym 的账号属于此类。
 - 影响面：仅 LTI 免登（及租户内以该账号身份的操作）；Portal 授权（primary_email 键）、credential、供给、文件同步、常规注册/邀请路径不受影响，LTI 入口仅面向有学工号身份的师生。暂态缺失（Canvas 侧数据/权限后到）由 sweep 收敛自愈——教师经 Canvas 教师列表（嵌套 `user.sis_user_id`），学生经名单刷新；永久缺失（SIS 未覆盖该用户、课程级 `read_sis` 被实例覆写关闭）持续 partial 日志，即为观测面。
@@ -76,3 +76,11 @@
 - 原因：Portal 对 DLQ 完全只读（规格要求），不能标记旧条目成功；`grant.status` 回到 `pending` 与 DLQ 条目共存是两套独立的重试信号。
 - 后续：若观测到噪声，可由 daemon 在 `persist_active` 成功时清理同课程旧条目，或在 Portal 侧按 grant 状态对「已请求续跑」去重（同状态重复点击不重复写）。
 - 状态：已缓解。daemon 在 `persist_active` 成功后退役同课程的旧 provisioning 条目，不再有额外重放；Portal 的 `resetFailedProvisioning` 只在 `status='error'` 时写入，重复点击在 `pending` 期间不产生新条目。同一重放批次内的快照退役竞态已一并修复（claim 所有权释放 + 重放前按 id 复查条目存在性）。
+
+## 16. OAuth 入口且 Canvas 剥离 profile sis 时，教师成员资格等待一个 sweep 间隔
+
+- 位置：`apps/provisioning-web/src/routes/api/auth/canvas/callback.ts`、`apps/provisioning-web/src/routes/api/authorize/confirm.ts`（consent sis 捕获）、`apps/provisioning-web/src/server/auth/session.ts`（session sis 传播）、`apps/provisioning-daemon/src/roster/sweep.ts`（grant 回填）、`apps/provisioning-daemon/src/pipeline/provision.ts`（教师预建）
+- 现象：Canvas 实例（如 release/2022-12-21.68）的 `/users/self/profile` 不返回 `sis_user_id` 时，经 OAuth 进入且未 LTI launch 的教师 consent 捕获落空；供给仍成功（教师步骤因 `active_sync_teacher_sis_user_id` 为空而跳过），教师 WeKnora admin 成员与 grant 身份列要等下一轮 sweep 从 Canvas 教师列表（嵌套 `user.sis_user_id`）解析后才收敛，窗口上限为一个 sweep 间隔（默认 6h）。窗口内 Portal 显示「课程空间可用；你的管理员权限正在开通」，同步控制为「等待开通」。
+- 原因：`provision.ts` 的教师成员步骤刻意位于 Canvas 读取之前（无 token 依赖）；OAuth 入口没有 LTI 的自定义 claim 通道，而该校版本的 profile 序列化会剥离 `sis_user_id`。LTI 入口不受影响（`sis_user_id=$Canvas.user.sisSourceId` 注入 launch claim，session 落列后 consent 直接可用）。
+- 处置：sweep 每轮对仍为空的 grant 从教师列表 null-only 回填，只为补齐供后续管线/DLQ 重放读取的身份列；教师成员资格本身由同一轮 sweep 的教师收敛（同样读教师列表）授予，与该列是否为空无关。consent 侧「session sis 优先」不构成本场景的缓解——session 的 sis 来自登录时同一次 profile 调用，同为 null，它只是省掉 consent 时的一次 profile 读。若要消除窗口，需在供给内用已加载 token 做一次 best-effort 教师收敛（设计取舍另议）。
+- 状态：接受（窗口有界，且仅限 OAuth 入口 + profile 剥离的 Canvas 实例）。
