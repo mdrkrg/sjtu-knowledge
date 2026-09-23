@@ -1,8 +1,9 @@
-FROM node:26-bookworm-slim AS base
+FROM docker.io/library/node:26-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN npm install --global pnpm@12.5.1
 WORKDIR /workspace
+COPY .npmrc .npmrc
+RUN npm install --global pnpm@12.5.1
 
 FROM base AS dependencies
 COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -19,15 +20,12 @@ RUN pnpm --filter @sjtu-knowledge/provisioning-core run build \
   && pnpm --filter @sjtu-knowledge/provisioning-web run cssgen \
   && pnpm --filter @sjtu-knowledge/provisioning-web run build
 
-FROM base AS production-dependencies
+FROM dependencies AS production-dependencies
 ENV NODE_ENV=production
-COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY patches/@lti-tool__core@1.2.2.patch patches/@lti-tool__core@1.2.2.patch
-COPY apps/provisioning-web/package.json apps/provisioning-web/package.json
-COPY packages/provisioning-core/package.json packages/provisioning-core/package.json
-RUN pnpm install --prod --frozen-lockfile
+RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
+  && pnpm install --prod --frozen-lockfile --prefer-offline
 
-FROM node:26-bookworm-slim AS runtime
+FROM docker.io/library/node:26-alpine AS runtime
 ENV NODE_ENV=production
 ENV PORT=3000
 WORKDIR /app

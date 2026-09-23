@@ -1,5 +1,7 @@
 ---
 workflow:
+  auto_cancel:
+    on_new_commit: interruptible
   rules:
     - if: $CI_COMMIT_TAG
     - if: $CI_COMMIT_BRANCH
@@ -12,23 +14,18 @@ variables:
   PNPM_VERSION: "12.5.1"
 
 .node-job:
-  image: node:26-bookworm-slim
+  image: docker.io/library/node:26-bookworm
+  interruptible: true
   variables:
     PNPM_STORE_DIR: .pnpm-store
-    PLAYWRIGHT_BROWSERS_PATH: "$CI_PROJECT_DIR/.playwright-browsers"
   cache:
-    key:
-      files:
-        - pnpm-lock.yaml
+    key: "pnpm-store-v1-$PNPM_VERSION"
     paths:
       - .pnpm-store/
-      - .playwright-browsers/
   before_script:
-    - for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do if [ -f "$f" ]; then sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' "$f"; fi; done
-    - apt-get -o Acquire::Retries=3 update -qq && apt-get -o Acquire::Retries=3 install -y -qq python3 build-essential
     - npm install --global "pnpm@$PNPM_VERSION"
     - pnpm config set store-dir "$PNPM_STORE_DIR"
-    - pnpm install --frozen-lockfile
+    - pnpm install --frozen-lockfile --prefer-offline
 
 .rules:web:
   rules:
@@ -101,15 +98,17 @@ variables:
 invalid-release-tag:
   extends: .invalid-release-tag
   stage: verify
-  image: alpine:3.22
+  image: docker.io/library/alpine:3.22
   script:
     - 'echo "Unsupported release tag: $CI_COMMIT_TAG"'
     - exit 1
 
 dependency-audit:
-  extends: .node-job
   stage: verify
+  image: docker.io/library/node:26-bookworm-slim
+  interruptible: true
   script:
+    - npm install --global "pnpm@$PNPM_VERSION"
     - pnpm audit --prod --audit-level high
   rules:
     - if: '$CI_COMMIT_TAG =~ /^(web|provisioning-web|provisioning-daemon)\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
@@ -149,7 +148,7 @@ verify:web:
     - pnpm --filter @sjtu-knowledge/web run cssgen
     - pnpm --filter @sjtu-knowledge/web exec biome check .
     - pnpm --filter @sjtu-knowledge/web run typecheck
-    - pnpm --filter @sjtu-knowledge/web run db:migrate
+    - pnpm --filter @sjtu-knowledge/web run test:db:ci
     - pnpm --filter @sjtu-knowledge/web run test:coverage
   coverage: '/All files[^|]*\|[^|]*\s+([\d.]+)/'
   artifacts:
@@ -159,30 +158,23 @@ verify:web:
       - apps/web/coverage/
       - packages/weknora-sdk/coverage/
 
-database-tests:
-  extends: .node-job
-  stage: verify
-  services:
-    - name: docker.io/library/postgres:18-alpine
-      alias: postgres
-  variables:
-    POSTGRES_USER: postgres
-    POSTGRES_PASSWORD: postgres
-    POSTGRES_DB: sjtu_knowledge_test
-    TEST_DATABASE_URL: postgresql://postgres:postgres@postgres:5432/sjtu_knowledge_test
-  script:
-    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
-    - pnpm --filter @sjtu-knowledge/web run test:db:ci
-
 browser-test:web:
   extends:
     - .node-job
     - .rules:web
   stage: verify
   allow_failure: true
+  cache:
+    key: "playwright-browsers-v1"
+    paths:
+      - .pnpm-store/
+      - .playwright-browsers/
+  variables:
+    PLAYWRIGHT_BROWSERS_PATH: "$CI_PROJECT_DIR/.playwright-browsers"
   before_script:
+    - for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do if [ -f "$f" ]; then sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' "$f"; fi; done
     - !reference [.node-job, before_script]
-    - DEBUG=pw:install pnpm --filter @sjtu-knowledge/web exec playwright install --with-deps firefox chrome msedge
+    - pnpm --filter @sjtu-knowledge/web exec playwright install --with-deps firefox chrome msedge
   script:
     - pnpm --filter @sjtu-knowledge/weknora-sdk run build
     - pnpm --filter @sjtu-knowledge/web run codegen
@@ -246,9 +238,9 @@ verify:provisioning-daemon:
     - pnpm --filter @sjtu-knowledge/provisioning-daemon run test
 
 .build-image:
-  allow_failure: true
   stage: build
   image: quay.io/podman/stable:v5.8.4
+  interruptible: true
   variables:
     STORAGE_DRIVER: vfs
   script:
