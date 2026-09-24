@@ -99,6 +99,7 @@ SELECT tenant_id FROM grants WHERE lti_context_id = $1 AND tenant_id IS NOT NULL
 - `Partitioned`（CHIPS）使 Chrome 在逐步封禁第三方 cookie 的趋势下仍能在 iframe 内建立可用会话；Firefox 以自动分区达到同类效果；Safari 等不支持的浏览器忽略该属性，回落到逃逸页路径，行为正确；
 - 代价已被接受：iframe 内建立的分区会话无法在第一方标签页复用，逃逸页会重新换票（ticket 未消费，成立）；
 - 清除 cookie 的路径同步携带相同属性，否则清不掉分区 jar；
+- 建立会话的入口（handoff、密码/OIDC 登录、logout）撤销请求携带的全部旧会话并同时清除分区与非分区两种 jar，再写入新 cookie；请求携带多个不同会话 token 时按未登录处理，避免切换身份时旧 Cookie 与新区分 jar 并存被解析到旧身份；
 - 全局影响：常规密码/OIDC 登录的会话同样变为第三方上下文可携带，Origin 校验仍是 CSRF 主防线（既有机制不变）；
 - dev 保持 Lax——`SameSite=None` 无 `Secure` 会被浏览器整体拒绝，本地 http 原则上测不了 iframe（Chrome/Firefox 视 localhost 为可信、允许写入 Secure cookie，Safari 不行）；需要本地联调时以 env 覆盖。
 

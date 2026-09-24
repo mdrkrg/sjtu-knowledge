@@ -41,6 +41,7 @@ Canvas（iframe）
 ## 决策三：会话与 iframe
 
 - 生产会话 cookie `SameSite=None; Secure; Partitioned`（CHIPS，第三方 iframe 可携带）；dev 保持 Lax，可用 env 覆盖，仅 None+Secure 时带 `Partitioned`；清除路径同步。
+- 建立会话的入口（LTI launch / OAuth callback）先撤销请求携带的旧会话并同时清除分区与非分区两种 jar，再写入对应上下文的新 cookie；请求携带多个不同会话 token 时按未登录处理（失败关闭），避免切换身份时同名双 jar 混存被解析到旧身份。
 - `SameSite=None` 引入 CSRF 面：所有非 GET 会话态路由（authorize confirm / courses manage / admin / logout）增加 Origin 校验，信任配置的公开源而非请求 URL（代理安全）。`/api/lti/*` 豁免——Canvas form_post 本身就是跨站 POST，防护靠钉死 iss/client_id + 验签 + state/nonce。
 - CSP 对全部响应下发 `frame-ancestors <Canvas origin>`（可配置覆盖；LTI 未配置时不发头）；前置反代不得输出 `X-Frame-Options: DENY`。
 - Safari 拦截第三方 cookie 时的逃逸：接受「回到 Canvas 重新点击 = 全新 OIDC flow（nonce 每次 fresh，无 apps/web handoff 一次性票据烧毁的约束）」；逃生按钮新开标签页落既有 OAuth 登录（第一方上下文可用）。探针页 + 延迟提交 id_token 为后续可选项。
