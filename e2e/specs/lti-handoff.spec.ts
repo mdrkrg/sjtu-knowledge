@@ -97,7 +97,9 @@ test.describe("handoff routing and failure semantics", () => {
     await clearWeknoraRequests(config);
   });
 
-  test("teacher ticket lands in the routed course workspace", async ({ page }) => {
+  test("teacher ticket lands in the routed course workspace", { tag: "@session" }, async ({
+    page,
+  }) => {
     const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
     await page.goto(
       `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
@@ -126,7 +128,9 @@ test.describe("handoff routing and failure semantics", () => {
     expect(switchCall?.body).toMatchObject({ tenant_id: tenantAId });
   });
 
-  test("a second course ticket switches the active workspace", async ({ page }) => {
+  test("a second course ticket switches the active workspace", { tag: "@session" }, async ({
+    page,
+  }) => {
     const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_B });
     await page.goto(
       `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
@@ -146,7 +150,7 @@ test.describe("handoff routing and failure semantics", () => {
     expect(switchCall?.body).toMatchObject({ tenant_id: tenantBId });
   });
 
-  test("switching identity revokes the previous handoff session", async () => {
+  test("switching identity revokes the previous handoff session", { tag: "@session" }, async () => {
     const teacherTicket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
     const first = await fetch(handoffConfirmUrl(teacherTicket), { redirect: "manual" });
     expect(first.status).toBe(303);

@@ -12,6 +12,20 @@ pnpm --filter @sjtu-knowledge/e2e run test:fakes   # 仅验证两个 fake 的契
 
 无 docker 时 harness 自动回退 `podman compose`（`LTI_E2E_COMPOSE_COMMAND` 可指定自定义 argv）。
 
+### 用预构建镜像跑（image mode，子集）
+
+```sh
+LTI_E2E_APP_MODE=image \
+LTI_E2E_WEB_IMAGE=registry-git.sjtu.edu.cn/nimo/knowledge/sjtu-knowledge/web:<tag> \
+LTI_E2E_PORTAL_IMAGE=registry-git.sjtu.edu.cn/nimo/knowledge/sjtu-knowledge/provisioning-web:<tag> \
+LTI_E2E_DAEMON_IMAGE=registry-git.sjtu.edu.cn/nimo/knowledge/sjtu-knowledge/provisioning-daemon:<tag> \
+just test-e2e-images
+```
+
+镜像用 `podman`/`docker run --network host` 起（`LTI_E2E_CONTAINER_COMMAND` 覆盖），端口与 env 和源码模式一致；迁移也从镜像跑，本地包构建跳过；test PG 仍来自 `compose.dev.yaml` 的 test profile。
+
+镜像模式只跑 `playwright.images.config.ts` 的子集：`lti-gating`、`lti-handoff` 的错误分支、`retention-cleanup`（约 12 例）。生产镜像里 Vite 已把 `process.env.NODE_ENV` 固化成 `"production"`，会强制 Secure/`__Host-` cookie 并拒绝 http Canvas；明文 http rig 因此跑不了浏览器会话与 portal OAuth，这些仍由源码模式 `just test-e2e` 覆盖。
+
 端口基线 `4300`（`LTI_E2E_PORT_BASE` 覆盖）：web=4300、portal=4301、fake-weknora=4302、fake-canvas=4303、daemon health=4304。每次运行 drop/recreate `sjtu_knowledge_e2e` 与 `provisioning_e2e` 两个库后迁移。
 
 ## 架构

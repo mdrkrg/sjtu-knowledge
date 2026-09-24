@@ -45,6 +45,11 @@ export interface ProcessHandle {
   pid: number;
   logPath: string;
   exitCode: Promise<number | null>;
+  /**
+   * Set when the handle represents a container instead of a local process:
+   * stopping it removes the container (and then the runtime client group).
+   */
+  stop?: () => Promise<void>;
 }
 
 /**
@@ -87,12 +92,37 @@ export function startProcess(
  * is returned to its caller.
  */
 function recordStartedProcess(logDir: string, pid: number): void {
-  const statePath = path.join(logDir, "..", "harness-state.json");
+  updateHarnessState(logDir, (state) => {
+    state.pids = [...new Set([...(state.pids ?? []), pid])];
+  });
+}
+
+export interface HarnessState {
+  webPid?: number;
+  pids?: number[];
+  /** Container names started in image mode; removed by global teardown. */
+  containers?: string[];
+}
+
+export function harnessStatePath(logDir: string): string {
+  return path.join(logDir, "..", "harness-state.json");
+}
+
+/** Read-modify-write the shared harness state file. */
+export function updateHarnessState(logDir: string, mutate: (state: HarnessState) => void): void {
+  const statePath = harnessStatePath(logDir);
   const state = existsSync(statePath)
-    ? (JSON.parse(readFileSync(statePath, "utf8")) as { pids?: number[] })
+    ? (JSON.parse(readFileSync(statePath, "utf8")) as HarnessState)
     : {};
-  state.pids = [...new Set([...(state.pids ?? []), pid])];
+  mutate(state);
   writeFileSync(statePath, JSON.stringify(state, null, 2));
+}
+
+/** Record a container name so global teardown can remove it if it leaks. */
+export function recordStartedContainer(logDir: string, name: string): void {
+  updateHarnessState(logDir, (state) => {
+    state.containers = [...new Set([...(state.containers ?? []), name])];
+  });
 }
 
 function signalGroup(pid: number, signal: NodeJS.Signals): void {
@@ -126,6 +156,12 @@ export async function stopProcessGroup(pid: number, graceMs = 5000): Promise<voi
 
 /** Stop a detached process group: SIGTERM, then always SIGKILL the group. */
 export async function stopProcess(handle: ProcessHandle, graceMs = 5000): Promise<void> {
+  // Container handles own a teardown that removes the container; the runtime
+  // client group is already handled there.
+  if (handle.stop) {
+    await handle.stop();
+    return;
+  }
   signalGroup(handle.pid, "SIGTERM");
   const exited = await Promise.race([
     handle.exitCode.then(() => true),

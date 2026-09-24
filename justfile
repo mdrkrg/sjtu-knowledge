@@ -35,6 +35,9 @@ verify-local: verify
 test-e2e:
     pnpm --filter @sjtu-knowledge/e2e run test
 
+test-e2e-images:
+    pnpm --filter @sjtu-knowledge/e2e run test:images
+
 e2e-browsers:
     pnpm --filter @sjtu-knowledge/e2e run browsers:install
 

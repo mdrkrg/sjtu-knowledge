@@ -62,6 +62,7 @@ Will run `biome` `write` and `format` with `--write` for quick fix
 just e2e-browsers                                 # once: install chromium
 pnpm --filter @sjtu-knowledge/e2e run test:fakes  # fake contract only, no compose needed
 just test-e2e                                     # full rig: test Postgres + fakes + real web dev server
+just test-e2e-images                              # image mode subset, see e2e/CASES.md
 ```
 
 - `just test-e2e` brings up the `test` compose profile itself; it prefers `docker compose`, falls back to `podman compose`, and accepts `LTI_E2E_COMPOSE_COMMAND` for another provider.

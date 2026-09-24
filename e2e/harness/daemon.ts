@@ -1,6 +1,12 @@
 import path from "node:path";
-import { E2E_CANVAS_CLIENT_ID, E2E_CANVAS_CLIENT_SECRET, E2E_VAULT_ENCRYPTION_KEY } from "./apps";
+import {
+  cleanEnv,
+  E2E_CANVAS_CLIENT_ID,
+  E2E_CANVAS_CLIENT_SECRET,
+  E2E_VAULT_ENCRYPTION_KEY,
+} from "./apps";
 import type { E2eConfig } from "./config";
+import { runContainerOnce, startContainerRun } from "./container";
 import {
   ensurePortAvailable,
   type ProcessHandle,
@@ -17,13 +23,16 @@ function daemonDir(config: E2eConfig): string {
 }
 
 /**
- * Base env for any daemon invocation against the e2e databases and fakes.
+ * App env any daemon invocation needs, independent of the host environment.
  * ENV_FILE points at a nonexistent file so the daemon's dev .env is never
- * loaded; every value the daemon needs is explicit here.
+ * loaded; every value the daemon needs is explicit here. Source mode merges
+ * this over process.env; image mode passes exactly this to the container.
  */
-function daemonEnv(config: E2eConfig, overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+export function daemonAppEnv(
+  config: E2eConfig,
+  overrides: NodeJS.ProcessEnv = {},
+): NodeJS.ProcessEnv {
   return {
-    ...process.env,
     ENV_FILE: "e2e-no-env-file",
     DATABASE_URL: config.provisioningDbUrl,
     CANVAS_BASE_URL: config.canvasBaseUrl,
@@ -44,14 +53,29 @@ function daemonEnv(config: E2eConfig, overrides: NodeJS.ProcessEnv = {}): NodeJS
   };
 }
 
+export function buildDaemonEnv(
+  config: E2eConfig,
+  overrides: NodeJS.ProcessEnv = {},
+): NodeJS.ProcessEnv {
+  return cleanEnv({ ...process.env, ...daemonAppEnv(config, overrides) });
+}
+
 /** Run one daemon CLI subcommand to completion (run-once, no watch loop). */
 export async function runDaemonOnce(
   config: E2eConfig,
   subcommand: DaemonRunOnceSubcommand,
 ): Promise<void> {
+  if (config.appMode === "image") {
+    await runContainerOnce(config, {
+      image: config.daemonImage,
+      args: ["node", "src/main.ts", subcommand],
+      env: daemonAppEnv(config),
+    });
+    return;
+  }
   await run(process.execPath, ["src/main.ts", subcommand], {
     cwd: daemonDir(config),
-    env: daemonEnv(config),
+    env: buildDaemonEnv(config),
     timeoutMs: 180_000,
   });
 }
@@ -59,7 +83,7 @@ export async function runDaemonOnce(
 export interface DaemonWatchOptions {
   /** Pending-grant poll interval, in ms. Defaults to 1s for fast convergence. */
   pollIntervalMs?: number;
-  /** Dlq replay interval, in ms. Defaults to 1s. */
+  /** Dlq replay interval, in ms. Defaults to 1s for fast convergence. */
   dlqReplayIntervalMs?: number;
   /** Retry backoff base, in ms. Defaults to 2s. */
   dlqBaseBackoffMs?: number;
@@ -77,19 +101,29 @@ export async function startDaemonWatch(
   options: DaemonWatchOptions = {},
 ): Promise<ProcessHandle> {
   await ensurePortAvailable(config.daemonHealthPort);
-  const handle = startProcess("daemon-watch", process.execPath, ["src/main.ts", "watch"], {
-    cwd: daemonDir(config),
-    env: daemonEnv(config, {
-      PROVISION_POLL_INTERVAL_MS: String(options.pollIntervalMs ?? 1000),
-      DLQ_REPLAY_INTERVAL_MS: String(options.dlqReplayIntervalMs ?? 1000),
-      DLQ_BASE_BACKOFF_MS: String(options.dlqBaseBackoffMs ?? 2000),
-      // Pinned so an ambient override cannot shrink the tick; the immediate
-      // startup sweep is what the specs rely on, not the interval.
-      ROSTER_SWEEP_INTERVAL_HOURS: "1",
-      HEALTH_PORT: String(config.daemonHealthPort),
-    }),
-    logDir: config.logDir,
-  });
+  const overrides: NodeJS.ProcessEnv = {
+    PROVISION_POLL_INTERVAL_MS: String(options.pollIntervalMs ?? 1000),
+    DLQ_REPLAY_INTERVAL_MS: String(options.dlqReplayIntervalMs ?? 1000),
+    DLQ_BASE_BACKOFF_MS: String(options.dlqBaseBackoffMs ?? 2000),
+    // Pinned so an ambient override cannot shrink the tick; the immediate
+    // startup sweep is what the specs rely on, not the interval.
+    ROSTER_SWEEP_INTERVAL_HOURS: "1",
+    HEALTH_PORT: String(config.daemonHealthPort),
+  };
+  const handle =
+    config.appMode === "image"
+      ? await startContainerRun(config, {
+          name: "daemon-watch",
+          image: config.daemonImage,
+          args: ["node", "src/main.ts", "watch"],
+          env: daemonAppEnv(config, overrides),
+          logDir: config.logDir,
+        })
+      : startProcess("daemon-watch", process.execPath, ["src/main.ts", "watch"], {
+          cwd: daemonDir(config),
+          env: buildDaemonEnv(config, overrides),
+          logDir: config.logDir,
+        });
   try {
     await waitForUrl(`http://127.0.0.1:${config.daemonHealthPort}/healthz`, 30_000, "daemon watch");
   } catch (error) {

@@ -5,9 +5,20 @@ import path from "node:path";
  * (runner, workers, global setup) derives the same values from the environment
  * plus fixed defaults, so no cross-process state is needed.
  */
+export type AppMode = "source" | "image";
+
 export interface E2eConfig {
   repoRoot: string;
   logDir: string;
+  /**
+   * `source` boots every app from the working tree in dev mode; `image` runs
+   * prebuilt container images instead (migrations also run from the images).
+   */
+  appMode: AppMode;
+  /** Image references, required and only used when appMode is "image". */
+  webImage: string;
+  portalImage: string;
+  daemonImage: string;
   portBase: number;
   webPort: number;
   portalPort: number;
@@ -64,6 +75,22 @@ function requireIntegerEnv(name: string, fallback: number): number {
   return value;
 }
 
+function resolveAppMode(): AppMode {
+  const raw = process.env.LTI_E2E_APP_MODE ?? "source";
+  if (raw !== "source" && raw !== "image") {
+    throw new Error(`LTI_E2E_APP_MODE must be "source" or "image", got ${raw}`);
+  }
+  return raw;
+}
+
+function requireImageEnv(name: string): string {
+  const value = process.env[name];
+  if (value === undefined || value === "") {
+    throw new Error(`${name} is required when LTI_E2E_APP_MODE=image`);
+  }
+  return value;
+}
+
 export function resolveConfig(): E2eConfig {
   // config.ts lives at <repo>/e2e/harness/config.ts.
   const repoRoot = path.resolve(import.meta.dirname, "..", "..");
@@ -71,9 +98,14 @@ export function resolveConfig(): E2eConfig {
   const webDbAdminUrl = process.env.LTI_E2E_WEB_DB_ADMIN_URL ?? DEFAULT_WEB_DB_ADMIN_URL;
   const provisioningDbAdminUrl =
     process.env.LTI_E2E_PROVISIONING_DB_ADMIN_URL ?? DEFAULT_PROVISIONING_DB_ADMIN_URL;
+  const appMode = resolveAppMode();
   return {
     repoRoot,
     logDir: path.join(repoRoot, "e2e", "test-results", "logs"),
+    appMode,
+    webImage: appMode === "image" ? requireImageEnv("LTI_E2E_WEB_IMAGE") : "",
+    portalImage: appMode === "image" ? requireImageEnv("LTI_E2E_PORTAL_IMAGE") : "",
+    daemonImage: appMode === "image" ? requireImageEnv("LTI_E2E_DAEMON_IMAGE") : "",
     portBase,
     webPort: portBase,
     portalPort: portBase + 1,

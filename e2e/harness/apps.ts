@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { FakeCanvasLtiOptions } from "../fakes/canvas";
 import type { E2eConfig } from "./config";
+import { startContainerRun } from "./container";
 import { ensurePortAvailable, type ProcessHandle, run, startProcess, waitForUrl } from "./exec";
 
 /** Fixed local-only session encryption key (32 bytes, base64). */
@@ -47,17 +48,30 @@ export function fakeCanvasLtiOptions(config: E2eConfig): FakeCanvasLtiOptions {
 
 export type WebEnvOverrides = Record<string, string | undefined>;
 
+/** Drop undefined entries so they never reach a child process or a container. */
+export function cleanEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const cleaned: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined) cleaned[key] = value;
+  }
+  return cleaned;
+}
+
 function webAppDir(config: E2eConfig): string {
   return path.join(config.repoRoot, "apps", "web");
 }
 
-function buildWebEnv(
+/**
+ * App env the web instance needs, independent of the host environment. Source
+ * mode merges this over process.env; image mode passes exactly this to the
+ * container, so host PATH/HOME cannot leak into the image.
+ */
+export function webAppEnv(
   config: E2eConfig,
   overrides: WebEnvOverrides,
   port: number,
 ): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
+  return {
     DATABASE_URL: config.webDbUrl,
     APP_PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
     APP_SESSION_ENCRYPTION_KEY: WEB_SESSION_ENCRYPTION_KEY,
@@ -67,20 +81,26 @@ function buildWebEnv(
     // Pin the dev cookie so a local apps/web/.env cannot force SameSite=None
     // over http (the harness runs the app on 127.0.0.1 without TLS).
     SESSION_COOKIE_SAMESITE: "Lax",
+    PORT: String(port),
     ...overrides,
   };
+}
+
+export function buildWebEnv(
+  config: E2eConfig,
+  overrides: WebEnvOverrides,
+  port: number,
+): NodeJS.ProcessEnv {
   // An override of undefined removes the variable from the child env, but
   // apps/web/app.config.ts loads scripts/load-env.mjs, which refills any key
   // that is undefined from apps/web/.env. Use "" (both LTI flags are falsy
   // checks) to keep the entry closed on machines that have a local .env.
-  for (const [key, value] of Object.entries(env)) {
-    if (value === undefined) delete env[key];
-  }
-  return env;
+  return cleanEnv({ ...process.env, ...webAppEnv(config, overrides, port) });
 }
 
 /**
- * Start the real web app in dev mode against the e2e databases and fakes.
+ * Start the real web app against the e2e databases and fakes. Source mode
+ * boots `pnpm dev`; image mode runs the web image on the same origin.
  * Overrides replace or remove individual variables (undefined removes, but see
  * the note in buildWebEnv about the .env backfill; prefer "" to disable).
  */
@@ -90,11 +110,19 @@ export async function startWeb(
   port: number = config.webPort,
 ): Promise<ProcessHandle> {
   await ensurePortAvailable(port);
-  const handle = startProcess(`web-${port}`, "pnpm", ["dev", "--port", String(port)], {
-    cwd: webAppDir(config),
-    env: buildWebEnv(config, overrides, port),
-    logDir: config.logDir,
-  });
+  const handle =
+    config.appMode === "image"
+      ? await startContainerRun(config, {
+          name: `web-${port}`,
+          image: config.webImage,
+          env: webAppEnv(config, overrides, port),
+          logDir: config.logDir,
+        })
+      : startProcess(`web-${port}`, "pnpm", ["dev", "--port", String(port)], {
+          cwd: webAppDir(config),
+          env: buildWebEnv(config, overrides, port),
+          logDir: config.logDir,
+        });
   await waitForUrl(`http://127.0.0.1:${port}/`, 120_000, "web dev server");
   return handle;
 }
@@ -103,14 +131,14 @@ function portalAppDir(config: E2eConfig): string {
   return path.join(config.repoRoot, "apps", "provisioning-web");
 }
 
-function buildPortalEnv(
+/** Portal app env; see webAppEnv for the source/image split. */
+export function portalAppEnv(
   config: E2eConfig,
   overrides: WebEnvOverrides,
   port: number,
 ): NodeJS.ProcessEnv {
   const origin = `http://127.0.0.1:${port}`;
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
+  return {
     DATABASE_URL: config.provisioningDbUrl,
     APP_PUBLIC_ORIGIN: origin,
     VAULT_ENCRYPTION_KEY: E2E_VAULT_ENCRYPTION_KEY,
@@ -131,17 +159,23 @@ function buildPortalEnv(
     CANVAS_LTI_FRAME_ANCESTORS: config.canvasBaseUrl,
     // Pin the dev cookie so a local .env cannot force SameSite=None over http.
     SESSION_COOKIE_SAMESITE: "Lax",
+    PORT: String(port),
     ...overrides,
   };
-  for (const [key, value] of Object.entries(env)) {
-    if (value === undefined) delete env[key];
-  }
-  return env;
+}
+
+export function buildPortalEnv(
+  config: E2eConfig,
+  overrides: WebEnvOverrides,
+  port: number,
+): NodeJS.ProcessEnv {
+  return cleanEnv({ ...process.env, ...portalAppEnv(config, overrides, port) });
 }
 
 /**
- * Start the provisioning portal in dev mode against the e2e provisioning
- * database and the fake Canvas. Same override semantics as startWeb.
+ * Start the provisioning portal against the e2e provisioning database and the
+ * fake Canvas. Source mode boots `pnpm dev`; image mode runs the portal image.
+ * Same override semantics as startWeb.
  */
 export async function startPortal(
   config: E2eConfig,
@@ -150,17 +184,28 @@ export async function startPortal(
 ): Promise<ProcessHandle> {
   await ensurePortAvailable(port);
   // The portal's Panda output is generated, not committed; dev fails to SSR
-  // without it (unlike apps/web, its dev script runs no codegen/cssgen).
-  const stylesCss = path.join(portalAppDir(config), "styled-system", "styles.css");
-  if (!existsSync(stylesCss)) {
-    await run("pnpm", ["run", "codegen"], { cwd: portalAppDir(config), timeoutMs: 300_000 });
-    await run("pnpm", ["run", "cssgen"], { cwd: portalAppDir(config), timeoutMs: 300_000 });
+  // without it (unlike apps/web, its dev script runs no codegen/cssgen). The
+  // image ships the generated output, so only source mode needs this.
+  if (config.appMode !== "image") {
+    const stylesCss = path.join(portalAppDir(config), "styled-system", "styles.css");
+    if (!existsSync(stylesCss)) {
+      await run("pnpm", ["run", "codegen"], { cwd: portalAppDir(config), timeoutMs: 300_000 });
+      await run("pnpm", ["run", "cssgen"], { cwd: portalAppDir(config), timeoutMs: 300_000 });
+    }
   }
-  const handle = startProcess(`portal-${port}`, "pnpm", ["dev", "--port", String(port)], {
-    cwd: portalAppDir(config),
-    env: buildPortalEnv(config, overrides, port),
-    logDir: config.logDir,
-  });
+  const handle =
+    config.appMode === "image"
+      ? await startContainerRun(config, {
+          name: `portal-${port}`,
+          image: config.portalImage,
+          env: portalAppEnv(config, overrides, port),
+          logDir: config.logDir,
+        })
+      : startProcess(`portal-${port}`, "pnpm", ["dev", "--port", String(port)], {
+          cwd: portalAppDir(config),
+          env: buildPortalEnv(config, overrides, port),
+          logDir: config.logDir,
+        });
   await waitForUrl(`http://127.0.0.1:${port}/`, 120_000, "portal dev server");
   return handle;
 }

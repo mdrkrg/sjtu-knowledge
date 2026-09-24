@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "test:images": "playwright test --config playwright.images.config.ts",
     "check": "biome check . && pnpm run typecheck && pnpm run test:fakes",
     "verify": "biome check . && pnpm run typecheck && pnpm run test:fakes",
     "test:fakes": "playwright test --config playwright.fakes.config.ts",

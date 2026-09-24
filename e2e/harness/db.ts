@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "nod
 import path from "node:path";
 import { Client } from "pg";
 import type { E2eConfig } from "./config";
+import { runContainerOnce } from "./container";
 import { run, waitForPostgres } from "./exec";
 
 /**
@@ -40,6 +41,9 @@ async function resolveComposeCommand(config: E2eConfig): Promise<string[]> {
  * skipped so vite's dependency cache (and cold dev boots) stay warm.
  */
 export async function buildWorkspacePackages(config: E2eConfig): Promise<void> {
+  // Image mode ships prebuilt images and runs migrations from them, so no
+  // working-tree package is executed and no local dist is needed.
+  if (config.appMode === "image") return;
   await buildIfStale(config, "@sjtu-knowledge/weknora-sdk", "packages/weknora-sdk");
   await buildIfStale(config, "@sjtu-knowledge/provisioning-core", "packages/provisioning-core");
 }
@@ -120,6 +124,14 @@ export async function resetE2eDatabases(config: E2eConfig): Promise<void> {
 }
 
 export async function migrateWebDatabase(config: E2eConfig): Promise<void> {
+  if (config.appMode === "image") {
+    await runContainerOnce(config, {
+      image: config.webImage,
+      args: ["node", "scripts/migrate-database.mjs"],
+      env: { DATABASE_URL: config.webDbUrl, NODE_ENV: "production" },
+    });
+    return;
+  }
   await run(process.execPath, ["scripts/migrate-database.mjs"], {
     cwd: path.join(config.repoRoot, "apps", "web"),
     env: { ...process.env, DATABASE_URL: config.webDbUrl },
@@ -127,6 +139,14 @@ export async function migrateWebDatabase(config: E2eConfig): Promise<void> {
 }
 
 export async function migrateProvisioningDatabase(config: E2eConfig): Promise<void> {
+  if (config.appMode === "image") {
+    await runContainerOnce(config, {
+      image: config.daemonImage,
+      args: ["node", "../../packages/provisioning-core/dist/db/migrate-cli.js"],
+      env: { DATABASE_URL: config.provisioningDbUrl, NODE_ENV: "production" },
+    });
+    return;
+  }
   const migrateCli = path.join(
     config.repoRoot,
     "packages",
