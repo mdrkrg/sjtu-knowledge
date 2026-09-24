@@ -71,6 +71,8 @@ pnpm --filter @sjtu-knowledge/web run test:local
 GitLab runs the same Database Tests as a blocking job against a job-scoped PostgreSQL service.
 `test:db:ci` is reserved for CI and consumes `TEST_DATABASE_URL`; local development should use
 `test:db` so the test database lifecycle remains isolated and automatic.
+
+```sh
 docker compose -f compose.dev.yaml --profile test up -d web-test-db provisioning-test-db
 ```
 
