@@ -69,6 +69,7 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 | T2.8 | fake-weknora 停机/5xx | `lti_provider_unavailable` |
 | T2.9 | 空 `context_id`（课程外正向路径） | 落默认租户；无 switch-tenant 调用 |
 | T2.10 | 非法 confirm 路径/多 ticket | 拒绝或 `lti_invalid_ticket`（多 ticket 场景在 lti-gating 的 T0.4 覆盖） |
+| T2.11 | 切换身份再次 handoff | 第二次响应清两种 jar + 发新 cookie；首个 session 行被撤销，旧 token 重放 `/api/workspaces` 得 401，新 token 得 200 |
 
 ### T3 名单 sweep 与学生（specs/roster-sweep.spec.ts，daemon `roster-sweep`）
 
@@ -90,6 +91,7 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 | T4.2 | legacy Canvas（login 无 deployment 字段 → 哨兵） | `?deployment=legacy` 放置页仍走通全链路 |
 | T4.3 | launch + durable token（OAuth 先行授权） | OAuth 登录 + 确认授权后（tokens 表按 email 键），再 LTI launch → 完整课程列表、无 reconnect 提示 |
 | T4.4 | JWKS 端点 | `GET /api/lti/jwks` 发布工具公钥（kid=main） |
+| T4.5 | 切换 Canvas 身份再次 launch | 同浏览器换 fake Canvas 登录用户后重新 launch；新 `portal_sessions` 行属于新身份，旧行已被撤销（按 id 查为空） |
 
 ### T5 watch 自动重放（specs/watch-loop.spec.ts，portal + daemon watch + fake ×2）
 

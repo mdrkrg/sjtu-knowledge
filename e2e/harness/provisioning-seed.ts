@@ -105,6 +105,17 @@ export async function readLtiPortalSession(
   });
 }
 
+/** A portal session by row id; null once an entry has replaced it. */
+export async function readPortalSessionById(
+  config: E2eConfig,
+  id: string,
+): Promise<Record<string, unknown> | null> {
+  return withClient(config.provisioningDbUrl, async (client) => {
+    const result = await client.query("SELECT * FROM portal_sessions WHERE id = $1", [id]);
+    return result.rows[0] ?? null;
+  });
+}
+
 export async function readEnrollment(
   config: E2eConfig,
   courseId: number,

@@ -3,7 +3,7 @@ import { startPortal } from "../harness/apps";
 import { resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, seedCanvas } from "../harness/fake-control";
-import { readLtiPortalSession } from "../harness/provisioning-seed";
+import { readLtiPortalSession, readPortalSessionById } from "../harness/provisioning-seed";
 
 const config = resolveConfig();
 
@@ -24,14 +24,23 @@ test.describe
       sisUserId: "25510999",
     };
 
+    /** A second Canvas identity for the browser-switch contract. */
+    const secondTeacher = {
+      name: "陆川",
+      email: "luchuan@sjtu.edu.cn",
+      loginId: "luchuan",
+      sisUserId: "25511000",
+    };
+
     let portal: ProcessHandle | undefined;
     let teacherCanvasId: number;
+    let secondTeacherCanvasId: number;
 
     test.beforeAll(async () => {
       test.setTimeout(SPEC_TIMEOUT_MS);
       portal = await startPortal(config);
       const seed = await seedCanvas(config, {
-        users: [teacher],
+        users: [teacher, secondTeacher],
         courses: [
           {
             key: "lti-a",
@@ -43,6 +52,7 @@ test.describe
         ],
       });
       teacherCanvasId = seed.users[0].id;
+      secondTeacherCanvasId = seed.users[1].id;
       await configureCanvasLogin(config, teacherCanvasId);
     });
 
@@ -126,5 +136,19 @@ test.describe
       expect(response.status).toBe(200);
       const body = (await response.json()) as { keys: Array<{ kid: string; kty: string }> };
       expect(body.keys[0]).toMatchObject({ kid: "main", kty: "RSA", alg: "RS256", use: "sig" });
+    });
+
+    test("switching Canvas identity replaces the previous portal session", async ({ page }) => {
+      await launchFromCanvas(page);
+      const first = await readLtiPortalSession(config, teacher.email);
+      expect(first).not.toBeNull();
+
+      await configureCanvasLogin(config, secondTeacherCanvasId);
+      await launchFromCanvas(page);
+
+      const second = await readLtiPortalSession(config, secondTeacher.email);
+      expect(second).not.toBeNull();
+      expect(second?.id).not.toBe(first?.id);
+      await expect(readPortalSessionById(config, String(first?.id))).resolves.toBeNull();
     });
   });

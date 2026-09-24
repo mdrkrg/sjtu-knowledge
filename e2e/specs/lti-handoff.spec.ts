@@ -28,6 +28,25 @@ let tenantBId: number;
 let teacherId: string;
 let studentId: string;
 
+function handoffConfirmUrl(ticket: string): string {
+  return `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`;
+}
+
+/** The freshly issued session token, ignoring the Max-Age=0 clears. */
+function sessionCookieToken(setCookies: string[]): string | null {
+  for (const value of setCookies) {
+    if (/Max-Age=0/.test(value)) continue;
+    const match = /(?:^|;\s*)sjtu_session=([A-Za-z0-9_-]{43})/.exec(value);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+function clearedCookieCount(setCookies: string[]): number {
+  return setCookies.filter((value) => /sjtu_session=;/.test(value) && /Max-Age=0/.test(value))
+    .length;
+}
+
 test.describe("handoff routing and failure semantics", () => {
   test.beforeAll(async () => {
     const tenantA = await createWeknoraTenant(config, "E2E Course Workspace A");
@@ -125,6 +144,38 @@ test.describe("handoff routing and failure semantics", () => {
     const requests = await listWeknoraRequests(config);
     const switchCall = requests.find((entry) => entry.path === "/api/v1/auth/switch-tenant");
     expect(switchCall?.body).toMatchObject({ tenant_id: tenantBId });
+  });
+
+  test("switching identity revokes the previous handoff session", async () => {
+    const teacherTicket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
+    const first = await fetch(handoffConfirmUrl(teacherTicket), { redirect: "manual" });
+    expect(first.status).toBe(303);
+    const firstCookies = first.headers.getSetCookie();
+    const firstSession = sessionCookieToken(firstCookies);
+    expect(firstSession).not.toBeNull();
+    expect(clearedCookieCount(firstCookies)).toBe(2);
+
+    const studentTicket = await mintWeknoraTicket(config, { userId: studentId, contextId: CTX_A });
+    const second = await fetch(handoffConfirmUrl(studentTicket), {
+      redirect: "manual",
+      headers: { cookie: `sjtu_session=${firstSession}` },
+    });
+    expect(second.status).toBe(303);
+    const secondCookies = second.headers.getSetCookie();
+    const secondSession = sessionCookieToken(secondCookies);
+    expect(secondSession).not.toBeNull();
+    expect(secondSession).not.toBe(firstSession);
+    expect(clearedCookieCount(secondCookies)).toBe(2);
+
+    const replay = await fetch(`${config.webOrigin}/api/workspaces`, {
+      headers: { cookie: `sjtu_session=${firstSession}` },
+    });
+    expect(replay.status).toBe(401);
+
+    const current = await fetch(`${config.webOrigin}/api/workspaces`, {
+      headers: { cookie: `sjtu_session=${secondSession}` },
+    });
+    expect(current.status).toBe(200);
   });
 
   test("an unmapped context renders the course-unavailable page", async ({ page }) => {
