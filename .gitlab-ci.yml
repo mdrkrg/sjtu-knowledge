@@ -238,8 +238,6 @@ verify:provisioning-daemon:
   stage: build
   image: quay.io/podman/stable:v5.8.4
   interruptible: true
-  variables:
-    STORAGE_DRIVER: vfs
   script:
     - export IMAGE_NAME="$CI_REGISTRY_IMAGE/$APP_NAME"
     - podman build --pull=always --platform linux/amd64 --file "$DOCKERFILE" --tag "$IMAGE_NAME:$CI_COMMIT_SHA" .
