@@ -6,21 +6,19 @@ const fixture = vi.hoisted(() => ({
   requirePrincipal: vi.fn(),
   login: vi.fn(),
   getWorkspaceDirectory: vi.fn(),
-  createAppSession: vi.fn(),
-  revokeAppSession: vi.fn(),
+  establishAppSession: vi.fn(),
+  revokeAppSessions: vi.fn(),
   authErrorResponse: vi.fn(),
-  clearCookie: vi.fn(() => "sjtu_session=; Max-Age=0"),
-  sessionCookie: vi.fn(() => "sjtu_session=session-token"),
+  clearCookies: vi.fn(() => ["sjtu_session=; Max-Age=0", "sjtu_session=; Partitioned; Max-Age=0"]),
 }));
 
 vi.mock("@/server/auth/csrf", () => ({ requireCsrf: fixture.requireCsrf }));
 vi.mock("@/server/auth/principal", () => ({ requirePrincipal: fixture.requirePrincipal }));
 vi.mock("@/server/auth/session", () => ({
-  appSessionCookie: fixture.sessionCookie,
   authErrorResponse: fixture.authErrorResponse,
-  clearAppSessionCookie: fixture.clearCookie,
-  createAppSession: fixture.createAppSession,
-  revokeAppSession: fixture.revokeAppSession,
+  clearAppSessionCookies: fixture.clearCookies,
+  establishAppSession: fixture.establishAppSession,
+  revokeAppSessions: fixture.revokeAppSessions,
 }));
 vi.mock("@/server/weknora/client", () => ({
   createRequestWeKnoraManager: () => ({ getWorkspaceDirectory: fixture.getWorkspaceDirectory }),
@@ -82,30 +80,35 @@ describe("password auth routes", () => {
       getRefreshToken: vi.fn().mockResolvedValue("refresh"),
     };
     fixture.login.mockResolvedValue({ currentUser: { user: { id: "user-1" } }, tokenProvider });
-    fixture.createAppSession.mockReturnValue({
-      token: "session-token",
-      session: {
-        idleExpiresAt: "2026-08-01T00:00:00.000Z",
-        absoluteExpiresAt: "2026-08-30T00:00:00.000Z",
+    fixture.establishAppSession.mockResolvedValue({
+      created: {
+        token: "session-token",
+        session: {
+          idleExpiresAt: "2026-08-01T00:00:00.000Z",
+          absoluteExpiresAt: "2026-08-30T00:00:00.000Z",
+        },
       },
+      cookies: [...fixture.clearCookies(), "sjtu_session=session-token"],
     });
 
-    const response = await login({
-      request: request("/api/auth/login", "POST", {
-        email: " alice@example.com ",
-        password: "secret",
-      }),
+    const loginRequest = request("/api/auth/login", "POST", {
+      email: " alice@example.com ",
+      password: "secret",
     });
+    const response = await login({ request: loginRequest });
 
     expect(response.status).toBe(200);
     expect(fixture.requireCsrf).toHaveBeenCalledOnce();
     expect(fixture.login).toHaveBeenCalledWith("alice@example.com", "secret");
-    expect(fixture.createAppSession).toHaveBeenCalledWith({
+    expect(fixture.establishAppSession).toHaveBeenCalledWith(loginRequest, {
       userId: "user-1",
       accessToken: "access",
       refreshToken: "refresh",
     });
-    expect(response.headers.get("set-cookie")).toBe("sjtu_session=session-token");
+    expect(response.headers.getSetCookie()).toEqual([
+      ...fixture.clearCookies(),
+      "sjtu_session=session-token",
+    ]);
     await expect(response.json()).resolves.toMatchObject({
       success: true,
       data: { user: { id: "user-1" } },
@@ -132,7 +135,7 @@ describe("password auth routes", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: { code: "INVALID_CREDENTIALS" },
     });
-    expect(fixture.createAppSession).not.toHaveBeenCalled();
+    expect(fixture.establishAppSession).not.toHaveBeenCalled();
   });
 
   it("returns the current authenticated directory", async () => {
@@ -149,13 +152,13 @@ describe("password auth routes", () => {
     );
   });
 
-  it("revokes the current session and clears its cookie", async () => {
+  it("revokes the current session and clears both cookie jars", async () => {
     const req = request("/api/auth/logout", "POST");
     const response = await logout({ request: req });
 
     expect(response.status).toBe(204);
-    expect(fixture.revokeAppSession).toHaveBeenCalledWith(req);
-    expect(response.headers.get("set-cookie")).toBe("sjtu_session=; Max-Age=0");
+    expect(fixture.revokeAppSessions).toHaveBeenCalledWith(req);
+    expect(response.headers.getSetCookie()).toEqual(fixture.clearCookies());
   });
 
   it("returns authentication failures from session and logout unchanged", async () => {
@@ -172,11 +175,11 @@ describe("password auth routes", () => {
 });
 
 describe("auth route response mapping", () => {
-  it("creates retryable errors and optionally clears the session cookie", async () => {
+  it("creates retryable errors and optionally clears both session cookie jars", async () => {
     const response = apiError(502, "PROVIDER", "Unavailable", true, true);
 
     expect(response.status).toBe(502);
-    expect(response.headers.get("set-cookie")).toBe("sjtu_session=; Max-Age=0");
+    expect(response.headers.getSetCookie()).toEqual(fixture.clearCookies());
     await expect(response.json()).resolves.toEqual({
       success: false,
       error: { code: "PROVIDER", message: "Unavailable", retryable: true },
@@ -189,7 +192,7 @@ describe("auth route response mapping", () => {
     const unavailable = authRouteError(new WeKnoraApiError("down", 503));
 
     expect(expired.status).toBe(401);
-    expect(expired.headers.get("set-cookie")).toBe("sjtu_session=; Max-Age=0");
+    expect(expired.headers.getSetCookie()).toEqual(fixture.clearCookies());
     await expect(unauthorized.json()).resolves.toMatchObject({
       error: { code: "INVALID_CREDENTIALS", retryable: false },
     });

@@ -1,6 +1,6 @@
 import { WeKnoraApiError, WeKnoraAuthError } from "@sjtu-knowledge/weknora-sdk";
 import { isTimeoutError } from "ky";
-import { authErrorResponse, clearAppSessionCookie } from "@/server/auth/session";
+import { authErrorResponse, clearAppSessionCookies } from "@/server/auth/session";
 import type { ApiEnvelope, ApiError, WorkspaceRecord } from "@/shared/contracts";
 
 export interface AuthSessionResponse {
@@ -40,10 +40,11 @@ export function apiError(
   clearCookie = false,
 ): Response {
   const body: ApiError = { success: false, error: { code, message, retryable } };
-  return Response.json(body, {
-    status,
-    headers: clearCookie ? { "Set-Cookie": clearAppSessionCookie() } : undefined,
-  });
+  const headers = new Headers();
+  if (clearCookie) {
+    for (const cookie of clearAppSessionCookies()) headers.append("Set-Cookie", cookie);
+  }
+  return Response.json(body, { status, headers });
 }
 
 export function authRouteError(error: unknown): Response {

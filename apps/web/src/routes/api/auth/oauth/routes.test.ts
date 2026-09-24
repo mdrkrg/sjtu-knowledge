@@ -9,8 +9,11 @@ const fixture = vi.hoisted(() => ({
   consumeTransaction: vi.fn(),
   transactionCookie: vi.fn(() => "sjtu_oauth_tx=opaque; HttpOnly"),
   clearTransactionCookie: vi.fn(() => "sjtu_oauth_tx=; Max-Age=0; HttpOnly"),
-  createAppSession: vi.fn(),
-  appSessionCookie: vi.fn(() => "sjtu_session=session; HttpOnly"),
+  establishAppSession: vi.fn(),
+  clearCookies: vi.fn(() => [
+    "sjtu_session=; Max-Age=0; HttpOnly",
+    "sjtu_session=; Partitioned; Max-Age=0; HttpOnly",
+  ]),
   getWorkspaceDirectory: vi.fn(),
 }));
 
@@ -36,8 +39,8 @@ vi.mock("@/server/auth/session", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/server/auth/session")>();
   return {
     ...original,
-    createAppSession: fixture.createAppSession,
-    appSessionCookie: fixture.appSessionCookie,
+    establishAppSession: fixture.establishAppSession,
+    clearAppSessionCookies: fixture.clearCookies,
   };
 });
 vi.mock("@/server/weknora/client", () => ({
@@ -166,7 +169,7 @@ describe("OAuth auth routes", () => {
     expect(fixture.getConfig).not.toHaveBeenCalled();
   });
 
-  it("relays a valid callback and establishes the existing app session", async () => {
+  it("relays a valid callback and replaces any previous app session", async () => {
     const tokenProvider = { getAccessToken: vi.fn(), clear: vi.fn(), setTokens: vi.fn() };
     fixture.relay.mockResolvedValue({
       kind: "success",
@@ -184,19 +187,24 @@ describe("OAuth auth routes", () => {
       tokenProvider,
     });
     fixture.getWorkspaceDirectory.mockResolvedValue({ user: { id: "user-1" }, workspaces: [] });
-    fixture.createAppSession.mockReturnValue({ token: "session", session: {} });
+    fixture.establishAppSession.mockResolvedValue({
+      created: { token: "session", session: {} },
+      cookies: [...fixture.clearCookies(), "sjtu_session=session; HttpOnly"],
+    });
 
-    const response = await callback({ request: callbackRequest("code=code-1&state=signed-state") });
+    const request = callbackRequest("code=code-1&state=signed-state");
+    const response = await callback({ request });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("http://localhost:3000/");
     expect(fixture.relay).toHaveBeenCalledWith("code-1", "signed-state", "nonce");
-    expect(fixture.createAppSession).toHaveBeenCalledWith({
+    expect(fixture.establishAppSession).toHaveBeenCalledWith(request, {
       userId: "user-1",
       accessToken: "access-secret",
       refreshToken: "refresh-secret",
     });
     expect(response.headers.getSetCookie()).toEqual([
       "sjtu_oauth_tx=; Max-Age=0; HttpOnly",
+      ...fixture.clearCookies(),
       "sjtu_session=session; HttpOnly",
     ]);
   });

@@ -11,7 +11,7 @@ import {
   consumeOAuthTransaction,
   OAuthTransactionError,
 } from "@/server/auth/oauth-transaction";
-import { appSessionCookie, createAppSession } from "@/server/auth/session";
+import { establishAppSession } from "@/server/auth/session";
 import { createRequestWeKnoraManager, type WeKnoraPrincipal } from "@/server/weknora/client";
 
 type OAuthErrorCode =
@@ -94,13 +94,13 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
     } catch {
       return errorRedirect("oauth_login_failed");
     }
-    const created = await createAppSession({
+    const { cookies } = await establishAppSession(request, {
       userId: identity.currentUser.user.id,
       accessToken: identity.accessToken,
       refreshToken: identity.refreshToken,
     });
     const headers = redirectHeaders(new URL("/", configuredOrigin()).href);
-    headers.append("Set-Cookie", appSessionCookie(created.token));
+    for (const cookie of cookies) headers.append("Set-Cookie", cookie);
     return new Response(null, { status: 303, headers });
   } catch (error) {
     if (error instanceof OAuthTransactionError)

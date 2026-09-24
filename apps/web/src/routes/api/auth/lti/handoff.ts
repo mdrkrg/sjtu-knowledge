@@ -3,7 +3,7 @@ import { ltiHandoffEnabled } from "@/server/auth/lti/config";
 import { LTI_NO_STORE_HEADERS, LtiHandoffError, ltiErrorRedirect } from "@/server/auth/lti/errors";
 import { consumeLtiTicket } from "@/server/auth/lti/handoff";
 import { ltiHandoffConfirmPath, ltiProbePageHtml } from "@/server/auth/lti/probe";
-import { appSessionCookie, createAppSession } from "@/server/auth/session";
+import { establishAppSession } from "@/server/auth/session";
 import { errorFields, logger } from "@/server/logging";
 
 function singleTicket(url: URL): string | null {
@@ -27,7 +27,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
 
   try {
     const identity = await consumeLtiTicket(ticket);
-    const created = await createAppSession({
+    const { cookies } = await establishAppSession(request, {
       userId: identity.userId,
       accessToken: identity.accessToken,
       refreshToken: identity.refreshToken,
@@ -36,7 +36,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
       Location: new URL("/", configuredOrigin()).href,
       ...LTI_NO_STORE_HEADERS,
     });
-    headers.append("Set-Cookie", appSessionCookie(created.token));
+    for (const cookie of cookies) headers.append("Set-Cookie", cookie);
     return new Response(null, { status: 303, headers });
   } catch (error) {
     if (error instanceof LtiHandoffError) {

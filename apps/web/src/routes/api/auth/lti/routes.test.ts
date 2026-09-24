@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   consume: vi.fn(),
-  createAppSession: vi.fn(),
+  establishAppSession: vi.fn(),
 }));
 
 vi.mock("@/server/auth/lti/handoff", () => ({ consumeLtiTicket: fixture.consume }));
@@ -10,8 +10,7 @@ vi.mock("@/server/auth/session", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/server/auth/session")>();
   return {
     ...original,
-    createAppSession: fixture.createAppSession,
-    appSessionCookie: (token: string) => `sjtu_session=${token}; Path=/; HttpOnly; SameSite=Lax`,
+    establishAppSession: fixture.establishAppSession,
   };
 });
 
@@ -34,6 +33,13 @@ const probeRequest = (cookie?: string) =>
 
 const handoffRequest = (query: string) =>
   new Request(`http://localhost:3000/api/auth/lti/handoff?${query}`);
+
+/** Contract: stage two revokes the previous session and clears both cookie jars. */
+const ESTABLISHED_COOKIES = [
+  "sjtu_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+  "sjtu_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+  "sjtu_session=session-token; Path=/; HttpOnly; SameSite=Lax",
+];
 
 beforeEach(() => {
   process.env.APP_PUBLIC_ORIGIN = "http://localhost:3000";
@@ -162,22 +168,26 @@ describe("handoff route", () => {
     }
   });
 
-  it("establishes the app session in stage two", async () => {
+  it("replaces any previous session and establishes the app session in stage two", async () => {
     vi.stubEnv("LTI_HANDOFF_SHARED_SECRET", "secret-1");
     fixture.consume.mockResolvedValue({
       userId: "user-1",
       accessToken: "access-1",
       refreshToken: "refresh-1",
     });
-    fixture.createAppSession.mockResolvedValue({ token: "session-token" });
-    const response = await handoff({ request: handoffRequest("ticket=abc&confirm=1") });
+    fixture.establishAppSession.mockResolvedValue({
+      created: { token: "session-token", session: { id: "session-1" } },
+      cookies: ESTABLISHED_COOKIES,
+    });
+    const request = handoffRequest("ticket=abc&confirm=1");
+    const response = await handoff({ request });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("http://localhost:3000/");
-    expect(response.headers.get("set-cookie")).toContain("sjtu_session=session-token");
+    expect(response.headers.getSetCookie()).toEqual(ESTABLISHED_COOKIES);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(fixture.consume).toHaveBeenCalledWith("abc");
-    expect(fixture.createAppSession).toHaveBeenCalledWith({
+    expect(fixture.establishAppSession).toHaveBeenCalledWith(request, {
       userId: "user-1",
       accessToken: "access-1",
       refreshToken: "refresh-1",

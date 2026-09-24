@@ -8,6 +8,7 @@ import {
   appSessionCookie,
   clearAppSessionCookie,
   createAppSession,
+  establishAppSession,
   resolveAppSession,
 } from "./session";
 
@@ -111,6 +112,36 @@ describe("app sessions", () => {
       access_token_ciphertext: "",
       refresh_token_ciphertext: "",
     });
+  });
+
+  it("replaces the previous browser session when establishing a new one", async () => {
+    const first = await createAppSession({
+      userId: "user-1",
+      accessToken: "first-access",
+      refreshToken: "first-refresh",
+    });
+    const firstRequest = new Request("http://localhost:3000/api/auth/lti/handoff", {
+      headers: { cookie: `sjtu_session=${first.token}` },
+    });
+
+    const established = await establishAppSession(firstRequest, {
+      userId: "user-2",
+      accessToken: "second-access",
+      refreshToken: "second-refresh",
+    });
+
+    expect(established.cookies).toEqual([
+      clearAppSessionCookie({ partitioned: false }),
+      clearAppSessionCookie(),
+      appSessionCookie(established.created.token),
+    ]);
+    await expect(resolveAppSession(firstRequest)).rejects.toThrowError(
+      new AuthSessionError("AUTH_REQUIRED"),
+    );
+    const secondRequest = new Request("http://localhost:3000/api/auth/session", {
+      headers: { cookie: `sjtu_session=${established.created.token}` },
+    });
+    await expect(resolveAppSession(secondRequest)).resolves.toMatchObject({ userId: "user-2" });
   });
 
   it("adopts tokens persisted by a concurrent refresh without revoking the session", async () => {

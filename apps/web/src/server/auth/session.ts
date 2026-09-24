@@ -86,10 +86,20 @@ function sessionCookieSameSite(): string {
   return process.env.NODE_ENV === "production" ? "None" : "Lax";
 }
 
-export function sessionCookieAttributes(): string {
+export interface AppSessionCookieOptions {
+  /**
+   * Partitioned (CHIPS) cookies serve the Canvas iframe. Pass false to
+   * address the unpartitioned jar, which entry points must clear alongside
+   * the partitioned one when replacing a session.
+   */
+  partitioned?: boolean;
+}
+
+export function sessionCookieAttributes(options: AppSessionCookieOptions = {}): string {
   const sameSite = sessionCookieSameSite();
   const secure = sameSite === "None" || process.env.NODE_ENV === "production";
-  const partitioned = sameSite === "None" && secure ? "; Partitioned" : "";
+  const partitioned =
+    sameSite === "None" && secure && (options.partitioned ?? true) ? "; Partitioned" : "";
   return `HttpOnly; SameSite=${sameSite}${secure ? "; Secure" : ""}${partitioned}`;
 }
 
@@ -106,18 +116,44 @@ export function parseCookieHeader(cookieHeader: string | null): Map<string, stri
   return cookies;
 }
 
+export function readAppSessionTokens(request: Request): string[] {
+  const header = request.headers.get("cookie");
+  if (!header) return [];
+  const name = sessionCookieName();
+  const tokens: string[] = [];
+  for (const part of header.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() !== name) continue;
+    const value = part.slice(separator + 1).trim();
+    if (/^[A-Za-z0-9_-]{43}$/.test(value) && !tokens.includes(value)) tokens.push(value);
+  }
+  return tokens;
+}
+
+/**
+ * A single unambiguous session token. A partitioned and an unpartitioned
+ * cookie can coexist under the same name; picking one arbitrarily risks
+ * adopting another identity, so more than one distinct token signs the
+ * request out instead.
+ */
 export function readAppSessionToken(request: Request): string | null {
-  const value = parseCookieHeader(request.headers.get("cookie")).get(sessionCookieName());
-  return value && /^[A-Za-z0-9_-]{43}$/.test(value) ? value : null;
+  const tokens = readAppSessionTokens(request);
+  return tokens.length === 1 ? tokens[0] : null;
 }
 
-export function appSessionCookie(token: string): string {
+export function appSessionCookie(token: string, options: AppSessionCookieOptions = {}): string {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error("Invalid app session token");
-  return `${sessionCookieName()}=${token}; Path=/; ${sessionCookieAttributes()}`;
+  return `${sessionCookieName()}=${token}; Path=/; ${sessionCookieAttributes(options)}`;
 }
 
-export function clearAppSessionCookie(): string {
-  return `${sessionCookieName()}=; Path=/; ${sessionCookieAttributes()}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+export function clearAppSessionCookie(options: AppSessionCookieOptions = {}): string {
+  return `${sessionCookieName()}=; Path=/; ${sessionCookieAttributes(options)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+}
+
+/** Both jars: the Canvas iframe copy and any top-level unpartitioned copy. */
+export function clearAppSessionCookies(): string[] {
+  return [clearAppSessionCookie({ partitioned: false }), clearAppSessionCookie()];
 }
 
 export async function createAppSession(
@@ -148,6 +184,24 @@ export async function createAppSession(
   };
   await getDatabase().db.insert(appAuthSessions).values(session).returning();
   return { token, session };
+}
+
+export interface EstablishedAppSession {
+  created: CreatedAppSession;
+  cookies: string[];
+}
+
+/**
+ * Replace whatever session the browser currently presents: revoke every
+ * presented session, clear both cookie jars, then issue the new cookie.
+ */
+export async function establishAppSession(
+  request: Request,
+  input: CreateAppSessionInput,
+): Promise<EstablishedAppSession> {
+  await revokeAppSessions(request);
+  const created = await createAppSession(input);
+  return { created, cookies: [...clearAppSessionCookies(), appSessionCookie(created.token)] };
 }
 
 async function revokeById(sessionId: string, timestamp: string): Promise<void> {
@@ -209,15 +263,19 @@ export async function resolveAppSession(
   };
 }
 
-export async function revokeAppSession(request: Request, now = new Date()): Promise<void> {
-  const token = readAppSessionToken(request);
-  if (!token) return;
-  const row = await getDatabase()
-    .db.select({ id: appAuthSessions.id })
-    .from(appAuthSessions)
-    .where(eq(appAuthSessions.tokenHash, hashSessionToken(token)))
-    .then((rows) => rows[0]);
-  if (row) await revokeById(row.id, now.toISOString());
+export async function revokeAppSessions(request: Request, now = new Date()): Promise<void> {
+  const tokens = readAppSessionTokens(request);
+  if (tokens.length === 0) return;
+  const database = getDatabase();
+  const timestamp = now.toISOString();
+  for (const token of tokens) {
+    const row = await database.db
+      .select({ id: appAuthSessions.id })
+      .from(appAuthSessions)
+      .where(eq(appAuthSessions.tokenHash, hashSessionToken(token)))
+      .then((rows) => rows[0]);
+    if (row) await revokeById(row.id, timestamp);
+  }
 }
 
 export class AppSessionTokenProvider implements TokenProvider {
@@ -297,8 +355,9 @@ export function authErrorResponse(error: unknown): Response | undefined {
       retryable: false,
     },
   };
-  return Response.json(body, {
-    status: error.status,
-    headers: error.status === 401 ? { "Set-Cookie": clearAppSessionCookie() } : undefined,
-  });
+  const headers = new Headers();
+  if (error.status === 401) {
+    for (const cookie of clearAppSessionCookies()) headers.append("Set-Cookie", cookie);
+  }
+  return Response.json(body, { status: error.status, headers });
 }

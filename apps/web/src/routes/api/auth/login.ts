@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { requireCsrf } from "@/server/auth/csrf";
-import { appSessionCookie, createAppSession } from "@/server/auth/session";
+import { establishAppSession } from "@/server/auth/session";
 import {
   createRequestWeKnoraManager,
   loginWeKnora,
@@ -32,11 +32,13 @@ export async function POST({ request }: { request: Request }): Promise<Response>
     const accessToken = await upstream.tokenProvider.getAccessToken();
     const refreshToken = await upstream.tokenProvider.getRefreshToken?.();
     if (!accessToken || !refreshToken) throw new Error("Invalid credentials");
-    const created = await createAppSession({
+    const { created, cookies } = await establishAppSession(request, {
       userId: upstream.currentUser.user.id,
       accessToken,
       refreshToken,
     });
+    const headers = new Headers();
+    for (const cookie of cookies) headers.append("Set-Cookie", cookie);
     return Response.json(
       authSessionResponse(
         directory.user,
@@ -44,7 +46,7 @@ export async function POST({ request }: { request: Request }): Promise<Response>
         created.session.idleExpiresAt,
         created.session.absoluteExpiresAt,
       ),
-      { headers: { "Set-Cookie": appSessionCookie(created.token) } },
+      { headers },
     );
   } catch (error) {
     return authRouteError(error);
