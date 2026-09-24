@@ -12,6 +12,9 @@ export default defineConfig({
   server: { preset: "node" },
   vite: {
     plugins: [UnoCSS(), legacy()],
+    optimizeDeps: {
+      include: ["katex", "mermaid"],
+    },
     resolve: {
       alias: {
         "@": path.resolve(directory, "src"),
