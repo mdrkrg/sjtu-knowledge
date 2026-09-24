@@ -64,6 +64,9 @@ function buildWebEnv(
     LTI_HANDOFF_SHARED_SECRET: config.ltiSharedSecret,
     PROVISIONING_DATABASE_URL: config.provisioningDbUrl,
     WEKNORA_BASE_URL: config.weknoraBaseUrl,
+    // Pin the dev cookie so a local apps/web/.env cannot force SameSite=None
+    // over http (the harness runs the app on 127.0.0.1 without TLS).
+    SESSION_COOKIE_SAMESITE: "Lax",
     ...overrides,
   };
   // An override of undefined removes the variable from the child env, but
@@ -119,6 +122,15 @@ function buildPortalEnv(
     CANVAS_LTI_CLIENT_ID: E2E_PORTAL_LTI_CLIENT_ID,
     CANVAS_LTI_STATE_SECRET: E2E_LTI_STATE_SECRET,
     CANVAS_LTI_PRIVATE_KEY: portalLtiPrivateKeyBase64(),
+    // The optional platform endpoint overrides fall back to the issuer, but a
+    // developer's apps/provisioning-web/.env can set them to the real Canvas;
+    // pin them to the fake so the dev server cannot dial out.
+    CANVAS_LTI_AUTH_URL: `${config.canvasBaseUrl}/api/lti/authorize_redirect`,
+    CANVAS_LTI_TOKEN_URL: `${config.canvasBaseUrl}/login/oauth2/token`,
+    CANVAS_LTI_JWKS_URL: `${config.canvasBaseUrl}/api/lti/security/jwks`,
+    CANVAS_LTI_FRAME_ANCESTORS: config.canvasBaseUrl,
+    // Pin the dev cookie so a local .env cannot force SameSite=None over http.
+    SESSION_COOKIE_SAMESITE: "Lax",
     ...overrides,
   };
   for (const [key, value] of Object.entries(env)) {
