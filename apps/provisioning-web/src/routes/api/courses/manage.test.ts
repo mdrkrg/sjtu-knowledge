@@ -5,7 +5,10 @@ const fixture = vi.hoisted(() => ({
   manage: vi.fn(),
 }));
 
-vi.mock("@/server/auth/session", () => ({ resolvePortalSession: fixture.resolveSession }));
+vi.mock("@/server/auth/session", () => ({
+  resolvePortalSession: fixture.resolveSession,
+  portalAuthRequiredResponse: () => new Response(null, { status: 401 }),
+}));
 vi.mock("@/server/provisioning/course-management-store", () => ({
   PostgresCourseManagementStore: class {},
 }));

@@ -9,7 +9,10 @@ const fixture = vi.hoisted(() => ({
   authorizeCourses: vi.fn(),
 }));
 
-vi.mock("@/server/auth/session", () => ({ resolvePortalSession: fixture.resolveSession }));
+vi.mock("@/server/auth/session", () => ({
+  resolvePortalSession: fixture.resolveSession,
+  portalAuthRequiredResponse: () => new Response(null, { status: 401 }),
+}));
 vi.mock("@/server/auth/canvas-credential", () => ({
   loadCredentialCandidates: fixture.loadCredentialCandidates,
   selectCanvasCredential: fixture.selectCanvasCredential,

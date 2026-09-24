@@ -1,9 +1,9 @@
 import { PortalAdminRepository } from "../db/portal-repositories";
-import { type PortalIdentity, resolvePortalSession } from "./session";
+import { type PortalIdentity, portalAuthRequiredResponse, resolvePortalSession } from "./session";
 
 export async function requireAdmin(request: Request): Promise<PortalIdentity> {
   const identity = await resolvePortalSession(request);
-  if (!identity) throw new Response("Authentication required", { status: 401 });
+  if (!identity) throw portalAuthRequiredResponse();
   const repository = new PortalAdminRepository();
   await repository.bootstrapAdmins(process.env.OPS_EMAIL_WHITELIST);
   if (!(await repository.isAdmin(identity.email)))

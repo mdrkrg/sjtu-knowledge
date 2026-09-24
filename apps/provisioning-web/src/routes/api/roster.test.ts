@@ -8,7 +8,10 @@ const fixture = vi.hoisted(() => ({
   audit: vi.fn(),
 }));
 
-vi.mock("@/server/auth/session", () => ({ resolvePortalSession: fixture.resolveSession }));
+vi.mock("@/server/auth/session", () => ({
+  resolvePortalSession: fixture.resolveSession,
+  portalAuthRequiredResponse: () => new Response(null, { status: 401 }),
+}));
 vi.mock("@/server/auth/admin", () => ({ requireAdmin: fixture.requireAdmin }));
 vi.mock("@/server/db/portal-repositories", () => ({
   hasActiveTeacherAuthorization: fixture.authorized,

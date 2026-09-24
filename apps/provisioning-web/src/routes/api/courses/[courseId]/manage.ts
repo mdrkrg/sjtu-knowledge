@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireAdmin } from "@/server/auth/admin";
 import { portalCsrfRejection } from "@/server/auth/csrf";
-import { resolvePortalSession } from "@/server/auth/session";
+import { portalAuthRequiredResponse, resolvePortalSession } from "@/server/auth/session";
 import { logger } from "@/server/logger";
 import {
   type CourseManagementActor,
@@ -77,7 +77,7 @@ async function resolveActor(request: Request, action: string): Promise<CourseMan
     return { kind: "admin", canvasUserId: identity.canvasUserId, email: identity.email };
   }
   const identity = await resolvePortalSession(request);
-  if (!identity) throw new Response("Authentication required", { status: 401 });
+  if (!identity) throw portalAuthRequiredResponse();
   if (action === "revoke" || action === "pause" || action === "resume" || action === "resync") {
     return { kind: "teacher", canvasUserId: identity.canvasUserId, email: identity.email };
   }

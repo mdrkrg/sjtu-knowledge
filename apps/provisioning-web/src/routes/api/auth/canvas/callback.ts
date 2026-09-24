@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { encryptCredential } from "@/server/auth/credential-vault";
 import { canvasOAuthRedirectUri, consumeCanvasAuthorization } from "@/server/auth/oauth";
-import { createPortalSession, portalSessionCookie } from "@/server/auth/session";
+import { establishPortalSession } from "@/server/auth/session";
 import { exchangeCanvasCode, getCanvasTeacherProfile } from "@/server/canvas/client";
 import { getDatabase } from "@/server/db/client";
 import { PortalAdminRepository } from "@/server/db/portal-repositories";
@@ -46,12 +46,16 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
     logger.info({ expiresAt: token.expiresAt?.toISOString() ?? null }, "oauth.token_exchanged");
     const profile = await getCanvasTeacherProfile(token.accessToken);
     logger.debug({ canvasUserId: String(profile.id) }, "oauth.profile_loaded");
-    const session = await createPortalSession({
-      canvasUserId: String(profile.id),
-      email: profile.primaryEmail,
-      displayName: profile.displayName,
-      sisUserId: profile.sisUserId,
-    });
+    const { session, cookies } = await establishPortalSession(
+      request,
+      {
+        canvasUserId: String(profile.id),
+        email: profile.primaryEmail,
+        displayName: profile.displayName,
+        sisUserId: profile.sisUserId,
+      },
+      { partitioned: false },
+    );
     const linked = await getDatabase()
       .update(portalOauthTransactions)
       .set({
@@ -78,7 +82,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
     const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
     // Top-level navigation: store the session unpartitioned so the portal
     // document can read it back (see PortalSessionCookieOptions).
-    headers.append("Set-Cookie", portalSessionCookie(session.token, { partitioned: false }));
+    for (const cookie of cookies) headers.append("Set-Cookie", cookie);
     return new Response(null, { status: 303, headers });
   } catch (error) {
     logger.error({ err: error }, "oauth.login_failed");

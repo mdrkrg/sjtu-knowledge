@@ -41,10 +41,28 @@ function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-function readCookie(request: Request): string | null {
-  const cookies = request.headers.get("cookie")?.split(";") ?? [];
-  const value = cookies.find((entry) => entry.trim().startsWith(`${COOKIE_NAME}=`));
-  return value ? decodeURIComponent(value.trim().slice(COOKIE_NAME.length + 1)) : null;
+/**
+ * Every session token the browser presents. A partitioned (iframe) and an
+ * unpartitioned (top-level) cookie can coexist under the same name; callers
+ * must treat multiple distinct tokens as an ambiguous identity.
+ */
+function readCookieValues(request: Request): string[] {
+  const header = request.headers.get("cookie");
+  if (!header) return [];
+  const values: string[] = [];
+  for (const entry of header.split(";")) {
+    const trimmed = entry.trim();
+    if (!trimmed.startsWith(`${COOKIE_NAME}=`)) continue;
+    let value: string;
+    try {
+      value = decodeURIComponent(trimmed.slice(COOKIE_NAME.length + 1));
+    } catch {
+      // A malformed percent-encoding must read as "no session", not a 500.
+      continue;
+    }
+    if (value && !values.includes(value)) values.push(value);
+  }
+  return values;
 }
 
 export async function createPortalSession(
@@ -116,15 +134,58 @@ export function portalSessionCookie(
 export function clearPortalSessionCookie(options: PortalSessionCookieOptions = {}): string {
   return `${COOKIE_NAME}=; Path=/; ${sessionCookieAttributes(options)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }
+
+/**
+ * Both jars must be cleared when replacing a session: the iframe holds the
+ * Partitioned copy, a top-level navigation the unpartitioned one.
+ */
+export function clearPortalSessionCookies(): string[] {
+  return [clearPortalSessionCookie({ partitioned: false }), clearPortalSessionCookie()];
+}
+
+export interface EstablishedPortalSession {
+  session: CreatedPortalSession;
+  cookies: string[];
+}
+
+/**
+ * Establish the one browser identity: revoke every session the request still
+ * presents, clear both cookie jars, then issue the new session cookie.
+ */
+export async function establishPortalSession(
+  request: Request,
+  identity: NewPortalIdentity,
+  options: PortalSessionCookieOptions = {},
+): Promise<EstablishedPortalSession> {
+  await deletePortalSession(request);
+  const session = await createPortalSession(identity);
+  return {
+    session,
+    cookies: [...clearPortalSessionCookies(), portalSessionCookie(session.token, options)],
+  };
+}
+
+/** Authentication required, self-healing any stale or ambiguous cookie jars. */
+export function portalAuthRequiredResponse(): Response {
+  const headers = new Headers();
+  for (const cookie of clearPortalSessionCookies()) headers.append("Set-Cookie", cookie);
+  return Response.json({ error: "AUTH_REQUIRED" }, { status: 401, headers });
+}
+
 export async function resolvePortalSession(
   request: Request,
   now = new Date(),
 ): Promise<PortalIdentity | null> {
-  const token = readCookie(request);
-  if (!token) {
+  const tokens = readCookieValues(request);
+  if (tokens.length === 0) {
     logger.debug({ reason: "no_cookie" }, "session_missing");
     return null;
   }
+  if (tokens.length > 1) {
+    logger.warn({ count: tokens.length }, "session_ambiguous");
+    return null;
+  }
+  const [token] = tokens;
   const rows = await getDatabase()
     .select({
       id: portalSessions.id,
@@ -157,24 +218,26 @@ export async function resolvePortalSession(
 }
 
 export async function deletePortalSession(request: Request): Promise<void> {
-  const token = readCookie(request);
-  if (!token) return;
+  const tokens = readCookieValues(request);
+  if (tokens.length === 0) return;
   await getDatabase().transaction(async (tx) => {
-    const sessions = await tx
-      .delete(portalSessions)
-      .where(eq(portalSessions.tokenHash, tokenHash(token)))
-      .returning({ id: portalSessions.id });
-    const session = sessions[0];
-    if (!session) return;
-    await tx
-      .update(portalOauthTransactions)
-      .set({ encryptedAccessToken: null, encryptedRefreshToken: null, completedAt: new Date() })
-      .where(
-        and(
-          eq(portalOauthTransactions.sessionId, session.id),
-          isNull(portalOauthTransactions.completedAt),
-        ),
-      );
+    for (const token of tokens) {
+      const sessions = await tx
+        .delete(portalSessions)
+        .where(eq(portalSessions.tokenHash, tokenHash(token)))
+        .returning({ id: portalSessions.id });
+      for (const session of sessions) {
+        await tx
+          .update(portalOauthTransactions)
+          .set({ encryptedAccessToken: null, encryptedRefreshToken: null, completedAt: new Date() })
+          .where(
+            and(
+              eq(portalOauthTransactions.sessionId, session.id),
+              isNull(portalOauthTransactions.completedAt),
+            ),
+          );
+      }
+    }
   });
 }
 

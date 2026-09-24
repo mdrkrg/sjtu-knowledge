@@ -9,12 +9,14 @@ const fixture = vi.hoisted(() => ({
   addDeployment: vi.fn(),
   createPortalSession: vi.fn(),
   portalSessionCookie: vi.fn(),
+  establishPortalSession: vi.fn(),
 }));
 
 vi.mock("@/server/auth/lti/tool", () => ({ getLtiRuntime: fixture.getLtiRuntime }));
 vi.mock("@/server/auth/session", () => ({
   createPortalSession: fixture.createPortalSession,
   portalSessionCookie: fixture.portalSessionCookie,
+  establishPortalSession: fixture.establishPortalSession,
 }));
 vi.mock("@/server/logger", async () => {
   const { mockPortalLogger } = await import("@/server/test-support/logger");
@@ -26,6 +28,13 @@ import { POST } from "./launch";
 
 const ISS = "https://canvas.test";
 const CLIENT_ID = "10000000000001";
+
+/** Contract: entering revokes the previous session and clears both cookie jars. */
+const ESTABLISHED_COOKIES = [
+  "provisioning_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+  "provisioning_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
+  "provisioning_session=session-token; Path=/; HttpOnly; SameSite=Lax",
+];
 
 function platformPayload(overrides?: Partial<LTI13JwtPayload>): LTI13JwtPayload {
   return {
@@ -106,16 +115,21 @@ beforeEach(() => {
   fixture.verifyLaunch.mockResolvedValue(platformPayload());
   fixture.createPortalSession.mockResolvedValue({ token: "session-token", id: "s1" });
   fixture.portalSessionCookie.mockReturnValue("provisioning_session=session-token");
+  fixture.establishPortalSession.mockResolvedValue({
+    session: { token: "session-token", id: "s1" },
+    cookies: ESTABLISHED_COOKIES,
+  });
 });
 
 describe("POST /api/lti/launch", () => {
-  it("creates a portal session and redirects to the course center", async () => {
-    const response = await POST(launchRequest());
+  it("replaces any previous portal session and redirects to the course center", async () => {
+    const { request } = launchRequest();
+    const response = await POST({ request });
 
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/courses");
-    expect(response.headers.get("set-cookie")).toBe("provisioning_session=session-token");
-    expect(fixture.createPortalSession).toHaveBeenCalledWith({
+    expect(response.headers.getSetCookie()).toEqual(ESTABLISHED_COOKIES);
+    expect(fixture.establishPortalSession).toHaveBeenCalledWith(request, {
       canvasUserId: "420000000000042",
       email: "WangMing@sjtu.edu.cn",
       displayName: "王明",
@@ -142,20 +156,24 @@ describe("POST /api/lti/launch", () => {
   it("falls back to the LTI sub when the custom user_id field is absent", async () => {
     const payload = platformPayload();
     payload["https://purl.imsglobal.org/spec/lti/claim/custom"] = undefined;
+    const { request } = launchRequest(payload);
 
-    await POST(launchRequest(payload));
+    await POST({ request });
 
-    expect(fixture.createPortalSession).toHaveBeenCalledWith(
+    expect(fixture.establishPortalSession).toHaveBeenCalledWith(
+      request,
       expect.objectContaining({ canvasUserId: "5f6a9c1e-3a55-4a52-9e0f-4a4b4c4d4e4f" }),
     );
   });
 
   it("uses the email local identity for display name when name claims are absent", async () => {
     const payload = platformPayload({ name: undefined, given_name: undefined });
+    const { request } = launchRequest(payload);
 
-    await POST(launchRequest(payload));
+    await POST({ request });
 
-    expect(fixture.createPortalSession).toHaveBeenCalledWith(
+    expect(fixture.establishPortalSession).toHaveBeenCalledWith(
+      request,
       expect.objectContaining({ displayName: "WangMing@sjtu.edu.cn" }),
     );
   });
@@ -165,7 +183,7 @@ describe("POST /api/lti/launch", () => {
 
     expect(response.status).toBe(400);
     expect(response.headers.get("content-type")).toContain("text/html");
-    expect(fixture.createPortalSession).not.toHaveBeenCalled();
+    expect(fixture.establishPortalSession).not.toHaveBeenCalled();
   });
 
   it("rejects a launch that fails verification", async () => {
@@ -174,7 +192,7 @@ describe("POST /api/lti/launch", () => {
     const response = await POST(launchRequest());
 
     expect(response.status).toBe(400);
-    expect(fixture.createPortalSession).not.toHaveBeenCalled();
+    expect(fixture.establishPortalSession).not.toHaveBeenCalled();
     expect(fixture.addDeployment).not.toHaveBeenCalled();
   });
 

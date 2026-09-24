@@ -6,7 +6,7 @@ import {
   portalIdentityFromLaunch,
 } from "@/server/auth/lti/launch-flow";
 import { getLtiRuntime } from "@/server/auth/lti/tool";
-import { createPortalSession, portalSessionCookie } from "@/server/auth/session";
+import { establishPortalSession } from "@/server/auth/session";
 import { logger } from "@/server/logger";
 
 /**
@@ -25,12 +25,12 @@ export async function POST({ request }: { request: Request }): Promise<Response>
       params.get("state") ?? "",
     );
     const identity = portalIdentityFromLaunch(payload);
-    const session = await createPortalSession(identity);
+    const { cookies } = await establishPortalSession(request, identity);
     const headers = new Headers({
       Location: "/courses",
       "Cache-Control": "no-store",
     });
-    headers.append("Set-Cookie", portalSessionCookie(session.token));
+    for (const cookie of cookies) headers.append("Set-Cookie", cookie);
     return new Response(null, { status: 303, headers });
   } catch (error) {
     if (error instanceof LtiFlowError) {
