@@ -13,6 +13,8 @@ stages:
 variables:
   PNPM_VERSION: "12.5.1"
 
+# Requires the runner to bind a persistent host directory at /cache, e.g.
+# volumes = ["/var/lib/gitlab-runner-cache:/cache"]; the pnpm store is kept there.
 .node-job:
   image: docker.io/library/node:26-bookworm
   interruptible: true
@@ -164,13 +166,8 @@ browser-test:web:
     - .rules:web
   stage: verify
   allow_failure: true
-  cache:
-    key: "playwright-browsers-v1"
-    paths:
-      - .pnpm-store/
-      - .playwright-browsers/
   variables:
-    PLAYWRIGHT_BROWSERS_PATH: "$CI_PROJECT_DIR/.playwright-browsers"
+    PLAYWRIGHT_BROWSERS_PATH: "/cache/ms-playwright"
   before_script:
     - for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do if [ -f "$f" ]; then sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' "$f"; fi; done
     - !reference [.node-job, before_script]
