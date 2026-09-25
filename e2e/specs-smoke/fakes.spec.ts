@@ -201,6 +201,7 @@ test("fake weknora + canvas behave per contract", async () => {
     expect(redeem.status).toBe(200);
     expect(redeem.body.user_id).toBe("1001");
     expect(redeem.body.context_id).toBe("c".repeat(40));
+    expect(redeem.body.roles).toEqual(["Learner"]);
     expect(typeof redeem.body.access_token).toBe("string");
 
     const replay = await post(

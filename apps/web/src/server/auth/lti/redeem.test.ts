@@ -11,7 +11,7 @@ const redeemBody = (overrides: Record<string, unknown> = {}): string =>
   JSON.stringify({
     user_id: "user-1",
     context_id: "ctx-1",
-    roles: '["urn:lti:role:ims/lis/learner"]',
+    roles: ["urn:lti:role:ims/lis/learner"],
     access_token: "access-1",
     refresh_token: "refresh-1",
     ...overrides,
@@ -55,16 +55,22 @@ describe("redeemLtiTicket", () => {
     });
   });
 
-  it("tolerates a missing context and a malformed roles payload", async () => {
-    const result = await redeemWith(200, redeemBody({ context_id: null, roles: "{not json" }));
+  it("tolerates a missing context and absent roles", async () => {
+    const result = await redeemWith(200, redeemBody({ context_id: null, roles: undefined }));
     expect(result.contextId).toBeNull();
     expect(result.roles).toEqual([]);
   });
 
-  it("normalizes an empty context id and tolerates absent roles", async () => {
-    const result = await redeemWith(200, redeemBody({ context_id: "", roles: undefined }));
+  it("normalizes an empty context id and an empty roles array", async () => {
+    const result = await redeemWith(200, redeemBody({ context_id: "", roles: [] }));
     expect(result.contextId).toBeNull();
     expect(result.roles).toEqual([]);
+  });
+
+  it("rejects a legacy string roles payload", async () => {
+    await expect(
+      redeemWith(200, redeemBody({ roles: '["urn:lti:role:ims/lis/learner"]' })),
+    ).rejects.toMatchObject({ code: "lti_provider_unavailable" });
   });
 
   it("maps replay and expiry to distinct codes", async () => {

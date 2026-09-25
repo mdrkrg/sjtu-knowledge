@@ -4,7 +4,7 @@ import { LtiHandoffError } from "./errors";
 const redeemResponseSchema = z.object({
   user_id: z.string().min(1),
   context_id: z.string().nullish(),
-  roles: z.unknown().optional(),
+  roles: z.array(z.string()).optional(),
   access_token: z.string().min(1),
   refresh_token: z.string().min(1),
 });
@@ -23,15 +23,8 @@ export interface LtiRedeemConfig {
   fetch?: typeof globalThis.fetch;
 }
 
-function parseRoles(raw: unknown): string[] {
-  if (typeof raw !== "string") return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((entry): entry is string => typeof entry === "string");
-  } catch {
-    return [];
-  }
+function parseRoles(raw: string[] | undefined): string[] {
+  return raw ?? [];
 }
 
 function redeemErrorFor(status: number, body: string): LtiHandoffError {

@@ -51,7 +51,7 @@ ticket 在本段**保持未消费**。这是逃逸路径成立的硬前提：tic
 
 **第二段（confirm=1）——消费与建会话。** 依次：
 
-1. S2S redeem 取回 `{user_id, context_id, roles, access_token, refresh_token}`（响应中 `roles` 是 JSON 字符串，需防御性解析；本侧不使用角色，仅透传记录）；
+1. S2S redeem 取回 `{user_id, context_id, roles, access_token, refresh_token}`（响应中 `roles` 是 JSON 数组；本侧不使用角色，仅透传记录）；
 2. 课程路由（见下节）：`context_id` 命中课程 → 以默认 token 调 `switch-tenant` 重签为目标租户 token（成员资格由 WeKnora 校验，未通过即「名单未同步」失败）；`context_id` 为空（课程外入口）→ 直接以默认租户登录；
 3. `createAppSession()` 建本地会话，`303` 至首页清掉 URL 中的票据，响应 `no-store`、`no-referrer`。
 

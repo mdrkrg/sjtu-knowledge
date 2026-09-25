@@ -42,8 +42,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+$/;
 export interface FakeWeknoraTicket {
   userId: string;
   contextId: string | null;
-  /** JSON string, mirroring the real ticket payload. */
-  roles: string;
+  /** Raw LTI role URIs, mirroring the real ticket payload. */
+  roles: string[];
   consumed: boolean;
 }
 
@@ -224,17 +224,13 @@ class FakeWeknoraState {
     return result;
   }
 
-  mintTicket(input: {
-    user_id: string;
-    context_id?: string | null;
-    roles?: string[] | string;
-  }): string {
+  mintTicket(input: { user_id: string; context_id?: string | null; roles?: string[] }): string {
     this.ticketSeq += 1;
     const ticket = `fake-ticket-${this.ticketSeq}`;
     this.tickets.set(ticket, {
       userId: input.user_id,
       contextId: input.context_id ?? null,
-      roles: JSON.stringify(Array.isArray(input.roles) ? input.roles : []),
+      roles: input.roles ?? [],
       consumed: false,
     });
     return ticket;
@@ -283,7 +279,7 @@ export async function startFakeWeknora(options: FakeWeknoraOptions): Promise<Fak
         const input = (body ?? {}) as {
           user_id?: string;
           context_id?: string | null;
-          roles?: string[] | string;
+          roles?: string[];
         };
         if (!input.user_id) {
           json(response, 400, { error: "user_id is required" });

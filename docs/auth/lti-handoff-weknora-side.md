@@ -55,10 +55,10 @@ OIDC 三方登录 → id_token 验签（nonce/state、kid、deployment 放行）
 - 成功 200：
 
   ```json
-  {"user_id": "…", "context_id": "…", "roles": "[\"…\"]", "access_token": "…", "refresh_token": "…"}
+  {"user_id": "…", "context_id": "…", "roles": ["…"], "access_token": "…", "refresh_token": "…"}
   ```
 
-  token 对签发的是**默认租户**（用户主工作区）。默认租户解析与登录路径一致，含 tenantless 自愈：`users.tenant_id` 为 0 但存在活跃成员资格（provisioning daemon 在 tenantless 模式建号的稳定态：只写 `tenant_members`、不回写 `users.tenant_id`）时，取最早活跃成员资格所在租户签发，并尽力回填主工作区；确无任何可用租户（无成员资格，或成员资格对应租户均已不存在）才返回 403 `no_workspace`。`roles` 是**原始角色 URI 数组的 JSON 字符串**（与 design doc 的防御性解析提示一致）。
+  token 对签发的是**默认租户**（用户主工作区）。默认租户解析与登录路径一致，含 tenantless 自愈：`users.tenant_id` 为 0 但存在活跃成员资格（provisioning daemon 在 tenantless 模式建号的稳定态：只写 `tenant_members`、不回写 `users.tenant_id`）时，取最早活跃成员资格所在租户签发，并尽力回填主工作区；确无任何可用租户（无成员资格，或成员资格对应租户均已不存在）才返回 403 `no_workspace`。`roles` 是**原始角色 URI 的 JSON 数组**（空/非法值为 `[]`，不会是 `null`）。
 - 错误契约：
 
   | 状态 | 场景 | body |
