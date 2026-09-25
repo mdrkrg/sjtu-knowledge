@@ -2,12 +2,12 @@
 
 ## Prerequisite
 
-- **Node.js**: 26.5.0
+- **Node.js**: 26.7.0
 - **pnpm**: 12.5.1
 - **Docker Compose**: required for local PostgreSQL
 - **just**: Optional. If unavailable, use the corresponding commands in `justfile`.
 
-`apps/web` is the deployable SolidStart TypeScript application. It serves the SSR UI, REST/SSE API, PostgreSQL-backed session data, and OpenAI streaming chat.
+Deployable applications live in `apps/*`: `web` serves the SSR UI, REST/SSE API, PostgreSQL-backed session data, and OpenAI streaming chat; `provisioning-web` is the course provisioning Portal; `provisioning-daemon` runs course provisioning and roster synchronization. See each workspace's `AGENTS.md` for scope, layering, and conventions.
 
 ## Quick Start
 
@@ -40,9 +40,11 @@ pnpm --filter @sjtu-knowledge/provisioning-web run dev
 
 The Provisioning database defaults to `127.0.0.1:5434`, avoiding the Web database on port 5432. The daemon and Portal must share this database and vault key.
 
-Run the complete single-host stack:
+Run the complete single-host stack. `compose.yaml` requires `PROVISIONING_DB_PASSWORD` and it has no
+default, so create a root `.env` first:
 
 ```sh
+cp .env.example .env   # set PROVISIONING_DB_PASSWORD (required); adjust the rest as needed
 docker compose up -d
 ```
 
@@ -51,8 +53,8 @@ one-shot migrations, then starts Web, Provisioning Portal, and Provisioning daem
 respective migrations succeed. The Portal is exposed on port `3001` by default. Named volumes
 retain database state.
 
-The merge gate runs only Hermetic Tests. These tests reject process-external connections,
-including loopback connections:
+The merge gate runs Hermetic Tests plus Database Tests. Hermetic Tests reject process-external
+connections, including loopback connections:
 
 ```sh
 pnpm --filter @sjtu-knowledge/web run test:hermetic
@@ -68,9 +70,9 @@ pnpm --filter @sjtu-knowledge/web run test:stream-recovery
 pnpm --filter @sjtu-knowledge/web run test:local
 ```
 
-GitLab runs the same Database Tests as a blocking job against a job-scoped PostgreSQL service.
-`test:db:ci` is reserved for CI and consumes `TEST_DATABASE_URL`; local development should use
-`test:db` so the test database lifecycle remains isolated and automatic.
+GitLab runs the same Database Tests as a blocking step inside the Web verification job against a
+job-scoped PostgreSQL service. `test:db:ci` is reserved for CI and consumes `TEST_DATABASE_URL`;
+local development should use `test:db` so the test database lifecycle remains isolated and automatic.
 
 ```sh
 docker compose -f compose.dev.yaml --profile test up -d web-test-db provisioning-test-db
