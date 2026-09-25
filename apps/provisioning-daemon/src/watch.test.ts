@@ -112,6 +112,29 @@ describe("runWatch", () => {
     await abortAndSettle(run, controller);
   });
 
+  it("starts the sweep and the dlq replay only after the first provision pass", async () => {
+    deps.dlq.entries = [
+      makeDlqEntry({ id: 1, operation: "nope", payload: {}, nextRetryAt: new Date(0) }),
+    ];
+    // The first provision pass hangs, so neither the sweep nor the dlq replay
+    // may start while it is in flight.
+    grants.hangNextClaim();
+    const { run, controller } = startWatch();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(grants.claimCount).toBe(1);
+    expect(deps.rosterLog.entries).toHaveLength(0);
+    expect(deps.dlq.entries[0]?.error).toBeNull();
+
+    // Once the provision pass settles, both ticks start.
+    grants.releaseHangingClaim();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.rosterLog.entries).toHaveLength(1);
+    expect(deps.dlq.entries[0]?.error).toContain("unreplayable");
+
+    await abortAndSettle(run, controller);
+  });
+
   it("sweeps again after the sweep interval has passed", async () => {
     const { run, controller } = startWatch();
 

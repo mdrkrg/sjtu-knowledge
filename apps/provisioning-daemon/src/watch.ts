@@ -42,9 +42,11 @@ async function startHealthServer(port: number): Promise<ReturnType<typeof create
 /**
  * Long-running loop: consume pending grants on the poll interval, sweep the
  * roster on the sweep interval, and replay due dlq entries on the replay
- * interval, starting with one immediate run of each. Ticks never overlap, a
- * failing tick does not stop the loop, and aborting the signal stops
- * scheduling new runs and waits for in-flight runs to finish before
+ * interval. The first round is serialized: provisioning runs immediately and
+ * the sweep and dlq replay start only once it settles, so a restart with
+ * backlog does not launch three workloads at the same instant. Ticks never
+ * overlap, a failing tick does not stop the loop, and aborting the signal
+ * stops scheduling new runs and waits for in-flight runs to finish before
  * resolving. A liveness endpoint serves /healthz while the loop is alive.
  */
 export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise<void> {
@@ -90,10 +92,10 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
     return task;
   };
 
-  const pollTick = (): void => {
-    if (provisionRunning || stopped) return;
+  const pollTick = (): Promise<void> => {
+    if (provisionRunning || stopped) return Promise.resolve();
     provisionRunning = true;
-    void runSafely(async () => {
+    return runSafely(async () => {
       await runCourseManagement(deps, managementRetry);
       await runProvisionPending(deps);
     }).finally(() => {
@@ -101,25 +103,26 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
     });
   };
 
-  const sweepTick = (): void => {
-    if (sweepRunning || stopped) return;
+  const sweepTick = (): Promise<void> => {
+    if (sweepRunning || stopped) return Promise.resolve();
     sweepRunning = true;
-    void runSafely(() => runRosterSweep(deps)).finally(() => {
+    return runSafely(() => runRosterSweep(deps)).finally(() => {
       sweepRunning = false;
     });
   };
 
-  const dlqTick = (): void => {
-    if (dlqRunning || stopped) return;
+  const dlqTick = (): Promise<void> => {
+    if (dlqRunning || stopped) return Promise.resolve();
     dlqRunning = true;
-    void runSafely(() => runDlqReplay(deps, dlqBackoff)).finally(() => {
+    return runSafely(() => runDlqReplay(deps, dlqBackoff)).finally(() => {
       dlqRunning = false;
     });
   };
 
-  pollTick();
-  sweepTick();
-  dlqTick();
+  void pollTick().finally(() => {
+    sweepTick();
+    dlqTick();
+  });
 
   const pollTimer = setInterval(pollTick, pollIntervalMs);
   const sweepTimer = setInterval(sweepTick, sweepIntervalMs);
