@@ -40,7 +40,6 @@
 - 位置：跨 daemon 与文档
 - 现象：以下运维/开发体验缺口暂不处理：
   - vault 密钥轮换：信封已版本化（`v1.nonce.ciphertext.tag`），但无 re-encrypt 工具或文档化流程，`VAULT_ENCRYPTION_KEY` 是单点；
-  - retention-cleanup 删除审计：PII/凭证删除不输出删除计数，合规审计缺记录（现有 trace 仅记录调用）；
   - 契约测试本地跑法：`TEST_DATABASE_URL` 只在 CI 注入，README 未记录本地跑法（compose 已有 `provisioning-db` 可直接用）；
   - 单课程状态 dump：grant / roster / dlq / log 全链路只读导出无子命令，排障依赖管理端页面与查库。
 - 原因：均不阻塞试点功能闭环，属于上线后打磨项。

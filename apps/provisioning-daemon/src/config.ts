@@ -43,7 +43,7 @@ export interface DaemonConfig {
   dlqRetentionDays: number;
   /** How often `retention-cleanup --loop` runs a pass, in seconds. */
   retentionCleanupIntervalSeconds: number;
-  /** Port for the watch liveness endpoint. */
+  /** Port for the health endpoint served by watch and the retention loop. */
   healthPort: number;
 }
 

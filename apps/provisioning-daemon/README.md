@@ -17,7 +17,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `watch`: 启动守护进程
 
-守护进程主循环。启动后立即执行一轮开通、一轮名单同步与一轮 DLQ 重放；之后每 30s 消费待开通的 grant（`PROVISION_POLL_INTERVAL_MS`）并收敛课程管理命令，每 6h 同步一次全部课程名单（`ROSTER_SWEEP_INTERVAL_HOURS`），每 5 分钟重放到期 DLQ 条目（`DLQ_REPLAY_INTERVAL_MS`）。轮次之间不重叠，单轮失败只记录日志、不影响循环；`HEALTH_PORT`（默认 8080）上提供 `GET /healthz` 存活探针；SIGINT/SIGTERM 停止调度并等待正在执行的轮次结束后退出。
+守护进程主循环。启动后立即执行一轮开通，名单同步与 DLQ 重放待首轮开通结束后才启动；之后每 30s 消费待开通的 grant（`PROVISION_POLL_INTERVAL_MS`）并收敛课程管理命令，每 6h 同步一次全部课程名单（`ROSTER_SWEEP_INTERVAL_HOURS`），每 5 分钟重放到期 DLQ 条目（`DLQ_REPLAY_INTERVAL_MS`）。轮次之间不重叠，单轮失败只记录日志、不影响循环；`HEALTH_PORT`（默认 8080）上提供 `GET /healthz` 存活探针；SIGINT/SIGTERM 停止调度并等待正在执行的轮次结束后退出。
 
 ### `provision-pending`: 单次开通
 
@@ -35,9 +35,9 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 - 默认保留期 `DLQ_RETENTION_DAYS=365` 下，条目在 resurface 前被 `retention-cleanup` 清除；
 - 保留期调到 365 天以上时，条目会先 resurface 再被 park（marker 不叠加）。
 
-### `retention-cleanup`: 单次保留期清理
+### `retention-cleanup [--loop]`: 保留期清理
 
-按保留期删除数据（PII 清理与日志/队列控制），由编排侧定时调度，watch 不运行该命令：
+按保留期删除数据（PII 清理与日志/队列控制），watch 不运行该命令。默认只跑一轮，由编排侧定时调度；`--loop` 由 daemon 自行调度：启动即跑一轮，之后每轮结束等待 `RETENTION_CLEANUP_INTERVAL_SECONDS`（默认 86400 秒），轮次不重叠，单轮失败只记录日志、不退出循环，并在 `HEALTH_PORT`（默认 8080）的 `GET /healthz` 上暴露——最近一轮失败后返回 503，下一轮成功恢复 200。compose 的 `provisioning-retention` 服务运行该循环。
 
 | 表 | 删除条件 | 保留期变量 | 默认 |
 |---|---|---|---|
@@ -51,7 +51,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `--dry-run`: 只读预演
 
-`provision-pending`、`roster-sweep`、`dlq-replay`、`retention-cleanup` 都支持 `--dry-run`，用法为
+`provision-pending`、`roster-sweep`、`dlq-replay`、`retention-cleanup` 都支持 `--dry-run`（`retention-cleanup --loop` 除外），用法为
 `cli --dry-run <subcommand>`。守护进程完整走一遍逻辑，但所有副作用（WeKnora 写入、数据库写入、
 Canvas 凭证刷新）只打印 `[dry-run]` 追踪行而不实际执行，退出码恒为 0；roster-sweep 的健康检查
 仍会发起只读的 Canvas 请求，保证预演与真实运行的决定一致。

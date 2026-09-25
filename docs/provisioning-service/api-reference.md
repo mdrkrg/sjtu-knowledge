@@ -135,6 +135,7 @@ Provisioning Portal 的登录入口有两条：Canvas 内嵌场景走 Portal 自
 | `ROSTER_LOG_RETENTION_DAYS` | 名单刷新日志保留天数（默认 90） |
 | `TOKEN_RETENTION_DAYS` | Canvas 凭证保留天数（默认 90） |
 | `DLQ_RETENTION_DAYS` | DLQ 条目保留天数（默认 365） |
-| `HEALTH_PORT` | daemon `watch` 存活探针端口（默认 8080） |
+| `RETENTION_CLEANUP_INTERVAL_SECONDS` | daemon `retention-cleanup --loop` 的清理间隔（默认 86400） |
+| `HEALTH_PORT` | daemon `watch` 与 `retention-cleanup --loop` 的健康探针端口（默认 8080，同一主机只运行其一） |
 | `CANVAS_LTI_ISS` / `CANVAS_LTI_CLIENT_ID` / `CANVAS_LTI_STATE_SECRET` / `CANVAS_LTI_PRIVATE_KEY` | Portal 自建 LTI 工具四项，齐备才启用 `/api/lti/*`（否则 404） |
 | `CANVAS_LTI_AUTH_URL` / `CANVAS_LTI_TOKEN_URL` / `CANVAS_LTI_JWKS_URL` / `CANVAS_LTI_FRAME_ANCESTORS` | Portal LTI 平台端点与 CSP `frame-ancestors` 覆盖项（可选，默认按 `CANVAS_LTI_ISS` 推导） |
