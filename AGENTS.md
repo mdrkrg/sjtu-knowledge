@@ -1,70 +1,42 @@
-# Agent Guide
+## 仓库布局
 
-## Project layout
+- pnpm workspace（`pnpm@12.5.1`）；Node.js `>=26.7.0 <27`。
+- 可部署应用在 `apps/*`：`web`（知识库前端）、`provisioning-web`（供给 Portal）、`provisioning-daemon`（供给守护进程）。
+- 共享包在 `packages/*`：`weknora-sdk`、`provisioning-core`。
+- `e2e`（`@sjtu-knowledge/e2e`）是 Playwright LTI 端到端工作区。
+- 各工作区专属功能介绍、模块分层、脚本与约定见其 `AGENTS.md`：
+  - `apps/web/AGENTS.md`
+  - `apps/provisioning-web/AGENTS.md`
+  - `apps/provisioning-daemon/AGENTS.md`
+  - `packages/weknora-sdk/AGENTS.md`
+  - `packages/provisioning-core/AGENTS.md`
+  - `e2e/AGENTS.md`
+- 不要在第二个应用消费前新增共享包。
 
-- pnpm workspace (`pnpm@12.5.1`); Node.js `>=26.7.0 <27`.
-- Deployable applications live in `apps/*`. The current application is `apps/web` (`@sjtu-knowledge/web`).
-- `apps/web` is a SolidStart TypeScript SSR application.
-  - `src/routes`: file-based UI routes and same-origin API routes.
-  - `src/server`: server-only database, document, session, retrieval, and LLM modules.
-  - `src/components`, `src/features`, `src/pages`, `src/shared`: UI and shared application code.
-  - `drizzle`: generated and committed database migrations.
-  - `styled-system`: generated Panda CSS output; change Panda configuration/source styles, then regenerate instead of hand-editing generated output.
-- `e2e` (`@sjtu-knowledge/e2e`) is the Playwright LTI end-to-end workspace: `specs/` (full rig), `specs-smoke/` (fake contract), `harness/` (rig, fakes, seeding), `fakes/` (fake WeKnora and Canvas).
-- Do not introduce a shared workspace package until at least a second application consumes it.
+## 代码约定
 
-## Code conventions
+- TypeScript/TSX 一律 ESM（`"type": "module"`）。
+- 遵循 SolidStart 文件路由与 server/client 模块边界；仅服务端逻辑放 `src/server`。
+- 复用既有模式与依赖；无具体需求不加抽象或新包。
+- 改动保持最小；不手改生成物（`.output`、`.vinxi`、`styled-system`、`dist`、`drizzle/meta`）与 `data` 下本地数据库文件。
+- 不提交密钥；本地配置复制对应 `.env.example` 为 `.env`。
 
-- Write TypeScript/TSX as ESM (`"type": "module"`).
-- Follow the existing SolidStart file-based routing and server/client module boundaries. Keep database and other server-only logic under `src/server`.
-- Reuse the project's existing patterns and dependencies; do not add abstractions or packages without a concrete need.
-- Keep changes scoped. Do not modify generated build output (`.output`, `.vinxi`) or local database files under `data`.
-- Never commit secrets. Copy `apps/web/.env.example` to `apps/web/.env` for local configuration; required values are `DATABASE_URL`, `APP_PUBLIC_ORIGIN`, `APP_SESSION_ENCRYPTION_KEY`, and `WEKNORA_BASE_URL`. LTI handoff additionally uses `LTI_HANDOFF_SHARED_SECRET` and `PROVISIONING_DATABASE_URL` (grants read-only); unset `LTI_HANDOFF_SHARED_SECRET` disables the LTI entry path.
+## 格式化与 lint
 
-## Formatting and linting
+- Biome 为准：2 空格缩进、100 列、双引号、分号、尾逗号；推荐规则生效。
+- 未使用 import/变量为 error；`console` 为 warning，非必要不用。
+- import 排序交给 Biome，不手工维护。
+- `just fix` 一键修复。
 
-Biome is the source of truth for formatting and linting:
+## 验证
 
-- 2-space indentation.
-- 100-character line width.
-- Double quotes, semicolons, and trailing commas in JavaScript/TypeScript.
-- Biome recommended rules apply.
-- Unused imports and unused variables are errors.
-- `console` usage is a warning; avoid it unless intentional.
-- Organize imports with Biome rather than manually maintaining ordering.
+- 行为改动先跑最窄相关测试。
+- TS 改动后跑 `pnpm typecheck`。
+- 迭代时跑 `just check`：仅对 `origin/main` 变更的工作区及其依赖，不带覆盖率与生产构建。
+- 完成前跑 `just verify`：全工作区完整门禁。
+- LTI 入口、handoff、roster、provisioning 改动跑 `just test-e2e`（不在 `just verify` 内）。
 
-Run focused quality checks from the repository root:
+## 参考
 
-```sh
-just fix
-pnpm typecheck
-just check
-```
-
-```sh
-just fix
-```
-
-Will run `biome` `write` and `format` with `--write` for quick fix
-
-## Required verification
-
-- Run the narrowest relevant test for behavioral changes.
-- Run `pnpm typecheck` after TypeScript changes.
-- While iterating, run `just check`: only workspaces changed against `origin/main` and their dependents, without coverage or production builds.
-- Before considering a substantial change complete, run `just verify`: the full gate for every workspace.
-- Run `just test-e2e` when LTI entry, handoff, roster sweep, or provisioning change; it is opt-in and not part of `just verify`.
-- After a feature added, run `just fix` for lint
-
-## E2E tests
-
-```sh
-just e2e-browsers                                 # once: install chromium
-pnpm --filter @sjtu-knowledge/e2e run test:fakes  # fake contract only, no compose needed
-just test-e2e                                     # full rig: test Postgres + fakes + real web dev server
-just test-e2e-images                              # image mode subset, see e2e/CASES.md
-```
-
-- `just test-e2e` brings up the `test` compose profile itself; it prefers `docker compose`, falls back to `podman compose`, and accepts `LTI_E2E_COMPOSE_COMMAND` for another provider.
-- Ports derive from `LTI_E2E_PORT_BASE` (default `4300`: web 4300, portal 4301, fake WeKnora 4302, fake Canvas 4303, daemon health 4304); raise it when local ports are occupied, otherwise the rig aborts with a port-in-use error.
-- Each run drops and recreates the `sjtu_knowledge_e2e` and `provisioning_e2e` databases, then migrates them. Case inventory: `e2e/CASES.md`.
+- 文档索引：`docs/README.md`。
+- 领域术语：`CONTEXT.md`。
