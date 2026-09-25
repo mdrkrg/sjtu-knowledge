@@ -6,7 +6,6 @@
 
 - 目录按归属划分：全库决策归 `adr/`，跨服务平台类归 `platform/`，其余按应用/包归入 `auth/`、`provisioning-service/`、`weknora/`、`web/`。
 - 文档间引用使用相对路径的 markdown 链接；纯命名某个规格/条款时保留文件名，不做链接。
-- 已实现或已取代的一次性计划/迁移文档不保留；其结论已进入现行规格或代码。
 
 ## adr/ — 架构决策
 
@@ -25,7 +24,7 @@
 
 | 文档 | 职责 |
 |---|---|
-| [`ci-container-build-spec.md`](platform/ci-container-build-spec.md) | Change-aware CI 与容器构建 |
+| [`ci-container-build-spec.md`](platform/ci-container-build-spec.md) | Change-aware CI、release gate、容器构建与镜像发布（非 root 运行；CI 止于发布，部署人工） |
 
 ## auth/ — 身份与登录
 
@@ -70,14 +69,14 @@
 |---|---|
 | [`reference-highlight-spec.md`](web/retrieval/reference-highlight-spec.md) | Content Segments 引用解析与版本化高亮协议 |
 | [`retrieval-image-rewrite-spec.md`](web/retrieval/retrieval-image-rewrite-spec.md) | 检索 Chunk 图片路径重写与可引用范围映射 |
-| [`file-pane-retrieval-selection-spec.md`](web/retrieval/file-pane-retrieval-selection-spec.md) | 文件面板多文档检索选择（部分条款被取代） |
+| [`file-pane-retrieval-selection-spec.md`](web/retrieval/file-pane-retrieval-selection-spec.md) | 文件面板多文档检索选择（部分条款被 [`unified-file-lifecycle-spec.md`](web/knowledge/unified-file-lifecycle-spec.md) 取代） |
 
 ### knowledge/ — 知识库与文件
 
 | 文档 | 职责 |
 |---|---|
 | [`unified-file-lifecycle-spec.md`](web/knowledge/unified-file-lifecycle-spec.md) | 统一文件上传、状态与检索选择生命周期 |
-| [`knowledge-file-upload-spec.md`](web/knowledge/knowledge-file-upload-spec.md) | KB 文件上传与解析状态（部分条款被取代） |
+| [`knowledge-file-upload-spec.md`](web/knowledge/knowledge-file-upload-spec.md) | KB 文件上传与解析状态（部分条款被 [`unified-file-lifecycle-spec.md`](web/knowledge/unified-file-lifecycle-spec.md) 取代） |
 | [`knowledge-board-spec.md`](web/knowledge/knowledge-board-spec.md) | Workspace 内个人知识卡片 |
 | [`tenant-knowledge-base-management-spec.md`](web/knowledge/tenant-knowledge-base-management-spec.md) | WeKnora 租户与知识库前端管理 |
 | [`canvas-datasource-sync-spec.md`](web/knowledge/canvas-datasource-sync-spec.md) | 同步 Canvas 数据源 |

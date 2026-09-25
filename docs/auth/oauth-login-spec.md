@@ -101,7 +101,7 @@ sequenceDiagram
 - **NFR-SEC-2（机密存储）：** nonce MUST 使用现有 `APP_SESSION_ENCRYPTION_KEY` 的 AES-256-GCM 版本化封装加密；数据库只保存 transaction token 与 state 的 SHA-256 摘要。解密失败 MUST fail closed。
 - **NFR-SEC-3（重放防护）：** transaction token MUST 至少含 256 bit CSPRNG 熵；transaction MUST 10 分钟过期且只能原子消费一次。
 - **NFR-SEC-4（重定向约束）：** 客户端不得控制任何 redirect URI。应用对浏览器只允许重定向到 SDK 返回且通过 FR-9 校验的 IdP URL，以及固定的 `${APP_PUBLIC_ORIGIN}/` 错误或成功页面。
-- **NFR-SEC-5（Cookie）：** 应用会话继续满足 session 规格的 `__Host-sjtu_session`、`Secure`、`HttpOnly`、`SameSite=Lax`、`Path=/` 要求；OAuth transaction Cookie MUST 满足 FR-12。
+- **NFR-SEC-5（Cookie）：** 应用会话继续满足 session 规格的 `__Host-sjtu_session`、`Secure`、`HttpOnly`、`Path=/` 要求，生产 `SameSite=None`（含 `Partitioned`）、开发 `SameSite=Lax`；OAuth transaction Cookie MUST 满足 FR-12。
 - **NFR-SEC-6（最小披露）：** provider 展示名 MUST 作为纯文本渲染；长度上限为 80 个 Unicode code point。超长或非字符串值 MUST 回退为“单点登录”。
 - **NFR-REL-1（故障隔离）：** OAuth config、start 或 callback 故障 MUST NOT 影响密码登录、既有应用会话解析或业务 API。
 - **NFR-REL-2（超时）：** config、授权 URL、callback relay 和 `auth.me()` 的每个上游网络请求 MUST 使用 SDK/应用既有不超过 30 秒的超时且不得自动重试 callback code exchange。
@@ -193,7 +193,7 @@ Cookie: __Host-sjtu_oauth_tx=<opaque>
 ```http
 303 See Other
 Location: https://app.example.edu/
-Set-Cookie: __Host-sjtu_session=<opaque>; Path=/; Secure; HttpOnly; SameSite=Lax
+Set-Cookie: __Host-sjtu_session=<opaque>; Path=/; Secure; HttpOnly; SameSite=None; Partitioned
 Set-Cookie: __Host-sjtu_oauth_tx=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax
 Cache-Control: no-store
 Referrer-Policy: no-referrer

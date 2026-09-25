@@ -16,7 +16,7 @@
 
 用户需要一条从选择本地文件到文件可检索、失败、重试或删除的连续文件生命周期；状态必须自动恢复同步，检索选择必须只在真实可检索时可操作，并且界面行为必须与聊天实际采用的 Knowledge 范围一致。
 
-本规格修订并取代既有上传规格中与临时上传行、固定 2 秒轮询、10 分钟硬停止及手动重新检查有关的条款，也修订并取代既有检索选择规格中“非 ready 文件可操作”和“选择不写入 localStorage”的条款。Workspace 隔离、Knowledge ID 白名单和服务端重新授权要求继续有效。
+本规格修订并取代既有[上传规格](./knowledge-file-upload-spec.md)中与临时上传行、固定 2 秒轮询、10 分钟硬停止及手动重新检查有关的条款，也修订并取代既有[检索选择规格](../retrieval/file-pane-retrieval-selection-spec.md)中“非 ready 文件可操作”和“选择不写入 localStorage”的条款。Workspace 隔离、Knowledge ID 白名单和服务端重新授权要求继续有效。
 
 ## Solution
 

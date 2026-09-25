@@ -5,7 +5,7 @@
 - **Date:** 2026-07-27
 - **Reviewers:** 项目维护者
 - **适用范围:** Web 应用的全部用户可达页面
-- **关联规格:** [`knowledge-file-upload-spec.md`](../knowledge/knowledge-file-upload-spec.md)、[`oauth-login-spec.md`](../../auth/oauth-login-spec.md)
+- **关联规格:** [`knowledge-file-upload-spec.md`](../knowledge/knowledge-file-upload-spec.md)（部分条款已被 [`unified-file-lifecycle-spec.md`](../knowledge/unified-file-lifecycle-spec.md) 取代）、[`oauth-login-spec.md`](../../auth/oauth-login-spec.md)
 
 ## Problem Statement
 

@@ -50,8 +50,8 @@
 - FR-5: 所有受保护 API MUST 先解析应用会话。缺少、过期、被撤销或无法解密的会话 MUST 返回 `401 AUTH_REQUIRED`，且不得访问本地业务数据或 WeKnora 业务 API。
 - FR-6: 应用会话 MUST 具有 7 天滚动空闲期限和自创建起 30 天绝对期限。滚动续期不得越过绝对期限。
 - FR-7: `POST /api/auth/logout` MUST 撤销当前应用会话、删除服务端 token 数据并清除 Cookie。它 MUST NOT 默认调用 WeKnora `/auth/logout`，因为该上游操作会撤销该用户的全部设备会话。
-- FR-8: 所有非安全方法（POST、PUT、PATCH、DELETE）MUST 校验 `Origin` 与应用公开 Origin 完全一致，并使用 `SameSite=Lax` Cookie；不匹配或缺失 Origin MUST 返回 `403 CSRF_REJECTED`。
-- FR-9: 生产 Cookie MUST 使用 `__Host-sjtu_session`、`Secure`、`HttpOnly`、`SameSite=Lax`、`Path=/`，且不得设置 `Domain`。本地 HTTP 开发 MAY 使用 `sjtu_session`，但仍 MUST 使用 `HttpOnly`、`SameSite=Lax`、`Path=/`。
+- FR-8: 所有非安全方法（POST、PUT、PATCH、DELETE）MUST 校验 `Origin` 与应用公开 Origin 完全一致，并使用生产 `SameSite=None` 会话 Cookie（见 FR-9）；不匹配或缺失 Origin MUST 返回 `403 CSRF_REJECTED`。
+- FR-9: 生产 Cookie MUST 使用 `__Host-sjtu_session`、`Secure`、`HttpOnly`、`SameSite=None`、`Partitioned`、`Path=/`，且不得设置 `Domain`。本地 HTTP 开发 MAY 使用 `sjtu_session`，但仍 MUST 使用 `HttpOnly`、`SameSite=Lax`、`Path=/`。
 - FR-10: 身份验证成功后，每个 Workspace 业务请求 MUST 使用该主体自己的 WeKnora token，并重新确认目标 Workspace membership。
 - FR-11: WeKnora token 刷新 MUST 对每个应用会话 single-flight；刷新 token 轮换结果 MUST 原子持久化。刷新失败 MUST 撤销本地应用会话并返回 `401 AUTH_EXPIRED`。
 - FR-12: SDK MUST 允许受保护的 `/auth/me` 在 401 时进入一次自动刷新和一次 replay；登录、刷新、登出等认证控制端点仍 MUST 排除在自动刷新之外。
