@@ -77,7 +77,7 @@ The browser-facing part of the Provisioning Application that hosts teacher autho
 _Avoid_: Canvas sync page, daemon UI, main Web admin
 
 **Portal Identity**:
-The Canvas-backed identity that owns a Provisioning Portal session; Canvas user ID identifies the authenticated session, while the verified Canvas profile email is the stable key used by administrator authorization, course authorization, credentials, and WeKnora membership.
+The Canvas-backed identity that owns a Provisioning Portal session; Canvas user ID identifies the authenticated session, while the verified Canvas profile email is the stable key used by administrator authorization, course authorization, and credentials. WeKnora account and membership are keyed by the SIS-derived synthetic email, separate from this profile email.
 _Avoid_: jAccount identity, manually entered login email, Canvas Credential
 
 **Course Provisioning**:
@@ -161,7 +161,7 @@ The default-deny set of active Canvas courses a teacher explicitly selects from 
 _Avoid_: discovered courses, administrator course catalog
 
 **Teacher Identity Profile**:
-The Canvas `/users/self/profile` result used after OAuth: Canvas user ID identifies the authenticated Portal session, while `primary_email` is the stable key for administrator authorization, credentials, course authorization, and WeKnora membership. The deployment assumes this binding does not change during normal operation.
+The Canvas `/users/self/profile` result used after OAuth: Canvas user ID identifies the authenticated Portal session, while `primary_email` is the stable key for administrator authorization, credentials, and course authorization. WeKnora account and membership are keyed by the SIS-derived synthetic email, not by `primary_email`. The deployment assumes this binding does not change during normal operation.
 _Avoid_: jAccount identity, manually entered email, inferred instructor identity
 
 **Course Authorization Revocation**:

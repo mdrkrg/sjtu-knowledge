@@ -8,7 +8,7 @@
 |---|---|
 | **launch** | 用户在 Canvas 课程导航中点击工具入口的动作，Canvas 将签名身份凭证（id_token）POST 给工具端点。 |
 | **sub** | 凭证中的用户标识，Canvas 为每个用户生成的 UUIDv4（首次触发 LTI 时生成，源码核实：`lib/lti/messages/jwt_message.rb:117` → `user.lookup_lti_id`），同实例内终身不变，但与任何目录数据（email、SIS id）不可互相推导。 |
-| **sis_user_id** | Canvas 学工号，经自定义参数注入 launch custom claim，是跨服务唯一身份权威（ADR 0003）。 |
+| **sis_user_id** | Canvas 学工号，经自定义参数注入 launch custom claim，是 WeKnora 账号/成员与知识库 handoff 的唯一身份权威；Portal 授权键仍为规范化 `primary_email`（见 ADR 0003）。 |
 | **ticket** | launch 成功后 WeKnora 签发的一次性短时凭据（≤120s），仅携带账号标识与标准 context 声明（context_id/roles），不预判租户归属。 |
 | **handoff** | web 接收 ticket、完成换票、课程路由与目标租户定向签发的环节。 |
 | **S2S** | server-to-server：web 后端直接调用 WeKnora 后端，不经浏览器中转。 |
@@ -47,7 +47,7 @@ web  GET /api/auth/lti/handoff?ticket=…
 
 - **认证键**：此前 email+密码或 OIDC，现增加 Canvas 签名的 launch 身份。
 - **归并键**：`sis_user_id`（决策与理由见 ADR 0003）——账号 email 是其确定性编码 `<sis>@users.lti.invalid`，launch 解析为一次精确查找，无多路匹配、无建号；`sub` 仅记审计、不参与解析。
-- **内部代理键**：WeKnora 自身 uuid 完全不变，JWT claims、业务表、session 继续使用，整个接入无需数据迁移。
+- **内部代理键**：WeKnora 自身 uuid 完全不变，JWT claims、业务表、session 继续使用；既有 schema 无需数据迁移（仅新增下述三张 LTI 表）。
 
 账号与成员资格由 provisioning-daemon 在 sweep 中确定性预置（建号、加成员先于任何 launch）；名单未同步的用户在 launch 即被 fail-closed 拦截，根本拿不到 ticket。Canvas 侧不可归并的用户（无 SIS pseudonym、实例关闭 read_sis）持久落「名单尚未同步」失败页，不引入 email 兜底。
 

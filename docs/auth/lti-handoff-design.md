@@ -1,11 +1,11 @@
 # LTI 免登进入：web 与 provisioning 侧设计
 
-用户在 Canvas 课程内点击入口即可免登进入知识库应用。整条链路的角色分工：Canvas 是平台方（iframe 宿主、签名身份的权威来源）；WeKnora 是工具方，独自承担全部 LTI 协议逻辑；web（sjtu-knowledge）保持替代前端的定位，只新增「换票 + 课程路由 + 会话建立」的 handoff 职责；provisioning-daemon 延续课程开通与名单同步的本职，并以学工号（`sis_user_id`）为唯一身份权威确定性预建账号与成员资格。本文设计 web 与 provisioning 两侧，并在开篇收口四项关键取舍：
+用户在 Canvas 课程内点击入口即可免登进入知识库应用。整条链路的角色分工：Canvas 是平台方（iframe 宿主、签名身份的权威来源）；WeKnora 是工具方，独自承担全部 LTI 协议逻辑；web（sjtu-knowledge）保持替代前端的定位，只新增「换票 + 课程路由 + 会话建立」的 handoff 职责；provisioning-daemon 延续课程开通与名单同步的本职，并以学工号（`sis_user_id`）为 WeKnora 账号/成员唯一身份权威确定性预建账号与成员资格（Portal 授权键为规范化 `primary_email`）。本文设计 web 与 provisioning 两侧，并在开篇收口四项关键取舍：
 
 - 课程→租户映射取**只读直查**：web 以只读连接直接查 provisioning `grants` 表，不做同步副本。
 - iframe 兼容采用 **CHIPS 分区 cookie**，配逃逸页兜底。
 - 成员资格**仅校验**：未入册用户不做即席补成员，渲染失败页；web 侧不出现任何 LTI 角色语义。
-- 身份解析为**确定性键查找**：`sis_user_id` 为跨服务唯一身份权威，launch 路径零建号、不建映射存储——决策与理由见 [ADR 0003](../adr/0003-lti-sis-identity-key.md)。
+- 身份解析为**确定性键查找**：`sis_user_id` 为 WeKnora 账号/成员侧唯一身份权威（Portal 授权键为 `primary_email`），launch 路径零建号、不建映射存储——决策与理由见 [ADR 0003](../adr/0003-lti-sis-identity-key.md)。
 
 ## 背景与前件事实
 
@@ -123,7 +123,7 @@ sweep 健康检查与开通流程中凡调用 Canvas 课程接口处携带 `incl
 
 ## 表盘点
 
-两侧零新增表：web 复用既有会话表；WeKnora 零新增存储。provisioning 侧唯一手写迁移 `0004_lti_routing.sql`（`grants.lti_context_id` 唯一索引 + `enrollments` 键改为 `student_sis_user_id`、email 转可空展示列），字段语义与刷新策略见 [db-schema.md](../provisioning-service/db-schema.md)；上线前无生产数据时压缩回 0000 的决策见迁移文件头与[部署指南](lti-deployment-guide.md)。
+web 与 provisioning 两侧零新增表：web 复用既有会话表；provisioning 侧在既有表上落 LTI 字段与 Portal LTI 适配表。WeKnora（fork）新增 `lti_registrations`、`lti_tickets`、`lti_tool_keys` 三表（见 [canvas-lti-overview.md](./canvas-lti-overview.md)）。provisioning 迁移由 `packages/provisioning-core` 拥有：`0004_lti_routing.sql`（`grants.lti_context_id` 唯一索引 + `enrollments` 键改为 `student_sis_user_id`、email 转可空展示列）、`0005_lti_tool.sql`、`0006_portal_lti_sessions.sql`；字段语义与刷新策略见 [db-schema.md](../provisioning-service/db-schema.md)；上线前无生产数据时压缩回 0000 的决策见迁移文件头与[部署指南](lti-deployment-guide.md)。
 
 ## 安全要点
 

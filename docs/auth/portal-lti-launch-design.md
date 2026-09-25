@@ -48,7 +48,7 @@ Canvas（iframe）
 
 ## 决策四：LTI 与 OAuth 编排
 
-- LTI 管登录，OAuth 管凭证：授权确认流程不改动，继续用 OAuth 凭证校验课程归属 + 写 tokens 表供 daemon sweep。
+- LTI 是内嵌场景的登录入口；OAuth 仍是顶层/兜底登录（callback 亦建立 Portal 会话）并管凭证：授权确认流程不改动，继续用 OAuth 凭证校验课程归属 + 写 tokens 表供 daemon sweep。
 - 嵌入态不跳顶级 OAuth 登录页；`/courses` 的 401 提示从 Canvas 重进；409（凭证失效）复用既有 OAuth reconnect（Canvas 授权页与其自身同源、允许被 Canvas iframe 内嵌）。
 
 ## Canvas 平台事实

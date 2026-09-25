@@ -17,7 +17,7 @@ LTI 全部能力由环境变量门控，未设置即关闭，可灰度上线：
 
 ### 1. 数据库迁移（增量，不动现存资源映射）
 
-- provisioning 库：执行一次 `pnpm --filter @sjtu-knowledge/provisioning-core run db:migrate`，应用 `0004_lti_routing.sql`（`grants.lti_context_id` 可空列 + 唯一索引；`enrollments` 身份键改为 `student_sis_user_id`，`student_email` 转可空展示列）。幂等，可先迁后部署。
+- provisioning 库：执行一次 `pnpm --filter @sjtu-knowledge/provisioning-core run db:migrate`，应用 `0004_lti_routing.sql`（`grants.lti_context_id` 可空列 + 唯一索引；`enrollments` 身份键改为 `student_sis_user_id`，`student_email` 转可空展示列）；Portal 自建 LTI 另由同链路 `0005_lti_tool.sql`（Portal LTI 适配表）与 `0006_portal_lti_sessions.sql`（`portal_sessions` 的 LTI 列）承担。迁移链由 `packages/provisioning-core` 拥有；WeKnora 侧 `lti_registrations` / `lti_tickets` / `lti_tool_keys` 属 WeKnora（fork），不在本仓迁移链。幂等，可先迁后部署。
 - 键变更要求 `enrollments` 现存行的学工号非空：无生产数据的环境按 0004 文件头决策整体压缩回 0000 重建；有留存数据的开发库先人工补齐学工号或清空名单表。
 - web 库：无 schema 变更，compose 的 `web-migrate` 照常自动执行。
 
@@ -38,7 +38,7 @@ daemon 无 LTI 专属配置：建号与加成员复用现有平台 API key（需
 
 - `grants.lti_context_id` 已回填（Canvas 课程接口 `include[]=lti_context_id`）；
 - 日志中出现 `ensureUser`（合成邮箱）与加成员成功记录（名单内学生）；
-- Canvas 侧课程级 `read_sis` 未被实例覆写关闭且用户有 SIS pseudonym：教师/学生行的学工号在 enrollment 的嵌套 `user.sis_user_id` 返回（`include[]=sis_user_id` 不是可见性开关）；缺失即 fail-closed（名单 partial、教师成员 deferred、LTI 渲染「名单尚未同步」）。
+- Canvas 侧课程级 `read_sis` 未被实例覆写关闭且用户有 SIS pseudonym：教师/学生行的学工号在 enrollment 的嵌套 `user.sis_user_id` 返回（`include[]=sis_user_id` 不是可见性开关，真正判定是课程级 `read_sis`，缺失时先核对实例覆写，见 [api-reference §1](../provisioning-service/api-reference.md)）；缺失即 fail-closed（名单 partial、教师成员 deferred、LTI 渲染「名单尚未同步」）。
 
 ### 4. WeKnora 侧核对（工具方）
 
