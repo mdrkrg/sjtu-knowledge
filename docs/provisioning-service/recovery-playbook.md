@@ -54,7 +54,7 @@ Canvas scope 在授权时确定，**refresh 不扩权**；修复必须先改 dev
 1. 在 Canvas dev key 上启用默认并集的全部 scope 并开启 enforce scopes（route 名已按 `release/2022-12-21.68` 与当前 master 双版本核对）：
    - Portal / daemon：`url:GET|/api/v1/users/:user_id/profile`、`url:GET|/api/v1/courses`、`url:GET|/api/v1/courses/:id`、`url:GET|/api/v1/courses/:course_id/enrollments`；
    - WeKnora Canvas 连接器：`url:GET|/api/v1/users/:id`（`Ping` 调 `/api/v1/users/self`，`:id` 即 `self`）、`url:GET|/api/v1/courses/:course_id/folders/:id`（根目录以 `root` 作 folder id）、`url:GET|/api/v1/folders/:id`、`url:GET|/api/v1/folders/:id/folders`、`url:GET|/api/v1/folders/:id/files`、`url:GET|/api/v1/files/:id`；
-   - key 的「allow includes」需开启（否则 `include[]` 被过滤，见 api-reference §1）。
+   - key 的「allow includes」需开启（否则 `include[]` 被过滤）；`include[]=sis_user_id` 只是声明字段，SIS 可见性由课程级 `read_sis` 决定（见 [api-reference §1](./api-reference.md)）。
 2. 存量教师 token 仍缺 scope，**必须由教师本人再走一次 OAuth**（管理员与 CLI `grant` 都无法替代）；已停在 `error` 的课程不会被 sweep 自动接管（`claimActiveForSweep` 只取 active），需教师重走 OAuth，或运维按 §4 把 grant 置回状态；
 3. 新授权签发的 token 自动携带正确 scope，之后供给、sweep、WeKnora 文件同步与 LTI 路由自愈。
 

@@ -71,7 +71,7 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 
 刷新策略：每 6h 拉取后按学工号 diff 收敛——新增置 `active` 并以合成邮箱 `<sis>@users.lti.invalid`（username = 学工号）加成员（写入 `weknora_user_id`），消失置 `left` 并移除成员（按存储的 user_id 删除；缺失时先 `GET /tenants/:id/members` 按合成邮箱补映射）。远端学生行存在但均无学工号时视为数据质量故障而非名单真相，本轮不移除（防全量误撤销）。
 
-保留策略：`left` 行保留 `ENROLLMENT_LEFT_RETENTION_DAYS`（默认 365）天后由 daemon `retention-cleanup` 删除（以 `updated_at` 为起点，即退课时刻）；`active` 行永不清除。
+保留策略：`left` 行保留 `ENROLLMENT_LEFT_RETENTION_DAYS`（默认 30）天后由 daemon `retention-cleanup` 删除（以 `updated_at` 为起点，即退课时刻）；`active` 行永不清除。
 
 ## roster_sync_log — 名单刷新与健康检查日志
 
@@ -86,6 +86,24 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 索引：`course_id`、`run_at`。
 
 保留策略：`run_at` 距今超过 `ROSTER_LOG_RETENTION_DAYS`（默认 90）后由 daemon `retention-cleanup` 删除，与异常页展示需求一致（异常页只展示保留期内日志）。
+
+## content_sync_log — 内容同步投影
+
+daemon 读取 WeKnora Canvas Data Source 的同步日志后投影到本表，供 Portal 只读展示课程内容同步状态；不承载供给或成员语义。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| `id` | bigserial | 主键 |
+| `course_id` | bigint | |
+| `status` | text | `running` / `success` / `partial` / `failed` |
+| `error` | text | 失败原因（展示用） |
+| `started_at` | timestamptz | 上游同步开始时刻 |
+| `finished_at` | timestamptz | 未完成时为空 |
+| `observed_at` | timestamptz | daemon 投影写入时刻 |
+
+索引：`course_id`、`observed_at`。
+
+保留策略：无独立保留期变量，复用 `ROSTER_LOG_RETENTION_DAYS`（默认 90），按 `observed_at` 超期由 daemon `retention-cleanup` 删除。
 
 ## dlq — 失败重试队列
 

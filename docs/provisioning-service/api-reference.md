@@ -4,7 +4,7 @@
 
 ## 1. Canvas（身份与主数据源）
 
-Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access token 调用 `GET /api/v1/users/self/profile`；`id` 是 Portal session 的身份键，`primary_email` 是管理员 allowlist、daemon-compatible 教师与 credential 键（Portal 授权侧），`name` 用于显示；WeKnora 建号/成员键与 Portal 键分离——为学工号合成邮箱 `<sis_user_id>@users.lti.invalid`（username ≡ 学工号），学生与教师同路径。
+Provisioning Portal 的登录入口有两条：Canvas 内嵌场景走 Portal 自建 LTI 1.3 launch（`/api/lti/*`），Canvas OAuth 同时保留为顶层/兜底登录与凭证采集（callback 亦建立 Portal 会话）。OAuth callback 用 access token 调用 `GET /api/v1/users/self/profile`；`id` 是 Portal session 的身份键，`primary_email` 是管理员 allowlist、daemon-compatible 教师与 credential 键（Portal 授权侧），`name` 用于显示；WeKnora 建号/成员键与 Portal 键分离——为学工号合成邮箱 `<sis_user_id>@users.lti.invalid`（username ≡ 学工号），学生与教师同路径。
 
 已核实事实（源码）：
 
@@ -125,5 +125,16 @@ Canvas OAuth 是 Provisioning Portal 的唯一登录入口。callback 用 access
 | `PROVISION_POLL_INTERVAL_MS` | 开通任务轮询间隔（默认 30s） |
 | `ROSTER_SWEEP_INTERVAL_HOURS` | 名单刷新周期（默认 6） |
 | `DLQ_REPLAY_INTERVAL_MS` | watch 内 DLQ 重放间隔（默认 5 分钟） |
-| `DLQ_BASE_BACKOFF_MS` / `DLQ_MAX_RETRIES` | 重试退避基数（默认 5 分钟）与最大重试次数（默认 10）；重放由 daemon 独占，达到上限后条目被 park（`next_retry_at` 推后固定 365 天；默认保留期下在 resurface 前被 `retention-cleanup` 清除，保留期调到 365 天以上时会先 resurface 再被 park）待人工处置（教师重新授权只刷新凭证并把 grant 置回 `pending`，不消耗也不消费 DLQ 预算） |
+| `DLQ_BASE_BACKOFF_MS` / `DLQ_MAX_RETRIES` | 重试退避基数（默认 5 分钟）与最大重试次数（默认 10）；重放由 daemon 负责（Portal 只读），达到上限后条目被 park（`next_retry_at` 推后固定 365 天；默认保留期下在 resurface 前被 `retention-cleanup` 清除，保留期调到 365 天以上时会先 resurface 再被 park）待人工处置（教师重新授权只刷新凭证并把 grant 置回 `pending`，不消耗也不消费 DLQ 预算） |
 | `MANAGEMENT_MAX_ATTEMPTS` / `MANAGEMENT_BASE_BACKOFF_MS` / `MANAGEMENT_MAX_BACKOFF_MS` | 课程管理副作用（暂停 / 恢复同步 / 凭证推送 / 删除 / 撤销）在实体上的重试预算：次数（默认 8）、退避基数（默认 30s，指数增长）与退避上限（默认 30 分钟，第 7 次退避达到）；耗尽后写 `*_exhausted_at` 并停止自动重试 |
+| `STORAGE` | daemon 存储后端：`postgres`（默认，配合 `DATABASE_URL`）或 `memory`（进程内，重启即失） |
+| `CANVAS_OAUTH_REDIRECT_URI` | OAuth 回调地址；daemon 终端 `grant` 用 OOB，Portal 必须与 dev key 注册值一致 |
+| `CANVAS_ADMIN_TOKEN` | 仅 `bootstrap-canvas` 开发 fixture 工具使用 |
+| `LOG_PRETTY` | daemon 终端美化日志（非 JSON），默认关闭 |
+| `ENROLLMENT_LEFT_RETENTION_DAYS` | 退课（`status='left'`）名单行保留天数（默认 30） |
+| `ROSTER_LOG_RETENTION_DAYS` | 名单刷新日志保留天数（默认 90） |
+| `TOKEN_RETENTION_DAYS` | Canvas 凭证保留天数（默认 90） |
+| `DLQ_RETENTION_DAYS` | DLQ 条目保留天数（默认 365） |
+| `HEALTH_PORT` | daemon `watch` 存活探针端口（默认 8080） |
+| `CANVAS_LTI_ISS` / `CANVAS_LTI_CLIENT_ID` / `CANVAS_LTI_STATE_SECRET` / `CANVAS_LTI_PRIVATE_KEY` | Portal 自建 LTI 工具四项，齐备才启用 `/api/lti/*`（否则 404） |
+| `CANVAS_LTI_AUTH_URL` / `CANVAS_LTI_TOKEN_URL` / `CANVAS_LTI_JWKS_URL` / `CANVAS_LTI_FRAME_ANCESTORS` | Portal LTI 平台端点与 CSP `frame-ancestors` 覆盖项（可选，默认按 `CANVAS_LTI_ISS` 推导） |
