@@ -37,24 +37,23 @@ API Key 客户端不触发自动刷新，也不支持切换租户。
 
 ```ts
 import { WeKnoraSession } from "@sjtu-knowledge/weknora-sdk";
-import type { TokenProvider, WorkspaceProvider } from "@sjtu-knowledge/weknora-sdk";
+import type { TokenProvider } from "@sjtu-knowledge/weknora-sdk";
 
 const baseUrl = "https://weknora.example.com";
 const tokenStore: TokenProvider = createTokenStore(); // 自行实现，见 §4
-const workspaceStore: WorkspaceProvider = createWorkspaceStore(); // 自行实现，见 §4.2
 
-const session = new WeKnoraSession({ baseUrl, tokenStore, workspaceStore });
+const session = new WeKnoraSession({ baseUrl, tokenStore });
 
-// session.client 已注入 tokenProvider / workspaceProvider，
-// 每个业务请求会自动带上 Authorization 与 X-Tenant-ID
+// session.client 已注入 tokenProvider，每个业务请求自动带 Authorization；
+// X-Tenant-ID 由 scoped client 的 workspaceId 决定（见 §5）
 await session.client.knowledgeBases.list();
 ```
 
 `WeKnoraSession` 内部：
 
-- 构造一个 `WeKnoraClient`，其 `HttpClient` 通过 `beforeRequest` hook 每请求从 `tokenStore` 读 access token、从 `workspaceStore` 读 Workspace ID。
+- 构造一个 `WeKnoraClient`，其 `HttpClient` 通过 `beforeRequest` hook 每请求从 `tokenStore` 读 access token。
 - 注册 `afterResponse` hook 处理 401：单飞刷新 + 一次重放（见 §6）。
-- 暴露 `login` / `logout` / `setWorkspace` 等会话级方法。
+- 暴露 `login` / `logout` / `switchWorkspace` 等会话级方法；`switchWorkspace` 返回目标 Workspace 的 scoped `WeKnoraClient`。
 
 ## 2. 邮箱密码登录
 
@@ -72,7 +71,7 @@ console.log(result.user, result.active_tenant, result.memberships);
 2. 成功时 `tokenStore.setTokens(token, refresh_token)`。
 3. 返回原始 `LoginResult` 给调用方。
 
-`login` **不写 `workspaceStore`**：新 JWT 的 `tenant_id` claim 已是权威租户标识，`workspaceStore` 返回 `null` 时后端按 §5 回退到该 claim。应用层若需切换 Workspace，用 `session.setWorkspace(id)` 或 `session.switchWorkspace(id)`（见 §7）。
+`login` 不额外设置 Workspace：新 JWT 的 `tenant_id` claim 已是权威租户标识。应用层若需切换到其他 Workspace，用 `session.switchWorkspace(id)`（见 §7）。
 
 **失败处理**：邮箱/密码错误 → 后端返回 401，`AuthApi.login` 抛 `WeKnoraApiError`（登录路径不进入自动刷新，见 §6）。调用方用 `try/catch` 处理：
 
@@ -137,10 +136,12 @@ async function consumeOIDCCallback(session: WeKnoraSession, tokenStore: TokenPro
 
   // 回填 tokenStore（调用方持有引用，session.tokenStore 是 private）
   await tokenStore.setTokens(payload.token, payload.refresh_token);
-  if (payload.tenant) await session.setWorkspace(payload.tenant.id);
+  const scoped = payload.tenant
+    ? session.client.withWorkspace(payload.tenant.id)
+    : session.client;
 
   // 用 /auth/me 补全 user / tenant / memberships / capabilities
-  const me = await session.client.auth.me();
+  const me = await scoped.auth.me();
   // ...更新 UI 状态
 }
 
@@ -202,23 +203,7 @@ class LocalStorageTokenStore implements TokenProvider {
 const tokenStore = new LocalStorageTokenStore();
 ```
 
-Workspace 存储需自行实现（SDK 仅提供 `WorkspaceProvider` 接口）：
-
-```ts
-import type { WorkspaceProvider } from "@sjtu-knowledge/weknora-sdk";
-
-class LocalStorageWorkspaceStore implements WorkspaceProvider {
-  constructor(private readonly key = "weknora_selected_workspace_id") {}
-  async getWorkspaceId(): Promise<number | null> {
-    const value = localStorage.getItem(this.key);
-    return value ? Number(value) : null;
-  }
-  async setWorkspaceId(id: number | null): Promise<void> {
-    if (id === null) localStorage.removeItem(this.key);
-    else localStorage.setItem(this.key, String(id));
-  }
-}
-```
+Workspace 选择由 scoped client 表达，SDK 不提供 Workspace 存储接口：用 `client.withWorkspace(id)` 得到固定 `X-Tenant-ID: id` 的客户端；`session.switchWorkspace(id)` 重签 JWT 并返回这类客户端（见 §5、§7）。
 
 **安全提示**：`localStorage` 存 refresh token 有 XSS 风险。高安全场景应由 BFF 用 HttpOnly + SameSite Cookie 代替，此时 `TokenProvider` 实现改为从 cookie 读取（需服务端注入），超出本指南范围。
 
@@ -235,16 +220,16 @@ const me = await session.client.auth.me();
 每个请求会附加：
 
 - `Authorization: Bearer <access_token>`（必带，从 tokenStore 读）
-- `X-Tenant-ID: <workspaceId>`（当 workspaceStore 返回非 null 时带；返回 null 时不设，后端回退到 JWT claim）
+- `X-Tenant-ID: <workspaceId>`（仅当 client 通过 `withWorkspace(id)` 绑定了 workspaceId 时带；未绑定时不设，后端回退到 JWT `tenant_id` claim）
 
-`X-Tenant-ID` 与 `organizationId` 是两个独立概念：
+数字 Tenant-backed Workspace 与 Organization-backed Shared Space 是两个独立概念：
 
-| 概念             | 方法                           | 头部                           | 含义                |
-| ---------------- | ------------------------------ | ------------------------------ | ------------------- |
-| `workspaceId`    | `session.setWorkspace(id)`     | `X-Tenant-ID`                  | 服务端认证 Workspace |
-| `organizationId` | `client.withWorkspace(id)`     | 路径参数 / `X-Organization-ID` | 产品 Workspace 选择 |
+| 概念             | 方法                          | 效果                                        |
+| ---------------- | ----------------------------- | ------------------------------------------- |
+| Workspace（数字） | `client.withWorkspace(id)`   | 请求携带 `X-Tenant-ID: id`                   |
+| Shared Space     | `client.withSharedSpace(id)` | 选中 `/organizations` 共享资源视图，`X-Tenant-ID` 不变 |
 
-切换 Workspace 用 `session.setWorkspace` 或 `session.client.auth.switchWorkspace`（见 §7），**不要**用 `client.withWorkspace`。
+切换 Workspace 用 `session.switchWorkspace(id)`（重签 JWT 并返回 scoped client，见 §7）；仅固定 header 不重签的场景用 `client.withWorkspace(id)`。
 
 ## 6. 自动刷新与 401 重试
 
@@ -277,22 +262,18 @@ try {
 ## 7. 切换 Workspace
 
 ```ts
-const result = await session.switchWorkspace(targetWorkspaceId);
+const scoped = await session.switchWorkspace(targetWorkspaceId);
 // 内部流程：
 // 1. POST /auth/switch-tenant { tenant_id, refresh_token? }
 // 2. 后端重签 JWT（绑定目标 Workspace），返回新 token / refresh_token / active_tenant / memberships
-// 3. session 原子更新 tokenStore + workspaceStore
-// 4. 返回 LoginResult
+// 3. session 原子更新 tokenStore
+// 4. 用 scoped client 调 /auth/me 校验目标 Workspace 与 membership
+// 5. 返回绑定 X-Tenant-ID 的 scoped WeKnoraClient
 ```
 
-`session` 会自动：
+要求用户在目标 Workspace 有 active membership，否则校验失败并清空 tokenStore，抛 `WeKnoraWorkspaceMismatchError`。
 
-- `tokenStore.setTokens(result.token, result.refresh_token)`。
-- `workspaceStore.setWorkspaceId(targetWorkspaceId)`。
-
-要求用户在目标 Workspace 有 active membership，否则后端返回 403。
-
-若只想切换 `X-Tenant-ID` 而不重签 JWT（例如超管访问其他 Workspace），用 `session.setWorkspace(id)` 即可——后端会校验 `IsTenantAccessible` 后接受 header 覆盖。
+若要固定 `X-Tenant-ID` 而不重签 JWT（例如超管访问其他 Workspace，后端会校验 `IsTenantAccessible`），直接用 `session.client.withWorkspace(id)` 得到 scoped client。
 
 ## 8. 登出
 
@@ -301,26 +282,22 @@ await session.logout();
 // 内部：
 // 1. POST /auth/logout（带当前 Bearer token）
 // 2. 后端撤销该用户所有会话（不只当前 token）
-// 3. tokenStore.clear() + workspaceStore.setWorkspaceId(null)
+// 3. tokenStore.clear()
 ```
 
 后端会撤销该用户的**所有** session，因此登出后 refresh token 也会失效。应用层应同时清除本地 UI 状态并跳转登录页。
 
 ## 9. 服务端集成（`apps/web`）
 
-`apps/web` 使用进程级服务账号会话。仅在服务端模块中读取环境变量，登录得到的 access/refresh token 仅存于进程内存，并由 `WeKnoraSession` 自动刷新：
+`apps/web` 按请求/主体（principal）隔离身份：应用会话存于 HttpOnly Cookie，服务端从会话记录解密该用户的 WeKnora token，并为每个请求构造 `WeKnoraSession`（`tokenStore` 由该请求主体的 token provider 提供），不使用进程级服务账号。
 
-```dotenv
-WEKNORA_BASE_URL=https://weknora.example.com
-WEKNORA_EMAIL=service-account@example.com
-WEKNORA_PASSWORD=replace-with-a-secret
+```ts
+// 每个请求：
+const session = createRequestWeKnoraSession(principal); // tokenStore 绑定该主体
+await session.client.knowledgeBases.list();
 ```
 
-真实密码不得提交，也不会发送到浏览器。进程重启会重新登录；此临时服务账号模式不适用于按终端用户隔离身份的应用。
-
-Web 服务仅创建一个 `WeKnoraSession`；文档、聊天和图片请求都复用其 `client`，不读取 `WEKNORA_API_KEY`，也不在路由中重新登录。
-
-服务端渲染中如需按终端用户隔离身份，应由 BFF 从 HttpOnly Cookie 读取 token 后注入请求级 session store。这是不同的身份边界改造，不能复用 `apps/web` 的进程级服务账号会话。
+因此 `.env` 只需 `WEKNORA_BASE_URL`（及数据源/检索相关变量），不需要 `WEKNORA_EMAIL` / `WEKNORA_PASSWORD`。进程不再共享单一 `WeKnoraSession`；文档、聊天与图片请求各自使用请求级 session，token 刷新仍由 `WeKnoraSession` 单飞处理。
 
 ## 10. API Key 客户端共存
 
@@ -331,7 +308,7 @@ API Key 与 JWT 是两条独立路径，可在同一应用并存：
 const adminClient = new WeKnoraClient({ baseUrl, apiKey: ADMIN_KEY });
 
 // 用户前端用 JWT 会话
-const userSession = new WeKnoraSession({ baseUrl, tokenStore, workspaceStore });
+const userSession = new WeKnoraSession({ baseUrl, tokenStore });
 ```
 
 后端 `Auth` 中间件按顺序尝试 `Bearer JWT` → `X-API-Key`，两者权限模型不同：
@@ -348,9 +325,9 @@ const userSession = new WeKnoraSession({ baseUrl, tokenStore, workspaceStore });
 ```
 session.login({ email, password })
   → POST /auth/login → tokenStore.setTokens
-  → session.client.* 业务调用（自动带 Bearer + X-Tenant-ID，后者由 workspaceStore 决定）
+  → session.client.* 业务调用（自动带 Bearer；X-Tenant-ID 由 scoped client 决定）
   → 401 时自动 refresh + 重放（单飞）
-  → session.logout() → POST /auth/logout → tokenStore.clear() → workspaceStore.setWorkspaceId(null)
+  → session.logout() → POST /auth/logout → tokenStore.clear()
 ```
 
 ### OIDC SSO

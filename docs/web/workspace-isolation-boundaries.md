@@ -24,7 +24,7 @@ Web 应用允许同一账号访问并切换多个 Workspace。切换后的文档
 - 访问 Workspace 数据前，服务端 **MUST** 确认当前身份仍具有目标 Workspace 的 membership。
 - 调用 WeKnora Workspace 业务 API 时，客户端 **MUST** 携带与请求 Workspace 一致的 `X-Tenant-ID`。
 - 进程级共享客户端 **MUST NOT** 保存可被请求修改的“当前 Workspace”。
-- 不同 Workspace 的并发请求 **MUST NOT** 共享可变的 `WorkspaceProvider`。
+- 每个业务请求 **MUST** 通过自有的 `RequestWeKnoraManager`/`WeKnoraSession` 获取 Workspace service，**MUST NOT** 跨请求复用同一可变 session。
 - 对某个 Workspace 构造的业务 service，其 `workspaceId` 和 `X-Tenant-ID` **MUST** 在整个请求期间保持不变。
 
 ### 2.2 Workspace 切换
@@ -62,7 +62,9 @@ Web 应用允许同一账号访问并切换多个 Workspace。切换后的文档
 - 创建失败的缓存项 **MUST** 被移除，允许后续重试。
 - 无 Workspace 上下文的共享 service **MUST NOT** 用于文档、知识库、检索、聊天或其他租户业务数据。
 
-当前实现允许不同 Workspace 使用独立 `WeKnoraSession`。未来可以共享认证 token 和单飞刷新协调器，但 scoped client 必须不可变；不能通过调用共享 session 的 `setWorkspace()` 或 `switchWorkspace()` 来服务并发业务请求。
+隔离以“每次获取 service 使用独立 session”实现：`getWorkspaceServiceForPrincipal` 每次调用新建 `RequestWeKnoraManager` 与 `WeKnoraSession`，返回的 scoped client 固定其 `workspaceId`/`X-Tenant-ID`，因此不同请求、不同 Workspace service 之间不共享可变认证上下文。
+
+约束：同一个 `RequestWeKnoraManager` 内部只有一个 `WeKnoraSession`，`getWorkspaceService` 与 `createWorkspace` 会调用 `switchWorkspace` 改写其 token。因此同一 manager **MUST NOT** 同时（或先后交错）服务多个 Workspace 的调用；当前所有调用点均满足（每请求/每 service 新建 manager）。未来若共享认证 token 与单飞刷新协调器，scoped client 仍必须不可变。
 
 ## 4. 文档与图片边界
 

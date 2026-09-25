@@ -92,22 +92,15 @@ try {
 
 ## Workspace 认证上下文
 
-Workspace 是后端 Tenant 的产品名称。JWT 会话通过 `WorkspaceProvider` 动态提供 Workspace ID，SDK 仍发送后端 wire header `X-Tenant-ID`。后端路径、header 与 payload 中的 `tenant` 拼写均为 wire protocol。
+Workspace 是后端 Tenant 的产品名称。SDK 通过不可变的 `workspaceId` 客户端配置发送后端 wire header `X-Tenant-ID`；`withWorkspace(id)` 返回固定该值的客户端。后端路径、header 与 payload 中的 `tenant` 拼写均为 wire protocol。
 
 ```ts
-const workspaceStore = {
-  workspaceId: null as number | null,
-  async getWorkspaceId() {
-    return this.workspaceId;
-  },
-  async setWorkspaceId(id: number | null) {
-    this.workspaceId = id;
-  },
-};
+const session = new WeKnoraSession({ baseUrl, tokenStore });
+const scoped = session.client.withWorkspace(7); // 每个请求带 X-Tenant-ID: 7
+await scoped.knowledgeBases.list();
 
-const session = new WeKnoraSession({ baseUrl, tokenStore, workspaceStore });
-await session.switchWorkspace(7, refreshToken); // POST /auth/switch-tenant with { tenant_id: 7 }
-await session.setWorkspace(null); // clears X-Tenant-ID
+// 重签 JWT 并校验成员资格，返回 scoped client：
+const switched = await session.switchWorkspace(7, refreshToken); // POST /auth/switch-tenant
 ```
 
 ## Workspace 管理
