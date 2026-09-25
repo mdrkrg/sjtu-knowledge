@@ -4,7 +4,7 @@
 
 教师在一个课程上下文中完成授权和日常管理，不再在 `/authorize` 与 `/courses` 之间切换。统一课程中心必须准确区分教师授权、课程空间、内容同步、成员同步和同步暂停，不能把任一局部成功描述为“课程已同步完成”。
 
-本规格扩展并取代 `provisioning-portal-spec.md` 中独立授权页、批量授权和 Portal DLQ 调度相关要求；课程撤销与暂停的领域规则仍以 `course-management-spec.md` 为准。
+本规格扩展并取代首期 Portal 需求中的独立授权页、批量授权和 Portal DLQ 调度要求；课程撤销与暂停的领域规则以 [`course-management-spec.md`](./course-management-spec.md) 为准。
 
 ## 角色与路由
 

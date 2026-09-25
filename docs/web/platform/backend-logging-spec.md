@@ -5,11 +5,11 @@
 **Date:** 2026-07-23
 **Reviewers:** 项目维护者
 - 适用范围：`apps/web`
-- 相关文档：[`reference-highlight-spec.md`](../retrieval/reference-highlight-spec.md)、[`knowledge-file-upload-spec.md`](../knowledge/knowledge-file-upload-spec.md)、[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)
+- 相关文档：[`reference-highlight-spec.md`](../retrieval/reference-highlight-spec.md)、[`knowledge-file-upload-spec.md`](../knowledge/knowledge-file-upload-spec.md)（部分条款已被 [`unified-file-lifecycle-spec.md`](../knowledge/unified-file-lifecycle-spec.md) 取代）、[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)
 
 ## Context（背景与目标）
 
-当前 `apps/web` 是 SolidStart SSR 应用，后端同时承担同源 REST、聊天 SSE、SQLite/Drizzle 持久化、WeKnora 检索与文档工件读取，以及 OpenAI-compatible 流式回答生成。现有后端没有统一日志接口、请求关联 ID、结构化事件或敏感字段脱敏，线上故障无法稳定回答“哪个请求、哪个 Workspace、在哪个依赖和阶段失败”。
+当前 `apps/web` 是 SolidStart SSR 应用，后端同时承担同源 REST、聊天 SSE、PostgreSQL/Drizzle 持久化、WeKnora 检索与文档工件读取，以及 OpenAI-compatible 流式回答生成。现有后端没有统一日志接口、请求关联 ID、结构化事件或敏感字段脱敏，线上故障无法稳定回答“哪个请求、哪个 Workspace、在哪个依赖和阶段失败”。
 
 检索引用链路尤其需要阶段化观测：WeKnora 返回结果后，应用还会执行 Workspace 范围过滤、Chunk 加载、原文精确回溯、章节映射、分句、模型引用标签解析和句级 Reference 持久化。仅记录最终 HTTP 状态不能区分“没有检索结果”“结果无法回溯”“分句全部被拒绝”“模型没有生成有效引用”等故障。
 
@@ -62,7 +62,7 @@
 
 ### 3.3 下游依赖
 
-- FR-17: WeKnora、OpenAI-compatible 和 SQLite 操作失败或超时时，日志 **MUST** 标识 `upstream.service`、`upstream.operation`、`upstream.status`（若有）、`upstream.duration_ms`、`upstream.attempt`、`timed_out` 和 `cancelled`。
+- FR-17: WeKnora 和 OpenAI-compatible 操作失败或超时时，日志 **MUST** 标识 `upstream.service`、`upstream.operation`、`upstream.status`（若有）、`upstream.duration_ms`、`upstream.attempt`、`timed_out` 和 `cancelled`。
 - FR-18: 成功的每条 SQL 和每个模型 token **MUST NOT** 单独记录。数据库只记录打开/迁移失败、事务失败和超过可配置阈值的慢操作；模型流只记录请求级首 token 和终态统计。
 - FR-19: 下游错误正文不得直接透传到日志。应用 **MUST** 先映射稳定错误码；只有经过统一脱敏与长度限制的消息才可写入 `error.message`。
 - FR-20: Knowledge Search 不执行业务层降级或重试。`search.knowledge()` 失败时检索终态 **MUST** 记录 `attempt_count: 1`、稳定的上游 operation 和脱敏错误，不得记录原始上游错误正文。
@@ -159,7 +159,7 @@ interface LogError {
 }
 
 interface UpstreamLogContext {
-  service: "weknora" | "openai-compatible" | "sqlite";
+  service: "weknora" | "openai-compatible";
   operation: string;
   status?: number;
   duration_ms: number;
@@ -298,7 +298,7 @@ interface CitationParsedFields {
 
 ## Data Models（数据模型与存储）
 
-日志不写入应用 SQLite，也不新增 Drizzle 表。日志记录由部署环境从 stdout 收集；保留周期、索引、归档和访问控制由部署配置决定，不属于应用数据模型。
+日志不写入应用数据库，也不新增 Drizzle 表。日志记录由部署环境从 stdout 收集；保留周期、索引、归档和访问控制由部署配置决定，不属于应用数据模型。
 
 | 数据 | 权威来源 | 应用是否持久化到日志表 | 日志表示 |
 | --- | --- | --- | --- |
@@ -369,7 +369,7 @@ Given 有证据但无 cite 与无证据问候两种输出，When 解析完成，
 Given 引用已解析但数据库持久化失败，When 操作终止，Then 记录 `message.generation.failed` 且 `failure_stage=persistence`，没有 `complete`，日志不包含 `parts_json`、`references_json` 或 SQL 参数正文。
 
 ### AC-14: （FR-17、FR-18、FR-19、FR-20）下游失败分类
-Given WeKnora、模型和 SQLite 分别失败、超时和取消，When 记录下游上下文，Then service、operation、status、attempt、duration、timeout/cancel 分类正确，且没有凭据、请求头或原始错误响应。
+Given WeKnora 和模型分别失败、超时和取消，When 记录下游上下文，Then service、operation、status、attempt、duration、timeout/cancel 分类正确，且没有凭据、请求头或原始错误响应。
 
 ### AC-15: （FR-46、FR-47、FR-48、FR-49）业务事件内容边界
 Given 文件上传、解析失败、Session 重命名和卡片创建，When 业务事件写入，Then 只含资源 ID、状态、大小/扩展名或字符数等元数据，不含文件名明文、解析错误正文、标题或卡片内容。

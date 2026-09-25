@@ -1,6 +1,6 @@
 # SPEC：同步 Canvas 数据源
 
-- 状态：Ready for implementation
+- 状态：Implemented（已实现；保留为行为契约）
 - 日期：2026-07-29
 - 适用范围：Web 应用、WeKnora DataSource SDK 消费层
 - 依赖：已批准的 WeKnora SDK DataSource 查找与同步规格、Workspace 切换与租户隔离边界

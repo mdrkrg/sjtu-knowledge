@@ -3,7 +3,7 @@
 **规格编号：** SPEC-AHM-001
 **Author:** Oh My Pi
 **Date:** 2026-07-24
-**Status:** Approved
+**Status:** Implemented（已实现；保留为行为契约）
 **评审人：** 项目维护者
 **适用范围：** `apps/web`、根工作区依赖与验证配置
 **相关规格：**

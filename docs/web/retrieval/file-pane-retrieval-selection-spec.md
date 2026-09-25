@@ -7,6 +7,9 @@
 - 适用范围：`apps/web`
 - 相关文档：[`reference-highlight-spec.md`](./reference-highlight-spec.md)、[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)
 
+> 本规格关于“非 ready 文件可操作”和“检索选择不写入本地存储”的条款已被
+> [`unified-file-lifecycle-spec.md`](../knowledge/unified-file-lifecycle-spec.md) 取代；其余检索选择契约仍有效。
+
 ## 1. 现状与修订结论
 
 当前文件面板把 `WorkspaceState.selectedFileId` 同时用于文件行高亮和右侧原文预览。它是一个全局单值，不能表达多个检索文件。聊天请求只有 `message`；服务端会列出 Workspace 内全部 `completed + enabled` 文件，然后向 `search.knowledge()` 同时发送 `knowledge_base_ids` 和 `knowledge_ids`。

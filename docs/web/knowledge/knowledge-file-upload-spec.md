@@ -7,6 +7,9 @@
 - 适用范围：`apps/web`、`@sjtu-knowledge/weknora-sdk`
 - 相关文档：[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)
 
+> 本规格关于临时上传行、固定 2 秒轮询、10 分钟硬停止与手动重新检查的条款已被
+> [`unified-file-lifecycle-spec.md`](./unified-file-lifecycle-spec.md) 取代；其余上传与解析契约仍有效。
+
 ## 1. 可行性结论
 
 本需求可以使用当前 SDK 已提供的 API 完成，不需要修改 WeKnora 服务端协议：
@@ -348,4 +351,4 @@ Given WeKnora 对上传请求返回文件过大、格式不支持、重复文件
 - 当前目录服务：`apps/web/src/server/weknora/client.ts` 已使用 `knowledgeBases.list()` 和 `knowledge.list()` 构建 KB 文件目录，并映射 `parse_status`。
 - SDK 上传：`packages/weknora-sdk/src/knowledge.ts` 的 `KnowledgeApi.upload()` 接收 `Blob`、文件名和解析选项，构建 multipart 并调用 `/knowledge-bases/:id/knowledge/file`。
 - SDK 状态：同文件的 `KnowledgeApi.get()` 调用 `/knowledge/:id`，`Knowledge` 类型包含完整六态、`enable_status`、`processed_at` 与 `error_message`。
-- WeKnora 官方 API：`docs/api/knowledge.md` 说明上传成功后解析异步执行，并定义六种 `parse_status`；重复文件返回 409，大小限制由 `MAX_FILE_SIZE_MB` 控制。
+- WeKnora 官方 API：https://github.com/Tencent/WeKnora/blob/main/docs/api/knowledge.md 说明上传成功后解析异步执行，并定义六种 `parse_status`；重复文件返回 409，大小限制由 `MAX_FILE_SIZE_MB` 控制。
