@@ -29,6 +29,7 @@ describe("loadConfig", () => {
       rosterLogRetentionDays: 90,
       tokenRetentionDays: 90,
       dlqRetentionDays: 365,
+      retentionCleanupIntervalSeconds: 86_400,
       healthPort: 8080,
     });
   });
@@ -47,6 +48,7 @@ describe("loadConfig", () => {
         ROSTER_LOG_RETENTION_DAYS: "30",
         TOKEN_RETENTION_DAYS: "180",
         DLQ_RETENTION_DAYS: "60",
+        RETENTION_CLEANUP_INTERVAL_SECONDS: "3600",
         HEALTH_PORT: "9090",
       }),
     );
@@ -62,6 +64,7 @@ describe("loadConfig", () => {
       rosterLogRetentionDays: 30,
       tokenRetentionDays: 180,
       dlqRetentionDays: 60,
+      retentionCleanupIntervalSeconds: 3600,
       healthPort: 9090,
     });
   });
@@ -94,6 +97,7 @@ describe("loadConfig", () => {
       "ROSTER_LOG_RETENTION_DAYS",
       "TOKEN_RETENTION_DAYS",
       "DLQ_RETENTION_DAYS",
+      "RETENTION_CLEANUP_INTERVAL_SECONDS",
       "HEALTH_PORT",
     ]) {
       expect(() => loadConfig(requiredEnv({ [name]: "soon" }))).toThrow(

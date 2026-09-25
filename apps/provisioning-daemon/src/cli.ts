@@ -16,7 +16,8 @@ export interface CliDeps {
   provisionPending: () => Promise<void>;
   rosterSweep: () => Promise<void>;
   dlqReplay: () => Promise<void>;
-  retentionCleanup: () => Promise<void>;
+  /** Run one retention pass, or the self-scheduling loop when loop is true. */
+  retentionCleanup: (loop: boolean) => Promise<void>;
   bootstrapCanvas: (specPath: string) => Promise<void>;
   grant: (courseId: number, teacherEmail: string) => Promise<void>;
 }
@@ -28,6 +29,13 @@ function isSubcommand(value: string): value is CliSubcommand {
   return (SUBCOMMANDS as readonly string[]).includes(value);
 }
 
+/** Parse `retention-cleanup` arguments; only the optional `--loop` flag exists. */
+function parseRetentionLoop(args: readonly string[]): boolean {
+  if (args.length === 0) return false;
+  if (args.length === 1 && args[0] === "--loop") return true;
+  throw new CliUsageError(`retention-cleanup: unexpected arguments: ${args.join(" ")}`);
+}
+
 /**
  * Dispatch the first argument to its runner, passing the remaining arguments
  * through. Returns the process exit code for a successful dispatch and
@@ -37,7 +45,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
   const [subcommand, ...args] = argv;
   if (subcommand === undefined) {
     throw new CliUsageError(
-      "usage: provisioning-daemon [--dry-run] <watch | provision-pending | roster-sweep | dlq-replay | retention-cleanup | bootstrap-canvas <spec> | grant <courseId> <teacherEmail>>",
+      "usage: provisioning-daemon [--dry-run] <watch | provision-pending | roster-sweep | dlq-replay | retention-cleanup [--loop] | bootstrap-canvas <spec> | grant <courseId> <teacherEmail>>",
     );
   }
   if (!isSubcommand(subcommand)) {
@@ -48,7 +56,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
     "provision-pending": () => deps.provisionPending(),
     "roster-sweep": () => deps.rosterSweep(),
     "dlq-replay": () => deps.dlqReplay(),
-    "retention-cleanup": () => deps.retentionCleanup(),
+    "retention-cleanup": (args) => deps.retentionCleanup(parseRetentionLoop(args)),
     "bootstrap-canvas": (args) => deps.bootstrapCanvas(args[0] ?? ""),
     grant: (args) => deps.grant(Number(args[0]), args[1]),
   };

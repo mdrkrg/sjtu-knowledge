@@ -41,6 +41,8 @@ export interface DaemonConfig {
   tokenRetentionDays: number;
   /** How long dlq entries are kept before deletion, in days. */
   dlqRetentionDays: number;
+  /** How often `retention-cleanup --loop` runs a pass, in seconds. */
+  retentionCleanupIntervalSeconds: number;
   /** Port for the watch liveness endpoint. */
   healthPort: number;
 }
@@ -59,6 +61,7 @@ const DEFAULTS = {
   rosterLogRetentionDays: 90,
   tokenRetentionDays: 90,
   dlqRetentionDays: 365,
+  retentionCleanupIntervalSeconds: 86_400,
   healthPort: 8080,
   canvasOauthRedirectUri: "urn:ietf:wg:oauth:2.0:oob",
 } as const;
@@ -166,6 +169,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
     ),
     tokenRetentionDays: positiveInt(env, "TOKEN_RETENTION_DAYS", DEFAULTS.tokenRetentionDays),
     dlqRetentionDays: positiveInt(env, "DLQ_RETENTION_DAYS", DEFAULTS.dlqRetentionDays),
+    retentionCleanupIntervalSeconds: positiveInt(
+      env,
+      "RETENTION_CLEANUP_INTERVAL_SECONDS",
+      DEFAULTS.retentionCleanupIntervalSeconds,
+    ),
     healthPort: positiveInt(env, "HEALTH_PORT", DEFAULTS.healthPort),
   };
 }

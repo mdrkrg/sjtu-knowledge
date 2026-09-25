@@ -1,7 +1,12 @@
 import { existsSync } from "node:fs";
 import { loadBootstrapSpec, runBootstrap } from "./bootstrap.ts";
 import { CanvasAdminClient } from "./canvas/admin.ts";
-import { type RetentionPolicy, runRetentionCleanup } from "./cleanup/retention.ts";
+import { runRetentionLoop } from "./cleanup/loop.ts";
+import {
+  type RetentionCounts,
+  type RetentionPolicy,
+  runRetentionCleanup,
+} from "./cleanup/retention.ts";
 import { type CliDeps, CliUsageError, runCli, SUBCOMMANDS } from "./cli.ts";
 import { loadConfig } from "./config.ts";
 import { runDlqReplay } from "./dlq/replay.ts";
@@ -55,6 +60,9 @@ async function main(): Promise<void> {
     tokenRetentionDays: config.tokenRetentionDays,
     dlqRetentionDays: config.dlqRetentionDays,
   };
+  const logRetentionCounts = (counts: RetentionCounts): void => {
+    logger.info({ event: "retention.cleanup", ...counts }, "retention-cleanup finished");
+  };
   const cliDeps: CliDeps = {
     watch: () =>
       runWatch(runDeps, {
@@ -80,9 +88,18 @@ async function main(): Promise<void> {
         baseBackoffMs: config.dlqBaseBackoffMs,
         maxRetries: config.dlqMaxRetries,
       }),
-    retentionCleanup: async () => {
-      const counts = await runRetentionCleanup(runDeps, retentionPolicy);
-      logger.info({ event: "retention.cleanup", ...counts }, "retention-cleanup finished");
+    retentionCleanup: async (loop) => {
+      if (loop) {
+        await runRetentionLoop(runDeps, retentionPolicy, {
+          intervalMs: config.retentionCleanupIntervalSeconds * 1000,
+          signal: controller.signal,
+          healthPort: config.healthPort,
+          onPass: logRetentionCounts,
+          onError: (error) => logger.error({ event: "retention.cleanup" }, error.message),
+        });
+        return;
+      }
+      logRetentionCounts(await runRetentionCleanup(runDeps, retentionPolicy));
     },
     bootstrapCanvas: async (specPath) => {
       if (specPath === "") {
@@ -141,8 +158,15 @@ async function main(): Promise<void> {
     },
   };
   try {
-    if (dryRun && !(DRY_RUN_SUBCOMMANDS as readonly string[]).includes(args[1] ?? "")) {
-      throw new CliUsageError(`--dry-run is only supported for ${DRY_RUN_SUBCOMMANDS.join(", ")}`);
+    if (dryRun) {
+      if (!(DRY_RUN_SUBCOMMANDS as readonly string[]).includes(args[1] ?? "")) {
+        throw new CliUsageError(
+          `--dry-run is only supported for ${DRY_RUN_SUBCOMMANDS.join(", ")}`,
+        );
+      }
+      if (args[1] === "retention-cleanup" && args.includes("--loop")) {
+        throw new CliUsageError("--dry-run cannot be combined with retention-cleanup --loop");
+      }
     }
     const subcommand = args[dryRun ? 1 : 0];
     if (subcommand !== undefined) {

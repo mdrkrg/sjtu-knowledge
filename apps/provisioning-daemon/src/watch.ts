@@ -1,7 +1,7 @@
-import { createServer } from "node:http";
 import { type ManagementRetryPolicy, runCourseManagement } from "./course-management.ts";
 import type { DaemonDeps } from "./deps.ts";
 import { type DlqBackoff, runDlqReplay } from "./dlq/replay.ts";
+import { closeHealthServer, startHealthServer } from "./health.ts";
 import { runProvisionPending } from "./pipeline/provision.ts";
 import { runRosterSweep } from "./roster/sweep.ts";
 
@@ -16,27 +16,6 @@ export interface WatchOptions {
   signal: AbortSignal;
   /** Port for the /healthz liveness endpoint; the server is skipped when omitted. */
   healthPort?: number;
-}
-
-/** Start the liveness endpoint; rejects when the port cannot be bound. */
-async function startHealthServer(port: number): Promise<ReturnType<typeof createServer>> {
-  const server = createServer((req, res) => {
-    if (req.method === "GET" && req.url === "/healthz") {
-      res.writeHead(200, { "content-type": "text/plain" });
-      res.end("ok");
-      return;
-    }
-    res.writeHead(404);
-    res.end();
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, "0.0.0.0", () => {
-      server.off("error", reject);
-      resolve();
-    });
-  });
-  return server;
 }
 
 /**
@@ -136,13 +115,7 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
       clearInterval(dlqTimer);
       signal.removeEventListener("abort", onAbort);
       await Promise.allSettled([...inFlight]);
-      await new Promise<void>((done) => {
-        try {
-          healthServer?.close(() => done()) ?? done();
-        } catch {
-          done();
-        }
-      });
+      await closeHealthServer(healthServer);
       resolve();
     };
     if (signal.aborted) void onAbort();

@@ -42,6 +42,24 @@ describe("runCli", () => {
     expect(deps.grant).toHaveBeenCalledWith(101, "teacher@sjtu.edu.cn");
   });
 
+  it("runs one retention pass when no flag is given", async () => {
+    const deps = makeCliDeps();
+    await runCli(["retention-cleanup"], deps);
+    expect(deps.retentionCleanup).toHaveBeenCalledWith(false);
+  });
+
+  it("passes --loop to the retention runner", async () => {
+    const deps = makeCliDeps();
+    await runCli(["retention-cleanup", "--loop"], deps);
+    expect(deps.retentionCleanup).toHaveBeenCalledWith(true);
+  });
+
+  it("rejects unknown retention-cleanup arguments", async () => {
+    const deps = makeCliDeps();
+    await expect(runCli(["retention-cleanup", "--fast"], deps)).rejects.toThrow(CliUsageError);
+    expect(deps.retentionCleanup).not.toHaveBeenCalled();
+  });
+
   it("rejects with usage instructions when no subcommand is given", async () => {
     const deps = makeCliDeps();
     await expect(runCli([], deps)).rejects.toThrow(CliUsageError);
