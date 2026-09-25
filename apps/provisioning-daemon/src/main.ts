@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { loadBootstrapSpec, runBootstrap } from "./bootstrap.ts";
 import { CanvasAdminClient } from "./canvas/admin.ts";
-import { runRetentionCleanup } from "./cleanup/retention.ts";
+import { type RetentionPolicy, runRetentionCleanup } from "./cleanup/retention.ts";
 import { type CliDeps, CliUsageError, runCli, SUBCOMMANDS } from "./cli.ts";
 import { loadConfig } from "./config.ts";
 import { runDlqReplay } from "./dlq/replay.ts";
@@ -49,6 +49,12 @@ async function main(): Promise<void> {
     info: (line) => logger.info(line),
   };
   const runDeps = dryRun ? traceDeps(deps, dryRunSink, true) : traceDeps(deps, realSink, false);
+  const retentionPolicy: RetentionPolicy = {
+    leftEnrollmentRetentionDays: config.leftEnrollmentRetentionDays,
+    rosterLogRetentionDays: config.rosterLogRetentionDays,
+    tokenRetentionDays: config.tokenRetentionDays,
+    dlqRetentionDays: config.dlqRetentionDays,
+  };
   const cliDeps: CliDeps = {
     watch: () =>
       runWatch(runDeps, {
@@ -74,13 +80,10 @@ async function main(): Promise<void> {
         baseBackoffMs: config.dlqBaseBackoffMs,
         maxRetries: config.dlqMaxRetries,
       }),
-    retentionCleanup: () =>
-      runRetentionCleanup(runDeps, {
-        leftEnrollmentRetentionDays: config.leftEnrollmentRetentionDays,
-        rosterLogRetentionDays: config.rosterLogRetentionDays,
-        tokenRetentionDays: config.tokenRetentionDays,
-        dlqRetentionDays: config.dlqRetentionDays,
-      }),
+    retentionCleanup: async () => {
+      const counts = await runRetentionCleanup(runDeps, retentionPolicy);
+      logger.info({ event: "retention.cleanup", ...counts }, "retention-cleanup finished");
+    },
     bootstrapCanvas: async (specPath) => {
       if (specPath === "") {
         throw new Error("usage: provisioning-daemon bootstrap-canvas <spec-file.json>");

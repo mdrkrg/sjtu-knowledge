@@ -52,13 +52,20 @@ describe("runRetentionCleanup", () => {
       }),
     );
 
-    await runRetentionCleanup(deps, POLICY);
+    const counts = await runRetentionCleanup(deps, POLICY);
 
     const rows = await deps.enrollments.listByCourse(101);
     expect(rows.map((row) => row.studentEmail).sort()).toEqual([
       "active@example.edu",
       "recent@example.edu",
     ]);
+    expect(counts).toEqual({
+      leftEnrollments: 1,
+      rosterLog: 0,
+      contentSyncLog: 0,
+      dlq: 0,
+      tokens: 0,
+    });
   });
 
   it("deletes only roster sync log entries older than the retention period", async () => {
@@ -215,5 +222,59 @@ describe("runRetentionCleanup", () => {
       "recent@example.edu",
       "secondary@example.edu",
     ]);
+  });
+
+  it("reports how many rows each pass deleted", async () => {
+    const old = new Date(NOW.getTime() - 2 * 365 * 24 * 60 * 60 * 1000);
+    await deps.enrollments.upsert(
+      makeEnrollment({ studentSisUserId: "3001", status: "left", updatedAt: old }),
+    );
+    deps.rosterLog.entries = [
+      { id: 1, courseId: 101, status: "failed", error: "boom", runAt: old },
+    ];
+    deps.contentSyncLog.entries = [
+      {
+        id: 2,
+        courseId: 101,
+        status: "failed",
+        error: "boom",
+        startedAt: old,
+        finishedAt: old,
+        observedAt: old,
+      },
+    ];
+    deps.dlq.entries = [
+      {
+        id: 3,
+        courseId: 101,
+        operation: "create_tenant",
+        payload: { courseId: 101 },
+        error: "boom",
+        retries: 5,
+        nextRetryAt: NOW,
+        createdAt: old,
+      },
+    ];
+    deps.grants.grants = [
+      makeGrant({
+        activeSyncTeacherEmail: "retired@example.edu",
+        status: "archived",
+        updatedAt: old,
+      }),
+    ];
+    deps.tokens.tokens.set(
+      "retired@example.edu",
+      makeToken({ teacherEmail: "retired@example.edu" }),
+    );
+
+    const counts = await runRetentionCleanup(deps, POLICY);
+
+    expect(counts).toEqual({
+      leftEnrollments: 1,
+      rosterLog: 1,
+      contentSyncLog: 1,
+      dlq: 1,
+      tokens: 1,
+    });
   });
 });

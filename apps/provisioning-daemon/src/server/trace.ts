@@ -1,4 +1,6 @@
 import type {
+  ContentSyncLogRepository,
+  ContentSyncStatus,
   CourseTeacher,
   CourseTeachersRepository,
   DlqEntry,
@@ -72,7 +74,10 @@ function tracedRepositories(
   deps: DaemonDeps,
   sink: TraceSink,
   reportOnly: boolean,
-): Pick<DaemonDeps, "grants" | "courseTeachers" | "tokens" | "enrollments" | "rosterLog" | "dlq"> {
+): Pick<
+  DaemonDeps,
+  "grants" | "courseTeachers" | "tokens" | "enrollments" | "rosterLog" | "contentSyncLog" | "dlq"
+> {
   const grants: GrantsRepository = traced(deps.grants, sink, reportOnly, {
     claimPending: {
       level: "debug",
@@ -197,6 +202,7 @@ function tracedRepositories(
     deleteInactiveOlderThan: {
       level: "info",
       format: (args) => `tokens.deleteInactiveOlderThan(${arg<Date>(args, 0).toISOString()})`,
+      synthetic: () => 0,
     },
   });
   const enrollments: EnrollmentsRepository = traced(deps.enrollments, sink, reportOnly, {
@@ -214,6 +220,7 @@ function tracedRepositories(
     deleteLeftOlderThan: {
       level: "info",
       format: (args) => `enrollments.deleteLeftOlderThan(${arg<Date>(args, 0).toISOString()})`,
+      synthetic: () => 0,
     },
   });
   const rosterLog: RosterSyncLogRepository = traced(deps.rosterLog, sink, reportOnly, {
@@ -225,6 +232,19 @@ function tracedRepositories(
     deleteOlderThan: {
       level: "info",
       format: (args) => `rosterLog.deleteOlderThan(${arg<Date>(args, 0).toISOString()})`,
+      synthetic: () => 0,
+    },
+  });
+  const contentSyncLog: ContentSyncLogRepository = traced(deps.contentSyncLog, sink, reportOnly, {
+    append: {
+      level: "info",
+      format: (args) =>
+        `contentSyncLog.append(course ${arg<number>(args, 0)}, ${arg<ContentSyncStatus>(args, 1)})`,
+    },
+    deleteOlderThan: {
+      level: "info",
+      format: (args) => `contentSyncLog.deleteOlderThan(${arg<Date>(args, 0).toISOString()})`,
+      synthetic: () => 0,
     },
   });
   const dlq: DlqRepository = traced(deps.dlq, sink, reportOnly, {
@@ -290,9 +310,10 @@ function tracedRepositories(
     deleteOlderThan: {
       level: "info",
       format: (args) => `dlq.deleteOlderThan(${arg<Date>(args, 0).toISOString()})`,
+      synthetic: () => 0,
     },
   });
-  return { grants, courseTeachers, tokens, enrollments, rosterLog, dlq };
+  return { grants, courseTeachers, tokens, enrollments, rosterLog, contentSyncLog, dlq };
 }
 
 function tracedWeKnora(
@@ -409,7 +430,6 @@ function tracedCanvas(target: CanvasClient, sink: TraceSink, reportOnly: boolean
 export function traceDeps(deps: DaemonDeps, sink: TraceSink, reportOnly: boolean): DaemonDeps {
   return {
     ...tracedRepositories(deps, sink, reportOnly),
-    contentSyncLog: deps.contentSyncLog,
     vault: deps.vault,
     weknora: tracedWeKnora(deps.weknora, sink, reportOnly),
     canvas: tracedCanvas(deps.canvas, sink, reportOnly),
