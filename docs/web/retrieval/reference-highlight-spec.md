@@ -5,7 +5,7 @@
 - **日期：** 2026-07-25；2026-07-28 修订
 - **审阅者：** 项目维护者
 - **适用范围：** `apps/web`、`@sjtu-knowledge/weknora-sdk`
-- **相关规格：** [`retrieval-image-rewrite-spec.md`](./retrieval-image-rewrite-spec.md)、[`assistant-markdown-streaming-spec.md`](./assistant-markdown-streaming-spec.md)、[`file-pane-retrieval-selection-spec.md`](./file-pane-retrieval-selection-spec.md)、[`workspace-isolation-boundaries.md`](./workspace-isolation-boundaries.md)
+- **相关规格：** [`retrieval-image-rewrite-spec.md`](./retrieval-image-rewrite-spec.md)、[`assistant-markdown-streaming-spec.md`](../conversation/assistant-markdown-streaming-spec.md)、[`file-pane-retrieval-selection-spec.md`](./file-pane-retrieval-selection-spec.md)、[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)
 
 > **2026-07-28 修订说明：** 远程 Raft 会话复现确认两项独立缺陷：语义投影会把普通比较运算符 `>` 当作 Markdown 删除；前端在证据覆盖行首列表标记时插入哨兵会改变 GFM AST，令合法 span 报 `rendering-failed`。本修订补充上下文感知投影、结构安全 DOM 定位、projection version 切换及对应验收要求；不改变网络、数据库或持久化 span 契约。
 

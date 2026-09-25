@@ -5,7 +5,7 @@
 **Date:** 2026-07-23
 **Reviewers:** 项目维护者
 - 适用范围：`apps/web`
-- 相关文档：[`reference-highlight-spec.md`](./reference-highlight-spec.md)、[`knowledge-file-upload-spec.md`](./knowledge-file-upload-spec.md)、[`workspace-isolation-boundaries.md`](./workspace-isolation-boundaries.md)
+- 相关文档：[`reference-highlight-spec.md`](../retrieval/reference-highlight-spec.md)、[`knowledge-file-upload-spec.md`](../knowledge/knowledge-file-upload-spec.md)、[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)
 
 ## Context（背景与目标）
 

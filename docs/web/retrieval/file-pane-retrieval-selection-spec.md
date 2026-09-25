@@ -5,7 +5,7 @@
 - 日期：2026-07-23
 - 审阅者：项目维护者
 - 适用范围：`apps/web`
-- 相关文档：[`reference-highlight-spec.md`](./reference-highlight-spec.md)、[`workspace-isolation-boundaries.md`](./workspace-isolation-boundaries.md)
+- 相关文档：[`reference-highlight-spec.md`](./reference-highlight-spec.md)、[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)
 
 ## 1. 现状与修订结论
 

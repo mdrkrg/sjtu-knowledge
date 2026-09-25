@@ -1,6 +1,6 @@
 # 通过 weknora-sdk 进行登录鉴权
 
-本文档描述前端/客户端如何调用 `@sjtu-knowledge/weknora-sdk` 完成 WeKnora 用户登录、Token 持久化、自动刷新与租户切换。SDK 内部规格见 [`packages/weknora-sdk/docs/auth-spec.md`](../packages/weknora-sdk/docs/auth-spec.md)。
+本文档描述前端/客户端如何调用 `@sjtu-knowledge/weknora-sdk` 完成 WeKnora 用户登录、Token 持久化、自动刷新与租户切换。SDK 内部规格见 [`packages/weknora-sdk/docs/auth-spec.md`](../../packages/weknora-sdk/docs/auth-spec.md)。
 
 WeKnora 支持两种登录形态，最终都颁发 `access_token` + `refresh_token`（JWT），后续业务请求携带 `Authorization: Bearer <access_token>`：
 

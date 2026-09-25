@@ -5,7 +5,7 @@
 - 日期：2026-07-21
 - 审阅者：项目维护者
 - 适用范围：`apps/web`、`@sjtu-knowledge/weknora-sdk`
-- 相关文档：[`workspace-isolation-boundaries.md`](./workspace-isolation-boundaries.md)
+- 相关文档：[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)
 
 ## 1. 可行性结论
 

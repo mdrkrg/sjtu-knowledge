@@ -5,7 +5,7 @@
 **Date:** 2026-07-24
 **Reviewers:** 项目维护者
 - **适用范围：** `apps/web`、`@sjtu-knowledge/weknora-sdk`
-- **关联规格：** [`session-management-repair-spec.md`](./session-management-repair-spec.md)、[`auth-spec.md`](../packages/weknora-sdk/docs/auth-spec.md)
+- **关联规格：** [`session-management-repair-spec.md`](../web/conversation/session-management-repair-spec.md)、[`auth-spec.md`](../../packages/weknora-sdk/docs/auth-spec.md)
 
 ## Context — 背景与结论
 

@@ -6,7 +6,7 @@
 **Reviewers:** 项目维护者
 **Approval:** 2026-07-23；实现前置条件已满足
 **Applies to:** `apps/web`
-**Related specs:** [`reference-highlight-spec.md`](./reference-highlight-spec.md)、[`backend-logging-spec.md`](./backend-logging-spec.md)
+**Related specs:** [`reference-highlight-spec.md`](./reference-highlight-spec.md)、[`backend-logging-spec.md`](../platform/backend-logging-spec.md)
 
 ## Context
 

@@ -5,7 +5,7 @@
 - **Date:** 2026-07-24
 - **Reviewers:** 项目维护者
 - **适用范围**：`apps/web`
-- **相关规格**：[`reference-highlight-spec.md`](./reference-highlight-spec.md)
+- **相关规格**：[`reference-highlight-spec.md`](../retrieval/reference-highlight-spec.md)
 
 > 本规格批准前不得开始实现。
 

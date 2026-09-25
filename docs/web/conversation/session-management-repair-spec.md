@@ -5,7 +5,7 @@
 **Author:** Oh My Pi
 **Reviewers:** 项目维护者
 - 适用范围：`apps/web`、`@sjtu-knowledge/weknora-sdk`
-- 关联规格：[`workspace-isolation-boundaries.md`](./workspace-isolation-boundaries.md)、[`auth-spec.md`](../packages/weknora-sdk/docs/auth-spec.md)
+- 关联规格：[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)、[`auth-spec.md`](../../../packages/weknora-sdk/docs/auth-spec.md)
 
 ## Context — 背景
 

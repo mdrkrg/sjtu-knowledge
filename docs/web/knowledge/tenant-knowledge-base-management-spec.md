@@ -6,7 +6,7 @@
 **修订日期：** 2026-07-28
 **状态：** Approved
 **评审人：** 项目工程团队
-**相关规格：** [`workspace-isolation-boundaries.md`](./workspace-isolation-boundaries.md)、[`weknora-auth-guide.md`](./weknora-auth-guide.md)
+**相关规格：** [`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)、[`auth-guide.md`](../../weknora/auth-guide.md)
 
 ## 1. 背景与目标
 

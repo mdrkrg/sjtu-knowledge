@@ -1,6 +1,6 @@
 # Canvas LTI 接入设计概览
 
-本文是 Canvas LTI 免登接入的全链路设计概览与文档入口；身份键决策见 `docs/adr/0003-lti-sis-identity-key.md`，机制细节与运维清单见文末文档地图。
+本文是 Canvas LTI 免登接入的全链路设计概览与文档入口；身份键决策见 [`docs/adr/0003-lti-sis-identity-key.md`](../adr/0003-lti-sis-identity-key.md)，机制细节与运维清单见文末文档地图。
 
 ## 术语
 
@@ -53,7 +53,7 @@ web  GET /api/auth/lti/handoff?ticket=…
 
 ## WeKnora 侧存储概览
 
-新增三张表，现有表结构不动：`lti_registrations`（iss+client_id、deployment 放行清单、JWKS 缓存、`directory_claim` 键名——身份解析必配）、`lti_tickets`（token_hash 唯一、user_id、context_id、expires_at、consumed_at；**重放检测用墓碑**——消费后行保留 24h，窗口内重放可区分 409 已使用与 410 不存在/过期）、`lti_tool_keys`（工具签名密钥对，私钥加密入库）。对外行为契约见 `lti-handoff-weknora-side.md`。
+新增三张表，现有表结构不动：`lti_registrations`（iss+client_id、deployment 放行清单、JWKS 缓存、`directory_claim` 键名——身份解析必配）、`lti_tickets`（token_hash 唯一、user_id、context_id、expires_at、consumed_at；**重放检测用墓碑**——消费后行保留 24h，窗口内重放可区分 409 已使用与 410 不存在/过期）、`lti_tool_keys`（工具签名密钥对，私钥加密入库）。对外行为契约见 [`lti-handoff-weknora-side.md`](./lti-handoff-weknora-side.md)。
 
 明确不存储：Canvas 用户目录资料；「学工号→账号」映射表（身份可推导，ADR 0003）。
 
@@ -83,12 +83,12 @@ WeKnora 自此为 web 签发身份凭证，`JWT_SECRET` 泄露同时危及 web�
 
 | 文档 | 职责 |
 |---|---|
-| `docs/adr/0003-lti-sis-identity-key.md` | 身份键决策（design intention） |
-| `docs/adr/0004-portal-own-lti-launch.md` | Portal 自建 LTI 登录决策（双工具架构、死循环拆解） |
-| `docs/auth/portal-lti-launch-design.md` | Portal LTI 免登的选型、Canvas 实测与设计（@lti-tool/core、部署配置） |
-| `docs/auth/lti-handoff-design.md` | web 与 provisioning 侧机制设计（换票次序、课程路由、会话 cookie、失败页语义） |
-| `docs/auth/lti-handoff-weknora-side.md` | WeKnora 对外行为契约（launch 解析、ticket、redeem、配置面） |
-| `docs/auth/lti-deployment-guide.md` | 上线步骤、Portal LTI 配置、迁移、验收与故障对照 |
-| `docs/provisioning-service/api-reference.md` | Canvas 与 WeKnora 端点契约（含 include 参数与权限） |
-| `docs/provisioning-service/db-schema.md` | provisioning 表结构（grants 路由键、enrollments 身份键） |
-| `docs/provisioning-service/known-gaps.md` | 已知边界与暂不处理项（以标题引用） |
+| [`docs/adr/0003-lti-sis-identity-key.md`](../adr/0003-lti-sis-identity-key.md) | 身份键决策（design intention） |
+| [`docs/adr/0004-portal-own-lti-launch.md`](../adr/0004-portal-own-lti-launch.md) | Portal 自建 LTI 登录决策（双工具架构、死循环拆解） |
+| [`docs/auth/portal-lti-launch-design.md`](./portal-lti-launch-design.md) | Portal LTI 免登的选型、Canvas 实测与设计（@lti-tool/core、部署配置） |
+| [`docs/auth/lti-handoff-design.md`](./lti-handoff-design.md) | web 与 provisioning 侧机制设计（换票次序、课程路由、会话 cookie、失败页语义） |
+| [`docs/auth/lti-handoff-weknora-side.md`](./lti-handoff-weknora-side.md) | WeKnora 对外行为契约（launch 解析、ticket、redeem、配置面） |
+| [`docs/auth/lti-deployment-guide.md`](./lti-deployment-guide.md) | 上线步骤、Portal LTI 配置、迁移、验收与故障对照 |
+| [`docs/provisioning-service/api-reference.md`](../provisioning-service/api-reference.md) | Canvas 与 WeKnora 端点契约（含 include 参数与权限） |
+| [`docs/provisioning-service/db-schema.md`](../provisioning-service/db-schema.md) | provisioning 表结构（grants 路由键、enrollments 身份键） |
+| [`docs/provisioning-service/known-gaps.md`](../provisioning-service/known-gaps.md) | 已知边界与暂不处理项（以标题引用） |

@@ -7,9 +7,9 @@
 **评审人：** 项目维护者
 **适用范围：** `apps/web`、根工作区依赖与验证配置
 **相关规格：**
-[`tenant-knowledge-base-management-spec.md`](./tenant-knowledge-base-management-spec.md)、
-[`session-management-repair-spec.md`](./session-management-repair-spec.md)、
-[`oauth-login-spec.md`](./oauth-login-spec.md)
+[`tenant-knowledge-base-management-spec.md`](../knowledge/tenant-knowledge-base-management-spec.md)、
+[`session-management-repair-spec.md`](../conversation/session-management-repair-spec.md)、
+[`oauth-login-spec.md`](../../auth/oauth-login-spec.md)
 
 ## Context — 背景与目标
 
