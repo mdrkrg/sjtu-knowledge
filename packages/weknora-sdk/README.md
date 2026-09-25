@@ -23,6 +23,7 @@ SDK 默认调用 `/api/v1`，支持 `X-API-Key` 和 Bearer Token 认证。
 - [知识库管理](#知识库管理)
 - [知识管理](#知识管理)
 - [请求取消](#请求取消)
+- [开发与验证](#开发与验证)
 - [WeKnora API 文档](#weknora-api-文档)
 
 ## 快速开始
@@ -430,6 +431,19 @@ await request;
 ```
 
 也可以通过 `headers` 添加单次请求头。
+
+## 开发与验证
+
+```sh
+pnpm --filter @sjtu-knowledge/weknora-sdk run build        # tsc build to dist/
+pnpm --filter @sjtu-knowledge/weknora-sdk run typecheck
+pnpm --filter @sjtu-knowledge/weknora-sdk run test         # hermetic vitest
+pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage
+pnpm --filter @sjtu-knowledge/weknora-sdk run lint
+pnpm --filter @sjtu-knowledge/weknora-sdk run format
+```
+
+消费方（`apps/web`、`apps/provisioning-daemon`）通过 workspace 依赖使用构建产物；改动后需重新 `build`。模块与测试约定见 `packages/weknora-sdk/AGENTS.md`。
 
 ## WeKnora API 文档
 

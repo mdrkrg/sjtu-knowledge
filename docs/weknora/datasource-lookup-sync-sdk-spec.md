@@ -3,25 +3,25 @@
 **规格编号：** SPEC-DS-SDK-001
 **作者：** 项目工程团队
 **日期：** 2026-07-28
-**状态：** Approved
+**状态：** Implemented（已实现；保留为行为契约）
 **评审人：** 用户与项目工程团队
 **上游基线：** Tencent/WeKnora `main`，commit `ffff3fe1815aeba0fe622dbc3affd053732d6008`
 
 ## 1. 背景与目标
 
-`@sjtu-knowledge/weknora-sdk` 已按产品能力暴露 `knowledgeBases`、`knowledge`、
-`search` 等模块，但尚未封装 WeKnora DataSource 的查询和手动同步接口。调用方因此无法通过
-SDK 查找知识库已绑定的数据源、获取数据源详情、触发同步或观察异步同步结果。
+`@sjtu-knowledge/weknora-sdk` 按产品能力暴露 `knowledgeBases`、`knowledge`、
+`search` 等模块；`dataSources` 模块封装 WeKnora DataSource 的查询、手动同步与供给所需的生命周期操作。
 
-本规格定义一个小而完整的 `dataSources` 模块，支持：
+本规格定义 `dataSources` 模块的查找与手动同步契约，支持：
 
 1. 按 Knowledge Base ID 列出 DataSource；
 2. 按 DataSource ID 获取详情；
 3. 触发一次异步手动同步；
 4. 列出同步日志和按 Sync Log ID 获取单条日志，以观察进度及终态。
 
-本规格不改变 WeKnora 服务端行为，不实现定时调度，不在 SDK 内隐藏轮询，也不扩展到
-DataSource 创建、编辑或凭据管理。
+同一 `DataSourcesApi` 还提供供给管线使用的生命周期方法 `create` / `putCredentials` /
+`clearCredentials` / `pause` / `resume`（见 §6.1），它们不属于本规格查找/同步契约的核心。
+本规格不改变 WeKnora 服务端行为，不实现定时调度，也不在 SDK 内隐藏轮询。
 
 ## 2. 已确认决策
 
@@ -30,7 +30,7 @@ DataSource 创建、编辑或凭据管理。
 | “查找”范围 | 列表 + 详情 |
 | “同步”范围 | 触发 + 状态查询 |
 | SDK 是否等待同步完成 | 否；调用方显式查询日志 |
-| 首期范围 | 严格限定为只读查找与手动同步 |
+| 本规格范围 | 只读查找与手动同步；生命周期方法由同一模块另提供（§6.1） |
 | 上游依据 | 以固定 commit 的路由、handler、DTO 和 service 源码为准 |
 
 ## 3. 术语与状态
@@ -52,7 +52,7 @@ MUST 透传该行为，不得自行拒绝。
 ### 4.1 模块与导出
 
 - **FR-1：** SDK MUST 新增 `DataSourcesApi` 模块，并由 `WeKnoraClient.dataSources` 暴露。
-- **FR-2：** SDK MUST 从包入口导出 `DataSourcesApi` 及本规格定义的公开类型。
+- **FR-2：** SDK MUST 从包入口导出 `DataSourcesApi` 及本规格定义的公开类型（含 §6.1 生命周期方法的输入类型）。
 - **FR-3：** 模块 MUST 复用现有 `HttpClient`、`RequestOptions`、`encodePath` 和
   `searchParams`，不得建立第二套 transport、认证或错误模型。
 - **FR-4：** 所有方法 MUST 接受可选 `RequestOptions`，以支持 `AbortSignal` 和请求级
@@ -245,6 +245,7 @@ export class DataSourcesApi {
     options?: RequestOptions,
   ): Promise<SyncLog[]>;
   getSyncLog(logId: string, options?: RequestOptions): Promise<SyncLog>;
+  // 另有 §6.1 生命周期方法（供给管线使用）
 }
 
 export class WeKnoraClient {
@@ -255,6 +256,20 @@ export class WeKnoraClient {
 实现 MAY 将上游 JSON `null` 建模为可选字段或 `null`，但必须与 fixture 中的实际响应一致，
 且不得通过断言隐藏可能的 `null`。若 `last_sync_cursor` 的真实嵌套值超出 `JsonObject`，应使用
 `JsonValue` 精确修正类型，而不是退回 `any`。
+
+### 6.1 生命周期方法（供给管线）
+
+供给管线（`apps/provisioning-daemon`）通过同一 `DataSourcesApi` 创建并维护 DataSource：
+
+| SDK 方法 | HTTP | 路径 |
+| --- | --- | --- |
+| `create(input)` | POST | `/datasource` |
+| `putCredentials(id, { access_token, refresh_token })` | PUT | `/datasource/:id/credentials` |
+| `clearCredentials(id)` | DELETE | `/datasource/:id/credentials/credentials` |
+| `pause(id)` | POST | `/datasource/:id/pause` |
+| `resume(id)` | POST | `/datasource/:id/resume` |
+
+这些方法同样透传上游错误、复用 `HttpClient` 与 Workspace 隔离，不改变 §4 的查找/同步语义。
 
 ## 7. HTTP 映射
 
@@ -370,10 +385,10 @@ export class WeKnoraClient {
 
 ## 10. 测试与验证要求
 
-实施必须添加聚焦的 `data-sources.test.ts`，至少覆盖 AC-1 至 AC-12。测试必须通过自定义
+`data-sources.test.ts` 覆盖 AC-1 至 AC-12。测试通过自定义
 `fetch` 观察 method、URL、body、headers 和请求次数；不得以检查源文本替代行为验证。
 
-实施完成后必须运行：
+验证命令：
 
 1. `pnpm --filter @sjtu-knowledge/weknora-sdk test -- data-sources.test.ts`；
 2. `pnpm --filter @sjtu-knowledge/weknora-sdk typecheck`；
@@ -383,10 +398,8 @@ export class WeKnoraClient {
 ## 11. 明确不在本阶段范围内
 
 - DataSource connector types 与 metadata 查询；
-- 创建、更新、删除 DataSource；
-- 原始凭据验证、已存凭据更新或清除；
 - 外部资源发现与祖先解析；
-- pause/resume 和 Cron 调度管理；
+- Cron 调度管理与 SDK 内置定时调度；
 - SDK 内置 `waitUntilFinished`、轮询间隔、退避或超时策略；
 - 强制 full sync、最大 item 数或服务端未暴露的同步参数；
 - Web 应用页面、BFF 路由或用户交互；
