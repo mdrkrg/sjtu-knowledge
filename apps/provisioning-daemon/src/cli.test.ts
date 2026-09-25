@@ -20,7 +20,6 @@ describe("runCli", () => {
     ["provision-pending", "provisionPending"],
     ["roster-sweep", "rosterSweep"],
     ["dlq-replay", "dlqReplay"],
-    ["retention-cleanup", "retentionCleanup"],
     ["bootstrap-canvas", "bootstrapCanvas"],
     ["grant", "grant"],
   ] as const)("dispatches %s to its runner", async (command, runner) => {

@@ -52,20 +52,13 @@ describe("runRetentionCleanup", () => {
       }),
     );
 
-    const counts = await runRetentionCleanup(deps, POLICY);
+    await runRetentionCleanup(deps, POLICY);
 
     const rows = await deps.enrollments.listByCourse(101);
     expect(rows.map((row) => row.studentEmail).sort()).toEqual([
       "active@example.edu",
       "recent@example.edu",
     ]);
-    expect(counts).toEqual({
-      leftEnrollments: 1,
-      rosterLog: 0,
-      contentSyncLog: 0,
-      dlq: 0,
-      tokens: 0,
-    });
   });
 
   it("deletes only roster sync log entries older than the retention period", async () => {

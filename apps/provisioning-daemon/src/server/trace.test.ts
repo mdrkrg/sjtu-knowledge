@@ -121,32 +121,51 @@ describe("traceDeps", () => {
 
   it("traces the retention cleanup without deleting anything", async () => {
     const deps = makeDeps();
-    await deps.enrollments.upsert(
-      makeEnrollment({ status: "left", updatedAt: new Date("2024-01-01T00:00:00.000Z") }),
-    );
+    const expired = new Date("2024-01-01T00:00:00.000Z");
+    await deps.enrollments.upsert(makeEnrollment({ status: "left", updatedAt: expired }));
     deps.rosterLog.entries = [
       {
         id: 1,
         courseId: 101,
         status: "failed",
         error: "boom",
-        runAt: new Date("2024-01-01T00:00:00.000Z"),
+        runAt: expired,
+      },
+    ];
+    deps.contentSyncLog.entries = [
+      {
+        id: 2,
+        courseId: 101,
+        status: "failed",
+        error: "boom",
+        startedAt: expired,
+        finishedAt: expired,
+        observedAt: expired,
       },
     ];
     const { sink, notes } = dryRunSink();
 
-    await runRetentionCleanup(traceDeps(deps, sink, true), {
+    const counts = await runRetentionCleanup(traceDeps(deps, sink, true), {
       leftEnrollmentRetentionDays: 365,
       rosterLogRetentionDays: 90,
       tokenRetentionDays: 90,
       dlqRetentionDays: 365,
     });
 
+    expect(counts).toEqual({
+      leftEnrollments: 0,
+      rosterLog: 0,
+      contentSyncLog: 0,
+      dlq: 0,
+      tokens: 0,
+    });
     expect(await deps.enrollments.listByCourse(101)).toHaveLength(1);
     expect(deps.rosterLog.entries).toHaveLength(1);
+    expect(deps.contentSyncLog.entries).toHaveLength(1);
     const trace = notes.join("\n");
     expect(trace).toContain("enrollments.deleteLeftOlderThan(");
     expect(trace).toContain("rosterLog.deleteOlderThan(");
+    expect(trace).toContain("contentSyncLog.deleteOlderThan(");
     expect(trace).toContain("dlq.deleteOlderThan(");
     expect(trace).toContain("tokens.deleteInactiveOlderThan(");
   });
