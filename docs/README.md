@@ -12,14 +12,14 @@
 
 | 文档 | 决策 |
 |---|---|
-| [`0001-hermetic-merge-gate.md`](adr/0001-hermetic-merge-gate.md) | 以 Hermetic/Database 受控测试作为合并门禁 |
 | [`0001-independent-provisioning-portal.md`](adr/0001-independent-provisioning-portal.md) | Provisioning Portal 独立部署、与 daemon 共享数据库 |
 | [`0002-unified-provisioning-course-views.md`](adr/0002-unified-provisioning-course-views.md) | 教师端统一课程中心视图 |
 | [`0003-lti-sis-identity-key.md`](adr/0003-lti-sis-identity-key.md) | LTI 身份键采用 `sis_user_id` |
 | [`0004-portal-own-lti-launch.md`](adr/0004-portal-own-lti-launch.md) | Portal 自建 LTI 1.3 launch |
 | [`0005-provisioning-entity-retries.md`](adr/0005-provisioning-entity-retries.md) | 课程管理副作用重试归属实体行 |
 | [`0006-provisioning-create-idempotency.md`](adr/0006-provisioning-create-idempotency.md) | 供给 create 采用按名 find-or-create |
-| [`0007-daemon-owned-dlq-replay.md`](adr/0007-daemon-owned-dlq-replay.md) | daemon watch 独占 DLQ 重放 |
+| [`0007-daemon-owned-dlq-replay.md`](adr/0007-daemon-owned-dlq-replay.md) | DLQ 重放归属 daemon watch（Portal 只读） |
+| [`0008-hermetic-merge-gate.md`](adr/0008-hermetic-merge-gate.md) | 以 Hermetic/Database 受控测试作为合并门禁 |
 
 ## platform/ — 全库构建与 CI（跨应用）
 
