@@ -64,6 +64,7 @@ const bootstrap = {
   ],
   tenantRequired: false,
   canCreateWorkspace: true,
+  authMethod: "password",
 };
 const json = (data: unknown) =>
   new Response(JSON.stringify({ success: true, data }), {
@@ -88,18 +89,18 @@ const catalog = (id: string) => ({
     },
   ],
 });
-function mockFetch() {
+function mockFetch(directory: typeof bootstrap = bootstrap) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const url = new URL(request.url, "http://localhost");
-    if (url.pathname === "/api/workspaces") return json(bootstrap);
+    if (url.pathname === "/api/workspaces") return json(directory);
     if (url.pathname === "/api/config/datasource")
       return json({ configured: true, url: "https://weknora.example/datasources" });
 
     if (url.pathname === "/api/workspaces/switch") {
       const body = JSON.parse(await request.clone().text()) as { workspace_id: number };
       return json(
-        bootstrap.workspaces.find((workspace) => workspace.id === String(body.workspace_id)),
+        directory.workspaces.find((workspace) => workspace.id === String(body.workspace_id)),
       );
     }
     if (url.pathname === "/api/documents")
@@ -455,6 +456,30 @@ describe("WorkspacePage", () => {
     fireEvent.click(betaOptions[1] as HTMLElement);
 
     await waitFor(() => expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull());
+  });
+
+  it("hides Canvas synchronization for LTI sessions", async () => {
+    vi.stubGlobal("fetch", mockFetch({ ...bootstrap, authMethod: "lti" }));
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("alice@example.com");
+
+    expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull();
+  });
+
+  it("keeps Canvas synchronization for OAuth sessions", async () => {
+    vi.stubGlobal("fetch", mockFetch({ ...bootstrap, authMethod: "oauth" }));
+    render(() => (
+      <Router>
+        <Route path="/" component={WorkspacePage} />
+      </Router>
+    ));
+    await screen.findByText("alice@example.com");
+
+    expect(screen.getByRole("button", { name: "同步 Canvas" })).toBeTruthy();
   });
 
   it("keeps files and sessions in separate tabs with knowledge-base folders", async () => {

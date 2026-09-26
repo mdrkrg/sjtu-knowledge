@@ -62,6 +62,7 @@
 - Product terminology uses **Workspace**, **Knowledge Base**, **DataSource**, and **Sync Log**. WeKnora wire fields retain `tenant_id` and `X-Tenant-ID` where required.
 - The control is a topbar dropdown labeled “同步 Canvas”, placed immediately before the account menu. It is not a split button: opening the menu never starts synchronization.
 - The menu is rendered only for application write roles `owner`, `admin`, and `contributor`. `viewer` does not see it. The service repeats authorization checks; client visibility is not an authorization mechanism.
+- The menu is hidden for LTI sessions (`authMethod === "lti"`): course-level Canvas synchronization is owned by Portal + provisioning-daemon there, and the Workspace scan would only report "no Canvas DataSource to sync". Non-LTI sessions (password/OAuth) keep the menu so independent users can still sync the Canvas files they can see.
 - A new server-side environment variable, `WEKNORA_DATASOURCE_URL`, stores the complete WeKnora DataSource configuration page URL. It is separate from `WEKNORA_BASE_URL` and is never read directly by browser code.
 - The configuration URL boundary accepts only an absolute `http:` or `https:` URL. The same-origin application exposes only the validated URL/configured state needed by the menu. Missing or invalid configuration disables “配置数据源” without disabling “立即同步”.
 - Opening the configuration page uses a new browsing context with `noopener,noreferrer`. No API credential, access token, Workspace ID, or user data is appended to the URL by this feature.

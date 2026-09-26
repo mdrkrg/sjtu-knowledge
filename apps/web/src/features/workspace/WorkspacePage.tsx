@@ -238,7 +238,13 @@ export function WorkspacePage(
         user={controller.state.user}
         accountActions={props.accountActions ?? emptyAccountActions}
         canvasActions={
-          <Show when={controller.canWriteWorkspace() && controller.state.activeWorkspaceId}>
+          <Show
+            when={
+              controller.state.authMethod !== "lti" &&
+              controller.canWriteWorkspace() &&
+              controller.state.activeWorkspaceId
+            }
+          >
             {(workspaceId) => (
               <CanvasSyncMenu
                 workspaceId={workspaceId()}

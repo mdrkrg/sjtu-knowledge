@@ -95,6 +95,7 @@ async function mockRootApi(
         workspaces,
         tenantRequired: false,
         canCreateWorkspace: true,
+        authMethod: "password",
       });
     } else if (path === "/api/documents") {
       body = success({

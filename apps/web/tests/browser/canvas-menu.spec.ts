@@ -48,6 +48,7 @@ test("Canvas menu stays open while configuration loads and closes outside", asyn
         ],
         tenantRequired: false,
         canCreateWorkspace: true,
+        authMethod: "password",
       };
     } else if (path === "/api/documents") {
       data = { knowledgeBases: [], files: [] };
