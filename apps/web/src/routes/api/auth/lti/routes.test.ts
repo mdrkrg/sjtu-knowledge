@@ -191,6 +191,7 @@ describe("handoff route", () => {
       userId: "user-1",
       accessToken: "access-1",
       refreshToken: "refresh-1",
+      authMethod: "lti",
     });
   });
 

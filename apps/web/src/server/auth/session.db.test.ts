@@ -49,13 +49,19 @@ describe("app sessions", () => {
   it("stores only the token hash and encrypted upstream credentials", async () => {
     const now = new Date("2026-01-01T00:00:00.000Z");
     const created = await createAppSession(
-      { userId: "user-1", accessToken: "access-secret", refreshToken: "refresh-secret" },
+      {
+        userId: "user-1",
+        accessToken: "access-secret",
+        refreshToken: "refresh-secret",
+        authMethod: "password",
+      },
       now,
     );
     const result = await getDatabase().pool.query("SELECT * FROM app_auth_sessions");
     const row = result.rows[0] as Record<string, string>;
 
     expect(row.token_hash).toBe(hashSessionToken(created.token));
+    expect(row.auth_method).toBe("password");
     expect(JSON.stringify(row)).not.toContain(created.token);
     expect(row.access_token_ciphertext).not.toContain("access-secret");
     expect(row.refresh_token_ciphertext).not.toContain("refresh-secret");
@@ -63,9 +69,34 @@ describe("app sessions", () => {
     expect(created.session.absoluteExpiresAt).toBe("2026-01-31T00:00:00.000Z");
   });
 
+  it("reads a legacy row without an auth method as password", async () => {
+    await getDatabase().pool.query(
+      `INSERT INTO app_auth_sessions
+         (id, token_hash, user_id, access_token_ciphertext, refresh_token_ciphertext,
+          created_at, last_seen_at, idle_expires_at, absolute_expires_at)
+       VALUES ($1, $2, 'user-1', '', '', now(), now(), now(), now())`,
+      [crypto.randomUUID(), "legacy-token-hash"],
+    );
+
+    const result = await getDatabase().pool.query("SELECT auth_method FROM app_auth_sessions");
+    expect(result.rows[0]?.auth_method).toBe("password");
+  });
+
+  it("rejects an unknown auth method at the database level", async () => {
+    await expect(
+      getDatabase().pool.query(
+        `INSERT INTO app_auth_sessions
+           (id, token_hash, user_id, access_token_ciphertext, refresh_token_ciphertext,
+            auth_method, created_at, last_seen_at, idle_expires_at, absolute_expires_at)
+         VALUES ($1, $2, 'user-1', '', '', 'saml', now(), now(), now(), now())`,
+        [crypto.randomUUID(), "invalid-token-hash"],
+      ),
+    ).rejects.toThrowError(/app_auth_sessions_auth_method_check/);
+  });
+
   it("resolves and rolls a valid idle expiry without extending the absolute expiry", async () => {
     const created = await createAppSession(
-      { userId: "user-1", accessToken: "access", refreshToken: "refresh" },
+      { userId: "user-1", accessToken: "access", refreshToken: "refresh", authMethod: "lti" },
       new Date("2026-01-01T00:00:00.000Z"),
     );
     const request = new Request("http://localhost:3000/api/auth/session", {
@@ -77,6 +108,7 @@ describe("app sessions", () => {
       userId: "user-1",
       accessToken: "access",
       refreshToken: "refresh",
+      authMethod: "lti",
       expiresAt: "2026-01-14T00:00:00.000Z",
       absoluteExpiresAt: "2026-01-31T00:00:00.000Z",
     });
@@ -84,7 +116,7 @@ describe("app sessions", () => {
 
   it("revokes expired sessions and removes stored upstream credentials", async () => {
     const created = await createAppSession(
-      { userId: "user-1", accessToken: "access", refreshToken: "refresh" },
+      { userId: "user-1", accessToken: "access", refreshToken: "refresh", authMethod: "password" },
       new Date("2026-01-01T00:00:00.000Z"),
     );
     const request = new Request("http://localhost:3000/api/auth/session", {
@@ -119,6 +151,7 @@ describe("app sessions", () => {
       userId: "user-1",
       accessToken: "first-access",
       refreshToken: "first-refresh",
+      authMethod: "password",
     });
     const firstRequest = new Request("http://localhost:3000/api/auth/lti/handoff", {
       headers: { cookie: `sjtu_session=${first.token}` },
@@ -128,6 +161,7 @@ describe("app sessions", () => {
       userId: "user-2",
       accessToken: "second-access",
       refreshToken: "second-refresh",
+      authMethod: "oauth",
     });
 
     expect(established.cookies).toEqual([
@@ -149,6 +183,7 @@ describe("app sessions", () => {
       userId: "user-1",
       accessToken: "stale-access",
       refreshToken: "stale-refresh",
+      authMethod: "password",
     });
     const request = new Request("http://localhost:3000/api/auth/session", {
       headers: { cookie: `sjtu_session=${created.token}` },
@@ -182,6 +217,7 @@ describe("app sessions", () => {
       userId: "user-1",
       accessToken: "access-secret",
       refreshToken: "refresh-secret",
+      authMethod: "password",
     });
     const request = new Request("http://localhost/api/auth/session", {
       headers: { Cookie: `sjtu_session=${created.token}` },
@@ -193,6 +229,7 @@ describe("app sessions", () => {
       userId: "user-1",
       accessToken: "access-secret",
       refreshToken: "refresh-secret",
+      authMethod: "password",
       absoluteExpiresAt: created.session.absoluteExpiresAt,
     });
     expect(Date.parse(principal.expiresAt)).toBeGreaterThanOrEqual(

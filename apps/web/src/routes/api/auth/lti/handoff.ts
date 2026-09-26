@@ -31,6 +31,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
       userId: identity.userId,
       accessToken: identity.accessToken,
       refreshToken: identity.refreshToken,
+      authMethod: "lti",
     });
     const headers = new Headers({
       Location: new URL("/", configuredOrigin()).href,

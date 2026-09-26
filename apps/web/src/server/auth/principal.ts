@@ -1,4 +1,5 @@
 import type { TokenProvider } from "@sjtu-knowledge/weknora-sdk";
+import type { AuthMethod } from "@/shared/contracts";
 import { getWorkspaceServiceForPrincipal, type WeKnoraService } from "../weknora/client";
 import { AppSessionTokenProvider, resolveAppSession } from "./session";
 
@@ -7,6 +8,7 @@ export interface RequestPrincipal {
   userId: string;
   accessToken: string;
   refreshToken: string;
+  authMethod: AuthMethod;
   expiresAt: string;
   absoluteExpiresAt: string;
   tokenProvider: TokenProvider;
@@ -19,6 +21,7 @@ export async function requirePrincipal(request: Request): Promise<RequestPrincip
     userId: session.userId,
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
+    authMethod: session.authMethod,
     expiresAt: session.expiresAt,
     absoluteExpiresAt: session.absoluteExpiresAt,
     tokenProvider: new AppSessionTokenProvider(session),

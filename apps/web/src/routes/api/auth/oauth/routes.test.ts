@@ -201,6 +201,7 @@ describe("OAuth auth routes", () => {
       userId: "user-1",
       accessToken: "access-secret",
       refreshToken: "refresh-secret",
+      authMethod: "oauth",
     });
     expect(response.headers.getSetCookie()).toEqual([
       "sjtu_oauth_tx=; Max-Age=0; HttpOnly",

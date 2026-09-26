@@ -1,6 +1,6 @@
 import type { TokenProvider } from "@sjtu-knowledge/weknora-sdk";
 import { and, eq, isNull } from "drizzle-orm";
-import type { ApiError } from "@/shared/contracts";
+import type { ApiError, AuthMethod } from "@/shared/contracts";
 import { getDatabase } from "../db/client";
 import { appAuthSessions } from "../db/schema";
 import { decryptToken, encryptToken, generateSessionToken, hashSessionToken } from "./crypto";
@@ -42,6 +42,7 @@ export interface AppSessionRecord {
   userId: string;
   accessTokenCiphertext: string;
   refreshTokenCiphertext: string;
+  authMethod: AuthMethod;
   tokenVersion: number;
   createdAt: string;
   lastSeenAt: string;
@@ -55,6 +56,7 @@ export interface CreateAppSessionInput {
   userId: string;
   accessToken: string;
   refreshToken: string;
+  authMethod: AuthMethod;
 }
 
 export interface CreatedAppSession {
@@ -67,6 +69,7 @@ export interface ResolvedAppSession {
   userId: string;
   accessToken: string;
   refreshToken: string;
+  authMethod: AuthMethod;
   tokenVersion: number;
   expiresAt: string;
   absoluteExpiresAt: string;
@@ -174,6 +177,7 @@ export async function createAppSession(
     userId: input.userId,
     accessTokenCiphertext: encryptToken(input.accessToken),
     refreshTokenCiphertext: encryptToken(input.refreshToken),
+    authMethod: input.authMethod,
     tokenVersion: 1,
     createdAt,
     lastSeenAt: createdAt,
@@ -257,6 +261,7 @@ export async function resolveAppSession(
     userId: row.userId,
     accessToken,
     refreshToken,
+    authMethod: row.authMethod,
     tokenVersion: row.tokenVersion,
     expiresAt: idleExpiresAt,
     absoluteExpiresAt: isoTimestamp(row.absoluteExpiresAt),

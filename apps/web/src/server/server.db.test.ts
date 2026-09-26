@@ -351,8 +351,8 @@ describe("server database domain", () => {
          AND column_name = ANY($2::text[])
        ORDER BY table_name, ordinal_position`,
       [
-        ["chat_sessions", "workspace_cards", "chat_messages"],
-        ["workspace_id", "user_id", "auto_title_pending", "position", "parts_json"],
+        ["chat_sessions", "workspace_cards", "chat_messages", "app_auth_sessions"],
+        ["workspace_id", "user_id", "auto_title_pending", "position", "parts_json", "auth_method"],
       ],
     );
 
@@ -385,6 +385,12 @@ describe("server database domain", () => {
         expect.objectContaining({
           table_name: "chat_messages",
           column_name: "parts_json",
+          is_nullable: "NO",
+        }),
+        expect.objectContaining({
+          table_name: "app_auth_sessions",
+          column_name: "auth_method",
+          data_type: "text",
           is_nullable: "NO",
         }),
       ]),

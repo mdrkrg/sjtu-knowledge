@@ -98,6 +98,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
       userId: identity.currentUser.user.id,
       accessToken: identity.accessToken,
       refreshToken: identity.refreshToken,
+      authMethod: "oauth",
     });
     const headers = redirectHeaders(new URL("/", configuredOrigin()).href);
     for (const cookie of cookies) headers.append("Set-Cookie", cookie);

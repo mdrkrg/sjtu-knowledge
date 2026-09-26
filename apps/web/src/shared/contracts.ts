@@ -298,6 +298,9 @@ export interface WorkspaceRecord {
   updatedAt: string;
 }
 
+/** How the application session was established; drives display only. */
+export type AuthMethod = "password" | "oauth" | "lti";
+
 export interface WorkspaceBootstrap {
   user: WorkspaceUser;
   activeWorkspaceId: string | null;

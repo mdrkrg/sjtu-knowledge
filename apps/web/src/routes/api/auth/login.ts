@@ -36,6 +36,7 @@ export async function POST({ request }: { request: Request }): Promise<Response>
       userId: upstream.currentUser.user.id,
       accessToken,
       refreshToken,
+      authMethod: "password",
     });
     const headers = new Headers();
     for (const cookie of cookies) headers.append("Set-Cookie", cookie);

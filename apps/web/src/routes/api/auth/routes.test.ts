@@ -55,6 +55,7 @@ beforeEach(() => {
   fixture.authErrorResponse.mockReturnValue(undefined);
   fixture.requirePrincipal.mockResolvedValue({
     userId: "user-1",
+    authMethod: "password",
     expiresAt: "2026-08-01T00:00:00.000Z",
     absoluteExpiresAt: "2026-08-30T00:00:00.000Z",
     tokenProvider: {},
@@ -104,6 +105,7 @@ describe("password auth routes", () => {
       userId: "user-1",
       accessToken: "access",
       refreshToken: "refresh",
+      authMethod: "password",
     });
     expect(response.headers.getSetCookie()).toEqual([
       ...fixture.clearCookies(),

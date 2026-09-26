@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type {
   AnswerPart,
+  AuthMethod,
   CitationDiagnostics,
   CitationIntegrityStatus,
   SourceReference,
@@ -28,6 +29,7 @@ export const appAuthSessions = pgTable(
     userId: text("user_id").notNull(),
     accessTokenCiphertext: text("access_token_ciphertext").notNull(),
     refreshTokenCiphertext: text("refresh_token_ciphertext").notNull(),
+    authMethod: text("auth_method").$type<AuthMethod>().notNull().default("password"),
     tokenVersion: integer("token_version").notNull().default(1),
     createdAt: timestampColumn("created_at").notNull(),
     lastSeenAt: timestampColumn("last_seen_at").notNull(),
@@ -37,6 +39,10 @@ export const appAuthSessions = pgTable(
     revokedAt: timestampColumn("revoked_at"),
   },
   (table) => [
+    check(
+      "app_auth_sessions_auth_method_check",
+      sql`${table.authMethod} IN ('password', 'oauth', 'lti')`,
+    ),
     uniqueIndex("ux_app_auth_sessions_token_hash").on(table.tokenHash),
     index("ix_app_auth_sessions_user_expiry").on(table.userId, table.idleExpiresAt),
     index("ix_app_auth_sessions_idle_expires_at").on(table.idleExpiresAt),
