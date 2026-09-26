@@ -33,7 +33,12 @@ export interface CreatedPortalSession {
   expiresAt: Date;
 }
 
-function normalizeEmail(email: string): string {
+/**
+ * The single email normalization used for every portal identity comparison
+ * and persistence path: Canvas `primary_email` and LTI email claims are
+ * case-insensitive and may carry surrounding whitespace.
+ */
+export function normalizePortalEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
@@ -78,7 +83,7 @@ export async function createPortalSession(
       id,
       tokenHash: tokenHash(token),
       canvasUserId: identity.canvasUserId,
-      email: normalizeEmail(identity.email),
+      email: normalizePortalEmail(identity.email),
       displayName: identity.displayName,
       sisUserId: identity.sisUserId ?? null,
       ltiSub: identity.ltiSub ?? null,
@@ -172,18 +177,30 @@ export function portalAuthRequiredResponse(): Response {
   return Response.json({ error: "AUTH_REQUIRED" }, { status: 401, headers });
 }
 
-export async function resolvePortalSession(
+/**
+ * Why a request has no usable portal identity. Callers that must tell a
+ * genuinely cookie-less request (the first-party escape hatch) apart from a
+ * stale or ambiguous one need this distinction; `resolvePortalSession`
+ * collapses every reason into `null`.
+ */
+export type PortalSessionMissingReason = "no_cookie" | "unknown_token" | "expired" | "ambiguous";
+
+export type PortalSessionOutcome =
+  | { status: "resolved"; identity: PortalIdentity }
+  | { status: "missing"; reason: PortalSessionMissingReason };
+
+export async function resolvePortalSessionOutcome(
   request: Request,
   now = new Date(),
-): Promise<PortalIdentity | null> {
+): Promise<PortalSessionOutcome> {
   const tokens = readCookieValues(request);
   if (tokens.length === 0) {
     logger.debug({ reason: "no_cookie" }, "session_missing");
-    return null;
+    return { status: "missing", reason: "no_cookie" };
   }
   if (tokens.length > 1) {
     logger.warn({ count: tokens.length }, "session_ambiguous");
-    return null;
+    return { status: "missing", reason: "ambiguous" };
   }
   const [token] = tokens;
   const rows = await getDatabase()
@@ -201,20 +218,31 @@ export async function resolvePortalSession(
   const session = rows[0];
   if (!session) {
     logger.debug({ reason: "unknown_token" }, "session_missing");
-    return null;
+    return { status: "missing", reason: "unknown_token" };
   }
   if (session.expiresAt <= now) {
     logger.debug({ sessionId: session.id, reason: "expired" }, "session_missing");
-    return null;
+    return { status: "missing", reason: "expired" };
   }
   logger.debug({ sessionId: session.id }, "session_resolved");
   return {
-    id: session.id,
-    canvasUserId: session.canvasUserId,
-    email: session.email,
-    displayName: session.displayName,
-    sisUserId: session.sisUserId ?? null,
+    status: "resolved",
+    identity: {
+      id: session.id,
+      canvasUserId: session.canvasUserId,
+      email: session.email,
+      displayName: session.displayName,
+      sisUserId: session.sisUserId ?? null,
+    },
   };
+}
+
+export async function resolvePortalSession(
+  request: Request,
+  now = new Date(),
+): Promise<PortalIdentity | null> {
+  const outcome = await resolvePortalSessionOutcome(request, now);
+  return outcome.status === "resolved" ? outcome.identity : null;
 }
 
 export async function deletePortalSession(request: Request): Promise<void> {
