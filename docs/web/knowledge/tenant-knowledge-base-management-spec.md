@@ -37,7 +37,7 @@
 
 以下能力在规格实施后必须继续成立：
 
-- `GET /api/workspaces` 返回当前账号的用户摘要、可访问 Workspace、活动 Workspace、`tenantRequired` 和 `canCreateWorkspace`。
+- `GET /api/workspaces` 返回当前账号的用户摘要、可访问 Workspace、活动 Workspace、`tenantRequired`、`canCreateWorkspace` 和 `authMethod`。
 - `POST /api/workspaces/switch` 只允许切换到当前账号具有 membership 的 Workspace。
 - 切换成功后，前端才可以更新 `activeWorkspaceId` 并加载目标 Workspace 数据。
 - 文档目录按请求中的 `workspace_id` 加载，服务端必须重新验证 membership。
@@ -307,7 +307,7 @@ interface WorkspaceRecord {
   updatedAt: string;
 }
 
-interface WorkspaceBootstrap {
+interface WorkspaceDirectory {
   user: {
     id: string;
     username: string;
@@ -320,6 +320,11 @@ interface WorkspaceBootstrap {
   workspaces: WorkspaceRecord[];
   tenantRequired: boolean;
   canCreateWorkspace: boolean;
+}
+
+interface WorkspaceBootstrap extends WorkspaceDirectory {
+  /** 会话建立来源，仅用于展示与条件渲染，不是授权边界。 */
+  authMethod: "password" | "oauth" | "lti";
 }
 
 interface SwitchWorkspaceRequest {

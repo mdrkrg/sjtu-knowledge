@@ -255,7 +255,7 @@ WHERE id = :id
 
 ### 6.2 复用 `app_auth_sessions`
 
-OAuth 成功后不新增认证模型，继续写入既有字段：`user_id` 来自 `auth.me()`，token 使用现有 AES-GCM 加密，浏览器会话 token 只保存 SHA-256 摘要，期限仍为 7 天滚动空闲与 30 天绝对期限。
+OAuth 成功后不新增认证模型，继续写入既有字段：`user_id` 来自 `auth.me()`，token 使用现有 AES-GCM 加密，浏览器会话 token 只保存 SHA-256 摘要，期限仍为 7 天滚动空闲与 30 天绝对期限。会话写入 `auth_method = 'oauth'`，密码登录写 `'password'`，两者共用 `app_auth_sessions` 与同一 principal 和 logout 路径。
 
 ## Acceptance Criteria — 验收标准
 

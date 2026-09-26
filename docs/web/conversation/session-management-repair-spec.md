@@ -297,6 +297,7 @@ type ChatStreamEvent =
 | `user_id` | text | NOT NULL，来自 `auth.me()` |
 | `access_token_ciphertext` | text | NOT NULL，AES-GCM 密文 + nonce + tag 版本化封装 |
 | `refresh_token_ciphertext` | text | NOT NULL，同上 |
+| `auth_method` | text | NOT NULL，默认 `password`；`CHECK (auth_method IN ('password','oauth','lti'))`，记录会话建立来源，仅用于展示与条件渲染 |
 | `token_version` | integer | NOT NULL，默认 1；轮换 CAS |
 | `created_at` | text | NOT NULL ISO-8601 UTC |
 | `last_seen_at` | text | NOT NULL |
