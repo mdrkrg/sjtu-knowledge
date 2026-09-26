@@ -6,11 +6,21 @@
     "node": ">=26.7.0 <27",
     "pnpm": ">=12.5.1 <13"
   },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.10.0",
+      "onFail": "download"
+    }
+  },
   "scripts": {
+    "check": "pnpm run sync && node scripts/verify-scope.mjs --task check",
     "coverage": "pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage && pnpm --filter @sjtu-knowledge/web run test:coverage",
     "hooks:install": "prek install",
     "hooks:check": "prek validate-config prek.toml && prek run --all-files",
-    "typecheck": "pnpm -r --workspace-concurrency=4 --stream run typecheck"
+    "sync": "pnpm install && pnpm hooks:install",
+    "typecheck": "pnpm -r --workspace-concurrency=4 --stream run typecheck",
+    "verify": "pnpm -r --workspace-concurrency=4 --stream run verify"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",

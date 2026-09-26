@@ -1,6 +1,5 @@
 sync:
-    pnpm install
-    pnpm hooks:install
+    pnpm run sync
 
 setup: sync
     cd apps/web && pnpm run db:migrate
@@ -23,11 +22,11 @@ start-web: setup
     pnpm --filter @sjtu-knowledge/web run build
     pnpm --filter @sjtu-knowledge/web run start
 
-check: sync
-    node scripts/verify-scope.mjs --task check
+check:
+    pnpm run check
 
 verify: sync
-    pnpm -r --workspace-concurrency=4 --stream run verify
+    pnpm run verify
 
 verify-local: verify
     pnpm --filter @sjtu-knowledge/web run test:local
