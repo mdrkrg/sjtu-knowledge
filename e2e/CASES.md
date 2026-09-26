@@ -56,11 +56,11 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 
 ### T1 教师授权 + 开通（specs/teacher-provisioning.spec.ts，portal + daemon + fake ×2）
 
-前置：`seedCanvas`（教师含学工号 + 课程）；portal 以 OAuth 自动同意进入课程中心。
+前置：`seedCanvas`（教师含学工号 + 课程）；portal 以 OAuth 自动同意进入课程中心（无 portal cookie 的第一方逃逸，见 T4.6）。
 
 | ID | 场景 | 关键断言 |
 |---|---|---|
-| T1.1 | Portal Canvas OAuth 登录 | 落在 `/courses`，课程列表来自 fake-canvas |
+| T1.1 | Portal Canvas OAuth 凭证连接（无会话第一方逃逸） | 落在 `/courses`，课程列表来自 fake-canvas |
 | T1.2 | 对课授权确认 | `portal_consents` 出现行；`grants` 出现 pending 行 |
 | T1.3 | daemon `provision-pending` 收敛 | `grants.status='active'`、`tenant_id/kb_id/ds_id` 非空、`lti_context_id` = fake-canvas 值；fake-weknora 收到建租户 + 教师建号（`<sis>@users.lti.invalid`）+ addMember(admin) |
 | T1.4 | 幂等：重复收敛 | 无新租户/新成员、无 DLQ 新行 |
@@ -103,9 +103,10 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 |---|---|---|
 | T4.1 | launch 建会话（无 credential 分支） | `/courses` 可达且显示首次连接入口（不跳 OAuth）；`portal_sessions` 最新行 `canvas_user_id` = 数字 id（custom `user_id` claim）、`sis_user_id`/`lti_sub` 落列、display_name = name claim（fake 的 id_token **故意缺 `family_name`**，验证 patch） |
 | T4.2 | legacy Canvas（login 无 deployment 字段 → 哨兵） | `?deployment=legacy` 放置页仍走通全链路 |
-| T4.3 | launch + durable token（OAuth 先行授权） | OAuth 登录 + 确认授权后（tokens 表按 email 键），再 LTI launch → 完整课程列表、无 reconnect 提示 |
+| T4.3 | launch + durable token（OAuth 先行授权） | 无 portal cookie 的全新浏览器上下文里走 `/api/auth/canvas/start`（无会话第一方逃逸）建立 OAuth 凭证，确认授权后（tokens 表按 email 键），再 LTI launch → 完整课程列表、无 reconnect 提示 |
 | T4.4 | JWKS 端点 | `GET /api/lti/jwks` 发布工具公钥（kid=main） |
 | T4.5 | 切换 Canvas 身份再次 launch | 同浏览器换 fake Canvas 登录用户后重新 launch；新 `portal_sessions` 行属于新身份，旧行已被撤销（按 id 查为空） |
+| T4.6 | LTI 会话内发起 OAuth 凭证连接 | launch 建会话后走 `/api/auth/canvas/start?courseId=`，回调把凭证绑定到该会话：`portal_oauth_transactions.session_id` = 该会话且 `authorized_at` 落列；`portal_sessions` 行数与 id 不变（不新建/替换会话、不下发 Set-Cookie） |
 
 ### T5 watch 自动重放（specs/watch-loop.spec.ts，portal + daemon watch + fake ×2）
 

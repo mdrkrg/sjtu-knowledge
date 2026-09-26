@@ -116,6 +116,29 @@ export async function readPortalSessionById(
   });
 }
 
+/** How many portal sessions exist for a teacher (credential-binding assertions). */
+export async function countPortalSessions(config: E2eConfig, email: string): Promise<number> {
+  return withClient(config.provisioningDbUrl, async (client) => {
+    const result = await client.query(
+      "SELECT count(*)::int AS count FROM portal_sessions WHERE email = $1",
+      [email],
+    );
+    return result.rows[0].count as number;
+  });
+}
+
+/** The newest OAuth transaction (credential-binding assertions). */
+export async function readLatestOauthTransaction(
+  config: E2eConfig,
+): Promise<Record<string, unknown> | null> {
+  return withClient(config.provisioningDbUrl, async (client) => {
+    const result = await client.query(
+      "SELECT * FROM portal_oauth_transactions ORDER BY created_at DESC LIMIT 1",
+    );
+    return result.rows[0] ?? null;
+  });
+}
+
 export async function readEnrollment(
   config: E2eConfig,
   courseId: number,

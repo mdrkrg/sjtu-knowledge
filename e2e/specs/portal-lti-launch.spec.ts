@@ -3,7 +3,12 @@ import { startPortal } from "../harness/apps";
 import { resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, seedCanvas } from "../harness/fake-control";
-import { readLtiPortalSession, readPortalSessionById } from "../harness/provisioning-seed";
+import {
+  countPortalSessions,
+  readLatestOauthTransaction,
+  readLtiPortalSession,
+  readPortalSessionById,
+} from "../harness/provisioning-seed";
 
 const config = resolveConfig();
 
@@ -35,6 +40,7 @@ test.describe
     let portal: ProcessHandle | undefined;
     let teacherCanvasId: number;
     let secondTeacherCanvasId: number;
+    let courseId: number;
 
     test.beforeAll(async () => {
       test.setTimeout(SPEC_TIMEOUT_MS);
@@ -53,6 +59,7 @@ test.describe
       });
       teacherCanvasId = seed.users[0].id;
       secondTeacherCanvasId = seed.users[1].id;
+      courseId = seed.courses[0].id;
       await configureCanvasLogin(config, teacherCanvasId);
     });
 
@@ -103,6 +110,33 @@ test.describe
       await expect(page.locator('a[href="/api/auth/canvas/start"]')).toBeVisible({
         timeout: 45_000,
       });
+    });
+
+    test("an OAuth start inside an LTI session binds the credential without replacing it", async ({
+      page,
+    }) => {
+      await configureCanvasLogin(config, teacherCanvasId);
+      await launchFromCanvas(page);
+      const session = await readLtiPortalSession(config, teacher.email);
+      expect(session).not.toBeNull();
+      const sessionsBefore = await countPortalSessions(config, teacher.email);
+
+      // The course center's connect/reconnect link starts OAuth from the LTI
+      // session; the callback must bind the credential to that session
+      // instead of minting a new top-level one.
+      await page.goto(`${config.portalOrigin}/api/auth/canvas/start?courseId=${courseId}`);
+      await page.waitForURL(
+        (url) => url.origin === config.portalOrigin && url.pathname === "/courses",
+        { timeout: 60_000 },
+      );
+
+      const after = await readLtiPortalSession(config, teacher.email);
+      expect(after?.id).toBe(session?.id);
+      await expect(countPortalSessions(config, teacher.email)).resolves.toBe(sessionsBefore);
+      const transaction = await readLatestOauthTransaction(config);
+      expect(transaction?.session_id).toBe(session?.id);
+      expect(transaction?.canvas_user_id).toBe(String(teacherCanvasId));
+      expect(transaction?.authorized_at).not.toBeNull();
     });
 
     test("a launch with a durable token sees the full course center", async ({ browser }) => {
