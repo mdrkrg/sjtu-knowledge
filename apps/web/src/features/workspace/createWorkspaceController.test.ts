@@ -81,6 +81,7 @@ function client(overrides: Partial<WorkspaceApiClient> = {}): WorkspaceApiClient
       workspaces: [record("A"), record("B")],
       tenantRequired: false,
       canCreateWorkspace: false,
+      authMethod: "password",
     }),
     switchWorkspace: async (id) => record(id),
     createWorkspace: async () => ({ workspaceId: "created" }),
@@ -199,6 +200,32 @@ async function loadedController(overrides: Partial<WorkspaceApiClient> = {}) {
   return controller;
 }
 describe("workspace controller", () => {
+  it("keeps the session auth method across directory initialization and refresh", async () => {
+    const directory = {
+      user: {
+        id: "u",
+        username: "alice",
+        email: "a@example.com",
+        avatar: "",
+        canAccessAllWorkspaces: false,
+        isSystemAdmin: false,
+      },
+      activeWorkspaceId: "A",
+      workspaces: [record("A")],
+      tenantRequired: false,
+      canCreateWorkspace: false,
+    };
+    const fetchWorkspaceBootstrap = vi
+      .fn<WorkspaceApiClient["fetchWorkspaceBootstrap"]>()
+      .mockResolvedValueOnce({ ...directory, authMethod: "lti" })
+      .mockResolvedValueOnce({ ...directory, authMethod: "oauth" });
+    const controller = await loadedController({ fetchWorkspaceBootstrap });
+
+    expect(controller.state.authMethod).toBe("lti");
+
+    await expect(controller.refreshWorkspaceDirectory()).resolves.toBe(true);
+    expect(controller.state.authMethod).toBe("oauth");
+  });
   it("keeps persisted files visible when optional detailed status lookup fails", async () => {
     const controller = createWorkspaceController(
       undefined,
@@ -384,6 +411,7 @@ describe("workspace controller", () => {
           workspaces: [record("10001")],
           tenantRequired: false,
           canCreateWorkspace: false,
+          authMethod: "password",
         }),
       }),
     );
@@ -420,6 +448,7 @@ describe("workspace controller", () => {
           workspaces: [record("A", "viewer")],
           tenantRequired: false,
           canCreateWorkspace: false,
+          authMethod: "password",
         }),
         bootstrapSession,
       }),
@@ -466,6 +495,7 @@ describe("workspace controller", () => {
           workspaces: [record("A", "custom")],
           tenantRequired: false,
           canCreateWorkspace: false,
+          authMethod: "password",
         }),
       }),
     );
@@ -487,6 +517,7 @@ describe("workspace controller", () => {
       workspaces: [record("A"), record("B")],
       tenantRequired: false,
       canCreateWorkspace: true,
+      authMethod: "password" as const,
     };
     const switched: string[] = [];
     const controller = createWorkspaceController(
@@ -1677,6 +1708,7 @@ describe("workspace controller", () => {
         workspaces: [record("1")],
         tenantRequired: false,
         canCreateWorkspace: false,
+        authMethod: "password",
       }),
       listDocuments: async () => ({
         knowledgeBases: [{ id: "kb-1", name: "Knowledge", tenant_id: 1 }],

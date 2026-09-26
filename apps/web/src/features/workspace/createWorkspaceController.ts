@@ -686,6 +686,7 @@ export function createWorkspaceController(
       setState("user", bootstrap.user);
       setState("tenantRequired", bootstrap.tenantRequired);
       setState("canCreateWorkspace", bootstrap.canCreateWorkspace);
+      setState("authMethod", bootstrap.authMethod);
       setState("workspaces", bootstrap.workspaces.map(emptyWorkspace));
       setState("activeWorkspaceId", target);
       setState("previewFileId", null);
@@ -718,6 +719,7 @@ export function createWorkspaceController(
         setState("user", bootstrap.user);
         setState("tenantRequired", bootstrap.tenantRequired);
         setState("canCreateWorkspace", bootstrap.canCreateWorkspace);
+        setState("authMethod", bootstrap.authMethod);
         setState("workspaces", bootstrap.workspaces.map(emptyWorkspace));
         const active =
           bootstrap.activeWorkspaceId && index(bootstrap.activeWorkspaceId) >= 0

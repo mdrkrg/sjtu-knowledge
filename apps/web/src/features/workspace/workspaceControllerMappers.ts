@@ -46,6 +46,7 @@ export const initialWorkspaceState = (): WorkspaceState => ({
   user: null,
   tenantRequired: false,
   canCreateWorkspace: false,
+  authMethod: null,
   workspaceStatus: "loading",
   workspaceError: null,
   workspaces: [],

@@ -6,12 +6,14 @@ import {
   getWorkspaceDirectoryForPrincipal,
   getWorkspaceManagerForPrincipal,
 } from "@/server/weknora/client";
+import type { WorkspaceBootstrap } from "@/shared/contracts";
 
 export async function GET({ request }: { request: Request }): Promise<Response> {
   try {
     const principal = await requirePrincipal(request);
     const directory = await getWorkspaceDirectoryForPrincipal(principal);
-    return Response.json({ success: true, data: directory });
+    const data: WorkspaceBootstrap = { ...directory, authMethod: principal.authMethod };
+    return Response.json({ success: true, data });
   } catch (error) {
     return authErrorResponse(error) ?? errorResponse(error);
   }

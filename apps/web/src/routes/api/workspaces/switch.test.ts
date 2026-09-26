@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
-  principal: { userId: "user-1", sessionId: "session-1", tokenProvider: {} },
+  principal: { userId: "user-1", sessionId: "session-1", tokenProvider: {}, authMethod: "lti" },
   requirePrincipal: vi.fn(),
   requireCsrf: vi.fn(),
   getWorkspaceService: vi.fn(),
@@ -44,12 +44,15 @@ beforeEach(() => {
 });
 
 describe("GET /api/workspaces", () => {
-  it("derives the directory from the app principal and returns ApiSuccess", async () => {
+  it("derives the directory from the app principal and tags the session auth method", async () => {
     const directory = { user: { id: "user-1" }, activeWorkspaceId: null, workspaces: [] };
     fixture.getWorkspaceDirectory.mockResolvedValue(directory);
     const response = await GET({ request: new Request("http://localhost/api/workspaces") });
     expect(fixture.getWorkspaceDirectory).toHaveBeenCalledWith(fixture.principal);
-    await expect(response.json()).resolves.toEqual({ success: true, data: directory });
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      data: { ...directory, authMethod: "lti" },
+    });
   });
 });
 

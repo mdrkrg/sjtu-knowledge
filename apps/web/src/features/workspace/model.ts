@@ -1,5 +1,6 @@
 import type {
   ArtifactRevision,
+  AuthMethod,
   CitationDiagnostics,
   CitationIntegrityStatus,
   CitationSpan,
@@ -148,6 +149,7 @@ export interface WorkspaceState {
   user: WorkspaceUser | null;
   tenantRequired: boolean;
   canCreateWorkspace: boolean;
+  authMethod: AuthMethod | null;
   workspaceStatus: "loading" | "idle" | "switching" | "error";
   workspaceError: string | null;
   workspaces: Workspace[];

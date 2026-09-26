@@ -64,6 +64,7 @@ export function controller(
     user: null,
     tenantRequired: false,
     canCreateWorkspace: true,
+    authMethod: "password",
     workspaceStatus: "idle",
     workspaceError: null,
     workspaces: currentWorkspace ? [currentWorkspace] : [],

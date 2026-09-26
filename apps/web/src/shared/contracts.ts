@@ -301,12 +301,16 @@ export interface WorkspaceRecord {
 /** How the application session was established; drives display only. */
 export type AuthMethod = "password" | "oauth" | "lti";
 
-export interface WorkspaceBootstrap {
+/** Workspace directory as resolved from upstream WeKnora data. */
+export interface WorkspaceDirectory {
   user: WorkspaceUser;
   activeWorkspaceId: string | null;
   workspaces: WorkspaceRecord[];
   tenantRequired: boolean;
   canCreateWorkspace: boolean;
+}
+export interface WorkspaceBootstrap extends WorkspaceDirectory {
+  authMethod: AuthMethod;
 }
 export interface WorkspaceCard {
   id: string;

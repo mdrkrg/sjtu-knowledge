@@ -28,7 +28,7 @@ import type {
   KnowledgeFileSummary,
   KnowledgeProcessingSpan,
   UpdateKnowledgeBaseRequest,
-  WorkspaceBootstrap,
+  WorkspaceDirectory,
   WorkspaceRecord,
 } from "@/shared/contracts";
 import { canGrantWorkspaceRole } from "@/shared/workspacePermissions";
@@ -58,7 +58,7 @@ export interface WeKnoraService {
   reparseKnowledgeFile(knowledgeBaseId: string, knowledgeId: string): Promise<KnowledgeFileStatus>;
 }
 
-export type { WorkspaceBootstrap, WorkspaceRecord } from "@/shared/contracts";
+export type { WorkspaceDirectory, WorkspaceRecord } from "@/shared/contracts";
 
 const configurationError = "WEKNORA_BASE_URL must be configured";
 
@@ -575,7 +575,7 @@ export class RequestWeKnoraManager {
     await this.session.client.workspaces.declineInvitation(invitationId);
   }
 
-  async getWorkspaceDirectory(): Promise<WorkspaceBootstrap> {
+  async getWorkspaceDirectory(): Promise<WorkspaceDirectory> {
     const current = await this.getCurrentUser();
     const records = await Promise.all(
       current.memberships.map(async (membership) => {
@@ -641,6 +641,6 @@ export async function getWorkspaceServiceForPrincipal(
 
 export async function getWorkspaceDirectoryForPrincipal(
   principal: WeKnoraPrincipal,
-): Promise<WorkspaceBootstrap> {
+): Promise<WorkspaceDirectory> {
   return createRequestWeKnoraManager(principal).getWorkspaceDirectory();
 }
