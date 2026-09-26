@@ -80,10 +80,10 @@
 - 后续：若观测到噪声，可由 daemon 在 `persist_active` 成功时清理同课程旧条目，或在 Portal 侧按 grant 状态对「已请求续跑」去重（同状态重复点击不重复写）。
 - 状态：已缓解。daemon 在 `persist_active` 成功后退役同课程的旧 provisioning 条目，不再有额外重放；Portal 的 `resetFailedProvisioning` 只在 `status='error'` 时写入，重复点击在 `pending` 期间不产生新条目。同一重放批次内的快照退役竞态已一并修复（claim 所有权释放 + 重放前按 id 复查条目存在性）。
 
-## 16. OAuth 入口且 Canvas 剥离 profile sis 时，教师成员资格等待一个 sweep 间隔
+## 16. OAuth 逃逸入口且 Canvas 剥离 profile sis 时，教师成员资格等待一个 sweep 间隔
 
-- 位置：`apps/provisioning-web/src/routes/api/auth/canvas/callback.ts`、`apps/provisioning-web/src/routes/api/authorize/confirm.ts`（consent sis 捕获）、`apps/provisioning-web/src/server/auth/session.ts`（session sis 传播）、`apps/provisioning-daemon/src/roster/sweep.ts`（grant 回填）、`apps/provisioning-daemon/src/pipeline/provision.ts`（教师预建）
-- 现象：Canvas 实例（如 release/2022-12-21.68）的 `/users/self/profile` 不返回 `sis_user_id` 时，经 OAuth 进入且未 LTI launch 的教师 consent 捕获落空；供给仍成功（教师步骤因 `active_sync_teacher_sis_user_id` 为空而跳过），教师 WeKnora admin 成员与 grant 身份列要等下一轮 sweep 从 Canvas 教师列表（嵌套 `user.sis_user_id`）解析后才收敛，窗口上限为一个 sweep 间隔（默认 6h）。窗口内 Portal 显示「课程空间可用；你的管理员权限正在开通」，同步控制为「等待开通」。
-- 原因：`provision.ts` 的教师成员步骤刻意位于 Canvas 读取之前（无 token 依赖）；OAuth 入口没有 LTI 的自定义 claim 通道，而该校版本的 profile 序列化会剥离 `sis_user_id`。LTI 入口不受影响（`sis_user_id=$Canvas.user.sisSourceId` 注入 launch claim，session 落列后 consent 直接可用）。
+- 位置：`apps/provisioning-web/src/routes/api/auth/canvas/callback.ts`（无会话 cookie 的第一方逃逸路径）、`apps/provisioning-web/src/routes/api/authorize/confirm.ts`（consent sis 捕获）、`apps/provisioning-web/src/server/auth/session.ts`（session sis 传播）、`apps/provisioning-daemon/src/roster/sweep.ts`（grant 回填）、`apps/provisioning-daemon/src/pipeline/provision.ts`（教师预建）
+- 现象：Canvas 实例（如 release/2022-12-21.68）的 `/users/self/profile` 不返回 `sis_user_id` 时，经 OAuth 逃逸路径（请求完全无门户会话 cookie，因此没有 LTI 注入的 sis claim）进入且未 LTI launch 的教师 consent 捕获落空；供给仍成功（教师步骤因 `active_sync_teacher_sis_user_id` 为空而跳过），教师 WeKnora admin 成员与 grant 身份列要等下一轮 sweep 从 Canvas 教师列表（嵌套 `user.sis_user_id`）解析后才收敛，窗口上限为一个 sweep 间隔（默认 6h）。窗口内 Portal 显示「课程空间可用；你的管理员权限正在开通」，同步控制为「等待开通」。正常 Canvas 嵌入流程（LTI launch 建会话后再连接凭证）不受影响：session 已带 `$Canvas.user.sisSourceId`。
+- 原因：`provision.ts` 的教师成员步骤刻意位于 Canvas 读取之前（无 token 依赖）；OAuth 逃逸路径没有 LTI 的自定义 claim 通道，而该校版本的 profile 序列化会剥离 `sis_user_id`。LTI 入口不受影响（`sis_user_id=$Canvas.user.sisSourceId` 注入 launch claim，session 落列后 consent 直接可用）。
 - 处置：sweep 每轮对仍为空的 grant 从教师列表 null-only 回填，只为补齐供后续管线/DLQ 重放读取的身份列；教师成员资格本身由同一轮 sweep 的教师收敛（同样读教师列表）授予，与该列是否为空无关。consent 侧「session sis 优先」不构成本场景的缓解——session 的 sis 来自登录时同一次 profile 调用，同为 null，它只是省掉 consent 时的一次 profile 读。若要消除窗口，需在供给内用已加载 token 做一次 best-effort 教师收敛（设计取舍另议）。
-- 状态：接受（窗口有界，且仅限 OAuth 入口 + profile 剥离的 Canvas 实例）。
+- 状态：接受（窗口有界，且仅限 OAuth 逃逸入口 + profile 剥离的 Canvas 实例）。

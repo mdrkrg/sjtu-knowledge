@@ -4,7 +4,7 @@
 
 ## 1. Canvas（身份与主数据源）
 
-Provisioning Portal 的登录入口有两条：Canvas 内嵌场景走 Portal 自建 LTI 1.3 launch（`/api/lti/*`），Canvas OAuth 同时保留为顶层/兜底登录与凭证采集（callback 亦建立 Portal 会话）。OAuth callback 用 access token 调用 `GET /api/v1/users/self/profile`；`id` 是 Portal session 的身份键，`primary_email` 是管理员 allowlist、daemon-compatible 教师与 credential 键（Portal 授权侧），`name` 用于显示；WeKnora 建号/成员键与 Portal 键分离——为学工号合成邮箱 `<sis_user_id>@users.lti.invalid`（username ≡ 学工号），学生与教师同路径。
+Provisioning Portal 的登录唯一来自 Portal 自建 LTI 1.3 launch（`/api/lti/*`）；Canvas OAuth 收敛为凭证采集（callback 不再建立常规 Portal 会话，只把换到的凭证绑定到请求携带的 LTI 会话，仅请求完全无会话 cookie 时建立顶层（非分区）会话作为 Safari/Firefox 第一方逃逸，见 [ADR 0009](../adr/0009-oauth-credential-collection-only.md)）。OAuth callback 用 access token 调用 `GET /api/v1/users/self/profile`；`id` 是 Portal session 的身份键，`primary_email` 是管理员 allowlist、daemon-compatible 教师与 credential 键（Portal 授权侧），`name` 用于显示；WeKnora 建号/成员键与 Portal 键分离——为学工号合成邮箱 `<sis_user_id>@users.lti.invalid`（username ≡ 学工号），学生与教师同路径。
 
 已核实事实（源码）：
 
