@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeacherCourseCenterResponse, TeacherCourseSummary } from "@/shared/course-center";
 import TeacherCourses from "./courses/index";
 
-const OAUTH_ATTEMPT_KEY = "portal:oauth-attempt";
-
 const course = {
   courseId: 3,
   name: "Recovered Course",
@@ -404,37 +402,29 @@ describe("TeacherCourses embedded session handling", () => {
   });
 });
 
-describe("TeacherCourses top-level redirect loop guard", () => {
+describe("TeacherCourses top-level session handling", () => {
   beforeEach(() => {
     // Run as a top-level browser context even if another test leaks framing.
     Object.defineProperty(window, "top", { value: window, configurable: true });
   });
 
-  it("marks the OAuth round trip before redirecting an unauthenticated browser", async () => {
-    stubUnauthorizedFetch();
-    renderCourses();
-
-    await waitFor(() => expect(sessionStorage.getItem(OAUTH_ATTEMPT_KEY)).not.toBeNull());
-    expect(screen.queryByText("登录已失效")).toBeNull();
-  });
-
-  it("stops redirecting and explains the failure when the cookie did not stick", async () => {
-    sessionStorage.setItem(OAUTH_ATTEMPT_KEY, String(Date.now()));
+  it("prompts recovery instead of redirecting into the OAuth flow", async () => {
     stubUnauthorizedFetch();
     renderCourses();
 
     expect(await screen.findByText("登录已失效")).toBeTruthy();
-    const relogin = screen.getByRole("link", { name: "重新登录 Canvas" }) as HTMLAnchorElement;
-    expect(relogin.getAttribute("href")).toBe("/api/auth/canvas/start");
-    expect(relogin.target).toBe("_self");
+    // The portal session is LTI-only; the OAuth entry is a credential
+    // connection escape hatch, not an automatic login redirect.
+    const connect = screen.getByRole("link", { name: "连接 Canvas 凭证" }) as HTMLAnchorElement;
+    expect(connect.getAttribute("href")).toBe("/api/auth/canvas/start");
+    expect(connect.target).toBe("_self");
   });
 
-  it("clears the guard marker once the course center loads", async () => {
-    sessionStorage.setItem(OAUTH_ATTEMPT_KEY, String(Date.now()));
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(centerResponse()));
+  it("keeps sessionStorage free of OAuth attempt bookkeeping", async () => {
+    stubUnauthorizedFetch();
     renderCourses();
 
-    await screen.findByText("暂无课程。");
-    expect(sessionStorage.getItem(OAUTH_ATTEMPT_KEY)).toBeNull();
+    expect(await screen.findByText("登录已失效")).toBeTruthy();
+    expect(sessionStorage.getItem("portal:oauth-attempt")).toBeNull();
   });
 });

@@ -35,7 +35,7 @@ describe("Home OAuth callback errors", () => {
       </MetaProvider>
     ));
 
-    expect(await screen.findByText(/登录过程出现问题/)).toBeTruthy();
+    expect(await screen.findByText(/连接过程出现问题/)).toBeTruthy();
   });
 
   it("stays silent without an error parameter", () => {

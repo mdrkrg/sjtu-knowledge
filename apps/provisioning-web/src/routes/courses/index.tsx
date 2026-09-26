@@ -43,34 +43,6 @@ const EMPTY_CENTER: TeacherCourseCenterResponse = {
   resumedCourseId: null,
 };
 
-const OAUTH_ATTEMPT_STORAGE_KEY = "portal:oauth-attempt";
-const OAUTH_ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
-
-function recentOAuthAttempt(): boolean {
-  try {
-    const at = Number(sessionStorage.getItem(OAUTH_ATTEMPT_STORAGE_KEY));
-    return Number.isFinite(at) && Date.now() - at < OAUTH_ATTEMPT_WINDOW_MS;
-  } catch {
-    return false;
-  }
-}
-
-function markOAuthAttempt(): void {
-  try {
-    sessionStorage.setItem(OAUTH_ATTEMPT_STORAGE_KEY, String(Date.now()));
-  } catch {
-    // Without sessionStorage the guard degrades to the unconditional redirect.
-  }
-}
-
-function clearOAuthAttempt(): void {
-  try {
-    sessionStorage.removeItem(OAUTH_ATTEMPT_STORAGE_KEY);
-  } catch {
-    // Nothing to clear.
-  }
-}
-
 export default function TeacherCourses() {
   const [mounted, setMounted] = createSignal(false);
   const [sessionLost, setSessionLost] = createSignal(false);
@@ -91,26 +63,14 @@ export default function TeacherCourses() {
   const [center, { refetch }] = createResource(mounted, async () => {
     const response = await fetch("/api/courses");
     if (response.status === 401) {
-      // Inside the Canvas iframe a redirect to the OAuth login would navigate
-      // the frame away from the portal; prompt re-entry instead (Safari also
-      // drops third-party iframe cookies, so this path is the escape hatch).
-      if (isEmbeddedInIframe()) {
-        setSessionLost(true);
-        return EMPTY_CENTER;
-      }
-      // A session cookie that just failed to survive the OAuth round trip
-      // will not stick on the next attempt either; stop instead of bouncing
-      // back to the Canvas authorization page forever.
-      if (recentOAuthAttempt()) {
-        setSessionLost(true);
-        return EMPTY_CENTER;
-      }
-      markOAuthAttempt();
-      window.location.assign(canvasAuthStartUrl());
+      // The portal session is minted by the LTI launch only, so redirecting a
+      // top-level 401 into the Canvas OAuth flow would not restore it. Prompt
+      // re-entry from Canvas instead (Safari also drops third-party iframe
+      // cookies, so this path is the recovery point for framed sessions).
+      setSessionLost(true);
       return EMPTY_CENTER;
     }
     if (!response.ok) throw new Error("无法加载课程中心");
-    clearOAuthAttempt();
     return (await response.json()) as TeacherCourseCenterResponse;
   });
   const groups = createMemo(() => {
@@ -259,9 +219,12 @@ export default function TeacherCourses() {
           fallback={
             <Alert tone="danger">
               <strong>登录已失效</strong>
-              <span>自动登录未完成：浏览器没有保留会话 Cookie。请手动重新登录后继续。</span>
+              <span>
+                门户会话不可用。请回到 Canvas
+                重新进入课程供给门户；已在当前浏览器登录的教师也可连接一次 Canvas 凭证后继续。
+              </span>
               <a class="button button--primary" href={canvasAuthStartUrl()} target="_self">
-                重新登录 Canvas
+                连接 Canvas 凭证
               </a>
             </Alert>
           }
