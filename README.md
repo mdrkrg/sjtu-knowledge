@@ -2,10 +2,12 @@
 
 ## Prerequisite
 
-- **Node.js**: 26.7.0
+- **Node.js**: 26.10.0
 - **pnpm**: 12.5.1
 - **Docker Compose**: required for local PostgreSQL
 - **just**: Optional. If unavailable, use the corresponding commands in `justfile`.
+
+pnpm provisions the pinned Node runtime (`devEngines.runtime`, 26.10.0) and uses it for scripts.
 
 Deployable applications live in `apps/*`: `web` serves the SSR UI, REST/SSE API, PostgreSQL-backed session data, and OpenAI streaming chat; `provisioning-web` is the course provisioning Portal; `provisioning-daemon` runs course provisioning and roster synchronization. See each workspace's `AGENTS.md` for scope, layering, and conventions.
 
