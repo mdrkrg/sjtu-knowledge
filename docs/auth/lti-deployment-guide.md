@@ -127,12 +127,23 @@ node -e 'import("jose").then(async ({generateKeyPair, exportJWK, exportPKCS8}) =
 - 四个必填变量任一缺失时 `/api/lti/*` 三条路由返回 404（与 web handoff 门控一致）。
 - `APP_PUBLIC_ORIGIN` 必须与教师浏览器实际访问的 origin 完全一致（反代不得改写对外域名/协议）：所有写请求会校验 `Origin` 头与该值一致，缺失或不一致一律 403 `ORIGIN_REJECTED`，配置漂移表现为「页面能看、所有操作被拒」。
 - 会话 TTL 7 天；生产 cookie 为 CHIPS（`SameSite=None; Secure; Partitioned`）。
+- 登录唯一来自 LTI launch：Canvas OAuth callback 只把凭证绑定到请求携带的 LTI 会话（校验 `canvas_user_id` 与 email），不下发 Set-Cookie；仅请求完全无会话 cookie 时才建立顶层（非分区）会话作为第一方逃逸。见 [ADR 0009](../adr/0009-oauth-credential-collection-only.md)。
 - 平台 token 端点仅为库 schema 必填，launch 流程不使用。
 - 工具 JWKS 端点用于诊断与密钥轮换；Canvas dev key 使用静态公钥。
 - 前置反代不得输出 `X-Frame-Options: DENY`（与上文一致）。
 - 实例兼容性可先用本地探针脚本验证：`apps/provisioning-web/scripts/lti-canvas-probe.mjs`（login/launch/JWKS 全链路 + claims 对照，含 legacy deployment 字段场景）。
 
 ## 验证清单
+
+### Portal（自建 LTI 登录 + OAuth 凭证采集）
+
+1. Canvas user navigation 点入 → 落在 `/courses`；`portal_sessions` 最新行 `canvas_user_id` = Canvas 数字 id（custom `user_id` claim）。
+2. 课程中心「连接 Canvas / 重新连接」→ Canvas 授权后回到 `/courses`：`portal_oauth_transactions` 最新行 `session_id` = 当前 LTI 会话，且 `portal_sessions` 未新增/替换（绑定不建会话）。
+3. 授权确认后课程列表、grant 与 `tokens` 行正常；凭证失效时 409 reconnect 可用。
+4. 顶层直接访问 `/courses`（无会话）→ 显示「登录已失效」提示，不自动跳 OAuth；点「连接 Canvas 凭证」在无 cookie 时可完成连接（Safari/Firefox 第一方逃逸）。
+5. 回调时 Canvas 登录身份与门户会话不一致 → 失败关闭 `/?error=canvas_identity_mismatch`，凭证未入库；会话 cookie 存在但不可解析 → `/?error=session_required`。
+
+### web handoff（知识库 LTI 免登）
 
 1. 未设 secret 的旧实例上访问 handoff 端点应 404；设后应返回探测中转页。
 2. Canvas 课程导航点入：自动落到对应课程工作区（switch-tenant 语义）。

@@ -44,12 +44,12 @@ Canvas（iframe）
 - 建立会话的入口（LTI launch / OAuth callback）先撤销请求携带的旧会话并同时清除分区与非分区两种 jar，再写入对应上下文的新 cookie；请求携带多个不同会话 token 时按未登录处理（失败关闭），避免切换身份时同名双 jar 混存被解析到旧身份。
 - `SameSite=None` 引入 CSRF 面：所有非 GET 会话态路由（authorize confirm / courses manage / admin / logout）增加 Origin 校验，信任配置的公开源而非请求 URL（代理安全）。`/api/lti/*` 豁免——Canvas form_post 本身就是跨站 POST，防护靠钉死 iss/client_id + 验签 + state/nonce。
 - CSP 对全部响应下发 `frame-ancestors <Canvas origin>`（可配置覆盖；LTI 未配置时不发头）；前置反代不得输出 `X-Frame-Options: DENY`。
-- Safari 拦截第三方 cookie 时的逃逸：接受「回到 Canvas 重新点击 = 全新 OIDC flow（nonce 每次 fresh，无 apps/web handoff 一次性票据烧毁的约束）」；逃生按钮新开标签页落既有 OAuth 登录（第一方上下文可用）。探针页 + 延迟提交 id_token 为后续可选项。
+- Safari 拦截第三方 cookie 时的逃逸：接受「回到 Canvas 重新点击 = 全新 OIDC flow（nonce 每次 fresh，无 apps/web handoff 一次性票据烧毁的约束）」；逃生按钮新开标签页落既有 OAuth 登录，callback 在请求**完全没有会话 cookie** 时建立顶层（非分区）会话（第一方上下文可用），作为 Safari/Firefox 的唯一可用路径（决策边界见 [ADR 0009](../adr/0009-oauth-credential-collection-only.md)）。探针页 + 延迟提交 id_token 为后续可选项。
 
 ## 决策四：LTI 与 OAuth 编排
 
-- LTI 是内嵌场景的登录入口；OAuth 仍是顶层/兜底登录（callback 亦建立 Portal 会话）并管凭证：授权确认流程不改动，继续用 OAuth 凭证校验课程归属 + 写 tokens 表供 daemon sweep。
-- 嵌入态不跳顶级 OAuth 登录页；`/courses` 的 401 提示从 Canvas 重进；409（凭证失效）复用既有 OAuth reconnect（Canvas 授权页与其自身同源、允许被 Canvas iframe 内嵌）。
+- LTI 是唯一登录入口；OAuth 收敛为凭证采集：callback 不再建立常规会话、不下发 Set-Cookie，只把换到的 Canvas 凭证绑定到请求携带的 LTI 会话（校验 `canvas_user_id` 与 email 归一后一致，不符即失败关闭并丢弃凭证）；授权确认流程不改动，继续用该凭证校验课程归属 + 写 tokens 表供 daemon sweep。请求带 cookie 但无法解析（未知/过期/歧义）同样失败关闭，不当作逃逸；仅**完全无 cookie** 时才回退建立顶层（非分区）会话（ADR 0009）。
+- 嵌入态不跳顶级 OAuth 登录页；`/courses` 的 401 只提示从 Canvas 重进，不再自动跳 OAuth；409（凭证失效）复用既有 OAuth reconnect（Canvas 授权页与其自身同源、允许被 Canvas iframe 内嵌）。
 
 ## Canvas 平台事实
 
@@ -89,4 +89,4 @@ Canvas 侧 Developer Key 注册、placement、平台核对与完整上线步骤�
 
 **C. 存储与密钥**：adapter 五张表的 DDL 以纯 SQL 迁移收编进共享 provisioning 迁移链（共享库不容两套 drizzle journal）；运行时只用 adapter，`cleanup()` 由应用侧每 30 分钟调度。launch config 由 client-scoped storage shim 按 iss/client_id 解析——上游以 deployment 行为键，会把预注册变成未认证写入面（可被灌满上限后持久阻塞新 deployment）；deployment 仅在验签后记录。adapter 自带 session 机制不用，launch 成功后桥接到既有 `portal_sessions`。工具私钥用 env PEM、不落库；轮换时重叠发布新旧公钥。
 
-**D. 实现位置与测试**：模块收敛在 `apps/provisioning-web/src/server/auth/lti/` 与 `src/routes/api/lti/`；契约测试钉住 @lti-tool/core 行为；e2e（T4.1–T4.4）覆盖 reconnect 分支、legacy deployment 字段、已有正式凭证（OAuth 先行授权）的完整课程中心与 JWKS 端点，用例明细见 `e2e/CASES.md`。覆盖边界：rig 全在 127.0.0.1（同站），第三方 cookie 语义（SameSite=None/Partitioned 实际效果）与 Safari 逃逸不在 e2e 范围，延后到远端真环境用例。
+**D. 实现位置与测试**：模块收敛在 `apps/provisioning-web/src/server/auth/lti/` 与 `src/routes/api/lti/`；契约测试钉住 @lti-tool/core 行为；e2e（T4.1–T4.6）覆盖 reconnect 分支、legacy deployment 字段、已有正式凭证（OAuth 先行授权）的完整课程中心、JWKS 端点与「LTI 会话内发起 OAuth 凭证连接不新建/替换会话」；用例明细见 `e2e/CASES.md`。覆盖边界：rig 全在 127.0.0.1（同站），第三方 cookie 语义（SameSite=None/Partitioned 实际效果）与 Safari 逃逸不在 e2e 范围，延后到远端真环境用例。
