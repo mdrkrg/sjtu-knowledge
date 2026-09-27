@@ -4,6 +4,7 @@ import {
   makeActiveGrant,
   makeCourseTeacher,
   makeDeps,
+  makeEnrollment,
   makeRetryPolicy,
   makeToken,
   type TestDeps,
@@ -117,6 +118,19 @@ describe("course management convergence", () => {
     expect(deps.weknora.calls).toContainEqual({ op: "deleteTenant", args: ["t1"] });
     expect(deps.grants.grants[0]?.status).toBe("purged");
     expect(deps.grants.grants[0]?.tenantId).toBe("t1");
+  });
+
+  it("marks course enrollments left before purging the workspace", async () => {
+    deps.grants.grants = [makeActiveGrant({ status: "deleting" })];
+    deps.enrollments.rows = [
+      makeEnrollment({ studentSisUserId: "2001", status: "active" }),
+      makeEnrollment({ studentSisUserId: "2002", status: "left" }),
+    ];
+
+    await runCourseManagement(deps, policy);
+
+    expect(deps.grants.grants[0]?.status).toBe("purged");
+    expect(deps.enrollments.rows.map((row) => row.status)).toEqual(["left", "left"]);
   });
 
   it("deletes a workspace without a knowledge base mapping", async () => {

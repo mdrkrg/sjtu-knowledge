@@ -381,6 +381,16 @@ export class InMemoryEnrollmentsRepository implements EnrollmentsRepository {
     }
   }
 
+  async markLeftForCourse(courseId: number): Promise<void> {
+    const now = new Date();
+    for (const row of this.rows) {
+      if (row.courseId === courseId && row.status === "active") {
+        row.status = "left";
+        row.updatedAt = now;
+      }
+    }
+  }
+
   async deleteLeftOlderThan(cutoff: Date): Promise<number> {
     const before = this.rows.length;
     this.rows = this.rows.filter((row) => !(row.status === "left" && row.updatedAt < cutoff));

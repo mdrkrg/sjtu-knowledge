@@ -147,6 +147,11 @@ export async function deleteWorkspace(deps: DaemonDeps, grant: Grant): Promise<v
     await deps.weknora.deleteKnowledgeBase(grant.tenantId, grant.kbId);
   }
   if (grant.tenantId) await deps.weknora.deleteTenant(grant.tenantId);
+  // Mark the roster left before the terminal purge: the tenant is gone, so a
+  // later rebuild must re-add the students rather than match stale active rows
+  // and skip them. A failure here leaves the grant in deleting/delete_error so
+  // the next run retries the idempotent deletion instead of purging stale rows.
+  await deps.enrollments.markLeftForCourse(grant.courseId);
   // Deletion convergence lands in its own terminal state so it never
   // merges with the recoverable course-completion archive.
   await deps.grants.markPurged(grant.courseId);

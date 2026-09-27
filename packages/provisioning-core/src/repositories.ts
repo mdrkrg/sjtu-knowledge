@@ -187,6 +187,12 @@ export interface EnrollmentsRepository {
   listByCourse(courseId: number): Promise<Enrollment[]>;
   upsert(enrollment: Enrollment): Promise<void>;
   /**
+   * Mark every active student of a course left. Called before a workspace is
+   * purged so a later rebuild re-adds the students instead of matching stale
+   * active rows and skipping them.
+   */
+  markLeftForCourse(courseId: number): Promise<void>;
+  /**
    * Drop left rows whose last update predates the cutoff (PII retention for
    * students who left), returning the number of rows removed.
    */

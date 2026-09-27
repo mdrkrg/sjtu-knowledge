@@ -897,6 +897,23 @@ dbDescribe("postgres repositories", () => {
       expect(rows.find((row) => row.studentSisUserId === "sis-b")?.studentEmail).toBeNull();
     });
 
+    it("marks only the active rows of one course left", async () => {
+      await backend.enrollments.upsert(makeEnrollment(101, { studentSisUserId: "sis-a" }));
+      await backend.enrollments.upsert(
+        makeEnrollment(101, { studentSisUserId: "sis-b", status: "left" }),
+      );
+      await backend.enrollments.upsert(makeEnrollment(102, { studentSisUserId: "sis-a" }));
+
+      await backend.enrollments.markLeftForCourse(101);
+
+      const rows = await backend.enrollments.listByCourse(101);
+      expect(rows.map((row) => [row.studentSisUserId, row.status]).sort()).toEqual([
+        ["sis-a", "left"],
+        ["sis-b", "left"],
+      ]);
+      expect((await backend.enrollments.listByCourse(102))[0]?.status).toBe("active");
+    });
+
     it("deletes only left rows older than the cutoff", async () => {
       const old = new Date("2024-01-01T00:00:00Z");
       const recent = new Date("2026-01-01T00:00:00Z");

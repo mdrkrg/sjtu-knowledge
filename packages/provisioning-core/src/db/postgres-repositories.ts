@@ -603,6 +603,13 @@ export class PostgresEnrollmentsRepository implements EnrollmentsRepository {
       });
   }
 
+  async markLeftForCourse(courseId: number): Promise<void> {
+    await this.db
+      .update(enrollments)
+      .set({ status: "left", updatedAt: new Date() })
+      .where(and(eq(enrollments.courseId, courseId), eq(enrollments.status, "active")));
+  }
+
   async deleteLeftOlderThan(cutoff: Date): Promise<number> {
     const result = await this.db
       .delete(enrollments)

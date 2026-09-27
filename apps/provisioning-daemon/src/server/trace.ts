@@ -217,6 +217,10 @@ function tracedRepositories(
         return `enrollments.upsert(course ${enrollment.courseId}, ${enrollment.studentSisUserId} -> ${enrollment.status})`;
       },
     },
+    markLeftForCourse: {
+      level: "info",
+      format: (args) => `enrollments.markLeftForCourse(${arg<number>(args, 0)})`,
+    },
     deleteLeftOlderThan: {
       level: "info",
       format: (args) => `enrollments.deleteLeftOlderThan(${arg<Date>(args, 0).toISOString()})`,
