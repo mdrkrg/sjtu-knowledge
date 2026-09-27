@@ -60,7 +60,17 @@ Provisioning Portal 的登录唯一来自 Portal 自建 LTI 1.3 launch（`/api/l
 
 ## 2. WeKnora（控制面）
 
-平台 API Key 调用，能力集：`system_tenants_manage`、`system_users_manage`、`manage_kbs`、`manage_datasources`、`manage_members`，以及 `retrieve`（`GET /knowledge-bases` 列表策略只认该能力；平台 key 无更新端点，需删除重建并同步部署配置）；租户定位靠 `X-Tenant-ID` 头（平台 key 必带，缺省 409；例外：`POST /api/v1/tenants` 与 `/system/admin/*` 不需携带）；平台成员角色有 `owner` / `admin` / `contributor` / `viewer` 四种，本方案只赋 `admin` / `viewer`（API key 赋 `owner` 会被拒 403）。
+- 平台 API Key 调用，能力集：`system_tenants_manage`、`system_users_manage`、`manage_kbs`、`manage_datasources`、`manage_members`，以及 `retrieve`（`GET /knowledge-bases` 列表策略只认该能力；平台 key 无更新端点，需删除重建并同步部署配置）。
+- 租户定位靠 `X-Tenant-ID` 头（平台 key 必带，缺省 409；例外：`POST /api/v1/tenants` 与 `/system/admin/*` 不需携带）。
+- 平台成员角色有 `owner` / `admin` / `contributor` / `viewer` 四种，本方案只赋 `admin` / `viewer`（API key 赋 `owner` 会被拒 403）。
+
+平台 key 能力缺失时（如 `GET /knowledge-bases` 返回 403 `Forbidden: API key scope does not allow this operation`），应急可由运维直接补齐，之后仍应重建 key 并同步部署配置以消除漂移：
+
+```sql
+UPDATE tenant_api_keys
+SET capabilities = '["system_tenants_manage", "system_users_manage", "manage_kbs", "manage_datasources", "manage_members", "retrieve"]'
+WHERE id = ...;
+```
 
 ### 3.1 租户与成员
 
