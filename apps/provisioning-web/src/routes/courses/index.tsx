@@ -114,15 +114,13 @@ export default function TeacherCourses() {
     if (!courseId || !value || pendingCourse()) return;
     const course = value.courses.find((entry) => entry.courseId === courseId);
     if (!course) return;
-    setPendingCourse(course);
-    // An active course is refreshing its credential, not authorizing afresh;
-    // a failed provisioning is retried through the same refresh path.
-    setPendingAction(
-      course.authorizationStatus === "active" || course.provisioningStatus === "error"
-        ? "reauthorize"
-        : "authorize",
-    );
+    const action = recoveryIntent(course);
     setIntendedCourseId(undefined);
+    // A reconnect has no confirmation step (it starts OAuth directly), so the
+    // card's primary action owns it; do not open a dead dialog.
+    if (action === "reconnect") return;
+    setPendingCourse(course);
+    setPendingAction(action);
   });
   const begin = (course: TeacherCourseSummary, action: CourseAction) => {
     if (action === "reconnect") {
@@ -152,11 +150,18 @@ export default function TeacherCourses() {
         body: JSON.stringify({
           courseIds: [course.courseId],
           policyVersion: CONSENT_POLICY_VERSION,
-          // Recovery consumes the temporary credential instead of the stored one.
-          recovery: action === "recover" || action === "reauthorize",
+          // Recovery consumes the fresh temporary credential instead of the
+          // stored one. An authorize that returned from OAuth also has a fresh
+          // temporary credential; using it avoids the 409 loop when the stored
+          // credential is rejected for a non-401 reason.
+          recovery:
+            action === "recover" || action === "reauthorize" || course.freshTemporaryCredential,
         }),
       });
       if (response.status === 409) {
+        // The redirect leaves this page; release the dialog's loading state so
+        // a bfcache-style return does not show a stuck confirm.
+        setSubmitting(false);
         window.location.assign(canvasAuthStartUrl(course.courseId));
         return;
       }
@@ -447,12 +452,34 @@ function canReauthorize(course: TeacherCourseSummary): boolean {
   return course.provisioningStatus === null || course.provisioningStatus === "active";
 }
 
+/**
+ * The confirmation action to pre-select after an OAuth round trip. An active
+ * course refreshes its credential, a failed or purged course is retried
+ * through the same recovery path, and a reauthorizing course restores with
+ * the fresh temporary credential when one exists (otherwise it reconnects).
+ */
+function recoveryIntent(course: TeacherCourseSummary): CourseAction {
+  if (course.provisioningStatus === "reauthorize") return reauthorizeAction(course);
+  if (course.provisioningStatus === "purged") return "reauthorize";
+  if (course.authorizationStatus === "active" || course.provisioningStatus === "error")
+    return "reauthorize";
+  return "authorize";
+}
+
+/** A reauthorizing course restores with a fresh temporary credential, or reconnects. */
+function reauthorizeAction(course: TeacherCourseSummary): CourseAction {
+  return course.freshTemporaryCredential ? "recover" : "reconnect";
+}
+
 function primaryAction(course: TeacherCourseSummary): CourseAction | null {
   if (!course.canvasVisible) return null;
+  // A purged workspace must be rebuilt; any course teacher may trigger it and
+  // becomes the new Active Sync Teacher. The rebuilt workspace has no content,
+  // so the consent copy reminds the teacher the content syncs again.
+  if (course.provisioningStatus === "purged") return "reauthorize";
   if (course.authorizationStatus === null || course.authorizationStatus === "revoked")
     return "authorize";
-  if (course.provisioningStatus === "reauthorize")
-    return course.freshTemporaryCredential ? "recover" : "reconnect";
+  if (course.provisioningStatus === "reauthorize") return reauthorizeAction(course);
   if (course.syncPausedAt && course.provisioningStatus === "active") return "resume";
   if (course.contentSyncStatus === "failed" && course.provisioningStatus === "active")
     return "resync";
@@ -510,6 +537,9 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
         <li>Canvas 端被撤销或过期的权限（scope）会随新凭证恢复。</li>
         <Show when={course.provisioningStatus === "error"}>
           <li>该课程的课程空间此前创建失败，确认后系统会继续尝试创建。</li>
+        </Show>
+        <Show when={course.provisioningStatus === "purged"}>
+          <li>该课程的知识空间已被清除，确认后将重建，内容需要重新同步。</li>
         </Show>
       </ConsentCopy>
     );

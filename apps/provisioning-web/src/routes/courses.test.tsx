@@ -62,6 +62,7 @@ function stubUnauthorizedFetch(): void {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
   sessionStorage.clear();
@@ -267,6 +268,114 @@ describe("TeacherCourses re-authorization", () => {
 
     await screen.findByText("重新授权请求已接受。");
     expect(bodies).toEqual([{ courseIds: [3], policyVersion: expect.any(String), recovery: true }]);
+  });
+});
+
+describe("TeacherCourses recovery intent", () => {
+  it("restores a reauthorizing course with the fresh temporary credential", async () => {
+    window.history.replaceState(null, "", "/courses?authorize=3#course-3");
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | URL | string, init?: RequestInit) => {
+        if (init?.body) bodies.push(JSON.parse(String(init.body)));
+        if (String(input).endsWith("/api/authorize/confirm")) {
+          return Response.json({ accepted: [3] }, { status: 202 });
+        }
+        return centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              authorizationStatus: "pending",
+              provisioningStatus: "reauthorize",
+            },
+          ],
+        });
+      }),
+    );
+    renderCourses();
+
+    expect(await screen.findByRole("heading", { name: "恢复课程？" })).toBeTruthy();
+    screen.getByRole("button", { name: "确认恢复课程" }).click();
+
+    await screen.findByText("课程恢复请求已接受。");
+    expect(bodies).toEqual([{ courseIds: [3], policyVersion: expect.any(String), recovery: true }]);
+  });
+
+  it("offers to rebuild a purged workspace and explains the re-sync", async () => {
+    window.history.replaceState(null, "", "/courses?authorize=3#course-3");
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | URL | string, init?: RequestInit) => {
+        if (init?.body) bodies.push(JSON.parse(String(init.body)));
+        if (String(input).endsWith("/api/authorize/confirm")) {
+          return Response.json({ accepted: [3] }, { status: 202 });
+        }
+        return centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              authorizationStatus: "pending",
+              provisioningStatus: "purged",
+              workspaceAvailable: false,
+            },
+          ],
+        });
+      }),
+    );
+    renderCourses();
+
+    expect(await screen.findByRole("heading", { name: "重新授权 Recovered Course" })).toBeTruthy();
+    expect(screen.getByText(/知识空间已被清除，确认后将重建/)).toBeTruthy();
+    screen.getByRole("button", { name: "确认重新授权" }).click();
+
+    await screen.findByText("重新授权请求已接受。");
+    expect(bodies).toEqual([{ courseIds: [3], policyVersion: expect.any(String), recovery: true }]);
+  });
+
+  it("does not open a dead dialog when a reauthorizing course lacks a fresh credential", async () => {
+    window.history.replaceState(null, "", "/courses?authorize=3#course-3");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              provisioningStatus: "reauthorize",
+              freshTemporaryCredential: false,
+            },
+          ],
+        }),
+      ),
+    );
+    renderCourses();
+
+    expect(await screen.findByRole("button", { name: "重新连接 Canvas" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("clears the dialog loading state before redirecting into OAuth on a 409", async () => {
+    window.history.replaceState(null, "", "/courses?authorize=3#course-3");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | URL | string) => {
+        if (String(input).endsWith("/api/authorize/confirm")) {
+          return Response.json({ error: "CANVAS_AUTH_REQUIRED" }, { status: 409 });
+        }
+        return centerResponse({ courses: [activeCourse] });
+      }),
+    );
+    renderCourses();
+
+    expect(await screen.findByRole("heading", { name: "重新授权 Recovered Course" })).toBeTruthy();
+    const confirm = screen.getByRole("button", { name: "确认重新授权" }) as HTMLButtonElement;
+    confirm.click();
+
+    // The 409 redirect only navigates (jsdom does not implement it); the
+    // dialog must leave its loading state first so a back-navigation is usable.
+    await waitFor(() => expect(confirm.disabled).toBe(false));
   });
 });
 
