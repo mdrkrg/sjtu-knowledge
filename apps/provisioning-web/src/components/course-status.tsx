@@ -54,13 +54,17 @@ export function workspaceStatus(
   status: GrantStatus | null,
   workspaceAvailable: boolean,
 ): StatusView {
-  // A purged workspace keeps its resource-mapping ledger, so the mapping
-  // availability shortcut must not report it as usable.
+  // The mapping availability shortcut only describes a usable workspace. A
+  // purged grant keeps its resource-mapping ledger while the workspace is
+  // physically gone, and a reauthorize grant needs the teacher's Canvas
+  // connection restored before the workspace works again, so neither may
+  // report as available from mappings alone.
   if (
     workspaceAvailable &&
     status !== "deleting" &&
     status !== "delete_error" &&
-    status !== "purged"
+    status !== "purged" &&
+    status !== "reauthorize"
   ) {
     return { label: "可用", tone: "success", icon: CheckCircle2 };
   }

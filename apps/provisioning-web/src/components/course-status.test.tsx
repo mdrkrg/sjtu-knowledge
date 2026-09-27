@@ -61,6 +61,12 @@ describe("workspaceStatus", () => {
     expect(workspaceStatus("archived", true).label).toBe("可用");
     expect(workspaceStatus("purged", true).label).toBe("已清除");
   });
+
+  it("reports a reauthorizing course as needing recovery despite mappings", () => {
+    const status = workspaceStatus("reauthorize", true);
+    expect(status.label).toBe("需要恢复 Canvas 连接");
+    expect(status.tone).toBe("warning");
+  });
 });
 
 describe("dlqDisposition", () => {
