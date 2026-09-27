@@ -42,10 +42,15 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
   const current = (await deps.grants.getByCourseId(grant.courseId)) ?? grant;
   if (current.status !== "active") return;
   const sweepStartedAt = new Date();
+  // Any Canvas refresh in this run makes the current datasource sync log
+  // stale: it failed with the old token and has not synced the fresh one yet.
+  let refreshedInRun = false;
 
   // The first Canvas read loads the primary teacher's token; a missing or
   // unusable token reauthorizes the course from inside the retry helper.
-  if (!(await checkCourse(deps, current))) return;
+  const course = await checkCourse(deps, current);
+  if (!course.proceed) return;
+  refreshedInRun ||= course.refreshed;
   await projectContentSync(deps, current);
 
   // One Canvas teacher list read serves both the primary-teacher health
@@ -54,6 +59,7 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
     deps.canvas.listTeachers(current.courseId, accessToken),
   );
   if (teachers.kind === "reauthorized") return;
+  refreshedInRun ||= teachers.refreshed;
   if (!(await checkPrimaryTeacher(deps, current, teachers.value))) return;
 
   // Run before the teacher convergence so any membership DLQ entry enqueued
@@ -71,10 +77,16 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
     }
     return;
   }
+  refreshedInRun ||= pull.refreshed;
 
-  // A sync failure logged before the refresh just re-pushed credentials is
-  // stale; only act on it when no refresh happened in this run.
-  if (!pull.refreshed && (await hasCredentialFailure(deps, current))) {
+  // A sync failure logged before a credential refresh or a still-owed
+  // credential push is stale: the datasource has not synced the fresh token
+  // yet. Act on the log only when this run neither refreshed nor owes a push.
+  if (
+    !refreshedInRun &&
+    !hasPendingCredentialPush(current) &&
+    (await hasCredentialFailure(deps, current))
+  ) {
     await reauthorizeWithLog(deps, current, "credentials rejected by datasource sync");
     return;
   }
@@ -106,7 +118,10 @@ export async function sweepCourse(deps: DaemonDeps, grant: Grant): Promise<void>
 /** Terminal course states that archive the grant; everything else stays live. */
 const ARCHIVED_COURSE_STATES = new Set(["completed", "deleted"]);
 
-async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
+async function checkCourse(
+  deps: DaemonDeps,
+  grant: Grant,
+): Promise<{ proceed: boolean; refreshed: boolean }> {
   const outcome = await retryHealthCall(deps, grant, async (accessToken) => {
     try {
       return await deps.canvas.getCourse(grant.courseId, accessToken);
@@ -118,9 +133,9 @@ async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
       throw error;
     }
   });
-  if (outcome.kind === "reauthorized") return false;
+  if (outcome.kind === "reauthorized") return { proceed: false, refreshed: false };
   const course = outcome.value;
-  if (course === null) return false;
+  if (course === null) return { proceed: false, refreshed: outcome.refreshed };
   // Keep the local grant in sync so a following archiveCourse write cannot
   // clobber the just-captured context id with a stale copy.
   grant = (await backfillLtiContextId(deps, grant, course)) ?? grant;
@@ -128,9 +143,9 @@ async function checkCourse(deps: DaemonDeps, grant: Grant): Promise<boolean> {
   // roster stay active so nothing is needed when the course is published.
   if (ARCHIVED_COURSE_STATES.has(course.workflowState)) {
     await archiveCourse(deps, grant, `course not available: ${course.workflowState}`);
-    return false;
+    return { proceed: false, refreshed: outcome.refreshed };
   }
-  return true;
+  return { proceed: true, refreshed: outcome.refreshed };
 }
 
 async function archiveCourse(deps: DaemonDeps, grant: Grant, reason: string): Promise<void> {
@@ -225,6 +240,11 @@ async function projectContentSync(deps: DaemonDeps, grant: Grant): Promise<void>
     latest.startedAt,
     latest.finishedAt,
   );
+}
+
+/** Whether the daemon still owes the datasource a fresh credential push. */
+function hasPendingCredentialPush(grant: Grant): boolean {
+  return grant.credentialPushNextRetryAt !== null && grant.credentialPushExhaustedAt === null;
 }
 
 const CREDENTIAL_FAIL_MSG = /token|credential|401/i;

@@ -882,6 +882,46 @@ describe("runRosterSweep", () => {
     expect(deps.rosterLog.entries[0].status).toBe("failed");
   });
 
+  it("ignores a stale sync failure when an earlier health check refreshed the credential", async () => {
+    seedCourse(101);
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+    // The first Canvas read refreshes the token; the roster pull that follows
+    // uses the fresh token without refreshing again.
+    deps.canvas.failNext("getCourse", new CanvasApiError("Expired access token.", 401));
+    deps.weknora.syncLogs.set("ds101", [
+      {
+        status: "failed",
+        errorMessage: "invalid access token",
+        startedAt: new Date(0),
+        finishedAt: new Date(1),
+      },
+    ]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.canvas.calls.filter((call) => call.op === "refreshToken")).toHaveLength(1);
+    expect(deps.grants.grants[0].status).toBe("active");
+  });
+
+  it("ignores a stale sync failure while a credential push is still owed", async () => {
+    seedCourse(101);
+    deps.grants.grants = [makeActiveGrant({ credentialPushNextRetryAt: new Date(0) })];
+    deps.canvas.enrollmentPages.set(101, [{ items: [], nextPage: null }]);
+    deps.weknora.syncLogs.set("ds101", [
+      {
+        status: "failed",
+        errorMessage: "invalid access token",
+        startedAt: new Date(0),
+        finishedAt: new Date(1),
+      },
+    ]);
+
+    await runRosterSweep(deps);
+
+    expect(deps.grants.grants[0].status).toBe("active");
+  });
+
   it("ignores sync failures that are not credential related", async () => {
     seedCourse(101);
     deps.weknora.syncLogs.set("ds101", [
