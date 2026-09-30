@@ -2283,6 +2283,10 @@
     width: min(52vw, 220px);
   }
 
+  .workspace-switcher-readonly .workspace-switcher-role {
+    display: block;
+  }
+
   .workspace-manage-trigger {
     width: 34px;
     padding-inline: 0;

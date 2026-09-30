@@ -458,7 +458,7 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull());
   });
 
-  it("hides Canvas synchronization for LTI sessions", async () => {
+  it("shows only the current Workspace identity for LTI sessions", async () => {
     vi.stubGlobal("fetch", mockFetch({ ...bootstrap, authMethod: "lti" }));
     render(() => (
       <Router>
@@ -466,8 +466,13 @@ describe("WorkspacePage", () => {
       </Router>
     ));
     await screen.findByText("alice@example.com");
-
+    await waitFor(() =>
+      expect(document.querySelector(".workspace-switcher-region")?.textContent).toContain("Alpha"),
+    );
+    expect(document.querySelector(".workspace-switcher-region")?.textContent).toContain("所有者");
     expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "工作区" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "打开工作区管理" })).toBeNull();
   });
 
   it("keeps Canvas synchronization for OAuth sessions", async () => {
@@ -480,6 +485,8 @@ describe("WorkspacePage", () => {
     await screen.findByText("alice@example.com");
 
     expect(screen.getByRole("button", { name: "同步 Canvas" })).toBeTruthy();
+    expect(workspaceSwitcher()).toBeTruthy();
+    expect(screen.getByRole("button", { name: "打开工作区管理" })).toBeTruthy();
   });
 
   it("keeps files and sessions in separate tabs with knowledge-base folders", async () => {

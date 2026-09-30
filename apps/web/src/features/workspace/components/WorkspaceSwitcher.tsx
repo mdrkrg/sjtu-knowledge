@@ -51,74 +51,92 @@ export function WorkspaceSwitcher(props: Props) {
   return (
     <div class="workspace-switcher-region">
       <div class="workspace-switcher-row">
-        <Select.Root
-          collection={collection()}
-          value={
-            props.controller.state.activeWorkspaceId
-              ? [props.controller.state.activeWorkspaceId]
-              : []
-          }
-          disabled={isBusy() || options().length === 0}
-          positioning={{ sameWidth: true }}
-          onValueChange={(details) => {
-            const workspaceId = details.value[0];
-            if (workspaceId && workspaceId !== props.controller.state.activeWorkspaceId)
-              void switchTo(workspaceId);
-          }}
-        >
-          <Select.Label class="sr-only">工作区</Select.Label>
-          <Select.Control>
-            <Select.Trigger class="workspace-switcher-trigger" aria-label="工作区">
+        <Show
+          when={props.controller.state.authMethod !== "lti"}
+          fallback={
+            <span class="workspace-switcher-trigger workspace-switcher-readonly">
               <span class="workspace-switcher-value">
-                <Select.ValueText placeholder={isBusy() ? "正在加载工作区" : "没有可用工作区"} />
+                <span>{activeWorkspace()?.name ?? "没有可用工作区"}</span>
                 <Show when={activeWorkspace()}>
                   {(workspace) => (
                     <small class="workspace-switcher-role">{roleLabel(workspace().role)}</small>
                   )}
                 </Show>
               </span>
-              <ChevronDown class="workspace-switcher-chevron" size={16} aria-hidden="true" />
-            </Select.Trigger>
-          </Select.Control>
-          <Select.HiddenSelect />
-          <Portal>
-            <Select.Positioner class="workspace-switcher-positioner">
-              <Select.Content class="workspace-switcher-content">
-                <For each={options()}>
-                  {(item) => (
-                    <Select.Item class="workspace-switcher-item" item={item}>
-                      <span class="workspace-switcher-item-copy">
-                        <Select.ItemText>{item.name}</Select.ItemText>
-                        <Show when={item.description}>
-                          <small>{item.description}</small>
-                        </Show>
-                      </span>
-                      <span class="workspace-switcher-item-role">{roleLabel(item.role)}</span>
-                      <Select.ItemIndicator class="workspace-switcher-item-indicator">
-                        <Check size={14} aria-hidden="true" />
-                      </Select.ItemIndicator>
-                    </Select.Item>
-                  )}
-                </For>
-              </Select.Content>
-            </Select.Positioner>
-          </Portal>
-        </Select.Root>
-        <button
-          class="workspace-manage-trigger"
-          type="button"
-          aria-label="打开工作区管理"
-          onClick={props.onManage}
+            </span>
+          }
         >
-          <Users size={16} aria-hidden="true" />
-          <span>管理</span>
-        </button>
+          <Select.Root
+            collection={collection()}
+            value={
+              props.controller.state.activeWorkspaceId
+                ? [props.controller.state.activeWorkspaceId]
+                : []
+            }
+            disabled={isBusy() || options().length === 0}
+            positioning={{ sameWidth: true }}
+            onValueChange={(details) => {
+              const workspaceId = details.value[0];
+              if (workspaceId && workspaceId !== props.controller.state.activeWorkspaceId)
+                void switchTo(workspaceId);
+            }}
+          >
+            <Select.Label class="sr-only">工作区</Select.Label>
+            <Select.Control>
+              <Select.Trigger class="workspace-switcher-trigger" aria-label="工作区">
+                <span class="workspace-switcher-value">
+                  <Select.ValueText placeholder={isBusy() ? "正在加载工作区" : "没有可用工作区"} />
+                  <Show when={activeWorkspace()}>
+                    {(workspace) => (
+                      <small class="workspace-switcher-role">{roleLabel(workspace().role)}</small>
+                    )}
+                  </Show>
+                </span>
+                <ChevronDown class="workspace-switcher-chevron" size={16} aria-hidden="true" />
+              </Select.Trigger>
+            </Select.Control>
+            <Select.HiddenSelect />
+            <Portal>
+              <Select.Positioner class="workspace-switcher-positioner">
+                <Select.Content class="workspace-switcher-content">
+                  <For each={options()}>
+                    {(item) => (
+                      <Select.Item class="workspace-switcher-item" item={item}>
+                        <span class="workspace-switcher-item-copy">
+                          <Select.ItemText>{item.name}</Select.ItemText>
+                          <Show when={item.description}>
+                            <small>{item.description}</small>
+                          </Show>
+                        </span>
+                        <span class="workspace-switcher-item-role">{roleLabel(item.role)}</span>
+                        <Select.ItemIndicator class="workspace-switcher-item-indicator">
+                          <Check size={14} aria-hidden="true" />
+                        </Select.ItemIndicator>
+                      </Select.Item>
+                    )}
+                  </For>
+                </Select.Content>
+              </Select.Positioner>
+            </Portal>
+          </Select.Root>
+          <button
+            class="workspace-manage-trigger"
+            type="button"
+            aria-label="打开工作区管理"
+            onClick={props.onManage}
+          >
+            <Users size={16} aria-hidden="true" />
+            <span>管理</span>
+          </button>
+        </Show>
       </div>
-      <Show when={props.controller.state.workspaceError}>
+      <Show
+        when={props.controller.state.authMethod !== "lti" && props.controller.state.workspaceError}
+      >
         {(error) => (
           <div class="workspace-switcher-error" role="alert">
             <span>{error()}</span>
-            <Show when={failedWorkspaceId()}>
+            <Show when={props.controller.state.authMethod !== "lti" && failedWorkspaceId()}>
               {(workspaceId) => (
                 <button type="button" onClick={() => void switchTo(workspaceId())}>
                   <RotateCcw size={12} aria-hidden="true" />
