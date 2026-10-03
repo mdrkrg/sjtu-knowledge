@@ -1,4 +1,6 @@
 import {
+  type AppliedLocalTransition,
+  applyLocalTransition as applyTransitionFields,
   type ContentSyncLogEntry,
   type ContentSyncLogRepository,
   type ContentSyncStatus,
@@ -15,9 +17,12 @@ import {
   type EnrollmentsRepository,
   type Grant,
   type GrantsRepository,
+  type LocalTransitionRequest,
   type ManagementFailure,
   type ManagementOperation,
   managementFailureFields,
+  nextGrantState,
+  type PendingGrantInput,
   type RosterSyncLogEntry,
   type RosterSyncLogRepository,
   type RosterSyncStatus,
@@ -113,6 +118,116 @@ export class InMemoryGrantsRepository implements GrantsRepository {
     );
     if (grant === undefined) return false;
     grant.activeSyncTeacherSisUserId = sisUserId;
+    grant.updatedAt = new Date();
+    return true;
+  }
+
+  async insertPending(grant: PendingGrantInput): Promise<void> {
+    if (this.grants.some((row) => row.courseId === grant.courseId)) return;
+    const now = new Date();
+    this.grants.push({
+      courseId: grant.courseId,
+      activeSyncTeacherEmail: grant.activeSyncTeacherEmail,
+      activeSyncTeacherSisUserId: grant.activeSyncTeacherSisUserId,
+      status: "pending",
+      tenantId: null,
+      kbId: null,
+      dsId: null,
+      ltiContextId: null,
+      lastSyncError: null,
+      termId: grant.termId,
+      termName: grant.termName,
+      courseName: grant.courseName,
+      courseCode: grant.courseCode,
+      syncPausedAt: null,
+      syncPauseAppliedAt: null,
+      syncPausedBy: null,
+      syncPauseReason: null,
+      syncRequestedAt: null,
+      ...clearedPauseRetry(),
+      ...clearedSyncRequestRetry(),
+      ...clearedCredentialPushRetry(),
+      ...clearedDeleteRetry(),
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  async applyLocalTransition(
+    courseId: number,
+    input: LocalTransitionRequest,
+  ): Promise<AppliedLocalTransition | null> {
+    const grant = this.grants.find((row) => row.courseId === courseId);
+    if (grant === undefined) return null;
+    const plan = nextGrantState(grant.status);
+    grant.updatedAt = new Date();
+    Object.assign(grant, applyTransitionFields(grant, plan, input));
+    return { courseId, plan };
+  }
+
+  async requestPause(
+    courseId: number,
+    input: { pausedBy: string; reason: string | null; at: Date },
+  ): Promise<boolean> {
+    const grant = this.grants.find(
+      (row) => row.courseId === courseId && row.status === "active" && row.syncPausedAt === null,
+    );
+    if (grant === undefined) return false;
+    grant.syncPausedAt = input.at;
+    grant.syncPauseAppliedAt = null;
+    grant.syncPausedBy = input.pausedBy;
+    grant.syncPauseReason = input.reason;
+    Object.assign(grant, clearedPauseRetry());
+    grant.updatedAt = new Date();
+    return true;
+  }
+
+  async requestResume(courseId: number, at: Date): Promise<boolean> {
+    const grant = this.grants.find(
+      (row) => row.courseId === courseId && row.status === "active" && row.syncPausedAt !== null,
+    );
+    if (grant === undefined) return false;
+    grant.syncPausedAt = null;
+    grant.syncPauseAppliedAt = null;
+    grant.syncPausedBy = null;
+    grant.syncPauseReason = null;
+    grant.syncRequestedAt = grant.syncRequestedAt ?? at;
+    Object.assign(grant, clearedPauseRetry(), clearedSyncRequestRetry());
+    grant.updatedAt = new Date();
+    return true;
+  }
+
+  async requestSync(courseId: number, at: Date): Promise<boolean> {
+    const grant = this.grants.find(
+      (row) => row.courseId === courseId && row.status === "active" && row.syncPausedAt === null,
+    );
+    if (grant === undefined) return false;
+    grant.syncRequestedAt = at;
+    Object.assign(grant, clearedSyncRequestRetry());
+    grant.updatedAt = new Date();
+    return true;
+  }
+
+  async applyRevocationDemand(
+    courseId: number,
+    input: { replacementEmail: string | null; at: Date },
+  ): Promise<boolean> {
+    const grant = this.grants.find(
+      (row) =>
+        row.courseId === courseId &&
+        row.status !== "deleting" &&
+        row.status !== "delete_error" &&
+        row.status !== "purged",
+    );
+    if (grant === undefined) return false;
+    if (input.replacementEmail === null) {
+      grant.status = "deleting";
+    } else {
+      grant.activeSyncTeacherEmail = input.replacementEmail;
+      grant.activeSyncTeacherSisUserId = null;
+      grant.syncRequestedAt = grant.syncRequestedAt ?? input.at;
+    }
+    Object.assign(grant, clearedDeleteRetry());
     grant.updatedAt = new Date();
     return true;
   }
@@ -220,6 +335,9 @@ export class InMemoryGrantsRepository implements GrantsRepository {
       return;
     }
     grant.status = "purged";
+    grant.tenantId = null;
+    grant.kbId = null;
+    grant.dsId = null;
     Object.assign(grant, clearedDeleteRetry());
     grant.lastSyncError = null;
     grant.updatedAt = new Date();

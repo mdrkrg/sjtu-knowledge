@@ -16,7 +16,10 @@ import {
 } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+
 import {
+  type AppliedLocalTransition,
+  applyLocalTransition as applyTransitionFields,
   type ContentSyncLogRepository,
   type CourseTeachersRepository,
   type DlqRepository,
@@ -24,6 +27,7 @@ import {
   type GrantsRepository,
   type ManagementFailure,
   managementFailureFields,
+  type PendingGrantInput,
   type RosterSyncLogRepository,
   revokeFailureFields,
   type TokensRepository,
@@ -43,7 +47,9 @@ import {
   type EnrollmentStatus,
   type Grant,
   type GrantStatus,
+  type LocalTransitionRequest,
   type ManagementOperation,
+  nextGrantState,
   type RosterSyncStatus,
   type TeacherToken,
 } from "../types.js";
@@ -108,11 +114,21 @@ function desiredStateGuard(operation: ManagementOperation) {
 }
 
 /**
+ * The drizzle client surface the repositories need. They only use the query
+ * builder (`select` / `insert` / `update` / `transaction`), never the
+ * relational `db.query` API, so the schema parameter is unused and a client
+ * built against any schema module fits — including the portal's.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: the schema parameter is unused here
+export type RepositoryDatabase = PostgresJsDatabase<any>;
+
+/**
  * The six daemon repositories backed by a shared PostgreSQL database. The
- * claim methods take FOR UPDATE SKIP LOCKED, which excludes simultaneous
- * claims from concurrent daemon instances; the idempotent pipeline steps
- * converge any claim that lands outside the lock window. Each instance also
- * hands a row out at most once per run, mirroring the in-memory dev backend.
+ * claim methods take FOR UPDATE SKIP LOCKED only for the selecting
+ * transaction — the lock is released before the row is written back, so
+ * cross-instance mutual exclusion rests on the idempotent pipeline steps and
+ * each run handing a row out at most once (mirroring the in-memory backend),
+ * not on row locks. Multi-instance evolution in ADR 0006.
  */
 export interface PostgresRepositories {
   grants: GrantsRepository;
@@ -127,7 +143,7 @@ export interface PostgresRepositories {
 export class PostgresGrantsRepository implements GrantsRepository {
   private readonly claimed = new Set<number>();
 
-  constructor(private readonly db: PostgresJsDatabase) {}
+  constructor(private readonly db: RepositoryDatabase) {}
 
   async claimPending(limit: number): Promise<Grant[]> {
     const conditions = [eq(grants.status, "pending")];
@@ -231,6 +247,153 @@ export class PostgresGrantsRepository implements GrantsRepository {
           eq(grants.courseId, courseId),
           eq(grants.activeSyncTeacherEmail, teacherEmail),
           isNull(grants.activeSyncTeacherSisUserId),
+        ),
+      )
+      .returning({ courseId: grants.courseId });
+    return rows.length === 1;
+  }
+
+  async insertPending(grant: PendingGrantInput): Promise<void> {
+    await this.db
+      .insert(grants)
+      .values({
+        ...grant,
+        status: "pending",
+        syncPausedAt: null,
+        syncPauseAppliedAt: null,
+        syncPausedBy: null,
+        syncPauseReason: null,
+        syncRequestedAt: null,
+      })
+      .onConflictDoNothing();
+  }
+
+  async applyLocalTransition(
+    courseId: number,
+    input: LocalTransitionRequest,
+  ): Promise<AppliedLocalTransition | null> {
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({
+          courseId: grants.courseId,
+          status: grants.status,
+          activeSyncTeacherEmail: grants.activeSyncTeacherEmail,
+          activeSyncTeacherSisUserId: grants.activeSyncTeacherSisUserId,
+          syncRequestedAt: grants.syncRequestedAt,
+        })
+        .from(grants)
+        .where(eq(grants.courseId, courseId))
+        .for("update", { skipLocked: true });
+      const row = rows[0];
+      if (row === undefined) return null;
+      const plan = nextGrantState(row.status as GrantStatus);
+      // Applying the transition is one write with the shared field surgery,
+      // never a portal-side or backend-side guess at which fields move.
+      await tx
+        .update(grants)
+        .set({ ...applyTransitionFields(row, plan, input), updatedAt: new Date() })
+        .where(eq(grants.courseId, courseId));
+      return { courseId, plan };
+    });
+  }
+
+  async requestPause(
+    courseId: number,
+    input: { pausedBy: string; reason: string | null; at: Date },
+  ): Promise<boolean> {
+    const rows = await this.db
+      .update(grants)
+      .set({
+        syncPausedAt: input.at,
+        syncPauseAppliedAt: null,
+        syncPausedBy: input.pausedBy,
+        syncPauseReason: input.reason,
+        ...clearedPauseRetry(),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(grants.courseId, courseId),
+          eq(grants.status, "active"),
+          isNull(grants.syncPausedAt),
+        ),
+      )
+      .returning({ courseId: grants.courseId });
+    return rows.length === 1;
+  }
+
+  async requestResume(courseId: number, at: Date): Promise<boolean> {
+    const rows = await this.db
+      .update(grants)
+      .set({
+        syncPausedAt: null,
+        syncPauseAppliedAt: null,
+        syncPausedBy: null,
+        syncPauseReason: null,
+        // At most one outstanding demand per course: an earlier demand stays
+        // put, so a resume never pushes a queued run further out.
+        syncRequestedAt: sql<Date | null>`coalesce(${grants.syncRequestedAt}, ${at.toISOString()}::timestamptz)`,
+        ...clearedPauseRetry(),
+        ...clearedSyncRequestRetry(),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(grants.courseId, courseId),
+          eq(grants.status, "active"),
+          isNotNull(grants.syncPausedAt),
+        ),
+      )
+      .returning({ courseId: grants.courseId });
+    return rows.length === 1;
+  }
+
+  async requestSync(courseId: number, at: Date): Promise<boolean> {
+    const rows = await this.db
+      .update(grants)
+      .set({
+        syncRequestedAt: at,
+        ...clearedSyncRequestRetry(),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(grants.courseId, courseId),
+          eq(grants.status, "active"),
+          isNull(grants.syncPausedAt),
+        ),
+      )
+      .returning({ courseId: grants.courseId });
+    return rows.length === 1;
+  }
+
+  async applyRevocationDemand(
+    courseId: number,
+    input: { replacementEmail: string | null; at: Date },
+  ): Promise<boolean> {
+    // Two distinct demands share one entry point: a replacement hands primary
+    // over and asks for a follow-up sync, while an empty hand-off demands
+    // deletion. Both re-arm the delete budget so a fresh demand is claimable.
+    const replacement = input.replacementEmail;
+    const rows = await this.db
+      .update(grants)
+      .set(
+        replacement === null
+          ? { status: "deleting", ...clearedDeleteRetry(), updatedAt: new Date() }
+          : {
+              activeSyncTeacherEmail: replacement,
+              // A replacement's sis id is unknown until their own consent
+              // lands; only then does the daemon pre-create their membership.
+              activeSyncTeacherSisUserId: null,
+              syncRequestedAt: sql<Date | null>`coalesce(${grants.syncRequestedAt}, ${input.at.toISOString()}::timestamptz)`,
+              ...clearedDeleteRetry(),
+              updatedAt: new Date(),
+            },
+      )
+      .where(
+        and(
+          eq(grants.courseId, courseId),
+          notInArray(grants.status, ["deleting", "delete_error", "purged"]),
         ),
       )
       .returning({ courseId: grants.courseId });
@@ -371,10 +534,17 @@ export class PostgresGrantsRepository implements GrantsRepository {
   }
 
   async markPurged(courseId: number): Promise<void> {
+    // The resource mappings are cleared here and nowhere else: a rebuilt
+    // workspace must be created fresh, and a non-null mapping would let the
+    // pipeline resume against a resource that no longer exists. `ltiContextId`
+    // survives as the Canvas routing key.
     await this.db
       .update(grants)
       .set({
         status: "purged",
+        tenantId: null,
+        kbId: null,
+        dsId: null,
         ...clearedDeleteRetry(),
         lastSyncError: null,
         updatedAt: new Date(),
@@ -394,7 +564,7 @@ export class PostgresGrantsRepository implements GrantsRepository {
 }
 
 export class PostgresCourseTeachersRepository implements CourseTeachersRepository {
-  constructor(private readonly db: PostgresJsDatabase) {}
+  constructor(private readonly db: RepositoryDatabase) {}
 
   async listByCourse(courseId: number): Promise<CourseTeacher[]> {
     const rows = await this.db
@@ -498,7 +668,7 @@ export class PostgresCourseTeachersRepository implements CourseTeachersRepositor
 }
 
 export class PostgresTokensRepository implements TokensRepository {
-  constructor(private readonly db: PostgresJsDatabase) {}
+  constructor(private readonly db: RepositoryDatabase) {}
 
   async get(teacherEmail: string): Promise<TeacherToken | null> {
     const rows = await this.db
@@ -581,7 +751,7 @@ export class PostgresTokensRepository implements TokensRepository {
 }
 
 export class PostgresEnrollmentsRepository implements EnrollmentsRepository {
-  constructor(private readonly db: PostgresJsDatabase) {}
+  constructor(private readonly db: RepositoryDatabase) {}
 
   async listByCourse(courseId: number): Promise<Enrollment[]> {
     const rows = await this.db.select().from(enrollments).where(eq(enrollments.courseId, courseId));
@@ -619,7 +789,7 @@ export class PostgresEnrollmentsRepository implements EnrollmentsRepository {
 }
 
 export class PostgresRosterSyncLogRepository implements RosterSyncLogRepository {
-  constructor(private readonly db: PostgresJsDatabase) {}
+  constructor(private readonly db: RepositoryDatabase) {}
 
   async append(
     courseId: number,
@@ -636,7 +806,7 @@ export class PostgresRosterSyncLogRepository implements RosterSyncLogRepository 
 }
 
 export class PostgresContentSyncLogRepository implements ContentSyncLogRepository {
-  constructor(private readonly db: PostgresJsDatabase) {}
+  constructor(private readonly db: RepositoryDatabase) {}
 
   async append(
     courseId: number,
@@ -669,7 +839,7 @@ export class PostgresContentSyncLogRepository implements ContentSyncLogRepositor
 }
 
 export class PostgresDlqRepository implements DlqRepository {
-  constructor(private readonly db: PostgresJsDatabase) {}
+  constructor(private readonly db: RepositoryDatabase) {}
 
   async enqueue(entry: {
     courseId: number;

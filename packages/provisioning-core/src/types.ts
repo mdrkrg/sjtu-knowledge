@@ -119,6 +119,56 @@ export function clearedRevokeRetry() {
   };
 }
 
+/**
+ * A teacher's re-authorization against an existing grant: the re-authenticating
+ * teacher supplies the identity the transition takes over with. The portal
+ * applies it synchronously through the core command, and the authorizing
+ * teacher becomes the Active Sync Teacher of whatever the transition produces.
+ */
+export interface LocalTransitionRequest {
+  teacherEmail: string;
+  teacherSisUserId: string | null;
+  requestedAt: Date;
+}
+
+/** What one local transition does to a grant. */
+export type LocalTransitionPlan =
+  /** The workspace is gone; create a fresh one. */
+  | { kind: "rebuild" }
+  /** A failed provisioning gets another run; the mappings are kept. */
+  | { kind: "requeue" }
+  /** The credential is fresh again; the workspace keeps working. */
+  | { kind: "restore" }
+  /** Nothing to do beyond the identity reconciliation. */
+  | { kind: "noop" };
+
+/**
+ * Decide the next state of a grant from a re-authorization. Pure and
+ * exhaustive: a new `GrantStatus` fails to compile here rather than silently
+ * falling through — the class of bug behind #62, where `purged` had no branch
+ * and a teacher's re-authorization vanished.
+ *
+ * `deleting` / `delete_error` no-op: the deletion rolls forward (cancelling
+ * one mid-flight is not safe), so a re-authorization during a deletion is
+ * recorded as consent and the rebuild fires on `purged`.
+ */
+export function nextGrantState(status: GrantStatus): LocalTransitionPlan {
+  switch (status) {
+    case "purged":
+      return { kind: "rebuild" };
+    case "error":
+      return { kind: "requeue" };
+    case "reauthorize":
+      return { kind: "restore" };
+    case "deleting":
+    case "delete_error":
+    case "pending":
+    case "active":
+    case "archived":
+      return { kind: "noop" };
+  }
+}
+
 /** Encrypted Canvas credentials for one teacher. */
 export interface TeacherToken {
   teacherEmail: string;

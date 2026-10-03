@@ -1,13 +1,19 @@
-import type {
-  ContentSyncLogEntry,
-  ContentSyncStatus,
-  CourseTeacher,
-  DlqEntry,
-  Enrollment,
-  Grant,
-  ManagementOperation,
-  RosterSyncStatus,
-  TeacherToken,
+import {
+  type ContentSyncLogEntry,
+  type ContentSyncStatus,
+  type CourseTeacher,
+  clearedCredentialPushRetry,
+  clearedDeleteRetry,
+  clearedPauseRetry,
+  clearedSyncRequestRetry,
+  type DlqEntry,
+  type Enrollment,
+  type Grant,
+  type LocalTransitionPlan,
+  type LocalTransitionRequest,
+  type ManagementOperation,
+  type RosterSyncStatus,
+  type TeacherToken,
 } from "./types.js";
 
 /** The retry state recorded on an entity after a management operation fails. */
@@ -81,6 +87,107 @@ export function revokeFailureFields(failure: ManagementFailure) {
   } satisfies Partial<CourseTeacher>;
 }
 
+/** Portal-supplied identity and course metadata for a brand-new pending grant. */
+export interface PendingGrantInput {
+  courseId: number;
+  activeSyncTeacherEmail: string;
+  activeSyncTeacherSisUserId: string | null;
+  termId: string | null;
+  courseName: string;
+  courseCode: string;
+  termName: string | null;
+}
+
+/** One applied local transition and the plan that ran for it. */
+export interface AppliedLocalTransition {
+  courseId: number;
+  plan: LocalTransitionPlan;
+}
+
+/**
+ * The primary teacher's sis id after a local transition. The authorizing
+ * teacher takes over as primary, so their id wins when they supplied one;
+ * the outgoing primary's id is kept only when the same teacher
+ * re-authorized without one.
+ */
+export function nextActiveSyncTeacherSisUserId(
+  request: LocalTransitionRequest,
+  current: Pick<Grant, "activeSyncTeacherEmail" | "activeSyncTeacherSisUserId">,
+): string | null {
+  if (request.teacherSisUserId !== null) return request.teacherSisUserId;
+  return request.teacherEmail === current.activeSyncTeacherEmail
+    ? current.activeSyncTeacherSisUserId
+    : null;
+}
+
+/**
+ * The grant fields a purged-workspace rebuild resets. The workspace is
+ * physically gone, so the resource mappings must be recreated rather than
+ * resumed; every retry budget is re-armed and the pause / sync demands
+ * dropped. `ltiContextId` survives as the Canvas routing key. Collected here
+ * so the reset cannot drift between callers.
+ */
+export function rebuiltPurgedGrantFields() {
+  return {
+    status: "pending" as const,
+    tenantId: null,
+    kbId: null,
+    dsId: null,
+    lastSyncError: null,
+    syncPausedAt: null,
+    syncPauseAppliedAt: null,
+    syncPausedBy: null,
+    syncPauseReason: null,
+    syncRequestedAt: null,
+    ...clearedPauseRetry(),
+    ...clearedSyncRequestRetry(),
+    ...clearedCredentialPushRetry(),
+    ...clearedDeleteRetry(),
+  } satisfies Partial<Grant>;
+}
+
+/**
+ * The grant fields one local transition writes. `nextGrantState` decides
+ * what the transition means; this is the single implementation of what it does to
+ * the row, so the postgres and in-memory backends cannot drift apart in the
+ * field surgery (the divergence that a whole-row `update` used to hide).
+ *
+ * `current` is the row *before* the transition: the primary hand-off compares
+ * the re-authenticating teacher against the outgoing primary.
+ */
+export function applyLocalTransition(
+  current: Pick<Grant, "activeSyncTeacherEmail" | "activeSyncTeacherSisUserId" | "syncRequestedAt">,
+  plan: LocalTransitionPlan,
+  request: LocalTransitionRequest,
+): Partial<Grant> {
+  if (plan.kind === "noop") {
+    // A no-op still reconciles the primary's sis id: the teacher just
+    // re-authenticated, so an id the earlier consent missed is now known. A
+    // co-teacher's id is not backfilled onto the primary's grant.
+    return request.teacherSisUserId !== null &&
+      request.teacherEmail === current.activeSyncTeacherEmail &&
+      current.activeSyncTeacherSisUserId === null
+      ? { activeSyncTeacherSisUserId: request.teacherSisUserId }
+      : {};
+  }
+  const takeover = {
+    activeSyncTeacherEmail: request.teacherEmail,
+    activeSyncTeacherSisUserId: nextActiveSyncTeacherSisUserId(request, current),
+  };
+  if (plan.kind === "rebuild") return { ...rebuiltPurgedGrantFields(), ...takeover };
+  if (plan.kind === "requeue") return { status: "pending", lastSyncError: null, ...takeover };
+  return {
+    status: "active",
+    lastSyncError: null,
+    // The WeKnora credential copy is stale after a dead credential; a
+    // complete sync demand pushes the fresh one and re-syncs, so the restored
+    // course does not sit idle. An outstanding demand is kept as it is.
+    syncRequestedAt: current.syncRequestedAt ?? request.requestedAt,
+    ...clearedSyncRequestRetry(),
+    ...takeover,
+  };
+}
+
 /**
  * Claim methods hand out each row at most once per run. The PostgreSQL
  * implementation takes FOR UPDATE SKIP LOCKED, which excludes simultaneous
@@ -115,6 +222,54 @@ export interface GrantsRepository {
     teacherEmail: string,
     sisUserId: string,
   ): Promise<boolean>;
+  /**
+   * Insert a brand-new grant in the pending desired state. Resource mappings,
+   * retry budgets and pause / sync demands all start empty; the daemon
+   * pipeline fills them in.
+   */
+  insertPending(grant: PendingGrantInput): Promise<void>;
+  /**
+   * Apply one local transition (rebuild / requeue / restore / no-op) for a
+   * re-authenticating teacher here and now: the portal command path is
+   * synchronous, and the decision and the field surgery both come from the
+   * shared core implementations ({@link nextGrantState},
+   * {@link applyLocalTransition}). Returns the plan that ran, or null when the
+   * grant row is gone — callers treat that as a stale request.
+   */
+  applyLocalTransition(
+    courseId: number,
+    input: LocalTransitionRequest,
+  ): Promise<AppliedLocalTransition | null>;
+  /**
+   * Raise the Course Sync Pause demand on an unpaused active grant and re-arm
+   * the pause budget. Returns false when the row is not pausable.
+   */
+  requestPause(
+    courseId: number,
+    input: { pausedBy: string; reason: string | null; at: Date },
+  ): Promise<boolean>;
+  /**
+   * Drop the pause and raise one deduplicated complete-sync demand, re-arming
+   * both the pause and the sync-request budgets. Returns false when the row
+   * is not paused.
+   */
+  requestResume(courseId: number, at: Date): Promise<boolean>;
+  /**
+   * Raise a deduplicated complete-sync demand and re-arm the sync-request
+   * budget. Returns false when the row is not an unpaused active grant.
+   */
+  requestSync(courseId: number, at: Date): Promise<boolean>;
+  /**
+   * Apply a revocation's grant-side decision: hand primary to a replacement
+   * and demand a follow-up sync, or — with no replacement left — demand
+   * workspace deletion. Re-arms the delete budget either way, so a fresh
+   * demand is claimable again. Returns false when the row cannot take the
+   * demand.
+   */
+  applyRevocationDemand(
+    courseId: number,
+    input: { replacementEmail: string | null; at: Date },
+  ): Promise<boolean>;
   claimActiveForSweep(limit: number): Promise<Grant[]>;
   /** Paused grants whose pause has not been applied and whose retry is due. */
   claimActiveForManagement(limit: number, now: Date): Promise<Grant[]>;
@@ -145,10 +300,34 @@ export interface GrantsRepository {
   markPauseApplied(courseId: number): Promise<void>;
   /** Land a successful resume sync: consume the request and clear its retry state. */
   clearSyncRequest(courseId: number): Promise<void>;
-  /** Land a successful workspace deletion: purge the grant and clear the delete retry state. */
+  /**
+   * Land a successful workspace deletion: clear the resource mappings (the
+   * workspace is gone and must not be resumed), mark the grant purged, and
+   * clear the delete retry state. The grant row survives as the rebuild
+   * anchor; `ltiContextId` is kept as the Canvas routing key.
+   */
   markPurged(courseId: number): Promise<void>;
   listByActiveSyncTeacher(teacherEmail: string): Promise<Grant[]>;
 }
+
+/**
+ * The only grant commands the portal may raise: create the desired state
+ * (`insertPending`), apply one local transition for a re-authenticating
+ * teacher, and raise the management demands. Everything else — the claims,
+ * the pipeline's whole-row writes, `markPurged`, the retry-budget
+ * bookkeeping — is daemon-owned (ADR 0010). Typing the portal stores against
+ * this `Pick` turns a stray call into a compile error instead of a review
+ * question.
+ */
+export type PortalGrantCommands = Pick<
+  GrantsRepository,
+  | "insertPending"
+  | "applyLocalTransition"
+  | "requestPause"
+  | "requestResume"
+  | "requestSync"
+  | "applyRevocationDemand"
+>;
 
 export interface CourseTeachersRepository {
   listByCourse(courseId: number): Promise<CourseTeacher[]>;

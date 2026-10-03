@@ -1120,4 +1120,109 @@ dbDescribe("postgres repositories", () => {
       expect(due.map((row) => row.operation).sort()).toEqual(["add_member", "trigger_sync"]);
     });
   });
+
+  describe("applyLocalTransition", () => {
+    const REQUESTED_AT = new Date("2026-10-01T00:00:00Z");
+
+    it("rebuilds a purged grant and hands the primary to the authorizer", async () => {
+      await backend.grants.update(
+        makeGrant(101, {
+          status: "purged",
+          activeSyncTeacherEmail: "alice@example.edu",
+          activeSyncTeacherSisUserId: "1001",
+          ltiContextId: "canvas-course-101",
+          lastSyncError: "workspace deleted",
+        }),
+      );
+
+      expect(
+        await backend.grants.applyLocalTransition(101, {
+          teacherEmail: "bob@example.edu",
+          teacherSisUserId: "2002",
+          requestedAt: REQUESTED_AT,
+        }),
+      ).toEqual({ courseId: 101, plan: { kind: "rebuild" } });
+
+      const grant = await backend.grants.getByCourseId(101);
+      expect(grant).toMatchObject({
+        status: "pending",
+        tenantId: null,
+        kbId: null,
+        dsId: null,
+        activeSyncTeacherEmail: "bob@example.edu",
+        activeSyncTeacherSisUserId: "2002",
+        ltiContextId: "canvas-course-101",
+        lastSyncError: null,
+      });
+    });
+
+    it("requeues a failed provisioning with the mappings kept", async () => {
+      await backend.grants.update(
+        makeGrant(101, {
+          status: "error",
+          activeSyncTeacherEmail: "alice@example.edu",
+          activeSyncTeacherSisUserId: "1001",
+          lastSyncError: "boom",
+          tenantId: "t1",
+        }),
+      );
+
+      expect(
+        await backend.grants.applyLocalTransition(101, {
+          teacherEmail: "bob@example.edu",
+          teacherSisUserId: null,
+          requestedAt: REQUESTED_AT,
+        }),
+      ).toEqual({ courseId: 101, plan: { kind: "requeue" } });
+
+      const grant = await backend.grants.getByCourseId(101);
+      expect(grant).toMatchObject({
+        status: "pending",
+        tenantId: "t1",
+        activeSyncTeacherEmail: "bob@example.edu",
+        activeSyncTeacherSisUserId: null,
+        lastSyncError: null,
+      });
+    });
+
+    it("restores a reauthorize grant and raises one sync demand", async () => {
+      await backend.grants.update(makeGrant(101, { status: "reauthorize" }));
+
+      expect(
+        await backend.grants.applyLocalTransition(101, {
+          teacherEmail: "alice@example.edu",
+          teacherSisUserId: "1001",
+          requestedAt: REQUESTED_AT,
+        }),
+      ).toEqual({ courseId: 101, plan: { kind: "restore" } });
+
+      const grant = await backend.grants.getByCourseId(101);
+      expect(grant).toMatchObject({ status: "active", syncRequestedAt: REQUESTED_AT });
+    });
+
+    it("no-ops while a deletion rolls forward", async () => {
+      // Cancelling a deletion mid-flight is not safe: the consent is recorded
+      // and the rebuild fires on `purged` instead.
+      await backend.grants.update(makeGrant(101, { status: "deleting" }));
+
+      expect(
+        await backend.grants.applyLocalTransition(101, {
+          teacherEmail: "alice@example.edu",
+          teacherSisUserId: "1001",
+          requestedAt: REQUESTED_AT,
+        }),
+      ).toEqual({ courseId: 101, plan: { kind: "noop" } });
+      expect((await backend.grants.getByCourseId(101))?.status).toBe("deleting");
+    });
+
+    it("reports a stale request when the grant row is gone", async () => {
+      expect(
+        await backend.grants.applyLocalTransition(999, {
+          teacherEmail: "alice@example.edu",
+          teacherSisUserId: "1001",
+          requestedAt: REQUESTED_AT,
+        }),
+      ).toBeNull();
+    });
+  });
 });
