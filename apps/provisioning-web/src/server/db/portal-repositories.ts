@@ -22,7 +22,14 @@ export async function listTeacherCourses(teacherEmail: string, db: PortalDatabas
     .where(
       and(
         eq(courseTeachers.teacherEmail, teacherEmail),
-        inArray(courseTeachers.status, ["pending", "active", "revoking", "revoke_failed"]),
+        or(
+          inArray(courseTeachers.status, ["pending", "active", "revoking", "revoke_failed"]),
+          // A purged workspace is gone but rebuildable. Purging resolves every
+          // unfinished revocation to `revoked`, so without this clause the
+          // deletion would hide the very course the teacher may rebuild — the
+          // card would fall back to "not authorized / not created" forever.
+          eq(grants.status, "purged"),
+        ),
       ),
     )
     .orderBy(grants.courseId);
