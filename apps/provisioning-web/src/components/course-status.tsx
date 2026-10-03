@@ -55,10 +55,11 @@ export function workspaceStatus(
   workspaceAvailable: boolean,
 ): StatusView {
   // The mapping availability shortcut only describes a usable workspace. A
-  // purged grant keeps its resource-mapping ledger while the workspace is
-  // physically gone, and a reauthorize grant needs the teacher's Canvas
-  // connection restored before the workspace works again, so neither may
-  // report as available from mappings alone.
+  // purged grant has no mappings left — the workspace was physically removed
+  // and a re-authorization rebuilds it — and a reauthorize grant needs the
+  // teacher's Canvas connection restored first, so neither may report as
+  // available from mappings alone. An archived course keeps its (frozen)
+  // workspace, so mappings still mean "可用" there.
   if (
     workspaceAvailable &&
     status !== "deleting" &&

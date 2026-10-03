@@ -1,10 +1,4 @@
-import {
-  type CourseTeacher,
-  clearedDeleteRetry,
-  clearedPauseRetry,
-  clearedSyncRequestRetry,
-  type Grant,
-} from "@sjtu-knowledge/provisioning-core";
+import type { CourseTeacher, Grant } from "@sjtu-knowledge/provisioning-core";
 
 export interface CourseManagementActor {
   kind: "teacher" | "admin";
@@ -24,11 +18,27 @@ export type CourseManagementResult =
   | { outcome: "resync_requested" }
   | { outcome: "deleting"; deletesWorkspace: true };
 
+/**
+ * The command sink `manageCourse` drives. Grant writes go through the named
+ * transitions of `provisioning-core`'s `GrantsRepository`, so the service
+ * never hand-rolls grant field surgery and a daemon-owned column cannot be
+ * clobbered from a portal request.
+ */
 export interface CourseManagementStore {
   transact<T>(work: () => Promise<T>): Promise<T>;
   getGrantForUpdate(courseId: number): Promise<Grant | null>;
   listTeachersForUpdate(courseId: number): Promise<CourseTeacher[]>;
-  saveGrant(grant: Grant): Promise<void>;
+  /** Returns false when the grant was not in a state that takes the demand. */
+  requestPause(
+    courseId: number,
+    input: { pausedBy: string; reason: string | null; at: Date },
+  ): Promise<boolean>;
+  requestResume(courseId: number, at: Date): Promise<boolean>;
+  requestSync(courseId: number, at: Date): Promise<boolean>;
+  applyRevocationDemand(
+    courseId: number,
+    input: { replacementEmail: string | null; at: Date },
+  ): Promise<boolean>;
   saveTeacher(teacher: CourseTeacher): Promise<void>;
   /** Active student enrollments for the deletion-impact warning. */
   countActiveStudents(courseId: number): Promise<number>;
@@ -83,12 +93,8 @@ export async function manageCourse(
       ) {
         throw new CourseManagementError("INVALID_COURSE_STATE");
       }
-      await store.saveGrant({
-        ...grant,
-        syncRequestedAt: now,
-        ...clearedSyncRequestRetry(),
-        updatedAt: now,
-      });
+      const raised = await store.requestSync(grant.courseId, now);
+      if (!raised) throw new CourseManagementError("INVALID_COURSE_STATE");
       await store.appendAudit({
         actor,
         action: "course.resync",
@@ -117,34 +123,17 @@ async function setPause(
 ): Promise<CourseManagementResult> {
   const paused = grant.syncPausedAt !== null;
   if ((command.type === "pause") === paused) return { outcome: "unchanged" };
-  const next =
+  const reason = command.type === "pause" ? command.reason?.trim() || null : null;
+  const raised =
     command.type === "pause"
-      ? {
-          ...grant,
-          syncPausedAt: now,
-          syncPauseAppliedAt: null,
-          syncPausedBy: actor.email,
-          syncPauseReason: command.reason?.trim() || null,
-          ...clearedPauseRetry(),
-          updatedAt: now,
-        }
-      : {
-          ...grant,
-          syncPausedAt: null,
-          syncPauseAppliedAt: null,
-          syncPausedBy: null,
-          syncPauseReason: null,
-          syncRequestedAt: grant.syncRequestedAt ?? now,
-          ...clearedPauseRetry(),
-          ...clearedSyncRequestRetry(),
-          updatedAt: now,
-        };
-  await store.saveGrant(next);
+      ? await store.requestPause(grant.courseId, { pausedBy: actor.email, reason, at: now })
+      : await store.requestResume(grant.courseId, now);
+  if (!raised) throw new CourseManagementError("INVALID_COURSE_STATE");
   await store.appendAudit({
     actor,
     action: command.type === "pause" ? "course.sync.pause" : "course.sync.resume",
     courseId: grant.courseId,
-    metadata: command.type === "pause" ? { reason: next.syncPauseReason } : {},
+    metadata: command.type === "pause" ? { reason } : {},
   });
   return { outcome: command.type === "pause" ? "paused" : "resumed" };
 }
@@ -172,15 +161,11 @@ async function revokeAuthorization(
   }
   await store.saveTeacher({ ...authorization, status: "revoking", updatedAt: now });
   const replacement = remaining[0];
-  await store.saveGrant({
-    ...grant,
-    activeSyncTeacherEmail: replacement?.teacherEmail ?? grant.activeSyncTeacherEmail,
-    activeSyncTeacherSisUserId: replacement ? null : grant.activeSyncTeacherSisUserId,
-    status: replacement ? grant.status : "deleting",
-    syncRequestedAt: replacement ? (grant.syncRequestedAt ?? now) : grant.syncRequestedAt,
-    ...clearedDeleteRetry(),
-    updatedAt: now,
+  const raised = await store.applyRevocationDemand(grant.courseId, {
+    replacementEmail: replacement?.teacherEmail ?? null,
+    at: now,
   });
+  if (!raised) throw new CourseManagementError("INVALID_COURSE_STATE");
   const deletesWorkspace = replacement === undefined;
   await store.appendAudit({
     actor,

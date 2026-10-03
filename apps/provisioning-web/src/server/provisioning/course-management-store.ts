@@ -1,4 +1,9 @@
-import type { CourseTeacher, Grant } from "@sjtu-knowledge/provisioning-core";
+import {
+  type CourseTeacher,
+  type Grant,
+  type PortalGrantCommands,
+  PostgresGrantsRepository,
+} from "@sjtu-knowledge/provisioning-core";
 import { and, asc, eq } from "drizzle-orm";
 import { getDatabase, type PortalDatabase } from "../db/client";
 import { insertPortalAudit } from "../db/portal-audit";
@@ -12,6 +17,11 @@ export class PostgresCourseManagementStore implements CourseManagementStore {
 
   private activeDb(): PortalDatabase {
     return this.transactionDb ?? this.db;
+  }
+
+  /** Grant transitions are owned by `provisioning-core`; the portal only raises them. */
+  private grants(): PortalGrantCommands {
+    return new PostgresGrantsRepository(this.activeDb());
   }
 
   async transact<T>(work: () => Promise<T>): Promise<T> {
@@ -46,8 +56,26 @@ export class PostgresCourseManagementStore implements CourseManagementStore {
     return rows.map((row) => ({ ...row, status: row.status as CourseTeacher["status"] }));
   }
 
-  async saveGrant(grant: Grant): Promise<void> {
-    await this.activeDb().update(grants).set(grant).where(eq(grants.courseId, grant.courseId));
+  async requestPause(
+    courseId: number,
+    input: { pausedBy: string; reason: string | null; at: Date },
+  ): Promise<boolean> {
+    return this.grants().requestPause(courseId, input);
+  }
+
+  async requestResume(courseId: number, at: Date): Promise<boolean> {
+    return this.grants().requestResume(courseId, at);
+  }
+
+  async requestSync(courseId: number, at: Date): Promise<boolean> {
+    return this.grants().requestSync(courseId, at);
+  }
+
+  async applyRevocationDemand(
+    courseId: number,
+    input: { replacementEmail: string | null; at: Date },
+  ): Promise<boolean> {
+    return this.grants().applyRevocationDemand(courseId, input);
   }
 
   async saveTeacher(teacher: CourseTeacher): Promise<void> {

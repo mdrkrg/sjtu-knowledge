@@ -51,7 +51,7 @@ describe("syncControlStatus", () => {
 });
 
 describe("workspaceStatus", () => {
-  it("reports a purged workspace as cleared even when the ledger keeps mappings", () => {
+  it("reports a purged workspace as cleared despite a stale availability flag", () => {
     const status = workspaceStatus("purged", true);
     expect(status.label).toBe("已清除");
     expect(status.tone).toBe("neutral");

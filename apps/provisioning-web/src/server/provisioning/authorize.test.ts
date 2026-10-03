@@ -8,9 +8,9 @@ function store(overrides: Partial<AuthorizationStore> = {}): AuthorizationStore 
     saveToken: vi.fn().mockResolvedValue(undefined),
     insertGrant: vi.fn().mockResolvedValue(undefined),
     addCourseTeacher: vi.fn().mockResolvedValue(undefined),
-    restorePrimary: vi.fn().mockResolvedValue(true),
-    setActiveSyncTeacherSisUserId: vi.fn().mockResolvedValue(true),
-    resetFailedProvisioning: vi.fn().mockResolvedValue(undefined),
+    applyLocalTransition: vi
+      .fn()
+      .mockResolvedValue({ courseId: 42, plan: { kind: "requeue" as const } }),
     appendAudit: vi.fn().mockResolvedValue(undefined),
     saveConsent: vi.fn().mockResolvedValue(undefined),
     completeAuthorizationSession: vi.fn().mockResolvedValue(true),
@@ -24,6 +24,8 @@ const credential = {
   expiresAt: new Date("2026-08-20T01:00:00Z"),
 };
 
+const authorizedAt = new Date("2026-08-20T00:00:00Z");
+
 describe("teacher course authorization transaction", () => {
   it("creates a pending course authorization for a new course", async () => {
     const target = store();
@@ -35,7 +37,7 @@ describe("teacher course authorization transaction", () => {
         { id: 42, name: "Data Structures", code: "CS101", termId: "2026", termName: "Fall" },
       ],
       policyVersion: "2026-08",
-      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+      authorizedAt,
     });
     expect(target.insertGrant).toHaveBeenCalledWith(
       expect.objectContaining({ courseId: 42, status: "pending" }),
@@ -46,6 +48,8 @@ describe("teacher course authorization transaction", () => {
     expect(target.insertGrant).toHaveBeenCalledWith(
       expect.objectContaining({ courseName: "Data Structures", courseCode: "CS101" }),
     );
+    // A brand-new grant is already in the daemon's queue: no transition to apply.
+    expect(target.applyLocalTransition).not.toHaveBeenCalled();
   });
 
   it("adds a second teacher authorization without replacing the active sync teacher", async () => {
@@ -62,7 +66,7 @@ describe("teacher course authorization transaction", () => {
       credential,
       courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
       policyVersion: "2026-08",
-      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+      authorizedAt,
     });
     expect(target.insertGrant).not.toHaveBeenCalled();
     expect(target.addCourseTeacher).toHaveBeenCalledWith(
@@ -70,37 +74,18 @@ describe("teacher course authorization transaction", () => {
     );
   });
 
-  it("restores the active sync teacher from reauthorization", async () => {
-    const restorePrimary = vi.fn().mockResolvedValue(true);
+  it("applies a restore transition for a reauthorizing course and audits it", async () => {
+    const applyLocalTransition = vi
+      .fn()
+      .mockResolvedValue({ courseId: 42, plan: { kind: "restore" as const } });
+    const appendAudit = vi.fn().mockResolvedValue(undefined);
     const target = store({
       getGrantForUpdate: vi.fn().mockResolvedValue({
         courseId: 42,
         activeSyncTeacherEmail: "alice@sjtu.edu.cn",
         status: "reauthorize",
       }),
-      restorePrimary,
-    });
-    await authorizeCourses(target, {
-      teacherEmail: "alice@sjtu.edu.cn",
-      teacherSisUserId: null,
-      credential,
-      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-      policyVersion: "2026-08",
-      authorizedAt: new Date("2026-08-20T00:00:00Z"),
-    });
-    expect(restorePrimary).toHaveBeenCalledWith(42, "alice@sjtu.edu.cn");
-  });
-
-  it("requeues a course whose provisioning failed and audits it", async () => {
-    const resetFailedProvisioning = vi.fn().mockResolvedValue(undefined);
-    const appendAudit = vi.fn().mockResolvedValue(undefined);
-    const target = store({
-      getGrantForUpdate: vi.fn().mockResolvedValue({
-        courseId: 42,
-        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
-        status: "error",
-      }),
-      resetFailedProvisioning,
+      applyLocalTransition,
       appendAudit,
     });
     await authorizeCourses(target, {
@@ -109,82 +94,156 @@ describe("teacher course authorization transaction", () => {
       credential,
       courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
       policyVersion: "2026-08",
-      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+      authorizedAt,
       portalIdentity: {
         sessionId: "session-1",
         canvasUserId: "canvas-alice",
         email: "alice@sjtu.edu.cn",
       },
     });
-    expect(resetFailedProvisioning).toHaveBeenCalledWith(42, "alice@sjtu.edu.cn");
-    expect(target.restorePrimary).not.toHaveBeenCalled();
-    expect(appendAudit).toHaveBeenCalledWith({
-      actor: { canvasUserId: "canvas-alice", email: "alice@sjtu.edu.cn" },
-      action: "course.provisioning.requeue",
-      courseId: 42,
-      metadata: {},
-    });
-  });
-
-  it("backs the primary teacher's sis id onto an existing grant", async () => {
-    const target = store({
-      getGrantForUpdate: vi.fn().mockResolvedValue({
-        courseId: 42,
-        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
-        status: "active",
-      }),
-    });
-    await authorizeCourses(target, {
+    expect(applyLocalTransition).toHaveBeenCalledWith(42, {
       teacherEmail: "alice@sjtu.edu.cn",
-      teacherSisUserId: "1001",
-      credential,
-      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-      policyVersion: "2026-08",
-      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+      teacherSisUserId: null,
+      requestedAt: authorizedAt,
     });
-    expect(target.setActiveSyncTeacherSisUserId).toHaveBeenCalledWith(
-      42,
-      "alice@sjtu.edu.cn",
-      "1001",
+    expect(appendAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "course.provisioning.restore",
+        metadata: { previousStatus: "reauthorize", plan: "restore" },
+      }),
     );
   });
 
-  it("does not backfill a co-teacher's sis id onto the primary grant", async () => {
-    const target = store({
-      getGrantForUpdate: vi.fn().mockResolvedValue({
-        courseId: 42,
-        activeSyncTeacherEmail: "bob@sjtu.edu.cn",
-        status: "active",
-      }),
-    });
-    await authorizeCourses(target, {
-      teacherEmail: "alice@sjtu.edu.cn",
-      teacherSisUserId: "1001",
-      credential,
-      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-      policyVersion: "2026-08",
-      authorizedAt: new Date("2026-08-20T00:00:00Z"),
-    });
-    expect(target.setActiveSyncTeacherSisUserId).not.toHaveBeenCalled();
-  });
-
-  it("leaves an existing grant untouched when consent captured no sis id", async () => {
+  it("applies a requeue transition for a failed provisioning and audits it", async () => {
+    const applyLocalTransition = vi
+      .fn()
+      .mockResolvedValue({ courseId: 42, plan: { kind: "requeue" as const } });
+    const appendAudit = vi.fn().mockResolvedValue(undefined);
     const target = store({
       getGrantForUpdate: vi.fn().mockResolvedValue({
         courseId: 42,
         activeSyncTeacherEmail: "alice@sjtu.edu.cn",
-        status: "active",
+        status: "error",
       }),
+      applyLocalTransition,
+      appendAudit,
     });
     await authorizeCourses(target, {
       teacherEmail: "alice@sjtu.edu.cn",
       teacherSisUserId: null,
-      credential: null,
+      credential,
       courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
       policyVersion: "2026-08",
-      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+      authorizedAt,
+      portalIdentity: {
+        sessionId: "session-1",
+        canvasUserId: "canvas-alice",
+        email: "alice@sjtu.edu.cn",
+      },
     });
-    expect(target.setActiveSyncTeacherSisUserId).not.toHaveBeenCalled();
+    expect(applyLocalTransition).toHaveBeenCalledWith(42, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: null,
+      requestedAt: authorizedAt,
+    });
+    expect(appendAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "course.provisioning.requeue",
+        metadata: { previousStatus: "error", plan: "requeue" },
+      }),
+    );
+  });
+
+  it("rebuilds a purged course and hands primary to the authorizer", async () => {
+    const applyLocalTransition = vi
+      .fn()
+      .mockResolvedValue({ courseId: 42, plan: { kind: "rebuild" as const } });
+    const appendAudit = vi.fn().mockResolvedValue(undefined);
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
+        status: "purged",
+      }),
+      applyLocalTransition,
+      appendAudit,
+    });
+    await authorizeCourses(target, {
+      teacherEmail: "bob@sjtu.edu.cn",
+      teacherSisUserId: "1002",
+      credential,
+      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      policyVersion: "2026-08",
+      authorizedAt,
+      portalIdentity: {
+        sessionId: "session-1",
+        canvasUserId: "canvas-bob",
+        email: "bob@sjtu.edu.cn",
+      },
+    });
+    // The transition carries the actor: core hands primary over on apply.
+    expect(applyLocalTransition).toHaveBeenCalledWith(42, {
+      teacherEmail: "bob@sjtu.edu.cn",
+      teacherSisUserId: "1002",
+      requestedAt: authorizedAt,
+    });
+    expect(target.addCourseTeacher).toHaveBeenCalledWith(
+      expect.objectContaining({ teacherEmail: "bob@sjtu.edu.cn", status: "pending" }),
+    );
+    expect(appendAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "course.provisioning.reprovision",
+        metadata: { previousStatus: "purged", plan: "rebuild" },
+      }),
+    );
+  });
+
+  it("carries the consent sis id on the transition", async () => {
+    const applyLocalTransition = vi
+      .fn()
+      .mockResolvedValue({ courseId: 42, plan: { kind: "requeue" as const } });
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
+        status: "error",
+      }),
+      applyLocalTransition,
+    });
+    await authorizeCourses(target, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: "1001",
+      credential,
+      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      policyVersion: "2026-08",
+      authorizedAt,
+    });
+    expect(applyLocalTransition).toHaveBeenCalledWith(42, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: "1001",
+      requestedAt: authorizedAt,
+    });
+  });
+
+  it("fails loudly when the grant moved on meanwhile", async () => {
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
+        status: "purged",
+      }),
+      applyLocalTransition: vi.fn().mockResolvedValue(null),
+    });
+    await expect(
+      authorizeCourses(target, {
+        teacherEmail: "alice@sjtu.edu.cn",
+        teacherSisUserId: null,
+        credential,
+        courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+        policyVersion: "2026-08",
+        authorizedAt,
+      }),
+    ).rejects.toThrow("Course authorization changed");
   });
 
   it("acquires grant row locks in ascending course id order", async () => {
@@ -201,20 +260,28 @@ describe("teacher course authorization transaction", () => {
         { id: 13, name: "Databases", code: "CS301", termId: null, termName: null },
       ],
       policyVersion: "2026-08",
-      authorizedAt: new Date("2026-08-20T00:00:00Z"),
+      authorizedAt,
     });
 
     expect(getGrantForUpdate.mock.calls.map((call) => call[0])).toEqual([7, 13, 42]);
     expect(target.insertGrant).toHaveBeenCalledTimes(3);
   });
 
-  it("treats a repeated active authorization as idempotent", async () => {
+  it("audits nothing for a repeated active authorization", async () => {
+    // A no-op is a credential refresh, not a state change: it stays out of
+    // the audit history.
+    const applyLocalTransition = vi
+      .fn()
+      .mockResolvedValue({ courseId: 42, plan: { kind: "noop" as const } });
+    const appendAudit = vi.fn().mockResolvedValue(undefined);
     const target = store({
       getGrantForUpdate: vi.fn().mockResolvedValue({
         courseId: 42,
         activeSyncTeacherEmail: "alice@sjtu.edu.cn",
         status: "active",
       }),
+      applyLocalTransition,
+      appendAudit,
     });
     await expect(
       authorizeCourses(target, {
@@ -223,10 +290,17 @@ describe("teacher course authorization transaction", () => {
         credential: null,
         courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
         policyVersion: "2026-08",
-        authorizedAt: new Date("2026-08-20T00:00:00Z"),
+        authorizedAt,
+        portalIdentity: {
+          sessionId: "session-1",
+          canvasUserId: "canvas-alice",
+          email: "alice@sjtu.edu.cn",
+        },
       }),
     ).resolves.toBeUndefined();
-    expect(target.addCourseTeacher).not.toHaveBeenCalled();
+    expect(target.insertGrant).not.toHaveBeenCalled();
     expect(target.saveConsent).toHaveBeenCalledOnce();
+    expect(applyLocalTransition).toHaveBeenCalledOnce();
+    expect(appendAudit).not.toHaveBeenCalled();
   });
 });

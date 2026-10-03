@@ -74,11 +74,11 @@
 
 ## 15. 重新授权与 DLQ 重放并行跑同一管线
 
-- 位置：`apps/provisioning-web/src/server/provisioning/authorize.ts`（`resetFailedProvisioning`）与 `apps/provisioning-daemon/src/dlq/replay.ts`
+- 位置：`apps/provisioning-web/src/server/provisioning/authorize.ts`（`applyLocalTransition` 的 `requeue` 分支）与 `apps/provisioning-daemon/src/dlq/replay.ts`
 - 现象：重新授权不消费旧 DLQ 条目，旧条目退避到期后仍会重放同一课程管线：最多产生一次额外的 `resume_datasource` + `trigger_sync`（幂等，无资源重复）；若重新授权后的续跑再次失败，会再入一条新 DLQ 条目，连续点击将线性增加条目数。
 - 原因：Portal 对 DLQ 完全只读（规格要求），不能标记旧条目成功；`grant.status` 回到 `pending` 与 DLQ 条目共存是两套独立的重试信号。
 - 后续：若观测到噪声，可由 daemon 在 `persist_active` 成功时清理同课程旧条目，或在 Portal 侧按 grant 状态对「已请求续跑」去重（同状态重复点击不重复写）。
-- 状态：已缓解。daemon 在 `persist_active` 成功后退役同课程的旧 provisioning 条目，不再有额外重放；Portal 的 `resetFailedProvisioning` 只在 `status='error'` 时写入，重复点击在 `pending` 期间不产生新条目。同一重放批次内的快照退役竞态已一并修复（claim 所有权释放 + 重放前按 id 复查条目存在性）。
+- 状态：已缓解。daemon 在 `persist_active` 成功后退役同课程的旧 provisioning 条目，不再有额外重放；Portal 的重新授权只在 grant 处于 `error` 时应用 `requeue`（`nextGrantState` 决定），重复点击在 `pending` 期间不产生新条目。同一重放批次内的快照退役竞态已一并修复（claim 所有权释放 + 重放前按 id 复查条目存在性）。
 
 ## 16. OAuth 逃逸入口且 Canvas 剥离 profile sis 时，教师成员资格等待一个 sweep 间隔
 

@@ -1,4 +1,10 @@
-import type { CourseTeacher, Grant } from "@sjtu-knowledge/provisioning-core";
+import {
+  type CourseTeacher,
+  clearedDeleteRetry,
+  clearedPauseRetry,
+  clearedSyncRequestRetry,
+  type Grant,
+} from "@sjtu-knowledge/provisioning-core";
 import { describe, expect, it } from "vitest";
 import {
   type CourseManagementActor,
@@ -83,8 +89,84 @@ class MemoryStore implements CourseManagementStore {
     return this.teachers;
   }
 
-  async saveGrant(next: Grant): Promise<void> {
-    this.currentGrant = next;
+  // The double mirrors `GrantsRepository`'s named transitions with the shared
+  // `cleared*Retry()` mappings; the exact field sets are locked by the core
+  // contract tests, and these tests lock which transition `manageCourse`
+  // raises and when.
+
+  async requestPause(
+    _courseId: number,
+    input: { pausedBy: string; reason: string | null; at: Date },
+  ): Promise<boolean> {
+    if (this.currentGrant.status !== "active" || this.currentGrant.syncPausedAt !== null) {
+      return false;
+    }
+    this.currentGrant = {
+      ...this.currentGrant,
+      syncPausedAt: input.at,
+      syncPauseAppliedAt: null,
+      syncPausedBy: input.pausedBy,
+      syncPauseReason: input.reason,
+      ...clearedPauseRetry(),
+      updatedAt: input.at,
+    };
+    return true;
+  }
+
+  async requestResume(_courseId: number, at: Date): Promise<boolean> {
+    if (this.currentGrant.status !== "active" || this.currentGrant.syncPausedAt === null) {
+      return false;
+    }
+    this.currentGrant = {
+      ...this.currentGrant,
+      syncPausedAt: null,
+      syncPauseAppliedAt: null,
+      syncPausedBy: null,
+      syncPauseReason: null,
+      syncRequestedAt: this.currentGrant.syncRequestedAt ?? at,
+      ...clearedPauseRetry(),
+      ...clearedSyncRequestRetry(),
+      updatedAt: at,
+    };
+    return true;
+  }
+
+  async requestSync(_courseId: number, at: Date): Promise<boolean> {
+    if (this.currentGrant.status !== "active" || this.currentGrant.syncPausedAt !== null) {
+      return false;
+    }
+    this.currentGrant = {
+      ...this.currentGrant,
+      syncRequestedAt: at,
+      ...clearedSyncRequestRetry(),
+      updatedAt: at,
+    };
+    return true;
+  }
+
+  async applyRevocationDemand(
+    _courseId: number,
+    input: { replacementEmail: string | null; at: Date },
+  ): Promise<boolean> {
+    const status = this.currentGrant.status;
+    if (status === "deleting" || status === "delete_error" || status === "purged") return false;
+    this.currentGrant =
+      input.replacementEmail === null
+        ? {
+            ...this.currentGrant,
+            status: "deleting",
+            ...clearedDeleteRetry(),
+            updatedAt: input.at,
+          }
+        : {
+            ...this.currentGrant,
+            activeSyncTeacherEmail: input.replacementEmail,
+            activeSyncTeacherSisUserId: null,
+            syncRequestedAt: this.currentGrant.syncRequestedAt ?? input.at,
+            ...clearedDeleteRetry(),
+            updatedAt: input.at,
+          };
+    return true;
   }
 
   async saveTeacher(next: CourseTeacher): Promise<void> {
@@ -142,6 +224,27 @@ describe("course management", () => {
       "course.sync.pause",
       "course.sync.resume",
     ]);
+  });
+
+  it("refuses a revocation while the deletion it would trigger is already running", async () => {
+    const store = new MemoryStore();
+    for (const status of ["deleting", "delete_error", "purged"] as const) {
+      store.currentGrant = grant({ status });
+      store.teachers = [teacher("alice@sjtu.edu.cn", new Date("2026-01-01T00:00:00Z"))];
+
+      // The demand this command raises cannot be applied to a grant whose
+      // workspace is on its way out, so it fails instead of half-writing: the
+      // teacher row flips in the same transaction the rejection rolls back.
+      await expect(
+        manageCourse(store, alice, {
+          type: "revoke",
+          courseId: 42,
+          confirmDeletion: true,
+          now: NOW,
+        }),
+      ).rejects.toMatchObject({ code: "INVALID_COURSE_STATE" });
+      expect(store.currentGrant.status).toBe(status);
+    }
   });
 
   it("revokes one teacher and selects the earliest remaining authorization", async () => {

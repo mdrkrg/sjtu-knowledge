@@ -1,3 +1,21 @@
+import type {
+  AppliedLocalTransition,
+  GrantStatus,
+  LocalTransitionPlan,
+  LocalTransitionRequest,
+} from "@sjtu-knowledge/provisioning-core";
+
+/**
+ * How the portal names the re-authorization transition it just applied. The
+ * plan comes from the applied outcome (core decides via `nextGrantState`), so
+ * a new grant status cannot silently lose its audit action.
+ */
+const REAUTHORIZATION_AUDIT: Record<Exclude<LocalTransitionPlan["kind"], "noop">, string> = {
+  rebuild: "course.provisioning.reprovision",
+  requeue: "course.provisioning.requeue",
+  restore: "course.provisioning.restore",
+};
+
 export interface SelectedCanvasCourse {
   id: number;
   name: string;
@@ -15,7 +33,7 @@ export interface CanvasCredential {
 export interface ExistingGrant {
   courseId: number;
   activeSyncTeacherEmail: string;
-  status: string;
+  status: GrantStatus;
 }
 
 export interface AuthorizationPortalIdentity {
@@ -45,19 +63,16 @@ export interface AuthorizationStore {
     authorizedAt: Date;
     revokedAt: null;
   }): Promise<void>;
-  restorePrimary(courseId: number, teacherEmail: string): Promise<boolean>;
-  /** Null-only sis backfill for the primary teacher; see `GrantsRepository`. */
-  setActiveSyncTeacherSisUserId(
-    courseId: number,
-    teacherEmail: string,
-    sisUserId: string,
-  ): Promise<boolean>;
   /**
-   * Return a failed provisioning to the daemon's pending queue. The pipeline
-   * reuses the mappings persisted by the earlier attempt, so the rerun resumes
-   * at the first incomplete step instead of recreating a live workspace.
+   * Apply one local transition (rebuild / requeue / restore / no-op) for a
+   * re-authenticating teacher. The decision and the field surgery live in
+   * core; the portal only names the command. Returns the applied plan, or
+   * null when the grant row changed underneath the request.
    */
-  resetFailedProvisioning(courseId: number, teacherEmail: string): Promise<void>;
+  applyLocalTransition(
+    courseId: number,
+    input: LocalTransitionRequest,
+  ): Promise<AppliedLocalTransition | null>;
   /** Record a portal audit event for an authorization-side state change. */
   appendAudit(input: {
     actor: { canvasUserId: string; email: string };
@@ -125,7 +140,11 @@ export async function authorizeCourses(
           authorizedAt: input.authorizedAt,
           revokedAt: null,
         });
-      } else if (grant.activeSyncTeacherEmail !== email) {
+      } else {
+        // Re-opening the authorization cycle is how a teacher says "this
+        // course must work again"; a row that is already live is left alone by
+        // the upsert. The transition itself is a core command — the portal
+        // does not write grant fields.
         await store.addCourseTeacher({
           courseId: course.id,
           teacherEmail: email,
@@ -133,33 +152,25 @@ export async function authorizeCourses(
           authorizedAt: input.authorizedAt,
           revokedAt: null,
         });
-      } else if (grant.status === "reauthorize") {
-        const restored = await store.restorePrimary(course.id, email);
-        if (!restored) throw new Error("Course authorization changed; refresh and retry");
-      } else if (grant.status === "error") {
-        // The dlq is the daemon's own retry, but its backoff budget is finite
-        // and invisible to the teacher. Re-authorization is the teacher's
-        // explicit retry, so requeue the grant instead of leaving it failed.
-        await store.resetFailedProvisioning(course.id, email);
-        if (input.portalIdentity) {
+        const applied = await store.applyLocalTransition(course.id, {
+          teacherEmail: email,
+          teacherSisUserId: input.teacherSisUserId,
+          requestedAt: input.authorizedAt,
+        });
+        if (applied === null) throw new Error("Course authorization changed; refresh and retry");
+        // A no-op is a credential refresh, not a state change, so it stays
+        // out of the audit history.
+        if (applied.plan.kind !== "noop" && input.portalIdentity) {
           await store.appendAudit({
             actor: {
               canvasUserId: input.portalIdentity.canvasUserId,
               email: input.portalIdentity.email,
             },
-            action: "course.provisioning.requeue",
+            action: REAUTHORIZATION_AUDIT[applied.plan.kind],
             courseId: course.id,
-            metadata: {},
+            metadata: { previousStatus: grant.status, plan: applied.plan.kind },
           });
         }
-      }
-      // The authorizing teacher is the primary on an existing grant: capture
-      // an id the earlier consent missed, so the daemon can pre-create their
-      // WeKnora membership without waiting for the next roster sweep. A
-      // co-teacher authorization writes nothing; the grant column keys the
-      // primary teacher.
-      if (grant && grant.activeSyncTeacherEmail === email && input.teacherSisUserId !== null) {
-        await store.setActiveSyncTeacherSisUserId(course.id, email, input.teacherSisUserId);
       }
       await store.saveConsent({
         teacherEmail: email,

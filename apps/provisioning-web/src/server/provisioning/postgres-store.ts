@@ -1,4 +1,11 @@
-import { clearedRevokeRetry } from "@sjtu-knowledge/provisioning-core";
+import {
+  type AppliedLocalTransition,
+  clearedRevokeRetry,
+  type GrantStatus,
+  type LocalTransitionRequest,
+  type PortalGrantCommands,
+  PostgresGrantsRepository,
+} from "@sjtu-knowledge/provisioning-core";
 import { and, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { encryptCredential } from "@/server/auth/credential-vault";
 import type { PortalDatabase } from "@/server/db/client";
@@ -27,6 +34,11 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
     return this.transactionDb ?? this.db;
   }
 
+  /** Grant transitions are owned by `provisioning-core`; the portal only raises them. */
+  private grants(): PortalGrantCommands {
+    return new PostgresGrantsRepository(this.activeDb());
+  }
+
   async transact(work: () => Promise<void>): Promise<void> {
     await this.db.transaction(async (tx) => {
       this.transactionDb = tx;
@@ -49,7 +61,8 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
       .where(eq(grants.courseId, courseId))
       .limit(1)
       .for("update");
-    return rows[0] ?? null;
+    const row = rows[0];
+    return row ? { ...row, status: row.status as GrantStatus } : null;
   }
 
   async saveToken(email: string, credential: CanvasCredential): Promise<void> {
@@ -74,16 +87,7 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
   }
 
   async insertGrant(grant: Parameters<AuthorizationStore["insertGrant"]>[0]): Promise<void> {
-    await this.activeDb()
-      .insert(grants)
-      .values({
-        ...grant,
-        syncPausedAt: null,
-        syncPauseAppliedAt: null,
-        syncPausedBy: null,
-        syncPauseReason: null,
-        syncRequestedAt: null,
-      });
+    await this.grants().insertPending(grant);
   }
 
   async addCourseTeacher(
@@ -107,55 +111,11 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
       });
   }
 
-  async restorePrimary(courseId: number, teacherEmail: string): Promise<boolean> {
-    const rows = await this.activeDb()
-      .update(grants)
-      .set({ status: "active", lastSyncError: null, updatedAt: new Date() })
-      .where(
-        and(
-          eq(grants.courseId, courseId),
-          eq(grants.activeSyncTeacherEmail, teacherEmail),
-          eq(grants.status, "reauthorize"),
-        ),
-      )
-      .returning({ courseId: grants.courseId });
-    return rows.length === 1;
-  }
-
-  /**
-   * Runs on the authorization transaction handle, so the portal keeps its own
-   * copy of `GrantsRepository`'s null-only, primary-email guarded write.
-   */
-  async setActiveSyncTeacherSisUserId(
+  async applyLocalTransition(
     courseId: number,
-    teacherEmail: string,
-    sisUserId: string,
-  ): Promise<boolean> {
-    const rows = await this.activeDb()
-      .update(grants)
-      .set({ activeSyncTeacherSisUserId: sisUserId, updatedAt: new Date() })
-      .where(
-        and(
-          eq(grants.courseId, courseId),
-          eq(grants.activeSyncTeacherEmail, teacherEmail),
-          isNull(grants.activeSyncTeacherSisUserId),
-        ),
-      )
-      .returning({ courseId: grants.courseId });
-    return rows.length === 1;
-  }
-
-  async resetFailedProvisioning(courseId: number, teacherEmail: string): Promise<void> {
-    await this.activeDb()
-      .update(grants)
-      .set({ status: "pending", lastSyncError: null, updatedAt: new Date() })
-      .where(
-        and(
-          eq(grants.courseId, courseId),
-          eq(grants.activeSyncTeacherEmail, teacherEmail),
-          eq(grants.status, "error"),
-        ),
-      );
+    input: LocalTransitionRequest,
+  ): Promise<AppliedLocalTransition | null> {
+    return this.grants().applyLocalTransition(courseId, input);
   }
 
   async appendAudit(input: Parameters<AuthorizationStore["appendAudit"]>[0]): Promise<void> {
