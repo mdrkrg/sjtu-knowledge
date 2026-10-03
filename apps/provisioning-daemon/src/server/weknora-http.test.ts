@@ -115,6 +115,27 @@ describe("HttpWeKnoraGateway", () => {
     });
   });
 
+  it("deletes the tenant", async () => {
+    mockFetch({ success: true });
+    await expect(makeGateway().deleteTenant("9")).resolves.toBeUndefined();
+    const request = capturedRequest();
+    expect(request.method).toBe("DELETE");
+    expect(request.url).toBe(`${BASE}/api/v1/tenants/9`);
+  });
+
+  it("treats deleting a missing tenant as converged", async () => {
+    mockFetch({ success: false }, 404);
+    await expect(makeGateway().deleteTenant("9")).resolves.toBeUndefined();
+  });
+
+  it("propagates tenant deletion failures other than 404", async () => {
+    mockFetch({ success: false }, 500);
+    await expect(makeGateway().deleteTenant("9")).rejects.toMatchObject({
+      name: "WeKnoraApiError",
+      status: 500,
+    });
+  });
+
   it("finds a knowledge base by exact name inside the tenant", async () => {
     mockFetch({
       success: true,

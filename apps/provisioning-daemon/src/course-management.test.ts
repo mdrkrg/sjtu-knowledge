@@ -105,8 +105,8 @@ describe("course management convergence", () => {
     expect(deps.courseTeachers.rows[0]?.status).toBe("revoked");
   });
 
-  it("deletes the knowledge base before the tenant and purges its ledger", async () => {
-    deps.grants.grants = [makeActiveGrant({ status: "deleting" })];
+  it("deletes the knowledge base before the tenant and clears the mapping ledger", async () => {
+    deps.grants.grants = [makeActiveGrant({ status: "deleting", ltiContextId: "lti-101" })];
 
     await runCourseManagement(deps, policy);
 
@@ -116,8 +116,13 @@ describe("course management convergence", () => {
     );
     expect(deps.weknora.calls).toContainEqual({ op: "deleteKnowledgeBase", args: ["t1", "kb1"] });
     expect(deps.weknora.calls).toContainEqual({ op: "deleteTenant", args: ["t1"] });
+    // The workspace is gone: the mappings must not survive into a rebuild,
+    // while the LTI context id stays as the Canvas routing key.
     expect(deps.grants.grants[0]?.status).toBe("purged");
-    expect(deps.grants.grants[0]?.tenantId).toBe("t1");
+    expect(deps.grants.grants[0]?.tenantId).toBeNull();
+    expect(deps.grants.grants[0]?.kbId).toBeNull();
+    expect(deps.grants.grants[0]?.dsId).toBeNull();
+    expect(deps.grants.grants[0]?.ltiContextId).toBe("lti-101");
   });
 
   it("marks course enrollments left before purging the workspace", async () => {

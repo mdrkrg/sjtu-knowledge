@@ -53,7 +53,14 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
   }
 
   async deleteTenant(tenantId: string): Promise<void> {
-    await this.client.withWorkspace(Number(tenantId)).workspaces.delete();
+    try {
+      await this.client.withWorkspace(Number(tenantId)).workspaces.delete();
+    } catch (error) {
+      // Deleting a missing tenant is the success case for a retry: a previous
+      // attempt may have landed before the mapping was recorded.
+      if (error instanceof WeKnoraApiError && error.status === 404) return;
+      throw error;
+    }
   }
 
   async deleteKnowledgeBase(tenantId: string, kbId: string): Promise<void> {

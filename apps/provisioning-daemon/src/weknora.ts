@@ -47,6 +47,11 @@ export interface WeKnoraGateway {
    * Used to adopt a resource created before a crash instead of recreating it.
    */
   findTenantByName(name: string): Promise<{ id: string } | null>;
+  /**
+   * Deletes the tenant and resolves once it is gone, including when it was
+   * already deleted (upstream 404), so deletion retries converge like the
+   * knowledge-base delete below.
+   */
   deleteTenant(tenantId: string): Promise<void>;
   ensureUser(email: string, username: string): Promise<{ userId: string }>;
   addMember(
