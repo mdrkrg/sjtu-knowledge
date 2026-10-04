@@ -1231,6 +1231,55 @@ dbDescribe("postgres repositories", () => {
       });
     });
 
+    it("waits for a locked row instead of reporting it as gone", async () => {
+      // The portal calls this inside its own transaction, after locking the
+      // row itself, so a lock held by anyone else means a concurrent writer
+      // (the daemon's pipeline) is mid-flight: waiting is correct, skipping
+      // would turn a millisecond of contention into "refresh and retry".
+      await backend.grants.update(
+        makeGrant(101, { status: "error", activeSyncTeacherEmail: "alice@example.edu" }),
+      );
+
+      let releaseLock!: () => void;
+      const held = new Promise<void>((resolve) => {
+        releaseLock = resolve;
+      });
+      let lockTaken!: () => void;
+      const taken = new Promise<void>((resolve) => {
+        lockTaken = resolve;
+      });
+      const blocker = sql.begin(async (tx) => {
+        await tx`select course_id from grants where course_id = ${101} for update`;
+        lockTaken();
+        await held;
+      });
+      await taken;
+
+      let settled = false;
+      const applied = backend.grants
+        .applyLocalTransition(101, {
+          teacherEmail: "bob@example.edu",
+          teacherSisUserId: "2002",
+          requestedAt: REQUESTED_AT,
+        })
+        .then((result) => {
+          settled = true;
+          return result;
+        });
+
+      // The select has had ample time to run against the locked row.
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(settled).toBe(false);
+      } finally {
+        // The blocker must never outlive the test: a failing assertion above
+        // would otherwise leave the row locked for the next case.
+        releaseLock();
+        await blocker;
+      }
+      await expect(applied).resolves.toEqual({ courseId: 101, plan: { kind: "requeue" } });
+    });
+
     it("reports a stale request when the grant row is gone", async () => {
       expect(
         await backend.grants.applyLocalTransition(999, {

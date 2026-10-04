@@ -274,6 +274,11 @@ export class PostgresGrantsRepository implements GrantsRepository {
     input: LocalTransitionRequest,
   ): Promise<AppliedLocalTransition | null> {
     return this.db.transaction(async (tx) => {
+      // Plain FOR UPDATE: the row is the one this call was asked about, so a
+      // lock held by a concurrent writer (the daemon's pipeline) must be
+      // waited for. A SKIP LOCKED here would report the row as gone and the
+      // portal would answer "refresh and retry" for a few milliseconds of
+      // contention.
       const rows = await tx
         .select({
           courseId: grants.courseId,
@@ -284,7 +289,7 @@ export class PostgresGrantsRepository implements GrantsRepository {
         })
         .from(grants)
         .where(eq(grants.courseId, courseId))
-        .for("update", { skipLocked: true });
+        .for("update");
       const row = rows[0];
       if (row === undefined) return null;
       const plan = nextGrantState(row.status as GrantStatus);

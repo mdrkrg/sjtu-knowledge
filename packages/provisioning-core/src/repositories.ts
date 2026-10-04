@@ -238,7 +238,9 @@ export interface GrantsRepository {
    * synchronous, and the decision and the field surgery both come from the
    * shared core implementations ({@link nextGrantState},
    * {@link applyLocalTransition}). Returns the plan that ran, or null when the
-   * grant row is gone — callers treat that as a stale request.
+   * grant row is gone — callers treat that as a stale request. The row is
+   * locked and waited for while it is read, so a concurrent writer delays the
+   * call instead of making it look stale.
    */
   applyLocalTransition(
     courseId: number,
