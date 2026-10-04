@@ -145,13 +145,20 @@ fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: 
 
 源码模式 only（portal OAuth + daemon）；镜像模式子集不含（生产镜像强制 Secure cookie）。删除收敛只在 watch 的 management 步里跑，故 T8.2 用 `startDaemonWatch`；T8.1/T8.3 用 run-once 保持确定性（避免与 watch 抢 claim）。
 
-### T9 Portal 页面级失败面（specs/portal-ui-states.spec.ts，portal + mock 后端）
+### T9 Portal 页面加载与成员状态（specs/portal-ui-states.spec.ts）
 
-只覆盖必须真页面的一态（SSR 取数 + 路由模块加载）；T1 的教师中心失败态与 T2/T3/T4/T5/A2 的可见性、文案判定都由路由旁的 vitest 覆盖，不入 e2e。
+使用真实 Portal、专用 PostgreSQL 中的会话/授权/名单种子；不替代 LTI 会话签发用例。只有慢网用例拦截 API，其余均验证真实端点。详情相对路径 fetch 在浏览器挂载后执行，不再在 SSR 执行；保留 `[courseId]/index.tsx` 路由模块结构。
 
 | ID | 场景 | 关键断言 |
 |---|---|---|
-| T9.1 | 管理员课程详情无会话（真端点 401） | HTTP 200（非 500/空白）、渲染「无法加载课程诊断」+「重试」。详情资源在 SSR 阶段取数（`page.route` 拦不到），且路由文件必须是 `[courseId]/index.tsx`：与 `[courseId]/` 目录并存时模块加载失败、整页空白 |
+| T9.1 | 管理员课程详情无会话 | 页面 HTTP 200、实际收到 API 401，精确显示登录失效与重试，不接受“网络异常”替代 |
+| T9.2 | 有管理员会话硬导航、刷新、列表客户端导航 | 三种入口都直接显示课程诊断，无需点重试 |
+| T9.3 | 教师访问管理员详情 | 真实权限检查拒绝，明确无管理员权限 |
+| T9.4 | 课程 API 响应挂起后成功空列表 | 真应用根 Suspense 有可见 role=status，未完成时不显示无课，释放后才显示真实空态 |
+| T9.5 | roster 历史 success 后最新 partial | 真实 repository/API 保留最新 partial 和历史成功时间；教师 JSON 不含内部诊断，管理员仍可诊断；两端 UI 都为警告，已有成员可读 |
+| T9.6 | 未同步名单及搜索空结果 | 无记录不引导调整搜索，0/1 页没有无效翻页区；提交搜索后使用搜索空态 |
+
+其余文案、错误转换、分页/搜索与操作请求边界由路由及组件旁 vitest 覆盖。
 
 不自动化的：Safari 逃逸、真 iframe/CHIPS 分区、真 launch 验签（WeKnora fork 职责）→ 延后到远端真环境用例。rig 全在 127.0.0.1（同站），第三方 cookie 语义（SameSite=None/Partitioned 的实际效果）不在 e2e 覆盖范围内。
 
