@@ -47,6 +47,7 @@ const EMPTY_CENTER: TeacherCourseCenterResponse = {
 export default function TeacherCourses() {
   const [mounted, setMounted] = createSignal(false);
   const [sessionLost, setSessionLost] = createSignal(false);
+  const [loadFailed, setLoadFailed] = createSignal(false);
   const [intendedCourseId, setIntendedCourseId] = createSignal<number>();
   const [submitting, setSubmitting] = createSignal(false);
   const [pendingCourse, setPendingCourse] = createSignal<TeacherCourseSummary>();
@@ -71,7 +72,14 @@ export default function TeacherCourses() {
       setSessionLost(true);
       return EMPTY_CENTER;
     }
-    if (!response.ok) throw new Error("无法加载课程中心");
+    // The failure is a state of its own: a rejected resource takes the page
+    // down when something reads it, and an empty list would claim the teacher
+    // has no courses.
+    if (!response.ok) {
+      setLoadFailed(true);
+      return EMPTY_CENTER;
+    }
+    setLoadFailed(false);
     return (await response.json()) as TeacherCourseCenterResponse;
   });
   const groups = createMemo(() => {
@@ -253,6 +261,17 @@ export default function TeacherCourses() {
           </Alert>
         </Show>
       </Show>
+      <Show when={loadFailed()}>
+        <Alert tone="danger">
+          <strong>无法加载课程中心</strong>
+          <span>
+            课程列表没有加载成功，可能是网络或门户服务异常；你的 Canvas 连接与授权状态不受影响。
+          </span>
+          <Button tone="quiet" onClick={() => void refetch()}>
+            <RefreshCw size={17} /> 重试
+          </Button>
+        </Alert>
+      </Show>
       <Show when={center()?.canvasConnection === "none"}>
         <Alert tone="info">
           <strong>首次连接 Canvas</strong>
@@ -271,23 +290,25 @@ export default function TeacherCourses() {
           </a>
         </Alert>
       </Show>
-      <Show when={!center.loading} fallback={<p class="loading-state">加载课程中心…</p>}>
-        <For each={groups()} fallback={<section class="empty-state">暂无课程。</section>}>
-          {([term, courses]) => (
-            <section class="term-group">
-              <h2>{term}</h2>
-              <For each={courses}>
-                {(course) => (
-                  <CourseCard
-                    course={course}
-                    begin={begin}
-                    feedback={feedback()[course.courseId]}
-                  />
-                )}
-              </For>
-            </section>
-          )}
-        </For>
+      <Show when={!loadFailed()}>
+        <Show when={!center.loading} fallback={<p class="loading-state">加载课程中心…</p>}>
+          <For each={groups()} fallback={<section class="empty-state">暂无课程。</section>}>
+            {([term, courses]) => (
+              <section class="term-group">
+                <h2>{term}</h2>
+                <For each={courses}>
+                  {(course) => (
+                    <CourseCard
+                      course={course}
+                      begin={begin}
+                      feedback={feedback()[course.courseId]}
+                    />
+                  )}
+                </For>
+              </section>
+            )}
+          </For>
+        </Show>
       </Show>
       <Show when={confirmDialog()} keyed>
         {(dialog) => (

@@ -576,3 +576,24 @@ describe("TeacherCourses top-level session handling", () => {
     expect(sessionStorage.getItem("portal:oauth-attempt")).toBeNull();
   });
 });
+
+describe("TeacherCourses course center load failure", () => {
+  it("offers a retry instead of an unusable page", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("boom", { status: 500 }))
+      .mockResolvedValueOnce(centerResponse({ courses: [activeCourse] }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderCourses();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("无法加载课程中心");
+    // The errored resource is never read: no list, no blank screen.
+    expect(screen.queryByText("Recovered Course")).toBeNull();
+
+    screen.getByRole("button", { name: /重试/ }).click();
+
+    expect(await screen.findByText("Recovered Course")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
