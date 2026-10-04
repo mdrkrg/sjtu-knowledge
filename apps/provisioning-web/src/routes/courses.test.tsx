@@ -597,3 +597,70 @@ describe("TeacherCourses course center load failure", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("TeacherCourses refused actions", () => {
+  it("does not offer resume or resync without an active authorization", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              authorizationStatus: "pending",
+              contentSyncStatus: "failed",
+              syncPausedAt: "2026-08-01T00:00:00Z",
+              syncPausedBy: "admin@sjtu.edu.cn",
+            },
+          ],
+        }),
+      ),
+    );
+    renderCourses();
+
+    expect(await screen.findByText("Recovered Course")).toBeTruthy();
+    // The server refuses resume/resync/pause while the teacher row is not
+    // active, so the card must not offer them.
+    expect(screen.queryByRole("button", { name: "恢复同步" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "重新同步" })).toBeNull();
+  });
+
+  it("keeps resume for an active authorization on a paused course", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              syncPausedAt: "2026-08-01T00:00:00Z",
+              syncPausedBy: "admin@sjtu.edu.cn",
+            },
+          ],
+        }),
+      ),
+    );
+    renderCourses();
+
+    expect(await screen.findByRole("button", { name: "恢复同步" })).toBeTruthy();
+  });
+});
+
+describe("TeacherCourses Canvas return link", () => {
+  it("explains a return link for a course Canvas no longer shows", async () => {
+    window.history.replaceState(null, "", "/courses?authorize=3");
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          centerResponse({ courses: [{ ...activeCourse, canvasVisible: false }] }),
+        ),
+    );
+    renderCourses();
+
+    expect(await screen.findByText("无法完成这次授权")).toBeTruthy();
+    expect(screen.getByText(/在 Canvas 中已不可见/)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

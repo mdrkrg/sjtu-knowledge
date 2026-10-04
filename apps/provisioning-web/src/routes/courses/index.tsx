@@ -49,6 +49,7 @@ export default function TeacherCourses() {
   const [sessionLost, setSessionLost] = createSignal(false);
   const [loadFailed, setLoadFailed] = createSignal(false);
   const [intendedCourseId, setIntendedCourseId] = createSignal<number>();
+  const [intendedNotice, setIntendedNotice] = createSignal<string>();
   const [submitting, setSubmitting] = createSignal(false);
   const [pendingCourse, setPendingCourse] = createSignal<TeacherCourseSummary>();
   const [pendingAction, setPendingAction] = createSignal<CourseAction>();
@@ -123,8 +124,18 @@ export default function TeacherCourses() {
     if (!courseId || !value || pendingCourse()) return;
     const course = value.courses.find((entry) => entry.courseId === courseId);
     if (!course) return;
-    const action = recoveryIntent(course);
     setIntendedCourseId(undefined);
+    // A course Canvas no longer shows cannot be authorized: the confirmation
+    // would be refused after the teacher had already consented, and the return
+    // link may be a stale bookmark. Explain the dead end instead of opening a
+    // dialog that cannot succeed.
+    if (!course.canvasVisible) {
+      setIntendedNotice(
+        `${course.name}（${course.code}）在 Canvas 中已不可见，门户无法完成这次授权。请确认课程仍在你的 Canvas 账号下，再从课程内重新进入；必要时联系管理员。`,
+      );
+      return;
+    }
+    const action = recoveryIntent(course);
     // A reconnect has no confirmation step (it starts OAuth directly), so the
     // card's primary action owns it; do not open a dead dialog.
     if (action === "reconnect") return;
@@ -260,6 +271,14 @@ export default function TeacherCourses() {
             <small>新标签页登录仅在该标签页生效，不会恢复 Canvas 框架内的会话。</small>
           </Alert>
         </Show>
+      </Show>
+      <Show when={intendedNotice()}>
+        {(notice) => (
+          <Alert tone="warning">
+            <strong>无法完成这次授权</strong>
+            <span>{notice()}</span>
+          </Alert>
+        )}
       </Show>
       <Show when={loadFailed()}>
         <Alert tone="danger">
@@ -498,11 +517,14 @@ function primaryAction(course: TeacherCourseSummary): CourseAction | null {
   if (course.authorizationStatus === null || course.authorizationStatus === "revoked")
     return "authorize";
   if (course.provisioningStatus === "reauthorize") return reauthorizeAction(course);
+  // The server refuses resume/resync/pause unless the actor holds an active
+  // teacher authorization, so a pending or revoking row must not be offered
+  // an action that can only answer 403.
+  if (course.authorizationStatus !== "active") return null;
   if (course.syncPausedAt && course.provisioningStatus === "active") return "resume";
   if (course.contentSyncStatus === "failed" && course.provisioningStatus === "active")
     return "resync";
-  if (course.authorizationStatus === "active" && course.provisioningStatus === "active")
-    return "pause";
+  if (course.provisioningStatus === "active") return "pause";
   return null;
 }
 
