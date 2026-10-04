@@ -3,7 +3,7 @@ import { BookOpen, ChevronDown, LogOut } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { Show } from "solid-js";
 import type { AccountActions } from "@/features/auth/AuthGate";
-import type { WorkspaceUser } from "@/shared/contracts";
+import type { AuthMethod, WorkspaceUser } from "@/shared/contracts";
 
 interface WorkspaceShellProps {
   header: JSX.Element;
@@ -14,10 +14,26 @@ interface WorkspaceShellProps {
   conversation: JSX.Element;
   rightPanel: JSX.Element;
   user: WorkspaceUser | null;
+  authMethod: AuthMethod | null;
   accountActions: AccountActions;
 }
 
 export function WorkspaceShell(props: WorkspaceShellProps) {
+  // A course launch mints the session and owns the account, so that session
+  // gets a static identity: who you are, with no standalone session action.
+  const isLti = () => props.authMethod === "lti";
+  const avatar = (user: WorkspaceUser) => (
+    <Show
+      when={user.avatar}
+      fallback={
+        <span class="workspace-avatar" aria-hidden="true">
+          {user.username.slice(0, 2).toUpperCase()}
+        </span>
+      }
+    >
+      <img class="workspace-avatar" src={user.avatar} alt="" />
+    </Show>
+  );
   return (
     <main class="workspace-page">
       <header class="workspace-topbar">
@@ -36,44 +52,45 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
           <Show when={props.user}>
             {(user) => (
               <div class="workspace-account">
-                <Menu.Root positioning={{ placement: "bottom-end", gutter: 8 }}>
-                  <Menu.Trigger
-                    class="workspace-account-trigger"
-                    aria-label={`账户：${user().username}`}
-                  >
-                    <Show
-                      when={user().avatar}
-                      fallback={
-                        <span class="workspace-avatar" aria-hidden="true">
-                          {user().username.slice(0, 2).toUpperCase()}
-                        </span>
-                      }
+                <Show
+                  when={!isLti()}
+                  fallback={
+                    <span class="workspace-account-static">
+                      {avatar(user())}
+                      <span class="workspace-account-name">{user().username}</span>
+                    </span>
+                  }
+                >
+                  <Menu.Root positioning={{ placement: "bottom-end", gutter: 8 }}>
+                    <Menu.Trigger
+                      class="workspace-account-trigger"
+                      aria-label={`账户：${user().username}`}
                     >
-                      <img class="workspace-avatar" src={user().avatar} alt="" />
-                    </Show>
-                    <span class="workspace-account-name">{user().username}</span>
-                    <ChevronDown class="workspace-account-chevron" size={16} aria-hidden="true" />
-                  </Menu.Trigger>
-                  <Menu.Positioner class="workspace-account-positioner">
-                    <Menu.Content class="workspace-account-menu">
-                      <div class="workspace-account-identity">
-                        <strong>{user().username}</strong>
-                        <span>{user().email}</span>
-                      </div>
-                      <Menu.Separator class="workspace-account-separator" />
-                      <Menu.Item
-                        value="logout"
-                        class="workspace-account-logout"
-                        disabled={props.accountActions.signingOut()}
-                        aria-busy={props.accountActions.signingOut()}
-                        onSelect={() => void props.accountActions.logout()}
-                      >
-                        <LogOut size={16} aria-hidden="true" />
-                        {props.accountActions.signingOut() ? "退出中" : "退出登录"}
-                      </Menu.Item>
-                    </Menu.Content>
-                  </Menu.Positioner>
-                </Menu.Root>
+                      {avatar(user())}
+                      <span class="workspace-account-name">{user().username}</span>
+                      <ChevronDown class="workspace-account-chevron" size={16} aria-hidden="true" />
+                    </Menu.Trigger>
+                    <Menu.Positioner class="workspace-account-positioner">
+                      <Menu.Content class="workspace-account-menu">
+                        <div class="workspace-account-identity">
+                          <strong>{user().username}</strong>
+                          <span>{user().email}</span>
+                        </div>
+                        <Menu.Separator class="workspace-account-separator" />
+                        <Menu.Item
+                          value="logout"
+                          class="workspace-account-logout"
+                          disabled={props.accountActions.signingOut()}
+                          aria-busy={props.accountActions.signingOut()}
+                          onSelect={() => void props.accountActions.logout()}
+                        >
+                          <LogOut size={16} aria-hidden="true" />
+                          {props.accountActions.signingOut() ? "退出中" : "退出登录"}
+                        </Menu.Item>
+                      </Menu.Content>
+                    </Menu.Positioner>
+                  </Menu.Root>
+                </Show>
                 <Show when={props.accountActions.error()}>
                   {(message) => (
                     <p class="workspace-account-error" role="alert">

@@ -236,6 +236,7 @@ export function WorkspacePage(
         library={library()}
         conversation={conversation}
         user={controller.state.user}
+        authMethod={controller.state.authMethod}
         accountActions={props.accountActions ?? emptyAccountActions}
         canvasActions={
           <Show

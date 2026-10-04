@@ -465,7 +465,6 @@ describe("WorkspacePage", () => {
         <Route path="/" component={WorkspacePage} />
       </Router>
     ));
-    await screen.findByText("alice@example.com");
     await waitFor(() =>
       expect(document.querySelector(".workspace-switcher-region")?.textContent).toContain("Alpha"),
     );
@@ -473,6 +472,14 @@ describe("WorkspacePage", () => {
     expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "工作区" })).toBeNull();
     expect(screen.queryByRole("button", { name: "打开工作区管理" })).toBeNull();
+
+    await waitFor(() =>
+      expect(document.querySelector(".workspace-account-static")?.textContent).toContain("alice"),
+    );
+    expect(screen.queryByRole("button", { name: "账户：alice" })).toBeNull();
+    expect(screen.queryByRole("menuitem")).toBeNull();
+    expect(screen.queryByText("alice@example.com")).toBeNull();
+    expect(screen.queryByText("退出登录")).toBeNull();
   });
 
   it("keeps Canvas synchronization for OAuth sessions", async () => {
@@ -487,6 +494,12 @@ describe("WorkspacePage", () => {
     expect(screen.getByRole("button", { name: "同步 Canvas" })).toBeTruthy();
     expect(workspaceSwitcher()).toBeTruthy();
     expect(screen.getByRole("button", { name: "打开工作区管理" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "账户：alice" }));
+    await waitFor(() => expect(screen.getByText("退出登录")).toBeTruthy());
+    expect(document.querySelector(".workspace-account-identity")?.textContent).toContain(
+      "alice@example.com",
+    );
   });
 
   it("keeps files and sessions in separate tabs with knowledge-base folders", async () => {

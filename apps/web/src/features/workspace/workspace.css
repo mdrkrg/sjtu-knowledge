@@ -314,6 +314,17 @@
   position: relative;
 }
 
+.workspace-account-static {
+  display: inline-flex;
+  min-width: var(--workspace-control-height);
+  height: var(--workspace-control-height);
+  align-items: center;
+  gap: 8px;
+  color: var(--workspace-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .workspace-account-trigger {
   display: inline-flex;
   min-width: var(--workspace-control-height);
@@ -2243,6 +2254,10 @@
   .workspace-account-name,
   .workspace-account-chevron {
     display: none;
+  }
+
+  .workspace-account-static .workspace-account-name {
+    display: block;
   }
 
   .workspace-canvas-trigger {
