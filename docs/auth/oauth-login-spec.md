@@ -69,6 +69,8 @@ sequenceDiagram
 - FR-4: OAuth 按钮 MUST 使用顶层 HTML form `POST /api/auth/oauth/start`，不得用 popup、iframe 或客户端直连 WeKnora。
 - FR-5: 授权失败回到首页时，UI MUST 只根据本规格定义的稳定错误码展示本地文案，并立即使用 `history.replaceState` 移除 `oauth_error` query；MUST NOT 展示 IdP/WeKnora 原始错误描述。
 
+FR-2 与 FR-5 以顶层（非 iframe）上下文为前提：Canvas 内嵌会话的签出态由 [`lti-handoff-design.md`](./lti-handoff-design.md) 的「签出态与独立入口的边界」接管，不渲染表单与 OAuth 入口，`oauth_error` 文案同样不展示（该入口在 iframe 内不可达），仅 `lti_error` 文案保留。
+
 ### 3.2 发起 OAuth transaction
 
 - FR-6: `POST /api/auth/oauth/start` MUST 使用现有 `requireCsrf()` 规则验证请求 `Origin` 与 `APP_PUBLIC_ORIGIN` 完全一致；失败 MUST 返回 `403 CSRF_REJECTED`，且不得调用 WeKnora。

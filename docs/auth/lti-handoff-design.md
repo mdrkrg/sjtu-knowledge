@@ -73,6 +73,14 @@ WeKnora 侧 launch 另有两个不换票、由其自身页面渲染的失败态�
 
 handoff 属 GET 导航，不触发现有 CSRF 拦截（后者只管非 GET），无需特判。
 
+### 签出态与独立入口的边界
+
+iframe 内没有可用的独立登录：分区 cookie 建立的会话无法由邮箱/密码或 OAuth 入口恢复（后者跳回同一个 frame），而 LTI 账号是 `<sis>@users.lti.invalid` 合成账号、没有密码。因此签出态在 iframe 内只显示「本页面在 Canvas 课程中打开，请从 Canvas 课程重新进入。」，不渲染邮箱/密码表单、SSO 按钮与凭据说明；`oauth_error` 文案同样不展示（该入口在 iframe 内不可达），`lti_error` 文案保留（上表）。
+
+同一理由去掉 LTI 会话的独立退出登录：它只结束应用会话、不结束账号来源的 Canvas 会话，退出后仍然只能从课程重新进入。账号块因此不再渲染账号菜单（它唯一的菜单项就是那个不可执行的退出），改为静态显示学号/显示名、不打印合成账号地址；工作区切换与管理按同一形态收敛（见 `WorkspaceSwitcher` 的只读分支）。
+
+判定源：有会话时一律用会话的 `authMethod`；只有签出态没有会话可读，才用 `apps/web/src/shared/embed.ts` 的 iframe 检测兜底。新增 LTI 收敛点时不要另起第三个判定源。
+
 ### 课程路由（只读直查 grants）
 
 路由键不是数字课程 id，而是 `grants.lti_context_id`。这是 Canvas 的固有行为：launch 中 context 声明的 id 由 `opaque_identifier_for` 生成——`HMAC-SHA1("course_<数字id>", 分片加密密钥)` 的 40 位十六进制不透明串（canvas 源码 `lib/lti/messages/jwt_message.rb:132` → `lib/lti/v1p1/asset.rb`），任何部署形态下都不是数字课程 id，也无法从 course_id 推导。因此该值只能从 Canvas 侧捕获：Courses API 支持 `include[]=lti_context_id`，由 daemon 回填（见下文 daemon 侧），列上建唯一索引。
