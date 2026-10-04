@@ -1,5 +1,6 @@
 import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { Title } from "@solidjs/meta";
+import { RefreshCw } from "lucide-solid";
 import { createResource, For, Show } from "solid-js";
 import {
   authorizationStatus,
@@ -12,49 +13,108 @@ import {
   StatusBadge,
   workspaceStatus,
 } from "@/components/course-status";
-import { Alert } from "@/components/ui";
+import { Alert, Button } from "@/components/ui";
+import { courseActionErrorMessage } from "@/shared/course-center";
+
+interface CourseDiagnostics {
+  grant:
+    | ({
+        status: GrantStatus;
+        courseName: string;
+        courseCode: string;
+        lastSyncError: string | null;
+        tenantId: string | null;
+        kbId: string | null;
+        dsId: string | null;
+      } & GrantRetryState)
+    | null;
+  teachers: Array<{
+    teacherEmail: string;
+    status: string;
+    revokeAttempts: number;
+    revokeNextRetryAt: string | null;
+    revokeExhaustedAt: string | null;
+    revokeLastError: string | null;
+  }>;
+  roster: Array<{ status: string; error: string | null; runAt: string }>;
+  content: Array<{
+    status: string;
+    error: string | null;
+    startedAt: string;
+    finishedAt: string | null;
+  }>;
+  dlq: Array<{
+    id: number;
+    operation: string;
+    error: string | null;
+    retries: number;
+    nextRetryAt: string;
+    createdAt: string;
+  }>;
+}
+
+/**
+ * The resource never rejects. A rejected resource during SSR takes the whole
+ * page down with it, so an admin asking about a course they cannot read would
+ * get a framework error page instead of the reason.
+ */
+type DetailState =
+  | { kind: "ready"; diagnostics: CourseDiagnostics }
+  | { kind: "failed"; message: string };
+
+function isReady(state: DetailState): state is Extract<DetailState, { kind: "ready" }> {
+  return state.kind === "ready";
+}
+
+const COURSE_MISSING_MESSAGE = "门户中没有这门课程。它可能已被移除，或尚未开通服务。";
+
+/** The detail endpoint answers 400 (a bad course id) and 403 (not an admin)
+ * outside the course API's error table, so the status maps to copy; the rest
+ * goes through the shared table like every other course-page failure. */
+function detailErrorMessage(status: number, code: string | undefined): string {
+  if (status === 403) return "当前 Canvas 邮箱没有管理员权限。";
+  if (status === 400) return "课程编号无效，请从课程列表重新进入。";
+  return courseActionErrorMessage(status, code);
+}
+
+/** The endpoint answers 200 with an empty record for a course the portal does
+ * not know, so a stale link would otherwise render a plausible "awaiting
+ * provisioning" page instead of saying the course is gone. */
+function isUnknownCourse(diagnostics: CourseDiagnostics): boolean {
+  return (
+    diagnostics.grant === null &&
+    diagnostics.teachers.length === 0 &&
+    diagnostics.roster.length === 0 &&
+    diagnostics.content.length === 0 &&
+    diagnostics.dlq.length === 0
+  );
+}
 
 export default function AdminCourseDetail(props: { params: { courseId: string } }) {
-  const [detail] = createResource(async () => {
-    const response = await fetch(`/api/admin/courses/${props.params.courseId}`);
-    if (!response.ok) throw new Error("无法加载课程详情");
-    return response.json() as Promise<{
-      grant:
-        | ({
-            status: GrantStatus;
-            courseName: string;
-            courseCode: string;
-            lastSyncError: string | null;
-            tenantId: string | null;
-            kbId: string | null;
-            dsId: string | null;
-          } & GrantRetryState)
-        | null;
-      teachers: Array<{
-        teacherEmail: string;
-        status: string;
-        revokeAttempts: number;
-        revokeNextRetryAt: string | null;
-        revokeExhaustedAt: string | null;
-        revokeLastError: string | null;
-      }>;
-      roster: Array<{ status: string; error: string | null; runAt: string }>;
-      content: Array<{
-        status: string;
-        error: string | null;
-        startedAt: string;
-        finishedAt: string | null;
-      }>;
-      dlq: Array<{
-        id: number;
-        operation: string;
-        error: string | null;
-        retries: number;
-        nextRetryAt: string;
-        createdAt: string;
-      }>;
-    }>;
+  const [detail, { refetch }] = createResource<DetailState>(async () => {
+    try {
+      const response = await fetch(`/api/admin/courses/${props.params.courseId}`);
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null;
+        return { kind: "failed", message: detailErrorMessage(response.status, body?.error) };
+      }
+      const diagnostics = (await response.json()) as CourseDiagnostics;
+      if (isUnknownCourse(diagnostics)) {
+        return { kind: "failed", message: COURSE_MISSING_MESSAGE };
+      }
+      return { kind: "ready", diagnostics };
+    } catch {
+      return { kind: "failed", message: "网络异常，无法加载课程诊断。请刷新后重试。" };
+    }
   });
+  const diagnostics = () => {
+    const state = detail();
+    return state && isReady(state) ? state.diagnostics : undefined;
+  };
+  const failure = () => {
+    const state = detail();
+    return state && !isReady(state) ? state.message : undefined;
+  };
   return (
     <main>
       <Title>课程诊断</Title>
@@ -69,7 +129,18 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
           <a href="/admin/courses">返回课程列表</a>
         </div>
       </header>
-      <Show when={detail()}>
+      <Show when={failure()}>
+        {(message) => (
+          <Alert tone="danger">
+            <strong>无法加载课程诊断</strong>
+            <span>{message()}</span>
+            <Button tone="quiet" onClick={() => void refetch()}>
+              <RefreshCw size={17} /> 重试
+            </Button>
+          </Alert>
+        )}
+      </Show>
+      <Show when={diagnostics()}>
         {(value) => (
           <>
             <section class="course-card">

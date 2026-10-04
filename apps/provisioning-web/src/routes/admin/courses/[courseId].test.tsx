@@ -1,7 +1,7 @@
 import { MetaProvider } from "@solidjs/meta";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import AdminCourseDetail from "./[courseId]";
+import AdminCourseDetail from "./[courseId]/index";
 
 afterEach(() => {
   cleanup();
@@ -116,5 +116,90 @@ describe("AdminCourseDetail management retries", () => {
     expect(screen.getByText("退避重试中")).toBeTruthy();
     expect(screen.getByText("删除工作区")).toBeTruthy();
     expect(screen.getByText("已耗尽，需人工")).toBeTruthy();
+  });
+});
+
+describe("AdminCourseDetail load failures", () => {
+  const renderDetail = () =>
+    render(() => (
+      <MetaProvider>
+        <AdminCourseDetail params={{ courseId: "101" }} />
+      </MetaProvider>
+    ));
+
+  it("renders the refusal instead of failing the page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: "AUTH_REQUIRED" }, { status: 401 })),
+    );
+
+    renderDetail();
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText("无法加载课程诊断")).toBeTruthy();
+    expect(screen.getByText("登录已失效。请回到 Canvas 重新进入供给门户。")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /重试/ })).toBeTruthy();
+  });
+
+  it("names a course the portal does not know instead of showing an empty page", async () => {
+    // The endpoint never answers 404: an unknown courseId comes back as an
+    // empty record with 200, which used to render as an awaiting-provisioning
+    // page for a course that does not exist.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ grant: null, teachers: [], roster: [], content: [], dlq: [] }),
+      ),
+    );
+
+    renderDetail();
+
+    expect(await screen.findByText(/门户中没有这门课程/)).toBeTruthy();
+    expect(screen.queryByText("无记录")).toBeNull();
+  });
+
+  it("reports an administrator outside the whitelist as such", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("Administrator access required", { status: 403 })),
+    );
+
+    renderDetail();
+
+    expect(await screen.findByText("当前 Canvas 邮箱没有管理员权限。")).toBeTruthy();
+  });
+
+  it("reports a transport failure without a dead retry", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("network down"))
+      .mockResolvedValue(
+        Response.json({
+          grant: null,
+          teachers: [
+            {
+              teacherEmail: "teacher@sjtu.edu.cn",
+              status: "active",
+              revokeAttempts: 0,
+              revokeNextRetryAt: null,
+              revokeExhaustedAt: null,
+              revokeLastError: null,
+            },
+          ],
+          roster: [],
+          content: [],
+          dlq: [],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDetail();
+
+    expect(await screen.findByText(/网络异常/)).toBeTruthy();
+
+    screen.getByRole("button", { name: /重试/ }).click();
+
+    expect(await screen.findByText("教师授权")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
