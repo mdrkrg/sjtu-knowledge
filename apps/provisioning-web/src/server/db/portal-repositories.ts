@@ -182,6 +182,12 @@ export async function readRosterSnapshot(
     activeCount,
     leftCount,
     lastSuccessfulSyncAt: latestSuccess[0]?.runAt.toISOString() ?? null,
+    latestSyncStatus:
+      latestRun[0]?.status === "success" ||
+      latestRun[0]?.status === "partial" ||
+      latestRun[0]?.status === "failed"
+        ? latestRun[0].status
+        : null,
     latestError: ["failed", "partial"].includes(latestRun[0]?.status ?? "")
       ? (latestRun[0]?.error ?? null)
       : null,

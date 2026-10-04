@@ -1,3 +1,5 @@
+import type { RosterSyncStatus } from "@sjtu-knowledge/provisioning-core";
+
 export type RosterMemberStatus = "active" | "left";
 
 export interface RosterMemberSummary {
@@ -11,6 +13,8 @@ export interface RosterSnapshotResponse {
   activeCount: number;
   leftCount: number;
   lastSuccessfulSyncAt: string | null;
+  latestSyncStatus: RosterSyncStatus | null;
+  /** Internal diagnostic for administrators; always null in teacher responses. */
   latestError: string | null;
   members: RosterMemberSummary[];
   page: number;

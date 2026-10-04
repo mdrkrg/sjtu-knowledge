@@ -13,6 +13,7 @@ const snapshot = (overrides: Partial<RosterSnapshotResponse> = {}): RosterSnapsh
   activeCount: 2,
   leftCount: 1,
   lastSuccessfulSyncAt: "2026-08-20T10:00:00.000Z",
+  latestSyncStatus: "success",
   latestError: null,
   members: [
     { email: "active@example.edu", sisId: "S100", status: "active" },
@@ -94,7 +95,104 @@ describe("RosterSnapshotView", () => {
     expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain("page=2");
   });
 
-  it("shows never-synced, latest-error, empty, and request-error states", async () => {
+  it.each([
+    null,
+    "some members skipped",
+  ])("shows partial independently of diagnostic text (%s) and keeps existing members", async (latestError) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          snapshot({ latestSyncStatus: "partial", lastSuccessfulSyncAt: null, latestError }),
+        ),
+      ),
+    );
+    renderView();
+    expect(await screen.findByText("部分成员未同步")).toBeTruthy();
+    expect(screen.getByText("部分成员未同步").closest(".alert")?.className).toContain(
+      "alert--warning",
+    );
+    expect(screen.queryByText("最近同步失败")).toBeNull();
+    expect(screen.getByText("active@example.edu")).toBeTruthy();
+  });
+
+  it.each([
+    "partial",
+    "failed",
+  ] as const)("keeps the last successful timestamp separate from the latest %s", async (latestSyncStatus) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(snapshot({ latestSyncStatus, latestError: null }))),
+    );
+    renderView();
+    expect(
+      await screen.findByText(latestSyncStatus === "partial" ? "部分成员未同步" : "最近同步失败"),
+    ).toBeTruthy();
+    expect(screen.queryByText("尚无成功快照")).toBeNull();
+    expect(screen.getByText("active@example.edu")).toBeTruthy();
+  });
+
+  it("distinguishes no sync records, real empty snapshots and submitted searches", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+      Response.json(
+        snapshot({
+          members: [],
+          activeCount: 0,
+          leftCount: 0,
+          total: 0,
+          latestSyncStatus: String(input).includes("status=left") ? "success" : null,
+          lastSuccessfulSyncAt: null,
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    renderView();
+    expect(await screen.findByText("尚无成员同步记录，请返回课程查看同步状态。")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "成员分页" })).toBeNull();
+    fireEvent.input(screen.getByLabelText("按 SIS ID 或邮箱搜索"), {
+      target: { value: "missing" },
+    });
+    // Typing is not a submitted filter.
+    expect(screen.queryByText(/请尝试调整搜索条件/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
+    expect(await screen.findByText("没有符合条件的在读成员。请尝试调整搜索条件。")).toBeTruthy();
+    fireEvent.input(screen.getByLabelText("按 SIS ID 或邮箱搜索"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
+    fireEvent.click(screen.getByRole("button", { name: "已离课 0" }));
+    expect(await screen.findByText("当前快照没有已离课成员。")).toBeTruthy();
+  });
+
+  it("hides pagination controls for a single-page roster", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(snapshot({ total: 2 }))),
+    );
+    renderView();
+    await screen.findByText("active@example.edu");
+    expect(screen.queryByRole("navigation", { name: "成员分页" })).toBeNull();
+    expect(screen.getByText("共 2 人")).toBeTruthy();
+  });
+
+  it("offers a way back when the last page disappears", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        Response.json(
+          String(input).includes("page=2")
+            ? snapshot({ page: 2, members: [], total: 0 })
+            : snapshot(),
+        ),
+      ),
+    );
+    renderView();
+    await screen.findByText("active@example.edu");
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(await screen.findByText("本页没有成员，请返回第一页。")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "返回第一页" }));
+    expect(await screen.findByText("active@example.edu")).toBeTruthy();
+  });
+
+  it("shows the latest failure without a successful snapshot and handles empty and request-error states", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -103,6 +201,7 @@ describe("RosterSnapshotView", () => {
             activeCount: 0,
             leftCount: 0,
             lastSuccessfulSyncAt: null,
+            latestSyncStatus: "failed",
             latestError: "Canvas 成员接口暂时不可用",
             members: [],
             total: 0,
@@ -116,7 +215,8 @@ describe("RosterSnapshotView", () => {
 
     expect(await screen.findByText("尚无成功快照")).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toContain("Canvas 成员接口暂时不可用");
-    expect(screen.getByText("没有符合条件的在读成员。请尝试调整搜索条件。")).toBeTruthy();
+    expect(screen.getByText("当前快照没有在读成员。")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "成员分页" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "已离课 0" }));
     expect(await screen.findByText("无法加载成员快照，请稍后重试。")).toBeTruthy();

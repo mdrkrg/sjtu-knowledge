@@ -81,6 +81,10 @@ Canvas credential 不可用时，页面仍展示本地课程。从未连接 Canv
 
 成员同步来自本地 roster sync log，表示 Canvas roster 健康检查与 WeKnora 成员收敛。可见状态至少包括：尚无记录、成功、部分成功、失败，以及最近完成时间。成员同步由 daemon 周期收敛，不向教师暴露 roster sweep 命令或手动重试。
 
+成员快照响应同时保留 `latestSyncStatus`（`success | partial | failed | null`）和 `lastSuccessfulSyncAt`，两者不可互相替代。快照页与课程卡片必须保持严重度一致：partial 使用警告而非失败，即使诊断文本为空也不能隐藏结果。教师响应的 `latestError` 固定为 null，页面根据状态显示受控摘要；内部诊断仅管理员接口返回，不只是前端隐藏。
+
+空态区分已提交的搜索无结果、尚无同步记录、当前快照的在读/已离课名单为空。没有成功记录不代表 partial 从未产生成员数据。0/1 页隐藏无效翻页控件；查询页因名单变化超出范围时提供返回第一页的入口。
+
 ### 同步控制
 
 - 运行中；

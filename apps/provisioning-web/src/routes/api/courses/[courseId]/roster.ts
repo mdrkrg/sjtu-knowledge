@@ -18,5 +18,8 @@ export async function GET({
   if (!query) return Response.json({ error: "INVALID_QUERY" }, { status: 400 });
   if (!(await hasActiveTeacherAuthorization(courseId, identity.email)))
     return Response.json({ error: "FORBIDDEN" }, { status: 403 });
-  return Response.json(await readRosterSnapshot(courseId, query));
+  const snapshot = await readRosterSnapshot(courseId, query);
+  // The status drives a controlled teacher summary. Raw upstream diagnostics
+  // belong only in the administrator response, not merely hidden by the UI.
+  return Response.json({ ...snapshot, latestError: null });
 }

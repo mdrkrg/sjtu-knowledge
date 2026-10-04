@@ -85,13 +85,18 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                 </div>
               </section>
 
-              <Show when={value().latestError}>
-                {(error) => (
-                  <Alert tone="danger">
-                    <strong>最近同步失败</strong>
-                    <span>{error()}</span>
-                  </Alert>
-                )}
+              <Show
+                when={
+                  value().latestSyncStatus === "partial" || value().latestSyncStatus === "failed"
+                }
+              >
+                <Alert tone={value().latestSyncStatus === "partial" ? "warning" : "danger"}>
+                  <strong>
+                    {value().latestSyncStatus === "partial" ? "部分成员未同步" : "最近同步失败"}
+                  </strong>
+                  <span>当前快照可能不完整或不是最新名单；持续异常请联系管理员。</span>
+                  <Show when={value().latestError}>{(error) => <span>{error()}</span>}</Show>
+                </Alert>
               </Show>
 
               <section class="course-card roster-panel">
@@ -138,8 +143,12 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                   when={value().members.length > 0}
                   fallback={
                     <div class="empty-state roster-empty">
-                      没有符合条件的{status() === "active" ? "在读" : "已离课"}
-                      成员。请尝试调整搜索条件。
+                      {emptyMessage(value(), status(), search())}
+                      <Show when={value().page > pageCount()}>
+                        <Button tone="quiet" onClick={() => setPage(1)}>
+                          返回第一页
+                        </Button>
+                      </Show>
                     </div>
                   }
                 >
@@ -167,27 +176,29 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                   </div>
                 </Show>
 
-                <nav class="roster-pagination" aria-label="成员分页">
-                  <Button
-                    type="button"
-                    tone="quiet"
-                    disabled={value().page <= 1}
-                    onClick={() => setPage(value().page - 1)}
-                  >
-                    上一页
-                  </Button>
-                  <span>
-                    第 {value().page} / {pageCount()} 页，共 {value().total} 人
-                  </span>
-                  <Button
-                    type="button"
-                    tone="quiet"
-                    disabled={value().page >= pageCount()}
-                    onClick={() => setPage(value().page + 1)}
-                  >
-                    下一页
-                  </Button>
-                </nav>
+                <Show when={pageCount() > 1} fallback={<p>共 {value().total} 人</p>}>
+                  <nav class="roster-pagination" aria-label="成员分页">
+                    <Button
+                      type="button"
+                      tone="quiet"
+                      disabled={value().page <= 1}
+                      onClick={() => setPage(value().page - 1)}
+                    >
+                      上一页
+                    </Button>
+                    <span>
+                      第 {value().page} / {pageCount()} 页，共 {value().total} 人
+                    </span>
+                    <Button
+                      type="button"
+                      tone="quiet"
+                      disabled={value().page >= pageCount()}
+                      onClick={() => setPage(value().page + 1)}
+                    >
+                      下一页
+                    </Button>
+                  </nav>
+                </Show>
               </section>
             </>
           )}
@@ -195,6 +206,24 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
       </Show>
     </main>
   );
+}
+
+function emptyMessage(
+  value: RosterSnapshotResponse,
+  status: "active" | "left",
+  search: string,
+): string {
+  if (value.page > Math.max(1, Math.ceil(value.total / value.pageSize)))
+    return "本页没有成员，请返回第一页。";
+  const label = status === "active" ? "在读" : "已离课";
+  if (search) return `没有符合条件的${label}成员。请尝试调整搜索条件。`;
+  if (
+    !value.latestSyncStatus &&
+    !value.lastSuccessfulSyncAt &&
+    value.activeCount + value.leftCount === 0
+  )
+    return "尚无成员同步记录，请返回课程查看同步状态。";
+  return `当前快照没有${label}成员。`;
 }
 
 function formatTime(value: string): string {

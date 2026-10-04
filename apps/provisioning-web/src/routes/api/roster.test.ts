@@ -30,6 +30,7 @@ const snapshot = {
   activeCount: 2,
   leftCount: 1,
   lastSuccessfulSyncAt: "2026-08-21T00:00:00.000Z",
+  latestSyncStatus: "success",
   latestError: null,
   members: [{ email: "student@example.edu", sisId: "S1", status: "active" }],
   page: 1,
@@ -63,6 +64,29 @@ describe("Roster Snapshot routes", () => {
 
     fixture.authorized.mockResolvedValue(false);
     expect((await teacherRoster({ request, params: { courseId: "3" } })).status).toBe(403);
+  });
+
+  it.each([
+    "partial",
+    "failed",
+  ])("retains %s status but does not send internal errors to teachers", async (latestSyncStatus) => {
+    const latestError = "internal provider diagnostic";
+    fixture.read.mockResolvedValue({ ...snapshot, latestSyncStatus, latestError });
+    const request = new Request("https://portal.test/api/courses/3/roster");
+    const teacher = await teacherRoster({ request, params: { courseId: "3" } });
+    expect(await teacher.json()).toEqual({ ...snapshot, latestSyncStatus, latestError: null });
+    const admin = await adminRoster({ request, params: { courseId: "3" } });
+    expect(await admin.json()).toEqual({ ...snapshot, latestSyncStatus, latestError });
+  });
+
+  it("rejects missing sessions before reading roster data", async () => {
+    fixture.resolveSession.mockResolvedValue(null);
+    const response = await teacherRoster({
+      request: new Request("https://portal.test/api/courses/3/roster"),
+      params: { courseId: "3" },
+    });
+    expect(response.status).toBe(401);
+    expect(fixture.read).not.toHaveBeenCalled();
   });
 
   it("audits an administrator view without search terms or student data", async () => {
