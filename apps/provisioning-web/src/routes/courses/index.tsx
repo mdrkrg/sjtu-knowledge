@@ -23,6 +23,7 @@ import { Alert, Button, ConfirmDialog } from "@/components/ui";
 import {
   CONSENT_POLICY_VERSION,
   canRevokeAuthorization,
+  courseActionErrorMessageFromResponse,
   type TeacherCourseCenterResponse,
   type TeacherCourseSummary,
 } from "@/shared/course-center";
@@ -162,68 +163,88 @@ export default function TeacherCourses() {
     const action = pendingAction();
     if (!course || !action || action === "reconnect") return;
     setSubmitting(true);
-    let response: Response;
-    if (action === "authorize" || action === "recover" || action === "reauthorize") {
-      response = await fetch("/api/authorize/confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          courseIds: [course.courseId],
-          policyVersion: CONSENT_POLICY_VERSION,
-          // Recovery consumes the fresh temporary credential instead of the
-          // stored one. An authorize that returned from OAuth also has a fresh
-          // temporary credential; using it avoids the 409 loop when the stored
-          // credential is rejected for a non-401 reason.
-          recovery:
-            action === "recover" || action === "reauthorize" || course.freshTemporaryCredential,
-        }),
-      });
-      if (response.status === 409) {
-        // The redirect leaves this page; release the dialog's loading state so
-        // a bfcache-style return does not show a stuck confirm.
-        setSubmitting(false);
-        window.location.assign(canvasAuthStartUrl(course.courseId));
-        return;
-      }
-    } else {
-      response = await fetch(`/api/courses/${course.courseId}/manage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action,
-          confirmDeletion: deletionNotice() === undefined ? undefined : true,
-        }),
-      });
-      if (response.status === 409 && action === "revoke") {
-        const body = (await response.json().catch(() => null)) as {
-          error?: string;
-          activeStudentCount?: number | null;
-        } | null;
-        if (body?.error === "DELETION_CONFIRMATION_REQUIRED") {
-          setSubmitting(false);
-          setDeletionNotice({ activeStudentCount: body.activeStudentCount ?? 0 });
+    try {
+      let response: Response;
+      if (action === "authorize" || action === "recover" || action === "reauthorize") {
+        response = await fetch("/api/authorize/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            courseIds: [course.courseId],
+            policyVersion: CONSENT_POLICY_VERSION,
+            // Recovery consumes the fresh temporary credential instead of the
+            // stored one. An authorize that returned from OAuth also has a fresh
+            // temporary credential; using it avoids the 409 loop when the stored
+            // credential is rejected for a non-401 reason.
+            recovery:
+              action === "recover" || action === "reauthorize" || course.freshTemporaryCredential,
+          }),
+        });
+        if (response.status === 409) {
+          // The redirect leaves this page; the finally below releases the
+          // dialog's loading state so a bfcache-style return does not show a
+          // stuck confirm.
+          window.location.assign(canvasAuthStartUrl(course.courseId));
           return;
         }
+      } else {
+        response = await fetch(`/api/courses/${course.courseId}/manage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action,
+            confirmDeletion: deletionNotice() === undefined ? undefined : true,
+          }),
+        });
+        if (response.status === 409 && action === "revoke") {
+          const body = (await response.json().catch(() => null)) as {
+            error?: string;
+            activeStudentCount?: number | null;
+          } | null;
+          if (body?.error === "DELETION_CONFIRMATION_REQUIRED") {
+            setDeletionNotice({ activeStudentCount: body.activeStudentCount ?? 0 });
+            return;
+          }
+        }
       }
+      setPendingAction(undefined);
+      setPendingCourse(undefined);
+      setDeletionNotice(undefined);
+      const result = response.ok
+        ? ((await response.json().catch(() => null)) as {
+            outcome?: string;
+            deferred?: boolean;
+          } | null)
+        : null;
+      const message = response.ok
+        ? successMessage(action, result?.deferred ? "deferred" : result?.outcome)
+        : await courseActionErrorMessageFromResponse(response);
+      // A 401 on an action means the portal session is gone, not that the action
+      // was refused: show the re-entry prompt the load path shows.
+      if (response.status === 401) setSessionLost(true);
+      setFeedback((current) => ({
+        ...current,
+        [course.courseId]: { tone: response.ok ? "info" : "danger", text: message },
+      }));
+      await refetch();
+    } catch {
+      // A transport failure never reached an answer, so it cannot say whether
+      // the action ran: close the dialog and report exactly what is known. The
+      // teacher must not be left in a spinner whose only exit is a reload, and
+      // a dangerous request must not be replayed on a guess.
+      setPendingAction(undefined);
+      setPendingCourse(undefined);
+      setDeletionNotice(undefined);
+      setFeedback((current) => ({
+        ...current,
+        [course.courseId]: {
+          tone: "danger",
+          text: "网络异常，未能确认这项操作的结果。请刷新状态后再试。",
+        },
+      }));
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
-    setPendingAction(undefined);
-    setPendingCourse(undefined);
-    setDeletionNotice(undefined);
-    const result = response.ok
-      ? ((await response.json().catch(() => null)) as {
-          outcome?: string;
-          deferred?: boolean;
-        } | null)
-      : null;
-    const message = response.ok
-      ? successMessage(action, result?.deferred ? "deferred" : result?.outcome)
-      : await errorMessage(response);
-    setFeedback((current) => ({
-      ...current,
-      [course.courseId]: { tone: response.ok ? "info" : "danger", text: message },
-    }));
-    await refetch();
   };
 
   return (
@@ -621,13 +642,6 @@ function deletionDescription(course: TeacherCourseSummary, activeStudentCount: n
       <li>若教师重新授权，需要重新同步全部课程内容。</li>
     </ConsentCopy>
   );
-}
-
-async function errorMessage(response: Response): Promise<string> {
-  const result = (await response.json().catch(() => null)) as { error?: string } | null;
-  return result?.error === "CANVAS_AUTH_REQUIRED"
-    ? "需要重新连接 Canvas。"
-    : "操作失败，请刷新后重试。";
 }
 
 function formatTime(value: string): string {

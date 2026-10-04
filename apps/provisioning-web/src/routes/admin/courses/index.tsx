@@ -3,6 +3,7 @@ import { Title } from "@solidjs/meta";
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
 import { pauseStatus, StatusBadge, workspaceStatus } from "@/components/course-status";
 import { Alert, Button } from "@/components/ui";
+import { courseActionErrorMessageFromResponse } from "@/shared/course-center";
 
 interface CourseSummary {
   courseId: number;
@@ -47,7 +48,7 @@ export default function AdminCourses() {
     return value ? Math.max(1, Math.ceil(value.total / value.pageSize)) : 1;
   };
   const [busyCourseId, setBusyCourseId] = createSignal<number>();
-  const [message, setMessage] = createSignal<string>();
+  const [message, setMessage] = createSignal<{ tone: "info" | "danger"; text: string }>();
   const setPaused = async (course: CourseSummary) => {
     setBusyCourseId(course.courseId);
     const action = course.syncPausedAt ? "resume" : "pause";
@@ -57,10 +58,14 @@ export default function AdminCourses() {
         headers: { "Content-Type": "application/json", "X-Course-Management-As": "admin" },
         body: JSON.stringify({ action }),
       });
-      setMessage(response.ok ? "同步控制已更新。" : "操作失败，请刷新后重试。");
+      setMessage(
+        response.ok
+          ? { tone: "info", text: "同步控制已更新。" }
+          : { tone: "danger", text: await courseActionErrorMessageFromResponse(response) },
+      );
       await refetch();
     } catch {
-      setMessage("操作失败，请刷新后重试。");
+      setMessage({ tone: "danger", text: "网络异常，同步控制没有更新。请刷新后重试。" });
     } finally {
       setBusyCourseId(undefined);
     }
@@ -76,9 +81,7 @@ export default function AdminCourses() {
         </div>
         <a href="/admin">返回管理门户</a>
       </header>
-      <Show when={message()}>
-        <Alert tone="info">{message()}</Alert>
-      </Show>
+      <Show when={message()}>{(value) => <Alert tone={value().tone}>{value().text}</Alert>}</Show>
       <Show when={courses.error}>{(error) => <Alert tone="danger">{error().message}</Alert>}</Show>
       <Show when={!courses.error}>
         <Show when={!courses.loading} fallback={<p>加载中…</p>}>

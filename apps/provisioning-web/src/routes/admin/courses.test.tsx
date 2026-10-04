@@ -86,4 +86,45 @@ describe("AdminCourses", () => {
     expect(await screen.findByText("课程 1")).toBeTruthy();
     expect(screen.getByRole("button", { name: "上一页" }).hasAttribute("disabled")).toBe(true);
   });
+
+  it("reports a failed sync control as a failure with its reason", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return Response.json({ error: "INVALID_COURSE_STATE" }, { status: 422 });
+      }
+      return Response.json({
+        courses: [courseSummary(1)],
+        page: 1,
+        pageSize: 25,
+        total: 1,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage();
+
+    (await screen.findByRole("button", { name: "暂停同步" })).click();
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("课程当前状态不允许这项操作"),
+    );
+  });
+
+  it("still confirms a successful sync control change as information", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") return Response.json({ ok: true });
+      return Response.json({
+        courses: [courseSummary(1)],
+        page: 1,
+        pageSize: 25,
+        total: 1,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage();
+
+    (await screen.findByRole("button", { name: "暂停同步" })).click();
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("同步控制已更新"));
+    expect(screen.getByRole("status").className).toContain("alert--info");
+  });
 });

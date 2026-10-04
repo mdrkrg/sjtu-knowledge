@@ -664,3 +664,56 @@ describe("TeacherCourses Canvas return link", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+describe("TeacherCourses action failure copy", () => {
+  const refuseConfirm = (error: string, status: number) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | URL | string) =>
+        String(input).endsWith("/api/authorize/confirm")
+          ? Response.json({ error }, { status })
+          : centerResponse({ courses: [course] }),
+      ),
+    );
+
+  // The copy table itself is unit-tested with the module (`course-center.test.ts`);
+  // these two cover the wiring the page owes it.
+  it("shows the refusal's next step on the card", async () => {
+    refuseConfirm("COURSE_NOT_AUTHORIZED", 403);
+    renderCourses();
+
+    (await screen.findByRole("button", { name: "授权课程" })).click();
+    (await screen.findByRole("button", { name: "确认授权" })).click();
+
+    expect(await screen.findByText(/请从 Canvas 课程内重新进入/)).toBeTruthy();
+  });
+
+  it("reports a lost session when an action answers 401", async () => {
+    refuseConfirm("AUTH_REQUIRED", 401);
+    renderCourses();
+
+    (await screen.findByRole("button", { name: "授权课程" })).click();
+    (await screen.findByRole("button", { name: "确认授权" })).click();
+
+    expect(await screen.findByText("登录已失效")).toBeTruthy();
+  });
+
+  it("releases the dialog when the action request never answers", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | URL | string) => {
+        if (String(input).endsWith("/manage")) throw new TypeError("Failed to fetch");
+        return centerResponse({ courses: [activeCourse] });
+      }),
+    );
+    renderCourses();
+
+    (await screen.findByRole("button", { name: "暂停同步" })).click();
+    (await screen.findByRole("button", { name: "确认暂停同步" })).click();
+
+    expect(await screen.findByText(/网络异常，未能确认这项操作的结果/)).toBeTruthy();
+    // The dialog is gone and the page is usable: a transport failure must not
+    // leave a spinner the teacher can only escape by reloading.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
