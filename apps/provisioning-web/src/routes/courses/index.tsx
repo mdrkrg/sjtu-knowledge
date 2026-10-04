@@ -686,7 +686,7 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
   if (action === "authorize")
     return (
       <ConsentCopy course={course} withPolicyVersion>
-        <li>你将获得此课程知识空间 Admin 权限。</li>
+        <li>你将获得此课程知识空间的管理员权限。</li>
         <li>你的 Canvas 登录凭证将用于课程内容同步和学生自动拉取。</li>
       </ConsentCopy>
     );
@@ -694,8 +694,8 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
     return (
       <ConsentCopy course={course} withPolicyVersion>
         <li>将替换你的 Canvas 登录凭证；你的所有课程共用这份凭证。</li>
-        <li>已授权的课程空间、成员与索引内容不受影响。</li>
-        <li>Canvas 端被撤销或过期的权限（scope）会随新凭证恢复。</li>
+        <li>更换凭证不会删除已有课程空间、成员或索引内容。</li>
+        <li>可用授权范围以 Canvas 当前允许的权限为准；更新凭证不会自动恢复已撤销的权限。</li>
         <Show when={course.provisioningStatus === "error"}>
           <li>该课程的课程空间此前创建失败，确认后系统会继续尝试创建。</li>
         </Show>
@@ -704,7 +704,32 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
         </Show>
       </ConsentCopy>
     );
-  return <p>操作只影响这门课程；其他课程保持不变。</p>;
+  if (action === "recover")
+    return (
+      <ConsentCopy course={course} withPolicyVersion>
+        <li>将使用新凭证请求恢复这门课程；你的所有课程共用这份凭证。</li>
+        <li>恢复与同步需要后台处理，不会立即完成；可用授权范围以 Canvas 当前允许的权限为准。</li>
+      </ConsentCopy>
+    );
+  return (
+    <ConsentCopy course={course}>
+      <Show when={action === "pause"}>
+        <li>
+          暂停这门课程新的内容同步与成员同步；不会删除已有内容或访问权限，也不会中断已经开始的同步。
+        </li>
+      </Show>
+      <Show when={action === "resume"}>
+        <li>恢复这门课程的同步并登记完整同步请求，由后台处理，不会立即完成。</li>
+      </Show>
+      <Show when={action === "resync"}>
+        <li>请求更新这门课程的内容，由后台处理，不会立即完成；不会手动重跑成员同步。</li>
+      </Show>
+      <Show when={action === "revoke"}>
+        <li>撤销你对这门课程的授权，后台将移除你的课程空间管理员权限。</li>
+        <li>若这是最后一份有效授权，还需再次确认永久删除课程知识空间及其内容。</li>
+      </Show>
+    </ConsentCopy>
+  );
 }
 
 function ConsentCopy(props: {
@@ -722,7 +747,7 @@ function ConsentCopy(props: {
         {props.children}
         <Show when={props.withPolicyVersion}>
           <li>
-            <small>当前 consent policy version：{CONSENT_POLICY_VERSION}</small>
+            <small>授权条款版本：{CONSENT_POLICY_VERSION}</small>
           </li>
         </Show>
       </ul>

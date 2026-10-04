@@ -263,7 +263,7 @@ describe("TeacherCourses re-authorization", () => {
     // Re-authorization replaces an existing credential; it does not grant the
     // Admin access the first-authorization copy promises.
     expect(screen.getByText(/将替换你的 Canvas 登录凭证/)).toBeTruthy();
-    expect(screen.queryByText(/你将获得此课程知识空间 Admin 权限/)).toBeNull();
+    expect(screen.queryByText(/你将获得此课程知识空间的管理员权限/)).toBeNull();
     screen.getByRole("button", { name: "确认重新授权" }).click();
 
     await screen.findByText("重新授权请求已接受。");
@@ -406,6 +406,60 @@ describe("TeacherCourses provisioning progress copy", () => {
     expect(await screen.findByText("等待开通，点击「刷新状态」查看进度")).toBeTruthy();
     expect(screen.getByText("删除进行中，点击「刷新状态」查看进度")).toBeTruthy();
     expect(screen.queryByText(/请稍候/)).toBeNull();
+  });
+});
+
+describe("TeacherCourses confirmation context", () => {
+  it.each([
+    {
+      action: "暂停同步",
+      changes: {},
+      consequence: "不会删除已有内容或访问权限，也不会中断已经开始的同步",
+    },
+    {
+      action: "恢复同步",
+      changes: { syncPausedAt: "2026-01-01T00:00:00Z" },
+      consequence: "登记完整同步请求",
+    },
+    {
+      action: "重新同步",
+      changes: { contentSyncStatus: "failed" as const },
+      consequence: "不会手动重跑成员同步",
+    },
+    { action: "撤销授权", changes: {}, consequence: "最后一份有效授权" },
+    {
+      action: "恢复课程",
+      changes: { provisioningStatus: "reauthorize" as const },
+      consequence: "所有课程共用这份凭证",
+    },
+  ])("explains $action with course identity and its specific effect", async ({
+    action,
+    changes,
+    consequence,
+  }) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => centerResponse({ courses: [{ ...activeCourse, ...changes }] })),
+    );
+    renderCourses();
+    (await screen.findByRole("button", { name: action })).click();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Recovered Course");
+    expect(dialog.textContent).toContain("REC3");
+    expect(dialog.textContent).toContain(consequence);
+  });
+
+  it("does not promise OAuth restores revoked Canvas permissions", async () => {
+    window.history.replaceState(null, "", "/courses?authorize=3");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => centerResponse({ courses: [activeCourse] })),
+    );
+    renderCourses();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("不会自动恢复已撤销的权限");
+    expect(dialog.textContent).toContain("授权条款版本");
+    expect(dialog.textContent).not.toMatch(/scope|consent policy version|Admin/);
   });
 });
 
