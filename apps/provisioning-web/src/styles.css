@@ -126,7 +126,7 @@ nav {
   display: block;
   margin-top: 8px;
   overflow: hidden;
-  color: #7b8494;
+  color: #667085;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -263,6 +263,14 @@ nav {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+/* The spinner is the only motion the portal animates, and a failed request can
+   keep it spinning indefinitely. The icon keeps its 「处理中」 label, so the
+   pending state still reads without the rotation. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
   }
 }
 .dialog-backdrop {
