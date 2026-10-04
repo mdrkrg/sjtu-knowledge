@@ -65,24 +65,36 @@ export default function TeacherCourses() {
     setMounted(true);
   });
   const [center, { refetch }] = createResource(mounted, async () => {
-    const response = await fetch("/api/courses");
-    if (response.status === 401) {
-      // The portal session is minted by the LTI launch only, so redirecting a
-      // top-level 401 into the Canvas OAuth flow would not restore it. Prompt
-      // re-entry from Canvas instead (Safari also drops third-party iframe
-      // cookies, so this path is the recovery point for framed sessions).
-      setSessionLost(true);
-      return EMPTY_CENTER;
-    }
-    // The failure is a state of its own: a rejected resource takes the page
-    // down when something reads it, and an empty list would claim the teacher
-    // has no courses.
-    if (!response.ok) {
+    try {
+      const response = await fetch("/api/courses");
+      if (response.status === 401) {
+        // The portal session is minted by the LTI launch only, so redirecting a
+        // top-level 401 into the Canvas OAuth flow would not restore it. Prompt
+        // re-entry from Canvas instead (Safari also drops third-party iframe
+        // cookies, so this path is the recovery point for framed sessions).
+        setSessionLost(true);
+        // The lost session is the story, not the load: drop an earlier load
+        // alert so the teacher is not also told the portal is down.
+        setLoadFailed(false);
+        return EMPTY_CENTER;
+      }
+      // The failure is a state of its own: a rejected resource takes the page
+      // down when something reads it, and an empty list would claim the teacher
+      // has no courses.
+      if (!response.ok) {
+        setLoadFailed(true);
+        return EMPTY_CENTER;
+      }
+      setLoadFailed(false);
+      setSessionLost(false);
+      return (await response.json()) as TeacherCourseCenterResponse;
+    } catch {
+      // A transport failure and a body that is not JSON are the same dead end
+      // as a non-2xx answer: resolve to the failure state so the retry can
+      // render, instead of the resource rejecting under an unguarded reader.
       setLoadFailed(true);
       return EMPTY_CENTER;
     }
-    setLoadFailed(false);
-    return (await response.json()) as TeacherCourseCenterResponse;
   });
   const groups = createMemo(() => {
     const values = center()?.courses ?? [];
@@ -330,7 +342,7 @@ export default function TeacherCourses() {
           </a>
         </Alert>
       </Show>
-      <Show when={!loadFailed()}>
+      <Show when={!loadFailed() && !sessionLost()}>
         <Show when={!center.loading} fallback={<p class="loading-state">加载课程中心…</p>}>
           <For each={groups()} fallback={<section class="empty-state">暂无课程。</section>}>
             {([term, courses]) => (

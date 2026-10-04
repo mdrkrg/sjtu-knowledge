@@ -575,6 +575,31 @@ describe("TeacherCourses top-level session handling", () => {
     expect(await screen.findByText("登录已失效")).toBeTruthy();
     expect(sessionStorage.getItem("portal:oauth-attempt")).toBeNull();
   });
+
+  it("does not answer an unknown course list with an empty state", async () => {
+    stubUnauthorizedFetch();
+    renderCourses();
+
+    expect(await screen.findByText("登录已失效")).toBeTruthy();
+    // A 401 says nothing about the teacher's courses; rendering the empty
+    // state next to it would report the unknown as an authoritative "暂无课程".
+    expect(screen.queryByText("暂无课程。")).toBeNull();
+  });
+
+  it("clears the lost session once a reload answers", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 }))
+      .mockResolvedValueOnce(centerResponse({ courses: [activeCourse] }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderCourses();
+
+    expect(await screen.findByText("登录已失效")).toBeTruthy();
+    screen.getByRole("button", { name: /刷新状态/ }).click();
+
+    expect(await screen.findByText("Recovered Course")).toBeTruthy();
+    expect(screen.queryByText("登录已失效")).toBeNull();
+  });
 });
 
 describe("TeacherCourses course center load failure", () => {
@@ -595,6 +620,38 @@ describe("TeacherCourses course center load failure", () => {
 
     expect(await screen.findByText("Recovered Course")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats a transport failure or a body that is not JSON as a load failure", async () => {
+    // Both land in the same `catch`: neither may reject the resource, or every
+    // unguarded `center()` reader throws instead of showing the retry.
+    const failingFetches = [
+      () => Promise.reject(new TypeError("network down")),
+      () => Promise.resolve(new Response("<html>proxy</html>", { status: 200 })),
+    ];
+    for (const failingFetch of failingFetches) {
+      cleanup();
+      vi.stubGlobal("fetch", vi.fn(failingFetch));
+      renderCourses();
+
+      expect(await screen.findByText("无法加载课程中心")).toBeTruthy();
+      expect(screen.queryByText("暂无课程。")).toBeNull();
+    }
+  });
+
+  it("drops a stale load failure when the retry finds the session gone", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("boom", { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderCourses();
+
+    await screen.findByText("无法加载课程中心");
+    screen.getByRole("button", { name: /重试/ }).click();
+
+    expect(await screen.findByText("登录已失效")).toBeTruthy();
+    expect(screen.queryByText("无法加载课程中心")).toBeNull();
   });
 });
 
