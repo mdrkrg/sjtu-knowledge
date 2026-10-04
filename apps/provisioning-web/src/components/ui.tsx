@@ -1,5 +1,5 @@
 import { Dialog } from "@ark-ui/solid";
-import { LoaderCircle } from "lucide-solid";
+import LoaderCircle from "lucide-solid/icons/loader-circle";
 import type { JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 

@@ -1,4 +1,5 @@
 import { requireAdmin } from "@/server/auth/admin";
+import type { PortalIdentity } from "@/server/auth/session";
 import { PortalAdminRepository, readRosterSnapshot } from "@/server/db/portal-repositories";
 import { parseRosterQuery } from "@/server/roster-query";
 
@@ -9,7 +10,13 @@ export async function GET({
   request: Request;
   params: { courseId: string };
 }): Promise<Response> {
-  const actor = await requireAdmin(request);
+  let actor: PortalIdentity;
+  try {
+    actor = await requireAdmin(request);
+  } catch (error) {
+    if (error instanceof Response) return error;
+    throw error;
+  }
   const courseId = Number(params.courseId);
   if (!Number.isSafeInteger(courseId) || courseId <= 0)
     return Response.json({ error: "INVALID_COURSE" }, { status: 400 });

@@ -1,7 +1,7 @@
 import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { Title } from "@solidjs/meta";
-import { RefreshCw } from "lucide-solid";
-import { createResource, For, Show } from "solid-js";
+import RefreshCw from "lucide-solid/icons/refresh-cw";
+import { createResource, createSignal, For, onMount, Show } from "solid-js";
 import {
   authorizationStatus,
   contentStatus,
@@ -54,11 +54,7 @@ interface CourseDiagnostics {
   }>;
 }
 
-/**
- * The resource never rejects. A rejected resource during SSR takes the whole
- * page down with it, so an admin asking about a course they cannot read would
- * get a framework error page instead of the reason.
- */
+/** Failures are values so every reader can render a recoverable error. */
 type DetailState =
   | { kind: "ready"; diagnostics: CourseDiagnostics }
   | { kind: "failed"; message: string };
@@ -92,22 +88,29 @@ function isUnknownCourse(diagnostics: CourseDiagnostics): boolean {
 }
 
 export default function AdminCourseDetail(props: { params: { courseId: string } }) {
-  const [detail, { refetch }] = createResource<DetailState>(async () => {
-    try {
-      const response = await fetch(`/api/admin/courses/${props.params.courseId}`);
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { error?: string } | null;
-        return { kind: "failed", message: detailErrorMessage(response.status, body?.error) };
+  const [mounted, setMounted] = createSignal(false);
+  onMount(() => setMounted(true));
+  // Relative API requests need the browser's origin and session cookie. Track
+  // the route id as well: client navigation can reuse this component.
+  const [detail, { refetch }] = createResource(
+    () => mounted() && props.params.courseId,
+    async (courseId): Promise<DetailState> => {
+      try {
+        const response = await fetch(`/api/admin/courses/${courseId}`);
+        if (!response.ok) {
+          const body = (await response.json().catch(() => null)) as { error?: string } | null;
+          return { kind: "failed", message: detailErrorMessage(response.status, body?.error) };
+        }
+        const diagnostics = (await response.json()) as CourseDiagnostics;
+        if (isUnknownCourse(diagnostics)) {
+          return { kind: "failed", message: COURSE_MISSING_MESSAGE };
+        }
+        return { kind: "ready", diagnostics };
+      } catch {
+        return { kind: "failed", message: "网络异常，无法加载课程诊断。请刷新后重试。" };
       }
-      const diagnostics = (await response.json()) as CourseDiagnostics;
-      if (isUnknownCourse(diagnostics)) {
-        return { kind: "failed", message: COURSE_MISSING_MESSAGE };
-      }
-      return { kind: "ready", diagnostics };
-    } catch {
-      return { kind: "failed", message: "网络异常，无法加载课程诊断。请刷新后重试。" };
-    }
-  });
+    },
+  );
   const diagnostics = () => {
     const state = detail();
     return state && isReady(state) ? state.diagnostics : undefined;
@@ -130,6 +133,11 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
           <a href="/admin/courses">返回课程列表</a>
         </div>
       </header>
+      <Show when={!mounted() || detail.loading}>
+        <p class="loading-state" role="status">
+          加载课程诊断…
+        </p>
+      </Show>
       <Show when={failure()}>
         {(message) => (
           <Alert tone="danger">

@@ -80,6 +80,21 @@ describe("Roster Snapshot routes", () => {
     expect(JSON.stringify(fixture.audit.mock.calls)).not.toContain("student@example.edu");
   });
 
+  it.each([
+    401, 403,
+  ])("returns the admin %s refusal without reading or auditing the roster", async (status) => {
+    const refusal = new Response("refused", { status });
+    fixture.requireAdmin.mockRejectedValue(refusal);
+    expect(
+      await adminRoster({
+        request: new Request("https://portal.test/api/admin/courses/3/roster"),
+        params: { courseId: "3" },
+      }),
+    ).toBe(refusal);
+    expect(fixture.read).not.toHaveBeenCalled();
+    expect(fixture.audit).not.toHaveBeenCalled();
+  });
+
   it("rejects invalid course and query values", async () => {
     const badCourse = new Request("https://portal.test/api/courses/nope/roster");
     const badQuery = new Request("https://portal.test/api/courses/3/roster?status=unknown");

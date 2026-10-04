@@ -11,7 +11,12 @@ const querySchema = z.object({
 });
 
 export async function GET({ request }: { request: Request }): Promise<Response> {
-  await requireAdmin(request);
+  try {
+    await requireAdmin(request);
+  } catch (error) {
+    if (error instanceof Response) return error;
+    throw error;
+  }
   const url = new URL(request.url);
   const parsed = querySchema.safeParse(Object.fromEntries(url.searchParams));
   if (!parsed.success) return Response.json({ error: "INVALID_FILTER" }, { status: 400 });

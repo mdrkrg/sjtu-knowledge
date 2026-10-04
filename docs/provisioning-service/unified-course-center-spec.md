@@ -159,6 +159,8 @@ DLQ 在 Portal 中完全只读。删除现有 DLQ retry API 和按钮。Portal �
 
 ## UI 基础
 
+管理员诊断相对路径 API 请求在浏览器挂载后执行，并随课程参数变化重新取数；有会话直接打开、刷新、客户端导航均须成功。应用接住 resource 的 Suspense 必须提供可访问的可见加载提示，不能因慢网显示整页空白。
+
 `apps/provisioning-web` 独立配置与主应用相同的 UI 技术栈：
 
 - Ark UI Solid primitives；

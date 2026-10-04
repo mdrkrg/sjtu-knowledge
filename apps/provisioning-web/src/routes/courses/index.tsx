@@ -1,5 +1,8 @@
 import { Title } from "@solidjs/meta";
-import { Ban, Check, Copy, RefreshCw } from "lucide-solid";
+import Ban from "lucide-solid/icons/ban";
+import Check from "lucide-solid/icons/check";
+import Copy from "lucide-solid/icons/copy";
+import RefreshCw from "lucide-solid/icons/refresh-cw";
 import type { JSX } from "solid-js";
 import {
   createEffect,

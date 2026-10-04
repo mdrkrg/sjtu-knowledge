@@ -8,7 +8,21 @@ import "./styles.css";
 export default function App() {
   return (
     <MetaProvider>
-      <Router root={(props) => <Suspense>{props.children}</Suspense>}>
+      <Router
+        root={(props) => (
+          <Suspense
+            fallback={
+              <main>
+                <p class="loading-state" role="status">
+                  正在加载页面，请稍候…
+                </p>
+              </main>
+            }
+          >
+            {props.children}
+          </Suspense>
+        )}
+      >
         <FileRoutes />
       </Router>
     </MetaProvider>

@@ -1,16 +1,14 @@
 import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { type DlqParkReason, dlqParkReason } from "@sjtu-knowledge/provisioning-core/status";
-import {
-  AlertTriangle,
-  Ban,
-  CheckCircle2,
-  CircleDashed,
-  Clock3,
-  LoaderCircle,
-  PauseCircle,
-  Trash2,
-  XCircle,
-} from "lucide-solid";
+import AlertTriangle from "lucide-solid/icons/alert-triangle";
+import Ban from "lucide-solid/icons/ban";
+import CheckCircle2 from "lucide-solid/icons/check-circle-2";
+import CircleDashed from "lucide-solid/icons/circle-dashed";
+import Clock3 from "lucide-solid/icons/clock-3";
+import LoaderCircle from "lucide-solid/icons/loader-circle";
+import PauseCircle from "lucide-solid/icons/pause-circle";
+import Trash2 from "lucide-solid/icons/trash-2";
+import XCircle from "lucide-solid/icons/x-circle";
 import type { Component } from "solid-js";
 import { Badge } from "./ui";
 

@@ -1,5 +1,6 @@
 import { MetaProvider } from "@solidjs/meta";
 import { cleanup, render, screen } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AdminCourseDetail from "./[courseId]/index";
 
@@ -116,6 +117,37 @@ describe("AdminCourseDetail management retries", () => {
     expect(screen.getByText("退避重试中")).toBeTruthy();
     expect(screen.getByText("删除工作区")).toBeTruthy();
     expect(screen.getByText("已耗尽，需人工")).toBeTruthy();
+  });
+});
+
+describe("AdminCourseDetail navigation", () => {
+  it("fetches the new course when route params change without remounting", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      Response.json({
+        grant: null,
+        teachers: [],
+        roster: [],
+        content: [],
+        dlq: [{ id: 1, operation: "trigger_sync", error: url, retries: 0 }],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const [courseId, setCourseId] = createSignal("101");
+    render(() => (
+      <MetaProvider>
+        <AdminCourseDetail
+          params={{
+            get courseId() {
+              return courseId();
+            },
+          }}
+        />
+      </MetaProvider>
+    ));
+    expect(await screen.findByText("/api/admin/courses/101")).toBeTruthy();
+    setCourseId("102");
+    expect(await screen.findByText("/api/admin/courses/102")).toBeTruthy();
+    expect(screen.queryByText("/api/admin/courses/101")).toBeNull();
   });
 });
 
