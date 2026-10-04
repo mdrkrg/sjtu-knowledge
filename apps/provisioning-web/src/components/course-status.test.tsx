@@ -48,6 +48,12 @@ describe("syncControlStatus", () => {
       "已暂停",
     );
   });
+
+  it("names a retired course as archived instead of waiting for provisioning", () => {
+    const status = syncControlStatus({ ...activeCourse, provisioningStatus: "archived" });
+    expect(status.label).toBe("已归档");
+    expect(status.tone).toBe("neutral");
+  });
 });
 
 describe("workspaceStatus", () => {

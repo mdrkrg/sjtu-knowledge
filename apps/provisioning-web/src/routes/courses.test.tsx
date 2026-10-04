@@ -717,3 +717,39 @@ describe("TeacherCourses action failure copy", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
+
+describe("TeacherCourses terminal provisioning states", () => {
+  it("explains an archived course and its frozen sync control", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [{ ...activeCourse, provisioningStatus: "archived" }],
+        }),
+      ),
+    );
+    renderCourses();
+
+    expect(await screen.findByText(/课程已结课归档/)).toBeTruthy();
+    expect(screen.getByText("已归档")).toBeTruthy();
+  });
+
+  it("explains a failed deletion and keeps the support information reachable", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [{ ...activeCourse, provisioningStatus: "delete_error" }],
+        }),
+      ),
+    );
+    renderCourses();
+
+    expect(await screen.findByText("课程空间删除未完成")).toBeTruthy();
+    // The teacher response cannot say whether the delete is still backing off
+    // or exhausted, so the card must not promise it will continue on its own.
+    expect(screen.queryByText(/继续在后台重试/)).toBeNull();
+    expect(screen.getByRole("button", { name: /复制支持信息/ })).toBeTruthy();
+    expect(screen.getByText("删除失败")).toBeTruthy();
+  });
+});

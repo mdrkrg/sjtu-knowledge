@@ -1,5 +1,5 @@
 import { Title } from "@solidjs/meta";
-import { Check, Copy, RefreshCw } from "lucide-solid";
+import { Ban, Check, Copy, RefreshCw } from "lucide-solid";
 import type { JSX } from "solid-js";
 import {
   createEffect,
@@ -440,6 +440,24 @@ function CourseCard(props: {
             复制支持信息
           </Button>
         </Alert>
+      </Show>
+      <Show when={props.course.provisioningStatus === "delete_error"}>
+        <Alert tone="danger">
+          <strong>课程空间删除未完成</strong>
+          <span>
+            删除没有成功完成，也无法确认它会自动继续。请联系管理员处理，并提供以下支持信息。
+          </span>
+          <Button tone="quiet" onClick={() => void navigator.clipboard.writeText(support)}>
+            <Copy size={16} />
+            复制支持信息
+          </Button>
+        </Alert>
+      </Show>
+      <Show when={props.course.provisioningStatus === "archived"}>
+        <p class="course-note">
+          <Ban size={16} />
+          课程已结课归档，知识空间只读保留；需要恢复请联系管理员。
+        </p>
       </Show>
       <Show when={props.feedback}>
         <Alert tone={props.feedback?.tone ?? "info"}>{props.feedback?.text}</Alert>

@@ -106,6 +106,11 @@ export function syncControlStatus(course: {
   if (authorization === "revoke_failed") {
     return { label: "撤销失败", tone: "danger", icon: XCircle };
   }
+  // A retired course keeps its (frozen) workspace and datasource, so "已归档"
+  // says what happened; a generic "等待开通" would read as pending work.
+  if (course.provisioningStatus === "archived") {
+    return { label: "已归档", tone: "neutral", icon: Ban };
+  }
   if (authorization === "pending" || course.provisioningStatus !== "active") {
     return { label: "等待开通", tone: "info", icon: LoaderCircle };
   }
