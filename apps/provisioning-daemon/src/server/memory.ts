@@ -30,6 +30,7 @@ import {
   type TeacherToken,
   type TokensRepository,
 } from "@sjtu-knowledge/provisioning-core";
+import { isRevocationBlocked } from "@sjtu-knowledge/provisioning-core/status";
 import {
   CanvasApiError,
   type CanvasClient,
@@ -217,11 +218,7 @@ export class InMemoryGrantsRepository implements GrantsRepository {
     input: { replacementEmail: string | null; at: Date },
   ): Promise<boolean> {
     const grant = this.grants.find(
-      (row) =>
-        row.courseId === courseId &&
-        row.status !== "deleting" &&
-        row.status !== "delete_error" &&
-        row.status !== "purged",
+      (row) => row.courseId === courseId && !isRevocationBlocked(row.status),
     );
     if (grant === undefined) return false;
     if (input.replacementEmail === null) {

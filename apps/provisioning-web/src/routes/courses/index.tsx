@@ -22,6 +22,7 @@ import {
 import { Alert, Button, ConfirmDialog } from "@/components/ui";
 import {
   CONSENT_POLICY_VERSION,
+  canRevokeAuthorization,
   type TeacherCourseCenterResponse,
   type TeacherCourseSummary,
 } from "@/shared/course-center";
@@ -402,12 +403,7 @@ function CourseCard(props: {
             重新授权
           </a>
         </Show>
-        <Show
-          when={
-            props.course.authorizationStatus === "active" &&
-            !["pending", "error"].includes(props.course.provisioningStatus ?? "")
-          }
-        >
+        <Show when={canRevokeAuthorization(props.course)}>
           <Button tone="danger" onClick={() => props.begin(props.course, "revoke")}>
             撤销授权
           </Button>

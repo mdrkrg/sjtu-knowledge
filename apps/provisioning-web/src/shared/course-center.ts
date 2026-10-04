@@ -4,6 +4,7 @@ import type {
   GrantStatus,
   RosterSyncStatus,
 } from "@sjtu-knowledge/provisioning-core";
+import { isRevocationBlocked } from "@sjtu-knowledge/provisioning-core/status";
 
 export interface CanvasCourseOption {
   id: number;
@@ -48,3 +49,18 @@ export interface TeacherCourseCenterResponse {
 }
 
 export const CONSENT_POLICY_VERSION = "2026-08";
+
+/**
+ * Whether the card offers 「撤销授权」. The repository refuses exactly the
+ * statuses where a deletion is already rolling forward or the workspace is
+ * already gone, so offering them would end in a validation error and no state
+ * change. A pending or failed provisioning keeps its own recovery path
+ * instead, which is why those two are excluded here but not in the store.
+ */
+export function canRevokeAuthorization(course: TeacherCourseSummary): boolean {
+  if (course.authorizationStatus !== "active") return false;
+  if (course.provisioningStatus === "pending" || course.provisioningStatus === "error") {
+    return false;
+  }
+  return !isRevocationBlocked(course.provisioningStatus);
+}

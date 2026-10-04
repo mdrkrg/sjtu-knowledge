@@ -410,6 +410,45 @@ describe("TeacherCourses provisioning progress copy", () => {
 });
 
 describe("TeacherCourses revocation confirmation", () => {
+  it("offers no revocation while the workspace is gone or going", async () => {
+    // The repository refuses these statuses, so offering the action would end
+    // in a validation error with no state change. Every one of them can reach
+    // the card, so each is asserted on its own.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [
+            {
+              ...activeCourse,
+              courseId: 4,
+              provisioningStatus: "purged",
+              workspaceAvailable: false,
+            },
+            {
+              ...activeCourse,
+              courseId: 5,
+              provisioningStatus: "delete_error",
+              workspaceAvailable: false,
+            },
+            {
+              ...activeCourse,
+              courseId: 6,
+              provisioningStatus: "deleting",
+              workspaceAvailable: false,
+            },
+            activeCourse,
+          ],
+        }),
+      ),
+    );
+    renderCourses();
+
+    await screen.findByRole("button", { name: "撤销授权" });
+    // Only the live workspace may be revoked.
+    expect(screen.getAllByRole("button", { name: "撤销授权" })).toHaveLength(1);
+  });
+
   function stubFetch(respond: (url: string) => Response): { bodies: unknown[] } {
     const bodies: unknown[] = [];
     vi.stubGlobal(

@@ -32,6 +32,7 @@ import {
   revokeFailureFields,
   type TokensRepository,
 } from "../repositories.js";
+import { REVOCATION_BLOCKED_STATUSES } from "../status.js";
 import {
   type ContentSyncLogEntry,
   type ContentSyncStatus,
@@ -398,7 +399,9 @@ export class PostgresGrantsRepository implements GrantsRepository {
       .where(
         and(
           eq(grants.courseId, courseId),
-          notInArray(grants.status, ["deleting", "delete_error", "purged"]),
+          // One list, read by the card too: a status the repository refuses is
+          // a status the card does not offer, so the action cannot dead-end.
+          notInArray(grants.status, [...REVOCATION_BLOCKED_STATUSES]),
         ),
       )
       .returning({ courseId: grants.courseId });

@@ -87,9 +87,18 @@
 - 原因：`provision.ts` 的教师成员步骤刻意位于 Canvas 读取之前（无 token 依赖）；OAuth 逃逸路径没有 LTI 的自定义 claim 通道，而该校版本的 profile 序列化会剥离 `sis_user_id`。LTI 入口不受影响（`sis_user_id=$Canvas.user.sisSourceId` 注入 launch claim，session 落列后 consent 直接可用）。
 - 处置：sweep 每轮对仍为空的 grant 从教师列表 null-only 回填，只为补齐供后续管线/DLQ 重放读取的身份列；教师成员资格本身由同一轮 sweep 的教师收敛（同样读教师列表）授予，与该列是否为空无关。consent 侧「session sis 优先」不构成本场景的缓解——session 的 sis 来自登录时同一次 profile 调用，同为 null，它只是省掉 consent 时的一次 profile 读。若要消除窗口，需在供给内用已加载 token 做一次 best-effort 教师收敛（设计取舍另议）。
 - 状态：接受（窗口有界，且仅限 OAuth 逃逸入口 + profile 剥离的 Canvas 实例）。
+
 ## 17. 确认撞上在途删除时不排队，需删除落地后再次确认
 
 - 位置：`packages/provisioning-core/src/types.ts`（`nextGrantState` 的 `defer`）、`apps/provisioning-web/src/server/provisioning/authorize.ts`
 - 现象：教师在工作区删除进行中（`deleting` / `delete_error`）确认重新授权时，grant 一行都不动——在途删除不允许取消，本阶段也没有承载「稍后应用」的意图记录。确认请求本身成功（consent 与凭证照常落库），但反馈明确告知本次未生效、需在课程可重新授权后再试，避免把静默丢弃说成「已受理」。
 - 后续：写边界收敛的下一阶段把重新授权改为 `grants.requeue_requested_*` 期望态需求，由 daemon 在 poll tick 消费：删除落地后自动重建，文案升级为「已受理，删除完成后将自动重建」；删除预算耗尽时需求被丢弃并把原因写进 `last_sync_error`。
 - 状态：保留（本阶段如实反馈，不排队）。
+
+## 18. 工作区已清除 / 删除失败时，课程无法从卡片移除授权
+
+- 位置：`packages/provisioning-core/src/status.ts`（`REVOCATION_BLOCKED_STATUSES`）、`apps/provisioning-web/src/shared/course-center.ts`（`canRevokeAuthorization`）
+- 现象：`purged` / `deleting` / `delete_error` 上不提供「撤销授权」。撤销既可能重新触发删除，也可能要求对 daemon 所有的映射列做字段手术，而这两类状态下映射与删除预算都不代表可安全取消的中间态。教师若想彻底清掉卡片上的这门课，只能保留该行（它是重建入口），不能自行移除。
+- 原因：`listTeacherCourses` 刻意让 `purged` grant 对该教师的任何教师行可见（含 `revoked`），否则删除者本人再也看不到重建入口（#62 的卡死形态）。因此「撤销」在这些状态上没有可表达的终态：关掉教师行后卡片仍会以「重新授权」回来。
+- 后续：若试点出现「已删除的课程一直挂在列表里」的噪声，加显式的移除语义（如 `course_teachers.dismissed_at`），不要复用 revoke。取消在途删除本身需要 write-ahead 标记，另立设计。
+- 状态：接受（卡片与仓库读同一份 `REVOCATION_BLOCKED_STATUSES`，动作与服务端不再漂移）。
