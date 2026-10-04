@@ -386,7 +386,6 @@ function CourseCard(props: {
   feedback: { tone: "info" | "danger"; text: string } | undefined;
 }) {
   const primary = () => primaryAction(props.course);
-  const support = `${props.course.name} (${props.course.code}) · Canvas courseId ${props.course.courseId}`;
   return (
     <article class="course-card" id={`course-${props.course.courseId}`}>
       <header class="course-card__header">
@@ -447,10 +446,7 @@ function CourseCard(props: {
         <Alert tone="danger">
           <strong>课程空间创建失败</strong>
           <span>请联系管理员，并提供以下支持信息。</span>
-          <Button tone="quiet" onClick={() => void navigator.clipboard.writeText(support)}>
-            <Copy size={16} />
-            复制支持信息
-          </Button>
+          <SupportCopy course={props.course} fault="课程空间创建失败" />
         </Alert>
       </Show>
       <Show when={props.course.provisioningStatus === "delete_error"}>
@@ -459,10 +455,7 @@ function CourseCard(props: {
           <span>
             删除没有成功完成，也无法确认它会自动继续。请联系管理员处理，并提供以下支持信息。
           </span>
-          <Button tone="quiet" onClick={() => void navigator.clipboard.writeText(support)}>
-            <Copy size={16} />
-            复制支持信息
-          </Button>
+          <SupportCopy course={props.course} fault="课程空间删除未完成" />
         </Alert>
       </Show>
       <Show when={props.course.provisioningStatus === "archived"}>
@@ -512,6 +505,69 @@ function CourseCard(props: {
         </Show>
       </footer>
     </article>
+  );
+}
+
+/**
+ * The support-information copy control. One place owns the label, the copied
+ * text and the outcome, so the success, the refusal (an iframe can forbid
+ * `clipboard-write`) and the manual fallback cannot drift apart. The text stops
+ * at what an admin needs to locate the course and the fault: no credentials,
+ * no roster, no internal identifiers.
+ */
+function SupportCopy(props: { course: TeacherCourseSummary; fault: string }) {
+  const [outcome, setOutcome] = createSignal<"idle" | "copied" | "failed">("idle");
+  const text = () => {
+    const course = props.course;
+    const workspace = workspaceStatus(course.provisioningStatus, course.workspaceAvailable);
+    const updatedAt = course.provisioningUpdatedAt;
+    return [
+      `课程：${course.name}（${course.code}）`,
+      `Canvas courseId：${course.courseId}`,
+      `故障：${props.fault}`,
+      `课程空间：${workspace.label}${updatedAt ? `（状态更新于 ${formatTime(updatedAt)}）` : ""}`,
+    ].join("\n");
+  };
+  const copy = async () => {
+    try {
+      // A missing Clipboard API and a rejected write are the same dead end as
+      // an explicit Permissions Policy refusal: the teacher still needs the
+      // text, so every failure lands on the manual path.
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(text());
+      setOutcome("copied");
+    } catch {
+      setOutcome("failed");
+    }
+  };
+  return (
+    <div class="support-copy">
+      <Button tone="quiet" onClick={() => void copy()}>
+        <Copy size={16} /> 复制报障信息
+      </Button>
+      <small>包含课程标识和当前状态，供管理员定位。</small>
+      <Show when={outcome() === "copied"}>
+        <span role="status">已复制。</span>
+      </Show>
+      <Show when={outcome() === "failed"}>
+        <span role="status">复制失败，请手动复制以下内容。</span>
+        {/* Readonly and focused on mount so a keyboard user can copy it with
+            the system command without hunting for the field. */}
+        <textarea
+          aria-label="报障信息"
+          readonly
+          ref={(element) => {
+            // The ref runs before the element is in the document, so focus and
+            // select have to wait for the microtask that follows the insert.
+            queueMicrotask(() => {
+              element.focus();
+              element.select();
+            });
+          }}
+          value={text()}
+        />
+      </Show>
+    </div>
   );
 }
 

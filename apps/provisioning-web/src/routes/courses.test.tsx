@@ -806,7 +806,57 @@ describe("TeacherCourses terminal provisioning states", () => {
     // The teacher response cannot say whether the delete is still backing off
     // or exhausted, so the card must not promise it will continue on its own.
     expect(screen.queryByText(/继续在后台重试/)).toBeNull();
-    expect(screen.getByRole("button", { name: /复制支持信息/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /复制报障信息/ })).toBeTruthy();
     expect(screen.getByText("删除失败")).toBeTruthy();
+  });
+});
+
+describe("TeacherCourses support information copying", () => {
+  const failedCourse: TeacherCourseSummary = {
+    ...activeCourse,
+    provisioningStatus: "error",
+    provisioningUpdatedAt: "2026-08-02T03:04:05Z",
+  };
+
+  it("confirms the copy and hands the admin the course and the fault", async () => {
+    const writeText = vi.fn(async (_text: string) => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(centerResponse({ courses: [failedCourse] })));
+    renderCourses();
+
+    (await screen.findByRole("button", { name: /复制报障信息/ })).click();
+
+    expect(await screen.findByRole("status")).toHaveProperty("textContent", "已复制。");
+    const copied = String(writeText.mock.calls[0]?.[0]);
+    expect(copied).toContain("Recovered Course");
+    expect(copied).toContain("Canvas courseId：3");
+    expect(copied).toContain("课程空间创建失败");
+    // Locating information only: no roster, no credentials, no internal ids.
+    expect(copied).not.toMatch(/student|token|tenant/i);
+  });
+
+  it("offers the text by hand when the clipboard is refused", async () => {
+    // A Permissions Policy refusal and a missing API both land here.
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(centerResponse({ courses: [failedCourse] })));
+    renderCourses();
+
+    (await screen.findByRole("button", { name: /复制报障信息/ })).click();
+
+    expect(await screen.findByRole("status")).toHaveProperty(
+      "textContent",
+      "复制失败，请手动复制以下内容。",
+    );
+    const manual = screen.getByRole("textbox", { name: "报障信息" }) as HTMLTextAreaElement;
+    expect(manual.readOnly).toBe(true);
+    expect(manual.value).toContain("课程空间创建失败");
+    // Focused and selected so a keyboard user needs no extra navigation.
+    expect(document.activeElement).toBe(manual);
   });
 });
