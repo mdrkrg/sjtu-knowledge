@@ -35,19 +35,45 @@ interface CoursePage {
   total: number;
 }
 
+type CoursePageState = { kind: "ready"; page: CoursePage } | { kind: "failed"; message: string };
+
 export default function AdminCourses() {
   const [mounted, setMounted] = createSignal(false);
   onMount(() => setMounted(true));
   const [page, setPage] = createSignal(1);
   const query = createMemo(() => (mounted() ? page() : null));
-  const [courses, { refetch }] = createResource(query, async (pageNumber) => {
-    if (pageNumber === null) return undefined;
-    const response = await fetch(`/api/admin/courses?page=${pageNumber}`);
-    if (response.status === 401) throw new Error("请先使用 Canvas 登录。");
-    if (response.status === 403) throw new Error("当前 Canvas 邮箱没有管理员权限。");
-    if (!response.ok) throw new Error("无法加载供给状态，请稍后重试。");
-    return (await response.json()) as CoursePage;
-  });
+  // Keep data and errors in the same resource: Solid discards stale results,
+  // but cannot discard side effects from an older overlapping refresh.
+  const [result, { refetch }] = createResource(
+    query,
+    async (pageNumber): Promise<CoursePageState> => {
+      try {
+        const response = await fetch(`/api/admin/courses?page=${pageNumber}`);
+        if (!response.ok) {
+          return {
+            kind: "failed",
+            message:
+              response.status === 401
+                ? "请先使用 Canvas 登录。"
+                : response.status === 403
+                  ? "当前 Canvas 邮箱没有管理员权限。"
+                  : "无法加载供给状态，请稍后重试。",
+          };
+        }
+        return { kind: "ready", page: (await response.json()) as CoursePage };
+      } catch {
+        return { kind: "failed", message: "网络异常，无法加载课程列表。请重试。" };
+      }
+    },
+  );
+  const courses = () => {
+    const value = result();
+    return value?.kind === "ready" ? value.page : undefined;
+  };
+  const loadError = () => {
+    const value = result();
+    return value?.kind === "failed" ? value.message : undefined;
+  };
   const pageCount = () => {
     const value = courses();
     return value ? Math.max(1, Math.ceil(value.total / value.pageSize)) : 1;
@@ -68,9 +94,11 @@ export default function AdminCourses() {
           ? { tone: "info", text: "同步控制已更新。" }
           : { tone: "danger", text: await courseActionErrorMessageFromResponse(response) },
       );
+      // Refresh failures have their own state and cannot erase a confirmed
+      // management result. The resource resolves even when the GET fails.
       await refetch();
     } catch {
-      setMessage({ tone: "danger", text: "网络异常，同步控制没有更新。请刷新后重试。" });
+      setMessage({ tone: "danger", text: "网络异常，未能确认这项操作的结果。请刷新状态后再试。" });
     } finally {
       setBusyCourseId(undefined);
     }
@@ -84,12 +112,26 @@ export default function AdminCourses() {
           <h1>管理员课程中心</h1>
           <p>全部本地 Course Workspace、同步控制和只读诊断。</p>
         </div>
-        <a href="/admin">返回管理门户</a>
+        <div class="course-card__links">
+          <Button tone="quiet" onClick={() => void refetch()}>
+            刷新状态
+          </Button>
+          <a href="/admin">返回管理门户</a>
+        </div>
       </header>
       <Show when={message()}>{(value) => <Alert tone={value().tone}>{value().text}</Alert>}</Show>
-      <Show when={courses.error}>{(error) => <Alert tone="danger">{error().message}</Alert>}</Show>
-      <Show when={!courses.error}>
-        <Show when={!courses.loading} fallback={<p>加载中…</p>}>
+      <Show when={loadError()}>
+        {(error) => (
+          <Alert tone="danger">
+            <span>{error()}</span>
+            <Button tone="quiet" onClick={() => void refetch()}>
+              重试
+            </Button>
+          </Alert>
+        )}
+      </Show>
+      <Show when={!loadError()}>
+        <Show when={!result.loading} fallback={<p>加载中…</p>}>
           <For
             each={courses()?.courses}
             fallback={<section class="empty-state">暂无本地课程。</section>}

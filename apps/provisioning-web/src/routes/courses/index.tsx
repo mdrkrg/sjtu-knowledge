@@ -88,9 +88,10 @@ export default function TeacherCourses() {
         setLoadFailed(true);
         return EMPTY_CENTER;
       }
+      const value = (await response.json()) as TeacherCourseCenterResponse;
       setLoadFailed(false);
       setSessionLost(false);
-      return (await response.json()) as TeacherCourseCenterResponse;
+      return value;
     } catch {
       // A transport failure and a body that is not JSON are the same dead end
       // as a non-2xx answer: resolve to the failure state so the retry can
@@ -285,6 +286,9 @@ export default function TeacherCourses() {
                 门户会话不可用。请回到 Canvas
                 重新进入课程供给门户；已在当前浏览器登录的教师也可连接一次 Canvas 凭证后继续。
               </span>
+              <Show when={loadFailed()}>
+                <span>刷新未成功，请先按登录失效提示恢复会话。</span>
+              </Show>
               <a class="button button--primary" href={canvasAuthStartUrl()} target="_self">
                 连接 Canvas 凭证
               </a>
@@ -305,6 +309,9 @@ export default function TeacherCourses() {
               在新标签页中继续操作
             </a>
             <small>新标签页登录仅在该标签页生效，不会恢复 Canvas 框架内的会话。</small>
+            <Show when={loadFailed()}>
+              <span>刷新未成功，请先按登录失效提示恢复会话。</span>
+            </Show>
           </Alert>
         </Show>
       </Show>
@@ -316,7 +323,7 @@ export default function TeacherCourses() {
           </Alert>
         )}
       </Show>
-      <Show when={loadFailed()}>
+      <Show when={loadFailed() && !sessionLost()}>
         <Alert tone="danger">
           <strong>无法加载课程中心</strong>
           <span>

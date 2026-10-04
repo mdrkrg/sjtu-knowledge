@@ -128,6 +128,82 @@ describe("AdminCourses", () => {
     expect(screen.getByRole("status").className).toContain("alert--info");
   });
 
+  it("does not claim a transport failure left the sync control unchanged", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "POST") throw new TypeError("network down");
+        return Response.json({ courses: [courseSummary(1)], page: 1, pageSize: 25, total: 1 });
+      }),
+    );
+    renderPage();
+    (await screen.findByRole("button", { name: "暂停同步" })).click();
+    expect(await screen.findByText(/未能确认这项操作的结果/)).toBeTruthy();
+    expect(screen.queryByText(/同步控制没有更新/)).toBeNull();
+    expect(screen.getByRole("button", { name: "暂停同步" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("keeps a confirmed action separate from a failed refresh and allows retry", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ courses: [courseSummary(1)], page: 1, pageSize: 25, total: 1 }),
+      )
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          courses: [{ ...courseSummary(1), syncPausedAt: "2026-01-01T00:00:00Z" }],
+          page: 1,
+          pageSize: 25,
+          total: 1,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage();
+    (await screen.findByRole("button", { name: "暂停同步" })).click();
+    expect(await screen.findByText("无法加载供给状态，请稍后重试。")).toBeTruthy();
+    expect(screen.getByText("同步控制已更新。")).toBeTruthy();
+    screen.getByRole("button", { name: "重试" }).click();
+    expect(await screen.findByRole("button", { name: "恢复同步" })).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("ignores an older refresh failure after a newer refresh succeeds", async () => {
+    let rejectOlder!: (error: Error) => void;
+    let resolveNewer!: (response: Response) => void;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ courses: [courseSummary(1)], page: 1, pageSize: 25, total: 1 }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((_resolve, reject) => {
+            rejectOlder = reject;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveNewer = resolve;
+          }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage();
+    await screen.findByText("课程 1");
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    resolveNewer(Response.json({ courses: [courseSummary(2)], page: 1, pageSize: 25, total: 1 }));
+    await screen.findByText("课程 2");
+    rejectOlder(new TypeError("old request failed"));
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("课程 2")).toBeTruthy();
+  });
+
   it("reports a retired course's archive reason as state, not as a pending failure", async () => {
     vi.stubGlobal(
       "fetch",

@@ -586,6 +586,29 @@ describe("TeacherCourses top-level session handling", () => {
     expect(screen.queryByText("暂无课程。")).toBeNull();
   });
 
+  it.each([
+    "http",
+    "network",
+    "invalid-json",
+  ])("keeps session recovery primary after a %s retry failure", async (failure) => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ error: "AUTH_REQUIRED" }, { status: 401 }));
+    if (failure === "network") fetchMock.mockRejectedValueOnce(new TypeError("network down"));
+    else
+      fetchMock.mockResolvedValueOnce(
+        new Response("unavailable", { status: failure === "http" ? 503 : 200 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    renderCourses();
+    await screen.findByText("登录已失效");
+    screen.getByRole("button", { name: /刷新状态/ }).click();
+    expect(await screen.findByText("刷新未成功，请先按登录失效提示恢复会话。")).toBeTruthy();
+    expect(screen.queryByText("无法加载课程中心")).toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.queryByText("暂无课程。")).toBeNull();
+  });
+
   it("clears the lost session once a reload answers", async () => {
     const fetchMock = vi
       .fn()
