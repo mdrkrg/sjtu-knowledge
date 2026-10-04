@@ -165,16 +165,28 @@ describe("InMemoryGrantsRepository local transitions", () => {
     });
   });
 
-  it("no-ops while a deletion rolls forward", async () => {
-    // Cancelling a deletion mid-flight is not safe: the consent is recorded
-    // and the rebuild fires on `purged` instead.
-    const grants = seededGrant(makeGrant({ status: "deleting", activeSyncTeacherEmail: ALICE }));
+  it("defers while a deletion rolls forward, moving nothing", async () => {
+    // Cancelling a deletion mid-flight is not safe, and this stage keeps no
+    // durable record of the intent, so the row is left exactly as it is and
+    // the caller has to report that nothing was applied.
+    const grants = seededGrant(
+      makeGrant({
+        status: "deleting",
+        activeSyncTeacherEmail: ALICE,
+        activeSyncTeacherSisUserId: "1001",
+        tenantId: "t1",
+        kbId: "kb1",
+        dsId: "ds1",
+        lastSyncError: "boom",
+      }),
+    );
+    const before = { ...grants.grants[0] };
 
-    expect(await grants.applyLocalTransition(101, request(ALICE, "1001"))).toEqual({
+    expect(await grants.applyLocalTransition(101, request(BOB, "2002"))).toEqual({
       courseId: 101,
-      plan: { kind: "noop" },
+      plan: { kind: "defer" },
     });
-    expect(grants.grants[0]?.status).toBe("deleting");
+    expect(grants.grants[0]).toEqual(before);
   });
 
   it("reports a stale request when the grant row is gone", async () => {

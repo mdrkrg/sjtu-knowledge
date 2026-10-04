@@ -193,10 +193,11 @@ export default function TeacherCourses() {
     const result = response.ok
       ? ((await response.json().catch(() => null)) as {
           outcome?: string;
+          deferred?: boolean;
         } | null)
       : null;
     const message = response.ok
-      ? successMessage(action, result?.outcome)
+      ? successMessage(action, result?.deferred ? "deferred" : result?.outcome)
       : await errorMessage(response);
     setFeedback((current) => ({
       ...current,
@@ -514,6 +515,10 @@ function canvasAuthStartUrl(courseId?: number): string {
 }
 
 function successMessage(action: CourseAction, outcome: string | undefined): string {
+  // Nothing was applied: a deletion owns the grant until it lands, and this
+  // stage queues no intent, so the teacher has to confirm again afterwards.
+  if (outcome === "deferred")
+    return "工作区删除尚未完成，本次重新授权未生效；请在课程可重新授权时再试（卡片显示「删除失败」时需管理员处理）。";
   if (action === "recover") return "课程恢复请求已接受。";
   if (action === "authorize" || action === "reauthorize")
     return `${CONSENT_LABELS[action]}请求已接受。`;

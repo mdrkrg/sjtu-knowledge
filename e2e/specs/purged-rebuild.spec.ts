@@ -144,6 +144,20 @@ test.describe
       expect((await readGrant(config, course.id))?.status).toBe("deleting");
       expect((await readCourseTeacher(config, course.id, teacher.email))?.status).toBe("revoking");
 
+      // A confirmation that lands while the deletion is running reports that
+      // it was not applied: cancelling a deletion mid-flight is not safe and
+      // this stage queues no intent, so the teacher has to confirm again once
+      // the workspace can be re-authorized.
+      await login();
+      const deferred = await page.request.post(`${config.portalOrigin}/api/authorize/confirm`, {
+        headers: { origin: config.portalOrigin },
+        data: { courseIds: [course.id], policyVersion: "2026-08", recovery: false },
+      });
+      expect(deferred.status()).toBe(202);
+      expect(await deferred.json()).toEqual({ accepted: [course.id], deferred: true });
+      expect((await readGrant(config, course.id))?.status).toBe("deleting");
+      expect((await readCourseTeacher(config, course.id, teacher.email))?.status).toBe("revoking");
+
       // Deletion convergence lives only in the watch loop's management step.
       watch = await startDaemonWatch(config);
       await expect

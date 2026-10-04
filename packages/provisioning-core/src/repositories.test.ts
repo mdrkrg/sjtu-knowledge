@@ -150,8 +150,8 @@ describe("nextGrantState", () => {
     ["error", { kind: "requeue" }],
     ["reauthorize", { kind: "restore" }],
     ["purged", { kind: "rebuild" }],
-    ["deleting", { kind: "noop" }],
-    ["delete_error", { kind: "noop" }],
+    ["deleting", { kind: "defer" }],
+    ["delete_error", { kind: "defer" }],
   ];
 
   it("decides every grant status without falling through", () => {
@@ -241,6 +241,19 @@ describe("applyLocalTransition", () => {
       applyLocalTransition(
         { ...current, activeSyncTeacherSisUserId: null },
         { kind: "noop" },
+        { teacherEmail: "bob@example.edu", teacherSisUserId: "sis-bob", requestedAt },
+      ),
+    ).toEqual({});
+  });
+
+  it("defers while a deletion rolls forward, moving nothing", () => {
+    // Cancelling a deletion mid-flight is not safe, and this stage keeps no
+    // durable record of the intent, so nothing may move and the caller has to
+    // report that the re-authorization was not applied.
+    expect(
+      applyLocalTransition(
+        current,
+        { kind: "defer" },
         { teacherEmail: "bob@example.edu", teacherSisUserId: "sis-bob", requestedAt },
       ),
     ).toEqual({});

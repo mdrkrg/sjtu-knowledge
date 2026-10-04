@@ -1200,19 +1200,35 @@ dbDescribe("postgres repositories", () => {
       expect(grant).toMatchObject({ status: "active", syncRequestedAt: REQUESTED_AT });
     });
 
-    it("no-ops while a deletion rolls forward", async () => {
-      // Cancelling a deletion mid-flight is not safe: the consent is recorded
-      // and the rebuild fires on `purged` instead.
-      await backend.grants.update(makeGrant(101, { status: "deleting" }));
+    it("defers while a deletion rolls forward, moving nothing", async () => {
+      // Cancelling a deletion mid-flight is not safe, and this stage keeps no
+      // durable record of the intent, so the row is left exactly as it is and
+      // the caller has to report that nothing was applied.
+      const seeded = makeGrant(101, {
+        status: "deleting",
+        tenantId: "t1",
+        kbId: "kb1",
+        dsId: "ds1",
+        lastSyncError: "boom",
+      });
+      await backend.grants.update(seeded);
 
       expect(
         await backend.grants.applyLocalTransition(101, {
-          teacherEmail: "alice@example.edu",
-          teacherSisUserId: "1001",
+          teacherEmail: "bob@example.edu",
+          teacherSisUserId: "2002",
           requestedAt: REQUESTED_AT,
         }),
-      ).toEqual({ courseId: 101, plan: { kind: "noop" } });
-      expect((await backend.grants.getByCourseId(101))?.status).toBe("deleting");
+      ).toEqual({ courseId: 101, plan: { kind: "defer" } });
+      expect(await backend.grants.getByCourseId(101)).toMatchObject({
+        status: "deleting",
+        tenantId: "t1",
+        kbId: "kb1",
+        dsId: "ds1",
+        activeSyncTeacherEmail: seeded.activeSyncTeacherEmail,
+        activeSyncTeacherSisUserId: seeded.activeSyncTeacherSisUserId,
+        lastSyncError: "boom",
+      });
     });
 
     it("reports a stale request when the grant row is gone", async () => {

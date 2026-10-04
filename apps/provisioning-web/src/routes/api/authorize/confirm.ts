@@ -72,7 +72,7 @@ async function authorizeRequest(request: Request): Promise<Response> {
       teacherSisUserId = null;
     }
   }
-  await authorizeCourses(new PostgresAuthorizationStore(), {
+  const result = await authorizeCourses(new PostgresAuthorizationStore(), {
     teacherEmail: session.email,
     teacherSisUserId,
     credential:
@@ -93,5 +93,8 @@ async function authorizeRequest(request: Request): Promise<Response> {
       email: session.email,
     },
   });
-  return Response.json({ accepted: selected.map((course) => course.id) }, { status: 202 });
+  return Response.json(
+    { accepted: selected.map((course) => course.id), deferred: result.deferred },
+    { status: 202 },
+  );
 }

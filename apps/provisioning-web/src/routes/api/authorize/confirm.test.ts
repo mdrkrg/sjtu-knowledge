@@ -60,7 +60,7 @@ beforeEach(() => {
     candidate,
     value: [{ id: 42, name: "Course", code: "C", termId: "1", termName: "Term" }],
   });
-  fixture.authorizeCourses.mockResolvedValue(undefined);
+  fixture.authorizeCourses.mockResolvedValue({ deferred: false });
 });
 
 function confirmRequest(origin = "http://localhost"): Parameters<typeof POST>[0] {
@@ -79,6 +79,15 @@ describe("Authorize confirm route", () => {
 
     expect(response.status).toBe(403);
     expect(fixture.resolveSession).not.toHaveBeenCalled();
+  });
+
+  it("reports a deferred confirmation in the accepted body", async () => {
+    fixture.authorizeCourses.mockResolvedValue({ deferred: true });
+
+    const response = await POST(confirmRequest());
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ accepted: [42], deferred: true });
   });
 
   it("seeds the consent-time sis user id into the authorization input", async () => {

@@ -10,11 +10,29 @@ import type {
  * plan comes from the applied outcome (core decides via `nextGrantState`), so
  * a new grant status cannot silently lose its audit action.
  */
-const REAUTHORIZATION_AUDIT: Record<Exclude<LocalTransitionPlan["kind"], "noop">, string> = {
+const REAUTHORIZATION_AUDIT: Record<
+  Exclude<LocalTransitionPlan["kind"], "noop" | "defer">,
+  string
+> = {
   rebuild: "course.provisioning.reprovision",
   requeue: "course.provisioning.requeue",
   restore: "course.provisioning.restore",
 };
+
+/**
+ * How the portal records a confirmation that could apply nothing because a
+ * deletion is still rolling forward. This stage queues no intent, so the
+ * event exists to make the non-event visible: the teacher has to re-authorize
+ * once the grant lands `purged`.
+ */
+const REAUTHORIZATION_DEFERRED = "course.provisioning.reauthorization_deferred";
+
+/** What the confirmation did with the confirmations it was given. */
+export interface AuthorizeCoursesResult {
+  /** True when at least one course could not be applied because a deletion is
+   * still running. The consent and the credential are committed regardless. */
+  deferred: boolean;
+}
 
 export interface SelectedCanvasCourse {
   id: number;
@@ -107,8 +125,9 @@ export interface AuthorizeCoursesInput {
 export async function authorizeCourses(
   store: AuthorizationStore,
   input: AuthorizeCoursesInput,
-): Promise<void> {
+): Promise<AuthorizeCoursesResult> {
   const email = input.teacherEmail.trim().toLowerCase();
+  let deferred = false;
   await store.transact(async () => {
     // Lock the grant rows in a deterministic order. Concurrent authorizations
     // that overlap on courses would otherwise acquire the same row locks in
@@ -158,9 +177,24 @@ export async function authorizeCourses(
           requestedAt: input.authorizedAt,
         });
         if (applied === null) throw new Error("Course authorization changed; refresh and retry");
-        // A no-op is a credential refresh, not a state change, so it stays
-        // out of the audit history.
-        if (applied.plan.kind !== "noop" && input.portalIdentity) {
+        if (applied.plan.kind === "defer") {
+          // The deletion rolls forward and nothing was applied, so the teacher
+          // has to be told; a success message here would be a lie.
+          deferred = true;
+          if (input.portalIdentity) {
+            await store.appendAudit({
+              actor: {
+                canvasUserId: input.portalIdentity.canvasUserId,
+                email: input.portalIdentity.email,
+              },
+              action: REAUTHORIZATION_DEFERRED,
+              courseId: course.id,
+              metadata: { previousStatus: grant.status },
+            });
+          }
+        } else if (applied.plan.kind !== "noop" && input.portalIdentity) {
+          // A no-op is a credential refresh, not a state change, so it stays
+          // out of the audit history.
           await store.appendAudit({
             actor: {
               canvasUserId: input.portalIdentity.canvasUserId,
@@ -189,4 +223,5 @@ export async function authorizeCourses(
       if (completed !== true) throw new Error("Canvas authorization changed; refresh and retry");
     }
   });
+  return { deferred };
 }

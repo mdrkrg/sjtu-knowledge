@@ -225,6 +225,47 @@ describe("teacher course authorization transaction", () => {
     });
   });
 
+  it("reports a re-authorization an in-flight deletion could not apply", async () => {
+    const applyLocalTransition = vi
+      .fn()
+      .mockResolvedValue({ courseId: 42, plan: { kind: "defer" as const } });
+    const appendAudit = vi.fn().mockResolvedValue(undefined);
+    const target = store({
+      getGrantForUpdate: vi.fn().mockResolvedValue({
+        courseId: 42,
+        activeSyncTeacherEmail: "alice@sjtu.edu.cn",
+        status: "deleting",
+      }),
+      applyLocalTransition,
+      appendAudit,
+    });
+
+    const result = await authorizeCourses(target, {
+      teacherEmail: "alice@sjtu.edu.cn",
+      teacherSisUserId: "1001",
+      credential,
+      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      policyVersion: "2026-08",
+      authorizedAt,
+      portalIdentity: {
+        sessionId: "session-1",
+        canvasUserId: "canvas-alice",
+        email: "alice@sjtu.edu.cn",
+      },
+    });
+
+    // The caller has to report that nothing was applied; a success message
+    // would be a lie. The consent and the credential are still committed.
+    expect(result).toEqual({ deferred: true });
+    expect(target.saveConsent).toHaveBeenCalled();
+    expect(appendAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "course.provisioning.reauthorization_deferred",
+        metadata: { previousStatus: "deleting" },
+      }),
+    );
+  });
+
   it("fails loudly when the grant moved on meanwhile", async () => {
     const target = store({
       getGrantForUpdate: vi.fn().mockResolvedValue({
@@ -297,7 +338,7 @@ describe("teacher course authorization transaction", () => {
           email: "alice@sjtu.edu.cn",
         },
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ deferred: false });
     expect(target.insertGrant).not.toHaveBeenCalled();
     expect(target.saveConsent).toHaveBeenCalledOnce();
     expect(applyLocalTransition).toHaveBeenCalledOnce();

@@ -140,7 +140,7 @@ fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: 
 | ID | 场景 | 关键断言 |
 |---|---|---|
 | T8.1 | 教师授权 → `provision-pending` → `roster-sweep` | grant `active`（tenant/kb/ds + `lti_context_id`）；教师 `course_teachers=active` 且 WeKnora `admin`；学生 `enrollments=active` 且 `viewer` |
-| T8.2 | 撤销最后一份授权（409 确认后 `confirmDeletion`）→ watch 收敛 | grant `deleting → purged`，`tenant_id/kb_id/ds_id` 全空、`lti_context_id` 保留；教师行 `revoking → revoked`；学生 `left`；fake 中同名租户消失且有 `DELETE /api/v1/tenants/*` |
+| T8.2 | 撤销最后一份授权（409 确认后 `confirmDeletion`）→ 删除窗口内再次确认 → watch 收敛 | grant `deleting → purged`，`tenant_id/kb_id/ds_id` 全空、`lti_context_id` 保留；教师行 `revoking → revoked`；学生 `left`；fake 中同名租户消失且有 `DELETE /api/v1/tenants/*`；窗口内确认返回 `{deferred: true}`、grant 仍 `deleting`、教师行仍 `revoking`（本阶段不排队，见 known-gaps） |
 | T8.3 | 教师重新授权 | 卡片提供「重新授权」且文案含「知识空间已被清除，确认后将重建」；confirm **同步**应用重建转移（`purged → pending`，映射全空，`active_sync_teacher_*` 接管为授权者）并把教师行重开为 `pending`，审计 `course.provisioning.reprovision`；`provision-pending` 重建**新**租户（同名、id 变）加回教师 `admin`；`roster-sweep` 把学生从 `left` 重新拉起为 `viewer` |
 
 源码模式 only（portal OAuth + daemon）；镜像模式子集不含（生产镜像强制 Secure cookie）。删除收敛只在 watch 的 management 步里跑，故 T8.2 用 `startDaemonWatch`；T8.1/T8.3 用 run-once 保持确定性（避免与 watch 抢 claim）。

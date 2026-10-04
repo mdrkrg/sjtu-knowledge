@@ -154,12 +154,16 @@ export function rebuiltPurgedGrantFields() {
  *
  * `current` is the row *before* the transition: the primary hand-off compares
  * the re-authenticating teacher against the outgoing primary.
+ *
+ * A deferred transition returns no fields at all: the deletion owns the row
+ * until it lands `purged`, and nothing may move in the meantime.
  */
 export function applyLocalTransition(
   current: Pick<Grant, "activeSyncTeacherEmail" | "activeSyncTeacherSisUserId" | "syncRequestedAt">,
   plan: LocalTransitionPlan,
   request: LocalTransitionRequest,
 ): Partial<Grant> {
+  if (plan.kind === "defer") return {};
   if (plan.kind === "noop") {
     // A no-op still reconciles the primary's sis id: the teacher just
     // re-authenticated, so an id the earlier consent missed is now known. A

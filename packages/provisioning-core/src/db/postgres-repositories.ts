@@ -288,11 +288,16 @@ export class PostgresGrantsRepository implements GrantsRepository {
       if (row === undefined) return null;
       const plan = nextGrantState(row.status as GrantStatus);
       // Applying the transition is one write with the shared field surgery,
-      // never a portal-side or backend-side guess at which fields move.
-      await tx
-        .update(grants)
-        .set({ ...applyTransitionFields(row, plan, input), updatedAt: new Date() })
-        .where(eq(grants.courseId, courseId));
+      // never a portal-side or backend-side guess at which fields move. A
+      // deferred transition writes nothing at all: the deletion owns the row
+      // until it lands, so a confirmation that changed nothing does not look
+      // like a write either.
+      if (plan.kind !== "defer") {
+        await tx
+          .update(grants)
+          .set({ ...applyTransitionFields(row, plan, input), updatedAt: new Date() })
+          .where(eq(grants.courseId, courseId));
+      }
       return { courseId, plan };
     });
   }

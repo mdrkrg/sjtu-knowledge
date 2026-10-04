@@ -160,8 +160,12 @@ export class InMemoryGrantsRepository implements GrantsRepository {
     const grant = this.grants.find((row) => row.courseId === courseId);
     if (grant === undefined) return null;
     const plan = nextGrantState(grant.status);
-    grant.updatedAt = new Date();
-    Object.assign(grant, applyTransitionFields(grant, plan, input));
+    // A deferred transition writes nothing: the deletion owns the row until
+    // it lands `purged`.
+    if (plan.kind !== "defer") {
+      grant.updatedAt = new Date();
+      Object.assign(grant, applyTransitionFields(grant, plan, input));
+    }
     return { courseId, plan };
   }
 

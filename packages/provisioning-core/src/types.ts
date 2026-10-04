@@ -139,6 +139,13 @@ export type LocalTransitionPlan =
   | { kind: "requeue" }
   /** The credential is fresh again; the workspace keeps working. */
   | { kind: "restore" }
+  /**
+   * A deletion is still rolling forward, so nothing may be applied now.
+   * Cancelling a deletion mid-flight is not safe, and this stage keeps no
+   * durable record of the intent, so the caller must report that the
+   * re-authorization was not applied instead of reporting success.
+   */
+  | { kind: "defer" }
   /** Nothing to do beyond the identity reconciliation. */
   | { kind: "noop" };
 
@@ -148,9 +155,9 @@ export type LocalTransitionPlan =
  * falling through — the class of bug behind #62, where `purged` had no branch
  * and a teacher's re-authorization vanished.
  *
- * `deleting` / `delete_error` no-op: the deletion rolls forward (cancelling
- * one mid-flight is not safe), so a re-authorization during a deletion is
- * recorded as consent and the rebuild fires on `purged`.
+ * `deleting` / `delete_error` defer: the deletion rolls forward (cancelling
+ * one mid-flight is not safe) and there is nothing to queue, so the
+ * confirmation has to report that it applied nothing.
  */
 export function nextGrantState(status: GrantStatus): LocalTransitionPlan {
   switch (status) {
@@ -162,6 +169,7 @@ export function nextGrantState(status: GrantStatus): LocalTransitionPlan {
       return { kind: "restore" };
     case "deleting":
     case "delete_error":
+      return { kind: "defer" };
     case "pending":
     case "active":
     case "archived":
