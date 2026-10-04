@@ -2,6 +2,7 @@ import { BookOpen, KeyRound, RefreshCw } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "@/components/ui";
+import { isEmbeddedInIframe } from "@/shared/embed";
 import {
   AuthRequestError,
   fetchAuthSession,
@@ -48,6 +49,9 @@ const ltiErrorMessages: Record<string, string> = {
 };
 
 export function AuthGate(props: AuthGateProps) {
+  // No session exists yet, so the frame is the only signal available: a
+  // signed-out session inside Canvas can only come back through Canvas.
+  const embedded = isEmbeddedInIframe();
   const [state, setState] = createSignal<AuthState>("checking");
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");
@@ -65,11 +69,14 @@ export function AuthGate(props: AuthGateProps) {
     const location = new URL(window.location.href);
     const callbackError = location.searchParams.get("oauth_error");
     const ltiError = location.searchParams.get("lti_error");
-    const callbackMessage = callbackError
-      ? (oauthErrorMessages[callbackError] ?? "单点登录失败，请重试。")
-      : ltiError
-        ? (ltiErrorMessages[ltiError] ?? "课程进入失败，请从课程重新进入。")
-        : "";
+    // The OAuth entry point is unreachable inside a frame, so its callback
+    // copy would only describe a flow the reader cannot have taken.
+    const callbackMessage =
+      !embedded && callbackError
+        ? (oauthErrorMessages[callbackError] ?? "单点登录失败，请重试。")
+        : ltiError
+          ? (ltiErrorMessages[ltiError] ?? "课程进入失败，请从课程重新进入。")
+          : "";
     if (callbackError || ltiError) {
       location.searchParams.delete("oauth_error");
       location.searchParams.delete("lti_error");
@@ -111,6 +118,16 @@ export function AuthGate(props: AuthGateProps) {
       setSubmitting(false);
     }
   };
+
+  const errorAlert = () => (
+    <Show when={error()}>
+      {(message) => (
+        <p class="auth-error" role="alert">
+          {message()}
+        </p>
+      )}
+    </Show>
+  );
 
   const submitLogout = async () => {
     if (signingOut()) return;
@@ -159,85 +176,89 @@ export function AuthGate(props: AuthGateProps) {
             </Show>
 
             <Show when={state() === "signed-out"}>
-              <p class="auth-intro">使用你的课程资料平台账号继续。</p>
-              <form
-                class="auth-form"
-                onSubmit={submitLogin}
-                aria-busy={submitting() || oauthSubmitting()}
+              <Show
+                when={!embedded}
+                fallback={
+                  <div class="auth-state-message">
+                    <p class="auth-intro">本页面在 Canvas 课程中打开，请从 Canvas 课程重新进入。</p>
+                    {errorAlert()}
+                  </div>
+                }
               >
-                <label for="auth-email">邮箱</label>
-                <input
-                  id="auth-email"
-                  name="email"
-                  type="email"
-                  autocomplete="email"
-                  inputmode="email"
-                  required
-                  disabled={submitting() || oauthSubmitting()}
-                  value={email()}
-                  onInput={(event) => setEmail(event.currentTarget.value)}
-                />
-                <label for="auth-password">密码</label>
-                <input
-                  id="auth-password"
-                  name="password"
-                  type="password"
-                  autocomplete="current-password"
-                  required
-                  disabled={submitting() || oauthSubmitting()}
-                  value={password()}
-                  onInput={(event) => setPassword(event.currentTarget.value)}
-                />
-                <Show when={error()}>
-                  {(message) => (
-                    <p class="auth-error" role="alert">
-                      {message()}
-                    </p>
+                <p class="auth-intro">使用你的课程资料平台账号继续。</p>
+                <form
+                  class="auth-form"
+                  onSubmit={submitLogin}
+                  aria-busy={submitting() || oauthSubmitting()}
+                >
+                  <label for="auth-email">邮箱</label>
+                  <input
+                    id="auth-email"
+                    name="email"
+                    type="email"
+                    autocomplete="email"
+                    inputmode="email"
+                    required
+                    disabled={submitting() || oauthSubmitting()}
+                    value={email()}
+                    onInput={(event) => setEmail(event.currentTarget.value)}
+                  />
+                  <label for="auth-password">密码</label>
+                  <input
+                    id="auth-password"
+                    name="password"
+                    type="password"
+                    autocomplete="current-password"
+                    required
+                    disabled={submitting() || oauthSubmitting()}
+                    value={password()}
+                    onInput={(event) => setPassword(event.currentTarget.value)}
+                  />
+                  {errorAlert()}
+                  <Button
+                    class="auth-submit"
+                    type="submit"
+                    colorPalette="blue"
+                    loading={submitting()}
+                    disabled={oauthSubmitting()}
+                    loadingText="正在登录"
+                  >
+                    登录
+                  </Button>
+                </form>
+                <Show when={oauthConfig()}>
+                  {(config) => (
+                    <>
+                      <div class="auth-divider" aria-hidden="true">
+                        <span>或</span>
+                      </div>
+                      <form
+                        class="auth-oauth-form"
+                        method="post"
+                        action="/api/auth/oauth/start"
+                        aria-busy={oauthSubmitting()}
+                        onSubmit={() => {
+                          setOAuthSubmitting(true);
+                          setError("");
+                        }}
+                      >
+                        <Button
+                          class="auth-oauth-submit"
+                          type="submit"
+                          variant="outline"
+                          disabled={submitting()}
+                          loading={oauthSubmitting()}
+                          loadingText="正在跳转"
+                        >
+                          <KeyRound size={16} />
+                          使用 {config().providerDisplayName || "单点登录"} 登录
+                        </Button>
+                      </form>
+                    </>
                   )}
                 </Show>
-                <Button
-                  class="auth-submit"
-                  type="submit"
-                  colorPalette="blue"
-                  loading={submitting()}
-                  disabled={oauthSubmitting()}
-                  loadingText="正在登录"
-                >
-                  登录
-                </Button>
-              </form>
-              <Show when={oauthConfig()}>
-                {(config) => (
-                  <>
-                    <div class="auth-divider" aria-hidden="true">
-                      <span>或</span>
-                    </div>
-                    <form
-                      class="auth-oauth-form"
-                      method="post"
-                      action="/api/auth/oauth/start"
-                      aria-busy={oauthSubmitting()}
-                      onSubmit={() => {
-                        setOAuthSubmitting(true);
-                        setError("");
-                      }}
-                    >
-                      <Button
-                        class="auth-oauth-submit"
-                        type="submit"
-                        variant="outline"
-                        disabled={submitting()}
-                        loading={oauthSubmitting()}
-                        loadingText="正在跳转"
-                      >
-                        <KeyRound size={16} />
-                        使用 {config().providerDisplayName || "单点登录"} 登录
-                      </Button>
-                    </form>
-                  </>
-                )}
+                <p class="auth-privacy">登录凭据仅发送到本站，浏览器不会保存访问令牌。</p>
               </Show>
-              <p class="auth-privacy">登录凭据仅发送到本站，浏览器不会保存访问令牌。</p>
             </Show>
           </section>
         </main>

@@ -2,6 +2,12 @@ import { Route, Router } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const embed = vi.hoisted(() => ({ value: false }));
+
+vi.mock("@/shared/embed", () => ({
+  isEmbeddedInIframe: () => embed.value,
+}));
+
 vi.mock("@/features/workspace/WorkspacePage", () => ({
   WorkspacePage: (props: {
     accountActions: { logout(): Promise<void>; signingOut(): boolean; error(): string | null };
@@ -24,6 +30,8 @@ import { HomePage } from "./HomePage";
 
 describe("HomePage", () => {
   afterEach(() => {
+    embed.value = false;
+    window.history.replaceState({}, "", "/");
     cleanup();
     vi.unstubAllGlobals();
   });
@@ -227,5 +235,103 @@ describe("HomePage", () => {
 
     expect((await screen.findByRole("alert")).textContent).toContain("课程尚未开通知识库服务。");
     expect(window.location.search).toBe("");
+  });
+
+  it("asks an embedded signed-out session to re-enter from Canvas", async () => {
+    embed.value = true;
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            success: false,
+            error: { code: "AUTH_REQUIRED", message: "Sign in required", retryable: false },
+          },
+          { status: 401 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: { enabled: true, providerDisplayName: "Campus SSO" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+
+    render(() => (
+      <Router>
+        <Route path="/" component={HomePage} />
+      </Router>
+    ));
+
+    expect(
+      await screen.findByText("本页面在 Canvas 课程中打开，请从 Canvas 课程重新进入。"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "邮箱" })).toBeNull();
+    expect(screen.queryByLabelText("密码")).toBeNull();
+    expect(screen.queryByRole("button", { name: "登录" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "使用 Campus SSO 登录" })).toBeNull();
+  });
+
+  it("drops an OAuth callback error inside a frame", async () => {
+    embed.value = true;
+    window.history.replaceState({}, "", "/?oauth_error=oauth_expired");
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            success: false,
+            error: { code: "AUTH_REQUIRED", message: "Sign in required", retryable: false },
+          },
+          { status: 401 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: { enabled: true, providerDisplayName: "Campus SSO" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+
+    render(() => (
+      <Router>
+        <Route path="/" component={HomePage} />
+      </Router>
+    ));
+
+    expect(
+      await screen.findByText("本页面在 Canvas 课程中打开，请从 Canvas 课程重新进入。"),
+    ).toBeTruthy();
+    expect(screen.queryByText("单点登录请求已过期，请重试。")).toBeNull();
+    expect(window.location.search).toBe("");
+  });
+
+  it("keeps an LTI handoff error inside a frame", async () => {
+    embed.value = true;
+    window.history.replaceState({}, "", "/?lti_error=lti_course_unmapped");
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            success: false,
+            error: { code: "AUTH_REQUIRED", message: "Sign in required", retryable: false },
+          },
+          { status: 401 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ success: true, data: { enabled: false } }));
+    vi.stubGlobal("fetch", fetch);
+
+    render(() => (
+      <Router>
+        <Route path="/" component={HomePage} />
+      </Router>
+    ));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("课程尚未开通知识库服务。");
+    expect(screen.queryByRole("textbox", { name: "邮箱" })).toBeNull();
   });
 });
