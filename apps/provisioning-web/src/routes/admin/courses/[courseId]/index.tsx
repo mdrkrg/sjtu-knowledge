@@ -11,6 +11,7 @@ import {
   retryDisposition,
   rosterStatus,
   StatusBadge,
+  syncErrorView,
   workspaceStatus,
 } from "@/components/course-status";
 import { Alert, Button } from "@/components/ui";
@@ -153,7 +154,9 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
                 )}
               />
               <Show when={value().grant?.lastSyncError}>
-                <Alert tone="danger">{value().grant?.lastSyncError}</Alert>
+                <Alert tone={syncErrorView(value().grant?.status ?? null).tone}>
+                  {value().grant?.lastSyncError}
+                </Alert>
               </Show>
             </section>
             <Show when={value().grant}>

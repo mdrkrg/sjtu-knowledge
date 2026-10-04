@@ -127,4 +127,57 @@ describe("AdminCourses", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("同步控制已更新"));
     expect(screen.getByRole("status").className).toContain("alert--info");
   });
+
+  it("reports a retired course's archive reason as state, not as a pending failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          courses: [
+            {
+              ...courseSummary(1),
+              status: "archived",
+              lastSyncError: "course not available: completed",
+            },
+          ],
+          page: 1,
+          pageSize: 25,
+          total: 1,
+        }),
+      ),
+    );
+    renderPage();
+
+    // The sync control badge and the archive reason both say 已归档 now.
+    expect(await screen.findAllByText("已归档")).toHaveLength(2);
+    expect(screen.queryByText("待处理失败")).toBeNull();
+    const alert = screen.getByText("course not available: completed").closest(".alert");
+    expect(alert?.className).toContain("alert--warning");
+  });
+
+  it("never reads a retired grant's missing pause marker as a live switch", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          courses: [
+            courseSummary(1),
+            { ...courseSummary(2), status: "purged" },
+            { ...courseSummary(3), status: "archived" },
+          ],
+          page: 1,
+          pageSize: 25,
+          total: 3,
+        }),
+      ),
+    );
+    renderPage();
+
+    // An active grant keeps describing its switch.
+    expect(await screen.findByText("已启用")).toBeTruthy();
+    // A purged and an archived grant have no pause marker, which is not a
+    // running switch; the lifecycle decides, not the marker.
+    expect(screen.getByText("未启用")).toBeTruthy();
+    expect(screen.getByText("已归档")).toBeTruthy();
+  });
 });

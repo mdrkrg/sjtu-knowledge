@@ -5,8 +5,10 @@ import {
   dlqDisposition,
   type GrantRetryState,
   managementRetries,
+  pauseStatus,
   retryDisposition,
   syncControlStatus,
+  syncErrorView,
   workspaceStatus,
 } from "./course-status";
 
@@ -53,6 +55,31 @@ describe("syncControlStatus", () => {
     const status = syncControlStatus({ ...activeCourse, provisioningStatus: "archived" });
     expect(status.label).toBe("已归档");
     expect(status.tone).toBe("neutral");
+  });
+});
+
+describe("pauseStatus", () => {
+  it("does not read a missing pause marker on a retired grant as a live switch", () => {
+    expect(pauseStatus("purged", false).label).toBe("未启用");
+    expect(pauseStatus("purged", false).tone).toBe("neutral");
+    expect(pauseStatus("archived", false).label).toBe("已归档");
+  });
+
+  it("keeps the switch labels of a grant that is still active", () => {
+    expect(pauseStatus("active", false).label).toBe("已启用");
+    expect(pauseStatus("active", true).label).toBe("已暂停");
+    expect(pauseStatus("active", true).tone).toBe("warning");
+  });
+});
+
+describe("syncErrorView", () => {
+  it("reports a retired course's archive reason as state, not pending work", () => {
+    expect(syncErrorView("archived")).toEqual({ tone: "warning", label: "已归档" });
+  });
+
+  it("keeps a real failure marked as pending work", () => {
+    expect(syncErrorView("error")).toEqual({ tone: "danger", label: "待处理失败" });
+    expect(syncErrorView(null)).toEqual({ tone: "danger", label: "待处理失败" });
   });
 });
 

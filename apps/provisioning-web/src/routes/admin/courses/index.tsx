@@ -1,7 +1,12 @@
 import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { Title } from "@solidjs/meta";
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
-import { pauseStatus, StatusBadge, workspaceStatus } from "@/components/course-status";
+import {
+  pauseStatus,
+  StatusBadge,
+  syncErrorView,
+  workspaceStatus,
+} from "@/components/course-status";
 import { Alert, Button } from "@/components/ui";
 import { courseActionErrorMessageFromResponse } from "@/shared/course-center";
 
@@ -116,7 +121,9 @@ export default function AdminCourses() {
                   </div>
                   <div class="status-cell">
                     <span>同步控制</span>
-                    <StatusBadge status={pauseStatus(Boolean(course.syncPausedAt))} />
+                    <StatusBadge
+                      status={pauseStatus(course.status, Boolean(course.syncPausedAt))}
+                    />
                     <small>{course.syncPausedBy ?? "—"}</small>
                   </div>
                   <div class="status-cell">
@@ -131,10 +138,15 @@ export default function AdminCourses() {
                   </div>
                 </div>
                 <Show when={course.lastSyncError}>
-                  <Alert tone="danger">
-                    <strong>待处理失败</strong>
-                    <span>{course.lastSyncError}</span>
-                  </Alert>
+                  {(error) => {
+                    const view = syncErrorView(course.status);
+                    return (
+                      <Alert tone={view.tone}>
+                        <strong>{view.label}</strong>
+                        <span>{error()}</span>
+                      </Alert>
+                    );
+                  }}
                 </Show>
                 <footer class="course-actions">
                   <Button

@@ -120,11 +120,31 @@ export function syncControlStatus(course: {
   return { label: "已启用", tone: "success", icon: CheckCircle2 };
 }
 
-/** Admin-only pause switch display; authorization is not part of its response. */
-export function pauseStatus(paused: boolean): StatusView {
+/** Admin-only pause switch display; authorization is not part of its response.
+ * A missing pause marker only says "not paused": on a grant that is no longer
+ * active it must not read as a running switch, so the lifecycle decides before
+ * the marker does. A retired course keeps its frozen datasource, so it is named
+ * rather than left looking like work an operator should pick up. */
+export function pauseStatus(status: GrantStatus | null, paused: boolean): StatusView {
+  if (status === "archived") return { label: "已归档", tone: "neutral", icon: Ban };
+  if (status !== "active") return { label: "未启用", tone: "neutral", icon: Ban };
   return paused
     ? { label: "已暂停", tone: "warning", icon: PauseCircle }
     : { label: "已启用", tone: "success", icon: CheckCircle2 };
+}
+
+/**
+ * How an admin reads a grant's `last_sync_error`. The column holds the last
+ * reason the grant moved, which is not always a failure: a retired course
+ * records its archive reason there, so the settled state must not read as work
+ * waiting on an operator.
+ */
+export function syncErrorView(status: GrantStatus | null): {
+  tone: "warning" | "danger";
+  label: string;
+} {
+  if (status === "archived") return { tone: "warning", label: "已归档" };
+  return { tone: "danger", label: "待处理失败" };
 }
 
 /** Grant fields carrying one converge-owned operation's retry state. */
