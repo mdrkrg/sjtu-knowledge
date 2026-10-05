@@ -552,15 +552,9 @@ function SupportCopy(props: { course: TeacherCourseSummary; fault: string }) {
   };
   return (
     <div class="support-copy">
-      <Button tone="quiet" onClick={() => void copy()}>
-        <Copy size={16} /> 复制报障信息
-      </Button>
-      <small>包含课程标识和当前状态，供管理员定位。</small>
-      <Show when={outcome() === "copied"}>
-        <span role="status">已复制。</span>
-      </Show>
+      <small>包含课程标识和当前状态，供管理员定位</small>
       <Show when={outcome() === "failed"}>
-        <span role="status">复制失败，请手动复制以下内容。</span>
+        <span role="status">复制失败，请手动复制以下内容</span>
         {/* Readonly and focused on mount so a keyboard user can copy it with
             the system command without hunting for the field. */}
         <textarea
@@ -577,6 +571,14 @@ function SupportCopy(props: { course: TeacherCourseSummary; fault: string }) {
           value={text()}
         />
       </Show>
+      <div class="support-copy__action">
+        <Show when={outcome() === "copied"}>
+          <span role="status">已复制</span>
+        </Show>
+        <Button tone="quiet" onClick={() => void copy()}>
+          <Copy size={16} /> 复制报障信息
+        </Button>
+      </div>
     </div>
   );
 }

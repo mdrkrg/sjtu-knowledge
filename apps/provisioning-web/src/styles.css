@@ -237,6 +237,14 @@ nav {
 .support-copy small {
   color: #667085;
 }
+.support-copy__action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
 .support-copy textarea {
   width: 100%;
   min-height: 84px;

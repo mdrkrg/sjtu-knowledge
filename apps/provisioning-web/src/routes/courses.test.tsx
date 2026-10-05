@@ -906,7 +906,7 @@ describe("TeacherCourses support information copying", () => {
 
     (await screen.findByRole("button", { name: /复制报障信息/ })).click();
 
-    expect(await screen.findByRole("status")).toHaveProperty("textContent", "已复制。");
+    expect(await screen.findByRole("status")).toHaveProperty("textContent", "已复制");
     const copied = String(writeText.mock.calls[0]?.[0]);
     expect(copied).toContain("Recovered Course");
     expect(copied).toContain("Canvas courseId：3");
@@ -928,7 +928,7 @@ describe("TeacherCourses support information copying", () => {
 
     expect(await screen.findByRole("status")).toHaveProperty(
       "textContent",
-      "复制失败，请手动复制以下内容。",
+      "复制失败，请手动复制以下内容",
     );
     const manual = screen.getByRole("textbox", { name: "报障信息" }) as HTMLTextAreaElement;
     expect(manual.readOnly).toBe(true);
