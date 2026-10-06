@@ -16,8 +16,6 @@ FROM dependencies AS build
 COPY apps/provisioning-web apps/provisioning-web
 COPY packages/provisioning-core packages/provisioning-core
 RUN pnpm --filter @sjtu-knowledge/provisioning-core run build \
-  && pnpm --filter @sjtu-knowledge/provisioning-web run codegen \
-  && pnpm --filter @sjtu-knowledge/provisioning-web run cssgen \
   && pnpm --filter @sjtu-knowledge/provisioning-web run build
 
 FROM docker.io/library/node:26-alpine AS runtime

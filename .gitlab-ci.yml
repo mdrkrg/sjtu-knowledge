@@ -203,7 +203,6 @@ verify:provisioning-web:
     - pnpm --filter @sjtu-knowledge/provisioning-core run test
     - pnpm --filter @sjtu-knowledge/provisioning-core run build
     - pnpm --filter @sjtu-knowledge/provisioning-web run codegen
-    - pnpm --filter @sjtu-knowledge/provisioning-web run cssgen
     - pnpm --filter @sjtu-knowledge/provisioning-web exec biome check .
     - pnpm --filter @sjtu-knowledge/provisioning-web run typecheck
     - pnpm --filter @sjtu-knowledge/provisioning-web run test

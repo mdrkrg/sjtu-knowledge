@@ -7,6 +7,11 @@ const directory = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   server: { preset: "node" },
   vite: {
-    resolve: { alias: { "@": path.resolve(directory, "src") } },
+    resolve: {
+      alias: {
+        "@": path.resolve(directory, "src"),
+        "styled-system": path.resolve(directory, "styled-system"),
+      },
+    },
   },
 });

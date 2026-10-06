@@ -19,7 +19,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "baseUrl": ".",
-    "paths": { "@/*": ["src/*"] }
+    "paths": { "@/*": ["src/*"], "styled-system/*": ["styled-system/*"] }
   },
-  "include": ["src", "app.config.ts", "vite.config.ts"]
+  "include": ["src", "app.config.ts", "vite.config.ts", "panda.config.ts"]
 }

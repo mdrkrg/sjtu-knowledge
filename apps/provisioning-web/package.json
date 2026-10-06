@@ -9,10 +9,10 @@
   "scripts": {
     "codegen": "panda codegen",
     "cssgen": "panda cssgen --outfile styled-system/styles.css",
-    "dev": "vinxi dev --host 0.0.0.0",
-    "build": "vinxi build",
+    "dev": "pnpm run codegen && vinxi dev --host 0.0.0.0",
+    "build": "pnpm run codegen && vinxi build",
     "check": "pnpm run codegen && biome check . && pnpm run typecheck && pnpm run test",
-    "verify": "pnpm run codegen && pnpm run cssgen && biome check . && pnpm run typecheck && pnpm run test && pnpm run build",
+    "verify": "pnpm run codegen && biome check . && pnpm run typecheck && pnpm run test && pnpm run build",
     "start": "node server.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

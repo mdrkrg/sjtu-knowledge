@@ -1,10 +1,9 @@
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync } from "node:fs";
 import path from "node:path";
 import type { FakeCanvasLtiOptions } from "../fakes/canvas";
 import type { E2eConfig } from "./config";
 import { startContainerRun } from "./container";
-import { ensurePortAvailable, type ProcessHandle, run, startProcess, waitForUrl } from "./exec";
+import { ensurePortAvailable, type ProcessHandle, startProcess, waitForUrl } from "./exec";
 
 /** Fixed local-only session encryption key (32 bytes, base64). */
 const WEB_SESSION_ENCRYPTION_KEY = "3q2+7wKcQfVZtMb0LgXJp9Yf8r2N5uHk1sD6wTzAvBc=";
@@ -183,16 +182,6 @@ export async function startPortal(
   port: number = config.portalPort,
 ): Promise<ProcessHandle> {
   await ensurePortAvailable(port);
-  // The portal's Panda output is generated, not committed; dev fails to SSR
-  // without it (unlike apps/web, its dev script runs no codegen/cssgen). The
-  // image ships the generated output, so only source mode needs this.
-  if (config.appMode !== "image") {
-    const stylesCss = path.join(portalAppDir(config), "styled-system", "styles.css");
-    if (!existsSync(stylesCss)) {
-      await run("pnpm", ["run", "codegen"], { cwd: portalAppDir(config), timeoutMs: 300_000 });
-      await run("pnpm", ["run", "cssgen"], { cwd: portalAppDir(config), timeoutMs: 300_000 });
-    }
-  }
   const handle =
     config.appMode === "image"
       ? await startContainerRun(config, {
