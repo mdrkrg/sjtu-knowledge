@@ -192,6 +192,157 @@ test.describe("portal page states", () => {
     await expectNoHorizontalOverflow(page);
   });
 
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+    { width: 720, height: 360 },
+  ]) {
+    test(`course guide stays isolated and usable at ${viewport.width}x${viewport.height}`, async ({
+      page,
+    }) => {
+      await signIn(page, teacherEmail);
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${config.portalOrigin}/courses?guide-check=1#course-${courseId}`);
+      const card = page.locator(`#course-${courseId}`);
+      await expect(card).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
+      const original = await card.elementHandle();
+      if (!original) throw new Error("Live course card is missing");
+      const text = await card.innerText();
+      const url = page.url();
+      const courseRequests: string[] = [];
+      page.on("request", (request) => {
+        // The shell may finish its own session request. Track the operations
+        // the guide must never perform, not unrelated background traffic.
+        if (/\/api\/(courses|authorize|auth\/canvas)(\/|\?|$)/.test(request.url()))
+          courseRequests.push(request.url());
+      });
+      const statusHelp = page.getByRole("button", { name: "课程状态说明", exact: true });
+      await statusHelp.click();
+      const definitions = page.getByRole("dialog", { name: "课程状态说明", exact: true });
+      for (const label of ["我的授权", "课程空间", "内容同步", "成员同步", "同步控制"]) {
+        await expect(definitions.getByText(label, { exact: true })).toBeVisible();
+      }
+      await page.keyboard.press("Escape");
+      await expect(definitions).toHaveCount(0);
+      await expect(statusHelp).toBeFocused();
+      const trigger = card.getByRole("button", { name: /操作说明/ });
+      await trigger.click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toHaveAccessibleName("Canvas 中课程不可见");
+      await expect(dialog.getByRole("button", { name: "查看示例" })).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "关闭操作说明" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(dialog.getByRole("button", { name: "关闭操作说明" })).toBeFocused();
+      const topics = [
+        ["授权课程说明", "授权一门课程", "查看示例"],
+        ["连接与课程恢复", "重新连接并恢复课程", "查看示例"],
+        ["暂停同步说明", "暂停课程同步", "查看示例"],
+        ["恢复同步说明", "恢复课程同步", "查看示例"],
+        ["内容同步说明", "重新同步课程内容", "查看示例"],
+        ["成员快照说明", "查看只读成员快照", "查看示例"],
+        ["撤销后的权限与空间", "还有其他教师时撤销授权", "还有其他教师时撤销授权示例"],
+        ["撤销后的权限与空间", "最后一位教师撤销授权", "最后一位教师撤销授权示例"],
+      ];
+      const exit = dialog.getByRole("button", { name: "退出指引" });
+      const bubble = exit.locator("..");
+      for (const [index, [topic, title, example]] of topics.entries()) {
+        if (index < topics.length - 1) {
+          await dialog.getByText("其他说明", { exact: true }).click();
+          await dialog.getByRole("button", { name: topic, exact: true }).click();
+        }
+        await expect(dialog).toHaveAccessibleName(topic);
+        await dialog.getByRole("button", { name: example, exact: true }).click();
+        await expect(dialog).toHaveAccessibleName(title);
+        await expect(dialog.getByRole("button", { name: "重新播放" })).toBeFocused();
+        await expect(dialog.getByRole("button", { name: "下一步" })).toHaveCount(0);
+        const box = await bubble.boundingBox();
+        expect(box).not.toBeNull();
+        if (!box) throw new Error("Guide bubble has no bounds");
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+        await expectNoHorizontalOverflow(page);
+        await dialog.getByRole("button", { name: "返回说明" }).click();
+        await expect(dialog).toHaveAccessibleName(topic);
+        await expect(dialog.getByRole("button", { name: example, exact: true })).toBeFocused();
+      }
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      expect(await card.evaluate((element, before) => element === before, original)).toBe(true);
+      expect(await card.innerText()).toBe(text);
+      expect(page.url()).toBe(url);
+      expect(courseRequests).toEqual([]);
+      await trigger.click();
+      await expect(dialog).toHaveAccessibleName("Canvas 中课程不可见");
+      await dialog.getByRole("button", { name: "关闭操作说明" }).click();
+      await expect(dialog).toHaveCount(0);
+    });
+  }
+
+  test("course guide first-connection help works without course cards", async ({ page }) => {
+    await signIn(page, "portal-ui-new-teacher@example.edu");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${config.portalOrigin}/courses`);
+    const trigger = page.getByRole("button", { name: "Canvas 连接说明" });
+    await expect(trigger).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
+    await expect(page.locator("article")).toHaveCount(0);
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (/\/api\/(courses|authorize|auth\/canvas)(\/|\?|$)/.test(request.url()))
+        requests.push(request.url());
+    });
+    const url = page.url();
+    await trigger.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toHaveAccessibleName("首次连接 Canvas");
+    await expect(dialog.getByRole("button", { name: "查看示例" })).toBeFocused();
+    await dialog.getByRole("button", { name: "查看示例" }).click();
+    await expect(dialog.getByRole("button", { name: "重新播放" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(page.locator("article")).toHaveCount(0);
+    expect(page.url()).toBe(url);
+    expect(requests).toEqual([]);
+  });
+
+  test("course guide cancels paused playback and reopens the current help topic", async ({
+    page,
+  }) => {
+    await signIn(page, teacherEmail);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(`${config.portalOrigin}/courses`);
+    const trigger = page.locator(`#course-${courseId}`).getByRole("button", { name: /操作说明/ });
+    await expect(trigger).toBeEnabled({ timeout: UI_BOOT_TIMEOUT_MS });
+    await trigger.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("其他说明", { exact: true }).click();
+    await dialog.getByRole("button", { name: "授权课程说明", exact: true }).click();
+    await dialog.getByRole("button", { name: "查看示例", exact: true }).click();
+    const primary = dialog.getByRole("button", { name: "演示中…", exact: true });
+    await expect(primary).toHaveAttribute("aria-disabled", "true");
+    await expect(primary).toBeFocused();
+    // The bubble is deliberately moving. Keyboard input exercises the repeat
+    // guard immediately instead of waiting for Playwright's mouse stability.
+    await page.keyboard.press("Enter");
+    await expect(dialog).toHaveAccessibleName("授权一门课程");
+    await page.keyboard.press("Shift+Tab");
+    await expect(dialog.getByRole("button", { name: "暂停演示" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("button", { name: "已暂停" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await trigger.click();
+    await expect(dialog).toHaveAccessibleName("Canvas 中课程不可见");
+    await dialog.getByRole("button", { name: "关闭操作说明" }).click();
+    await expect(dialog).toHaveCount(0);
+  });
+
   test("roster keeps latest partial separate from success and redacts teacher diagnostics at the API", async ({
     page,
   }) => {
