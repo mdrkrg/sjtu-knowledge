@@ -28,7 +28,18 @@ export class RequestRecorder {
       path: url.pathname,
       query,
       headers,
-      body,
+      // FormData/File cannot be structured-cloned; record upload metadata, not file bytes.
+      body:
+        body instanceof FormData
+          ? Object.fromEntries(
+              [...body].map(([key, value]) => [
+                key,
+                typeof value === "string"
+                  ? value
+                  : { name: value.name, size: value.size, type: value.type },
+              ]),
+            )
+          : body,
     });
   }
 

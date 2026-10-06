@@ -92,6 +92,7 @@ export class FakeWeknoraState {
   private tokenSeq = 0;
   private ticketSeq = 0;
   tokenPrefix = "";
+  userPrefix = "";
 
   readonly users = new Map<string, FakeWeknoraUser>();
   readonly tenants = new Map<number, FakeWeknoraTenant>();
@@ -136,7 +137,7 @@ export class FakeWeknoraState {
   createUser(username: string, email: string): FakeWeknoraUser {
     this.userSeq += 1;
     const user: FakeWeknoraUser = {
-      id: String(1000 + this.userSeq),
+      id: `${this.userPrefix}${1000 + this.userSeq}`,
       username,
       email,
       tenantId: 0,
@@ -273,6 +274,7 @@ function envelopeError(
 /** Start the fake WeKnora server: LTI redeem, switch-tenant, and the platform API. */
 export async function startFakeWeknora(options: FakeWeknoraOptions): Promise<FakeServer> {
   const state = new FakeWeknoraState();
+  if (options.web) state.userPrefix = "dev-";
   const web = options.web ? createWebWeknora(state) : undefined;
   if (web) state.tokenPrefix = `${randomUUID()}-`;
 
