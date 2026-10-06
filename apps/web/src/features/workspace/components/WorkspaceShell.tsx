@@ -9,6 +9,7 @@ interface WorkspaceShellProps {
   header: JSX.Element;
   workspaceSwitcher: JSX.Element;
   canvasActions?: JSX.Element;
+  helpAction?: JSX.Element;
 
   library: JSX.Element;
   conversation: JSX.Element;
@@ -47,6 +48,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
         </div>
         {props.workspaceSwitcher}
         <div class="workspace-topbar-actions">
+          {props.helpAction}
           {props.canvasActions}
 
           <Show when={props.user}>
@@ -105,7 +107,10 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
       </header>
       <div class="workspace-grid">
         {props.library}
-        <section class="workspace-card workspace-conversation-pane min-w-0">
+        <section
+          class="workspace-card workspace-conversation-pane min-w-0"
+          data-workspace-panel="conversation"
+        >
           {props.header}
           {props.conversation}
         </section>

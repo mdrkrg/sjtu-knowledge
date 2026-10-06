@@ -7,6 +7,7 @@ import { Portal } from "solid-js/web";
 
 import { Button } from "@/components/ui";
 import type { AccountActions } from "@/features/auth/AuthGate";
+import { GuideHost } from "@/features/guide/GuideHost";
 import { CanvasSyncMenu, type CanvasSyncState } from "./components/CanvasSyncMenu";
 
 import { ConversationPanel } from "./components/ConversationPanel";
@@ -232,6 +233,7 @@ export function WorkspacePage(
   return (
     <>
       <WorkspaceShell
+        helpAction={<GuideHost />}
         header={header}
         library={library()}
         conversation={conversation}

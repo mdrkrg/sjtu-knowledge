@@ -12,7 +12,7 @@ interface RightPanelProps {
 
 export function RightPanel(props: RightPanelProps) {
   return (
-    <aside class="workspace-card min-h-0 flex flex-col">
+    <aside class="workspace-card min-h-0 flex flex-col" data-workspace-panel="right">
       <Tabs.Root
         value={props.controller.state.rightPaneView}
         onValueChange={(details) =>
