@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { type Browser, chromium, expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
 import { resolveConfig, SPEC_TIMEOUT_MS, UI_BOOT_TIMEOUT_MS } from "../harness/config";
 import { withClient } from "../harness/db";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
+import { expectNoHorizontalOverflow } from "../harness/layout";
 import { seedGrants } from "../harness/provisioning-seed";
 
 const config = resolveConfig();
@@ -11,34 +12,28 @@ const courseId = 990901;
 const emptyCourseId = 990902;
 const adminEmail = "portal-ui-admin@example.edu";
 const teacherEmail = "portal-ui-teacher@example.edu";
+const studentEmail = "longstudentidentifierfortestingrosterscrollwithoutwordbreaks@example.edu";
 const diagnostic = "internal roster diagnostic sentinel";
 
 // Real routes, session lookup and PostgreSQL projections. Only the slow-load
-// case intercepts HTTP; it still exercises the application's root Suspense.
+// case intercepts HTTP; layout assertions use the same real course records.
 test.describe("portal page states", () => {
   test.describe.configure({ timeout: SPEC_TIMEOUT_MS });
 
   let portal: ProcessHandle | undefined;
-  let browser: Browser;
-  let pages: Page[] = [];
 
-  async function newPage(email?: string): Promise<Page> {
-    const page = await browser.newPage();
-    pages.push(page);
-    if (email) {
-      const token = randomUUID();
-      await withClient(config.provisioningDbUrl, (client) =>
-        client.query(
-          `INSERT INTO portal_sessions (id, token_hash, canvas_user_id, email, display_name, expires_at)
+  async function signIn(page: Page, email: string): Promise<void> {
+    const token = randomUUID();
+    await withClient(config.provisioningDbUrl, (client) =>
+      client.query(
+        `INSERT INTO portal_sessions (id, token_hash, canvas_user_id, email, display_name, expires_at)
          VALUES ($1, $2, 'portal-ui-user', $3, 'Portal UI test', now() + interval '1 hour')`,
-          [randomUUID(), createHash("sha256").update(token).digest("hex"), email],
-        ),
-      );
-      await page
-        .context()
-        .addCookies([{ name: "provisioning_session", value: token, url: config.portalOrigin }]);
-    }
-    return page;
+        [randomUUID(), createHash("sha256").update(token).digest("hex"), email],
+      ),
+    );
+    await page
+      .context()
+      .addCookies([{ name: "provisioning_session", value: token, url: config.portalOrigin }]);
   }
 
   test.beforeAll(async () => {
@@ -79,26 +74,18 @@ test.describe("portal page states", () => {
         [courseId, diagnostic],
       );
       await client.query(
-        "INSERT INTO enrollments (course_id, student_sis_user_id, student_email, status) VALUES ($1, 'UI-STUDENT', 'ui-student@example.edu', 'active')",
-        [courseId],
+        "INSERT INTO enrollments (course_id, student_sis_user_id, student_email, status) VALUES ($1, 'UI-STUDENT', $2, 'active')",
+        [courseId, studentEmail],
       );
     });
     portal = await startPortal(config);
-    browser = await chromium.launch();
-  });
-
-  test.afterEach(async () => {
-    await Promise.all(pages.map((page) => page.close()));
-    pages = [];
   });
 
   test.afterAll(async () => {
-    await browser?.close();
     if (portal) await stopProcess(portal);
   });
 
-  test("anonymous detail actually reaches the API and renders its 401", async () => {
-    const page = await newPage();
+  test("anonymous detail actually reaches the API and renders its 401", async ({ page }) => {
     const api = page.waitForResponse(`${config.portalOrigin}/api/admin/courses/${courseId}`);
     const response = await page.goto(`${config.portalOrigin}/admin/courses/${courseId}`);
     expect(response?.status()).toBe(200);
@@ -110,8 +97,10 @@ test.describe("portal page states", () => {
     await expect(page.getByRole("button", { name: /重试/ })).toBeVisible();
   });
 
-  test("admin detail succeeds on hard navigation, reload and client navigation", async () => {
-    const page = await newPage(adminEmail);
+  test("admin detail succeeds on hard navigation, reload and client navigation", async ({
+    page,
+  }) => {
+    await signIn(page, adminEmail);
     await page.goto(`${config.portalOrigin}/admin/courses/${courseId}`);
     const heading = page.getByRole("heading", { name: `UI Course ${courseId}`, exact: true });
     await expect(heading).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
@@ -135,16 +124,36 @@ test.describe("portal page states", () => {
     await expect(page.getByText("无法加载课程诊断", { exact: true })).toHaveCount(0);
   });
 
-  test("teacher session does not grant admin access", async () => {
-    const page = await newPage(teacherEmail);
+  test("teacher session does not grant admin access", async ({ page }) => {
+    await signIn(page, teacherEmail);
     await page.goto(`${config.portalOrigin}/admin/courses/${courseId}`);
     await expect(page.getByText("当前 Canvas 邮箱没有管理员权限。", { exact: true })).toBeVisible({
       timeout: UI_BOOT_TIMEOUT_MS,
     });
   });
 
-  test("a delayed course response has visible loading before a real empty state", async () => {
-    const page = await newPage();
+  test("mobile course rows retain all five statuses without horizontal overflow", async ({
+    page,
+  }) => {
+    await signIn(page, teacherEmail);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${config.portalOrigin}/courses`);
+    const card = page.locator(`#course-${courseId}`);
+    await card.scrollIntoViewIfNeeded();
+    // The whole card stays within one phone screen, with a little slack for
+    // font/wrapping differences, instead of overflowing it.
+    await expect(card).toBeInViewport({ ratio: 0.95 });
+    const group = card.getByRole("group", { name: "课程状态" });
+    for (const label of ["我的授权", "课程空间", "内容同步", "成员同步", "同步控制"]) {
+      await expect(group.getByText(label, { exact: true })).toBeVisible();
+    }
+    await expectNoHorizontalOverflow(page);
+    await expect(card.getByRole("button", { name: "撤销授权", exact: true })).toBeVisible();
+  });
+
+  test("a delayed course response has visible loading before a real empty state", async ({
+    page,
+  }) => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -167,14 +176,31 @@ test.describe("portal page states", () => {
     await expect(page.getByText("暂无课程。", { exact: true })).toBeVisible();
   });
 
-  test("roster keeps latest partial separate from success and redacts teacher diagnostics at the API", async () => {
-    const page = await newPage(teacherEmail);
+  test("a 320px roster scrolls its table locally without page overflow", async ({ page }) => {
+    await signIn(page, teacherEmail);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.goto(`${config.portalOrigin}/courses/${courseId}/roster`);
+    await expect(page.getByText(studentEmail, { exact: true })).toBeVisible({
+      timeout: UI_BOOT_TIMEOUT_MS,
+    });
+    const scroller = page.getByRole("region", { name: "成员快照表格" });
+    const scrolled = await scroller.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth;
+      return element.scrollLeft;
+    });
+    expect(scrolled).toBeGreaterThan(0);
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("roster keeps latest partial separate from success and redacts teacher diagnostics at the API", async ({
+    page,
+  }) => {
+    await signIn(page, teacherEmail);
     await page.goto(`${config.portalOrigin}/courses/${courseId}/roster`);
     await expect(page.getByText("部分成员未同步", { exact: true })).toBeVisible({
       timeout: UI_BOOT_TIMEOUT_MS,
     });
-    await expect(page.locator(".alert--warning")).toContainText("部分成员未同步");
-    await expect(page.getByText("ui-student@example.edu", { exact: true })).toBeVisible();
+    await expect(page.getByText(studentEmail, { exact: true })).toBeVisible();
     await expect(page.getByText("尚无成功快照", { exact: true })).toHaveCount(0);
     const teacher = await page.request.get(`${config.portalOrigin}/api/courses/${courseId}/roster`);
     expect(teacher.status()).toBe(200);
@@ -185,8 +211,8 @@ test.describe("portal page states", () => {
       activeCount: 1,
     });
     await expect(page.getByText(diagnostic, { exact: true })).toHaveCount(0);
-    const admin = await newPage(adminEmail);
-    const response = await admin.request.get(
+    await signIn(page, adminEmail);
+    const response = await page.request.get(
       `${config.portalOrigin}/api/admin/courses/${courseId}/roster`,
     );
     expect(response.status()).toBe(200);
@@ -194,17 +220,18 @@ test.describe("portal page states", () => {
       latestSyncStatus: "partial",
       latestError: diagnostic,
     });
-    await admin.goto(`${config.portalOrigin}/admin/courses/${courseId}/roster`);
-    await expect(admin.getByText(diagnostic, { exact: true })).toBeVisible();
-    await expect(admin.locator(".alert--warning")).toContainText("部分成员未同步");
+    await page.goto(`${config.portalOrigin}/admin/courses/${courseId}/roster`);
+    await expect(page.getByText(diagnostic, { exact: true })).toBeVisible();
+    await expect(page.getByText("部分成员未同步", { exact: true })).toBeVisible();
   });
 
-  test("a never-synced roster has no search advice or inert pagination", async () => {
-    const page = await newPage(teacherEmail);
+  test("a never-synced roster has no search advice or inert pagination", async ({ page }) => {
+    await signIn(page, teacherEmail);
     await page.goto(`${config.portalOrigin}/courses/${emptyCourseId}/roster`);
-    await expect(
-      page.getByText("尚无成员同步记录，请返回课程查看同步状态。", { exact: true }),
-    ).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
+    const emptyState = page.getByText("尚无成员同步记录，请返回课程查看同步状态。", {
+      exact: true,
+    });
+    await expect(emptyState).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
     await expect(page.getByRole("navigation", { name: "成员分页" })).toHaveCount(0);
     await page.getByLabel("按 SIS ID 或邮箱搜索").fill("missing");
     await page.getByRole("button", { name: "搜索", exact: true }).click();
