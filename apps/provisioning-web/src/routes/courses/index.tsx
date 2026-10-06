@@ -14,15 +14,8 @@ import {
   Show,
 } from "solid-js";
 import { css } from "styled-system/css";
-import {
-  authorizationStatus,
-  contentStatus,
-  rosterStatus,
-  StatusBadge,
-  type StatusView,
-  syncControlStatus,
-  workspaceStatus,
-} from "@/components/course-status";
+import { StatusBadge, workspaceStatus } from "@/components/course-status";
+import { CourseStatusGrid } from "@/components/course-status-grid";
 import { Alert, Button, ConfirmDialog, LinkButton } from "@/components/ui";
 import {
   CONSENT_POLICY_VERSION,
@@ -428,33 +421,7 @@ function CourseCard(props: {
           <StatusBadge status={{ label: "Canvas 中不可见", tone: "warning", icon: EyeOffIcon }} />
         </Show>
       </header>
-      <fieldset class={css(styles.statusGrid)} aria-label="课程状态">
-        <StatusCell
-          label="我的授权"
-          status={authorizationStatus(props.course.authorizationStatus)}
-          at={props.course.authorizationUpdatedAt}
-        />
-        <StatusCell
-          label="课程空间"
-          status={workspaceStatus(props.course.provisioningStatus, props.course.workspaceAvailable)}
-          at={props.course.provisioningUpdatedAt}
-        />
-        <StatusCell
-          label="内容同步"
-          status={contentStatus(props.course.contentSyncStatus)}
-          at={props.course.contentSyncCompletedAt}
-        />
-        <StatusCell
-          label="成员同步"
-          status={rosterStatus(props.course.rosterSyncStatus)}
-          at={props.course.rosterSyncCompletedAt}
-        />
-        <StatusCell
-          label="同步控制"
-          status={syncControlStatus(props.course)}
-          at={props.course.syncPausedAt}
-        />
-      </fieldset>
+      <CourseStatusGrid course={props.course} />
       <Show
         when={props.course.workspaceAvailable && props.course.authorizationStatus === "pending"}
       >
@@ -614,16 +581,6 @@ function SupportCopy(props: { course: TeacherCourseSummary; fault: string }) {
           <Copy size={16} /> 复制报障信息
         </Button>
       </div>
-    </div>
-  );
-}
-
-function StatusCell(props: { label: string; status: StatusView; at: string | null }) {
-  return (
-    <div class={css(styles.statusCell)}>
-      <span class={css(styles.statusLabel)}>{props.label}</span>
-      <StatusBadge status={props.status} />
-      <small class={css(styles.statusTime)}>{props.at ? formatTime(props.at) : "—"}</small>
     </div>
   );
 }

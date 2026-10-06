@@ -10,6 +10,7 @@ import PauseCircle from "lucide-solid/icons/pause-circle";
 import Trash2 from "lucide-solid/icons/trash-2";
 import XCircle from "lucide-solid/icons/x-circle";
 import type { Component } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { Badge } from "./ui";
 
 export type StatusTone = "neutral" | "info" | "success" | "warning" | "danger";
@@ -238,10 +239,9 @@ export function dlqDisposition(error: string | null): StatusView {
 }
 
 export function StatusBadge(props: { status: StatusView }) {
-  const Icon = props.status.icon;
   return (
     <Badge tone={props.status.tone}>
-      <Icon size={16} />
+      <Dynamic component={props.status.icon} size={16} />
       {props.status.label}
     </Badge>
   );

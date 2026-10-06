@@ -1,7 +1,8 @@
-import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
+import { createMemo, createResource, createSignal, onMount, Show } from "solid-js";
 import { css } from "styled-system/css";
 import type { RosterSnapshotResponse } from "@/shared/roster";
 import { styles } from "@/styles/ui";
+import { RosterMemberTable } from "./roster-member-table";
 import { Alert, Button } from "./ui";
 
 interface RosterSnapshotViewProps {
@@ -164,36 +165,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                     </div>
                   }
                 >
-                  <section class={css(styles.tableScroll)} aria-label="成员快照表格">
-                    <table class={css(styles.table)}>
-                      <thead>
-                        <tr>
-                          <th class={css(styles.tableCell)} scope="col">
-                            SIS ID
-                          </th>
-                          <th class={css(styles.tableCell)} scope="col">
-                            邮箱
-                          </th>
-                          <th class={css(styles.tableCell)} scope="col">
-                            状态
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <For each={value().members}>
-                          {(member) => (
-                            <tr>
-                              <td class={css(styles.tableCell)}>{member.sisId}</td>
-                              <td class={css(styles.tableCell)}>{member.email ?? "—"}</td>
-                              <td class={css(styles.tableCell)}>
-                                {member.status === "active" ? "在读" : "已离课"}
-                              </td>
-                            </tr>
-                          )}
-                        </For>
-                      </tbody>
-                    </table>
-                  </section>
+                  <RosterMemberTable members={value().members} />
                 </Show>
 
                 <Show when={pageCount() > 1} fallback={<p>共 {value().total} 人</p>}>

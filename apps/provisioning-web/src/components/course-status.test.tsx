@@ -1,5 +1,7 @@
 import { DLQ_PARK_REASONS, type DlqParkReason } from "@sjtu-knowledge/provisioning-core/status";
-import { describe, expect, it } from "vitest";
+import { cleanup, render, screen } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   authorizationStatus,
   dlqDisposition,
@@ -7,10 +9,27 @@ import {
   managementRetries,
   pauseStatus,
   retryDisposition,
+  StatusBadge,
+  type StatusView,
   syncControlStatus,
   syncErrorView,
   workspaceStatus,
 } from "./course-status";
+
+afterEach(cleanup);
+
+it("updates the status icon and label when the status changes", () => {
+  const [status, setStatus] = createSignal<StatusView>({
+    label: "未授权",
+    tone: "neutral",
+    icon: () => <span>尚未开通图标</span>,
+  });
+  render(() => <StatusBadge status={status()} />);
+  setStatus({ label: "权限开通中", tone: "info", icon: () => <span>正在开通图标</span> });
+  expect(screen.getByText("权限开通中")).toBeTruthy();
+  expect(screen.getByText("正在开通图标")).toBeTruthy();
+  expect(screen.queryByText("尚未开通图标")).toBeNull();
+});
 
 const activeCourse = {
   authorizationStatus: "active",
