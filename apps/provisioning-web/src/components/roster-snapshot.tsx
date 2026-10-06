@@ -1,5 +1,7 @@
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
+import { css } from "styled-system/css";
 import type { RosterSnapshotResponse } from "@/shared/roster";
+import { styles } from "@/styles/ui";
 import { Alert, Button } from "./ui";
 
 interface RosterSnapshotViewProps {
@@ -51,12 +53,13 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
   };
 
   return (
-    <main>
-      <header class="page-header">
-        <div>
-          <p class="eyebrow">Roster Snapshot</p>
-          <h1>{props.title}</h1>
-          <p>成员信息来自最近一次课程成员同步，并非 Canvas 实时名单。</p>
+    <main class={css(styles.main)}>
+      <header class={css(styles.pageHeader)}>
+        <div class={css(styles.shrink)}>
+          <h1 class={css(styles.pageTitle)}>{props.title}</h1>
+          <p class={css(styles.pageDescription)}>
+            成员信息来自最近一次课程成员同步，并非 Canvas 实时名单。
+          </p>
         </div>
         <a href={props.backHref}>返回课程</a>
       </header>
@@ -65,20 +68,20 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
         <Alert tone="danger">{snapshot.error.message}</Alert>
       </Show>
       <Show when={!snapshot.error}>
-        <Show when={snapshot()} fallback={<p class="loading-state">加载成员快照…</p>}>
+        <Show when={snapshot()} fallback={<p class={css(styles.muted)}>加载成员快照…</p>}>
           {(value) => (
             <>
-              <section class="roster-summary" aria-label="成员快照摘要">
-                <div>
-                  <span>在读成员</span>
-                  <strong>{value().activeCount}</strong>
+              <section class={css(styles.rosterSummary)} aria-label="成员快照摘要">
+                <div class={css(styles.rosterStat)}>
+                  <span class={css(styles.rosterLabel)}>在读成员</span>
+                  <strong class={css(styles.rosterCount)}>{value().activeCount}</strong>
                 </div>
-                <div>
-                  <span>已离课成员</span>
-                  <strong>{value().leftCount}</strong>
+                <div class={css(styles.rosterStat)}>
+                  <span class={css(styles.rosterLabel)}>已离课成员</span>
+                  <strong class={css(styles.rosterCount)}>{value().leftCount}</strong>
                 </div>
-                <div>
-                  <span>最近成功同步</span>
+                <div class={css(styles.rosterStat, styles.rosterSyncStat)}>
+                  <span class={css(styles.rosterLabel)}>最近成功同步</span>
                   <Show when={value().lastSuccessfulSyncAt} fallback="尚无成功快照">
                     {(timestamp) => formatTime(timestamp())}
                   </Show>
@@ -99,13 +102,16 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                 </Alert>
               </Show>
 
-              <section class="course-card roster-panel">
-                <div class="roster-toolbar">
-                  <fieldset class="roster-tabs">
-                    <legend class="sr-only">成员状态</legend>
+              <section class={css(styles.card)}>
+                <div class={css(styles.rosterToolbar)}>
+                  <fieldset class={css(styles.rosterTabs)}>
+                    <legend class={css(styles.srOnly)}>成员状态</legend>
                     <button
                       type="button"
-                      class="roster-tab"
+                      class={css(
+                        styles.rosterTab,
+                        status() === "active" && styles.rosterTabSelected,
+                      )}
                       aria-pressed={status() === "active"}
                       onClick={() => switchStatus("active")}
                     >
@@ -113,7 +119,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                     </button>
                     <button
                       type="button"
-                      class="roster-tab"
+                      class={css(styles.rosterTab, status() === "left" && styles.rosterTabSelected)}
                       aria-pressed={status() === "left"}
                       onClick={() => switchStatus("left")}
                     >
@@ -121,17 +127,23 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                     </button>
                   </fieldset>
                   <search>
-                    <form class="roster-search" onSubmit={submitSearch}>
-                      <label for="roster-search">按 SIS ID 或邮箱搜索</label>
-                      <div>
+                    <form onSubmit={submitSearch}>
+                      <label
+                        class={css(styles.rosterLabel, styles.searchLabel)}
+                        for="roster-search"
+                      >
+                        按 SIS ID 或邮箱搜索
+                      </label>
+                      <div class={css(styles.searchControls)}>
                         <input
+                          class={css(styles.input, styles.searchInput)}
                           id="roster-search"
                           type="search"
                           value={searchInput()}
                           onInput={(event) => setSearchInput(event.currentTarget.value)}
                           placeholder="输入 SIS ID 或邮箱"
                         />
-                        <Button type="submit" tone="quiet">
+                        <Button type="submit" tone="quiet" css={styles.searchButton}>
                           搜索
                         </Button>
                       </div>
@@ -142,7 +154,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                 <Show
                   when={value().members.length > 0}
                   fallback={
-                    <div class="empty-state roster-empty">
+                    <div class={css(styles.rosterEmpty)}>
                       {emptyMessage(value(), status(), search())}
                       <Show when={value().page > pageCount()}>
                         <Button tone="quiet" onClick={() => setPage(1)}>
@@ -152,32 +164,40 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                     </div>
                   }
                 >
-                  <div class="table-scroll">
-                    <table>
+                  <section class={css(styles.tableScroll)} aria-label="成员快照表格">
+                    <table class={css(styles.table)}>
                       <thead>
                         <tr>
-                          <th scope="col">SIS ID</th>
-                          <th scope="col">邮箱</th>
-                          <th scope="col">状态</th>
+                          <th class={css(styles.tableCell)} scope="col">
+                            SIS ID
+                          </th>
+                          <th class={css(styles.tableCell)} scope="col">
+                            邮箱
+                          </th>
+                          <th class={css(styles.tableCell)} scope="col">
+                            状态
+                          </th>
                         </tr>
                       </thead>
                       <tbody>
                         <For each={value().members}>
                           {(member) => (
                             <tr>
-                              <td>{member.sisId}</td>
-                              <td>{member.email ?? "—"}</td>
-                              <td>{member.status === "active" ? "在读" : "已离课"}</td>
+                              <td class={css(styles.tableCell)}>{member.sisId}</td>
+                              <td class={css(styles.tableCell)}>{member.email ?? "—"}</td>
+                              <td class={css(styles.tableCell)}>
+                                {member.status === "active" ? "在读" : "已离课"}
+                              </td>
                             </tr>
                           )}
                         </For>
                       </tbody>
                     </table>
-                  </div>
+                  </section>
                 </Show>
 
                 <Show when={pageCount() > 1} fallback={<p>共 {value().total} 人</p>}>
-                  <nav class="roster-pagination" aria-label="成员分页">
+                  <nav class={css(styles.nav, styles.pagination)} aria-label="成员分页">
                     <Button
                       type="button"
                       tone="quiet"
@@ -186,7 +206,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                     >
                       上一页
                     </Button>
-                    <span>
+                    <span class={css(styles.muted)}>
                       第 {value().page} / {pageCount()} 页，共 {value().total} 人
                     </span>
                     <Button
