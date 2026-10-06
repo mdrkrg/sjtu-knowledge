@@ -125,7 +125,6 @@ describe("AdminCourses", () => {
     (await screen.findByRole("button", { name: "暂停同步" })).click();
 
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("同步控制已更新"));
-    expect(screen.getByRole("status").className).toContain("alert--info");
   });
 
   it("does not claim a transport failure left the sync control unchanged", async () => {
@@ -227,8 +226,8 @@ describe("AdminCourses", () => {
     // The sync control badge and the archive reason both say 已归档 now.
     expect(await screen.findAllByText("已归档")).toHaveLength(2);
     expect(screen.queryByText("待处理失败")).toBeNull();
-    const alert = screen.getByText("course not available: completed").closest(".alert");
-    expect(alert?.className).toContain("alert--warning");
+    const alert = screen.getByRole("status");
+    expect(alert.textContent).toContain("course not available: completed");
   });
 
   it("never reads a retired grant's missing pause marker as a live switch", async () => {

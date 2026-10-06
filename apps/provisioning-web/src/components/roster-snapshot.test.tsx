@@ -108,10 +108,7 @@ describe("RosterSnapshotView", () => {
       ),
     );
     renderView();
-    expect(await screen.findByText("部分成员未同步")).toBeTruthy();
-    expect(screen.getByText("部分成员未同步").closest(".alert")?.className).toContain(
-      "alert--warning",
-    );
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("部分成员未同步"));
     expect(screen.queryByText("最近同步失败")).toBeNull();
     expect(screen.getByText("active@example.edu")).toBeTruthy();
   });

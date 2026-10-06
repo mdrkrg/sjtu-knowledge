@@ -1,6 +1,8 @@
 import { Title } from "@solidjs/meta";
 import { createSignal, onMount, Show } from "solid-js";
+import { css } from "styled-system/css";
 import { Alert } from "@/components/ui";
+import { styles } from "@/styles/ui";
 
 /**
  * The Canvas OAuth callback routes its failures here; rendering them keeps a
@@ -32,7 +34,7 @@ export default function Home() {
       );
   });
   return (
-    <main>
+    <main class={css(styles.main)}>
       <Title>课程供给门户</Title>
       <Show when={oauthError()}>
         <Alert tone="danger">
@@ -40,12 +42,12 @@ export default function Home() {
           <span>{oauthError()}</span>
         </Alert>
       </Show>
-      <nav>
-        <h1>课程供给门户</h1>
-        <span class="nav-hint">请从 Canvas 侧边栏进入课程供给门户。</span>
+      <nav class={css(styles.nav)}>
+        <h1 class={css(styles.pageTitle)}>课程供给门户</h1>
+        <span>请从 Canvas 侧边栏进入课程供给门户。</span>
       </nav>
-      <section class="card">
-        <h2>教师课程中心</h2>
+      <section class={css(styles.card)}>
+        <h2 class={css(styles.sectionTitle)}>教师课程中心</h2>
         <p>从 Canvas 进入后逐门授权和管理课程。</p>
         <a href="/courses">进入教师课程中心</a>
       </section>

@@ -1,5 +1,7 @@
 import { createHandler, type DocumentComponentProps, StartServer } from "@solidjs/start/server";
 import type { JSX } from "solid-js";
+import { css } from "styled-system/css";
+import { styles } from "@/styles/ui";
 
 function Document(props: DocumentComponentProps): JSX.Element {
   return (
@@ -9,7 +11,7 @@ function Document(props: DocumentComponentProps): JSX.Element {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         {props.assets}
       </head>
-      <body>
+      <body class={css(styles.document)}>
         <div id="app">{props.children}</div>
         {props.scripts}
       </body>

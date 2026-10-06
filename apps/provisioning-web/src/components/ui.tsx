@@ -1,32 +1,61 @@
-import { Dialog } from "@ark-ui/solid";
+import { Dialog } from "@ark-ui/solid/dialog";
 import LoaderCircle from "lucide-solid/icons/loader-circle";
-import type { JSX } from "solid-js";
+import { type JSX, splitProps } from "solid-js";
 import { Portal } from "solid-js/web";
+import { css, cx } from "styled-system/css";
+import { portalAlert, portalBadge, portalButton } from "styled-system/recipes";
+import type { SystemStyleObject } from "styled-system/types";
+import { styles } from "@/styles/ui";
 
 export function Button(
-  props: JSX.ButtonHTMLAttributes<HTMLButtonElement> & {
+  props: Omit<
+    JSX.ButtonHTMLAttributes<HTMLButtonElement>,
+    "class" | "className" | "classList" | "style"
+  > & {
     loading?: boolean;
     tone?: "primary" | "danger" | "quiet";
+    css?: SystemStyleObject;
   },
 ) {
+  const [local, rest] = splitProps(props, ["loading", "tone", "css", "disabled", "children"]);
   return (
     <button
-      {...props}
-      class={`button button--${props.tone ?? "primary"} ${props.class ?? ""}`}
-      disabled={props.disabled || props.loading}
+      {...rest}
+      class={cx(portalButton({ tone: local.tone }), css(local.css))}
+      disabled={local.disabled || local.loading}
     >
-      {props.loading ? <Spinner /> : props.children}
+      {local.loading ? <Spinner /> : local.children}
     </button>
   );
 }
 
+export function LinkButton(
+  props: Omit<
+    JSX.AnchorHTMLAttributes<HTMLAnchorElement>,
+    "class" | "className" | "classList" | "style"
+  > & {
+    tone?: "primary" | "danger" | "quiet";
+    css?: SystemStyleObject;
+  },
+) {
+  const [local, rest] = splitProps(props, ["tone", "css", "children"]);
+  return (
+    <a {...rest} class={cx(portalButton({ tone: local.tone }), css(local.css))}>
+      {local.children}
+    </a>
+  );
+}
+
 export function Spinner() {
-  return <LoaderCircle class="spinner" aria-label="处理中" />;
+  return <LoaderCircle class={css(styles.spinner)} aria-label="处理中" />;
 }
 
 export function Alert(props: { tone: "info" | "warning" | "danger"; children: JSX.Element }) {
   return (
-    <div class={`alert alert--${props.tone}`} role={props.tone === "danger" ? "alert" : "status"}>
+    <div
+      class={portalAlert({ tone: props.tone })}
+      role={props.tone === "danger" ? "alert" : "status"}
+    >
       {props.children}
     </div>
   );
@@ -36,7 +65,7 @@ export function Badge(props: {
   tone: "neutral" | "info" | "success" | "warning" | "danger";
   children: JSX.Element;
 }) {
-  return <span class={`badge badge--${props.tone}`}>{props.children}</span>;
+  return <span class={portalBadge({ tone: props.tone })}>{props.children}</span>;
 }
 
 export function ConfirmDialog(props: {
@@ -52,15 +81,15 @@ export function ConfirmDialog(props: {
   return (
     <Dialog.Root open={props.open} onOpenChange={(details) => !details.open && props.onClose()}>
       <Portal>
-        <Dialog.Backdrop class="dialog-backdrop" />
-        <Dialog.Positioner class="dialog-positioner">
-          <Dialog.Content class="dialog-content">
-            <Dialog.Title>{props.title}</Dialog.Title>
+        <Dialog.Backdrop class={css(styles.backdrop)} />
+        <Dialog.Positioner class={css(styles.positioner)}>
+          <Dialog.Content class={css(styles.dialog)}>
+            <Dialog.Title class={css(styles.dialogTitle)}>{props.title}</Dialog.Title>
             <Dialog.Description
               asChild={(dialogProps) => <div {...dialogProps}>{props.description}</div>}
             />
-            <div class="dialog-actions">
-              <Dialog.CloseTrigger class="button button--quiet" disabled={props.loading}>
+            <div class={css(styles.actions)}>
+              <Dialog.CloseTrigger class={portalButton({ tone: "quiet" })} disabled={props.loading}>
                 取消
               </Dialog.CloseTrigger>
               <Button
