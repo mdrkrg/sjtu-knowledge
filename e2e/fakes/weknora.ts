@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type FakeServer, json, startFakeServer } from "./support";
+import { type FakeServer, json, startFakeServer } from "./support.ts";
+import { createWebWeknora } from "./weknora-web.ts";
 
 export interface FakeWeknoraOptions {
   port: number;
@@ -10,6 +12,8 @@ export interface FakeWeknoraOptions {
    */
   ltiSharedSecret: string;
   platformApiKey: string;
+  /** Opt-in local Web fixtures and APIs; the LTI rig remains unseeded by default. */
+  web?: boolean;
 }
 
 export interface FakeWeknoraUser {
@@ -82,17 +86,21 @@ function nowIso(): string {
 }
 
 /** In-memory WeKnora fork stand-in; responses mirror the fork's verified semantics. */
-class FakeWeknoraState {
+export class FakeWeknoraState {
   private userSeq = 0;
   private tenantSeq = 0;
   private tokenSeq = 0;
   private ticketSeq = 0;
+  tokenPrefix = "";
 
   readonly users = new Map<string, FakeWeknoraUser>();
   readonly tenants = new Map<number, FakeWeknoraTenant>();
   readonly members = new Map<number, Map<string, FakeWeknoraMember>>();
   readonly tickets = new Map<string, FakeWeknoraTicket>();
-  readonly knowledgeBases = new Map<string, { id: string; tenantId: number; name: string }>();
+  readonly knowledgeBases = new Map<
+    string,
+    { id: string; tenantId: number; name: string; description?: string; isPinned?: boolean }
+  >();
   readonly datasources = new Map<
     string,
     {
@@ -169,8 +177,8 @@ class FakeWeknoraState {
 
   issueTokens(userId: string, tenantId: number): { access: string; refresh: string } {
     this.tokenSeq += 1;
-    const access = `fake-access-${this.tokenSeq}`;
-    const refresh = `fake-refresh-${this.tokenSeq}`;
+    const access = `fake-access-${this.tokenPrefix}${this.tokenSeq}`;
+    const refresh = `fake-refresh-${this.tokenPrefix}${this.tokenSeq}`;
     const issued: IssuedToken = { userId, tenantId };
     this.accessTokens.set(access, issued);
     this.refreshTokens.set(refresh, issued);
@@ -265,11 +273,19 @@ function envelopeError(
 /** Start the fake WeKnora server: LTI redeem, switch-tenant, and the platform API. */
 export async function startFakeWeknora(options: FakeWeknoraOptions): Promise<FakeServer> {
   const state = new FakeWeknoraState();
+  const web = options.web ? createWebWeknora(state) : undefined;
+  if (web) state.tokenPrefix = `${randomUUID()}-`;
 
   return startFakeServer({
     name: "weknora",
     port: options.port,
-    onReset: () => state.reset(),
+    onReset: () => {
+      state.reset();
+      if (web) {
+        state.tokenPrefix = `${randomUUID()}-`;
+        web.seed();
+      }
+    },
     handle: async (request: IncomingMessage, response: ServerResponse, body) => {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
       const pathname = url.pathname;
@@ -328,6 +344,8 @@ export async function startFakeWeknora(options: FakeWeknoraOptions): Promise<Fak
         handleSwitchTenant(state, response, request, body);
         return;
       }
+
+      if (web && (await web.handle(request, response, body, url))) return;
 
       if (pathname.startsWith("/api/v1/")) {
         handlePlatform(state, options, request, response, body, pathname, method, url);

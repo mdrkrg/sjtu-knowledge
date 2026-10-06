@@ -53,9 +53,15 @@ export function json(res: ServerResponse, status: number, payload: unknown): voi
 export async function readBody(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(chunk as Buffer);
-  const raw = Buffer.concat(chunks).toString("utf8");
-  if (raw.length === 0) return null;
+  const buffer = Buffer.concat(chunks);
   const contentType = request.headers["content-type"] ?? "";
+  if (contentType.includes("multipart/form-data")) {
+    return new Response(new Uint8Array(buffer), {
+      headers: { "Content-Type": contentType },
+    }).formData();
+  }
+  const raw = buffer.toString("utf8");
+  if (raw.length === 0) return null;
   if (contentType.includes("application/x-www-form-urlencoded")) {
     return Object.fromEntries(new URLSearchParams(raw));
   }
@@ -118,7 +124,7 @@ export async function startFakeServer(options: FakeServerOptions): Promise<FakeS
           return;
         }
         await options.handle(request, response, body);
-        if (!response.writableEnded) {
+        if (!response.writableEnded && !response.destroyed) {
           json(response, 404, {
             error: `${options.name} fake: unhandled ${request.method} ${url.pathname}`,
           });
@@ -129,10 +135,13 @@ export async function startFakeServer(options: FakeServerOptions): Promise<FakeS
     })();
   });
   await listen(server, options.port);
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("fake did not bind a TCP port");
+  const port = address.port;
   return {
     name: options.name,
-    url: `http://127.0.0.1:${options.port}`,
-    port: options.port,
+    url: `http://127.0.0.1:${port}`,
+    port,
     requests: () => recorder.list(),
     clearRequests: () => recorder.clear(),
     close: () =>
