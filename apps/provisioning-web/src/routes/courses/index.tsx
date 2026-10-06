@@ -13,6 +13,7 @@ import {
   onMount,
   Show,
 } from "solid-js";
+import { css } from "styled-system/css";
 import {
   authorizationStatus,
   contentStatus,
@@ -22,7 +23,7 @@ import {
   syncControlStatus,
   workspaceStatus,
 } from "@/components/course-status";
-import { Alert, Button, ConfirmDialog } from "@/components/ui";
+import { Alert, Button, ConfirmDialog, LinkButton } from "@/components/ui";
 import {
   CONSENT_POLICY_VERSION,
   canRevokeAuthorization,
@@ -31,6 +32,7 @@ import {
   type TeacherCourseSummary,
 } from "@/shared/course-center";
 import { isEmbeddedInIframe } from "@/shared/embed";
+import { styles } from "@/styles/ui";
 
 type CourseAction =
   | "authorize"
@@ -264,13 +266,14 @@ export default function TeacherCourses() {
   };
 
   return (
-    <main>
+    <main class={css(styles.main)}>
       <Title>教师课程中心</Title>
-      <header class="page-header">
-        <div>
-          <p class="eyebrow">Provisioning Portal</p>
-          <h1>教师课程中心</h1>
-          <p>在一个课程上下文中查看授权、课程空间、内容同步、成员同步与同步控制。</p>
+      <header class={css(styles.pageHeader)}>
+        <div class={css(styles.shrink)}>
+          <h1 class={css(styles.pageTitle)}>教师课程中心</h1>
+          <p class={css(styles.pageDescription)}>
+            在一个课程上下文中查看授权、课程空间、内容同步、成员同步与同步控制。
+          </p>
         </div>
         <Button tone="quiet" onClick={() => void refetch()}>
           <RefreshCw size={17} /> 刷新状态
@@ -289,9 +292,14 @@ export default function TeacherCourses() {
               <Show when={loadFailed()}>
                 <span>刷新未成功，请先按登录失效提示恢复会话。</span>
               </Show>
-              <a class="button button--primary" href={canvasAuthStartUrl()} target="_self">
+              <LinkButton
+                href={canvasAuthStartUrl()}
+                target="_self"
+                tone="primary"
+                css={styles.alertAction}
+              >
                 连接 Canvas 凭证
-              </a>
+              </LinkButton>
             </Alert>
           }
         >
@@ -300,14 +308,15 @@ export default function TeacherCourses() {
             <span>
               请回到 Canvas 刷新页面，重新进入课程供给门户；框架内的会话只能通过重新进入恢复。
             </span>
-            <a
-              class="button button--quiet"
+            <LinkButton
               href={canvasAuthStartUrl()}
               target="_blank"
               rel="noopener noreferrer"
+              tone="quiet"
+              css={styles.alertAction}
             >
               在新标签页中继续操作
-            </a>
+            </LinkButton>
             <small>新标签页登录仅在该标签页生效，不会恢复 Canvas 框架内的会话。</small>
             <Show when={loadFailed()}>
               <span>刷新未成功，请先按登录失效提示恢复会话。</span>
@@ -329,7 +338,7 @@ export default function TeacherCourses() {
           <span>
             课程列表没有加载成功，可能是网络或门户服务异常；你的 Canvas 连接与授权状态不受影响。
           </span>
-          <Button tone="quiet" onClick={() => void refetch()}>
+          <Button tone="quiet" css={styles.alertAction} onClick={() => void refetch()}>
             <RefreshCw size={17} /> 重试
           </Button>
         </Alert>
@@ -338,26 +347,36 @@ export default function TeacherCourses() {
         <Alert tone="info">
           <strong>首次连接 Canvas</strong>
           <span>连接后可查看你的 Canvas 课程并逐门授权。</span>
-          <a class="button button--primary" href={canvasAuthStartUrl()} target="_self">
+          <LinkButton
+            href={canvasAuthStartUrl()}
+            target="_self"
+            tone="primary"
+            css={styles.alertAction}
+          >
             连接 Canvas
-          </a>
+          </LinkButton>
         </Alert>
       </Show>
       <Show when={center()?.canvasConnection === "expired"}>
         <Alert tone="warning">
           <strong>Canvas 连接失效</strong>
           <span>本地课程仍可查看；未授权课程暂不可见。</span>
-          <a class="button button--primary" href={canvasAuthStartUrl()} target="_self">
+          <LinkButton
+            href={canvasAuthStartUrl()}
+            target="_self"
+            tone="primary"
+            css={styles.alertAction}
+          >
             重新连接 Canvas
-          </a>
+          </LinkButton>
         </Alert>
       </Show>
       <Show when={!loadFailed() && !sessionLost()}>
-        <Show when={!center.loading} fallback={<p class="loading-state">加载课程中心…</p>}>
-          <For each={groups()} fallback={<section class="empty-state">暂无课程。</section>}>
+        <Show when={!center.loading} fallback={<p class={css(styles.muted)}>加载课程中心…</p>}>
+          <For each={groups()} fallback={<section class={css(styles.card)}>暂无课程。</section>}>
             {([term, courses]) => (
-              <section class="term-group">
-                <h2>{term}</h2>
+              <section class={css(styles.term)}>
+                <h2 class={css(styles.termTitle)}>{term}</h2>
                 <For each={courses}>
                   {(course) => (
                     <CourseCard
@@ -397,11 +416,11 @@ function CourseCard(props: {
 }) {
   const primary = () => primaryAction(props.course);
   return (
-    <article class="course-card" id={`course-${props.course.courseId}`}>
-      <header class="course-card__header">
-        <div>
-          <h3>{props.course.name}</h3>
-          <p>
+    <article class={css(styles.card)} id={`course-${props.course.courseId}`}>
+      <header class={css(styles.cardHeader)}>
+        <div class={css(styles.shrink)}>
+          <h3 class={css(styles.cardTitle)}>{props.course.name}</h3>
+          <p class={css(styles.muted)}>
             {props.course.code} · Canvas #{props.course.courseId}
           </p>
         </div>
@@ -409,7 +428,7 @@ function CourseCard(props: {
           <StatusBadge status={{ label: "Canvas 中不可见", tone: "warning", icon: EyeOffIcon }} />
         </Show>
       </header>
-      <div class="status-grid">
+      <fieldset class={css(styles.statusGrid)} aria-label="课程状态">
         <StatusCell
           label="我的授权"
           status={authorizationStatus(props.course.authorizationStatus)}
@@ -435,18 +454,18 @@ function CourseCard(props: {
           status={syncControlStatus(props.course)}
           at={props.course.syncPausedAt}
         />
-      </div>
+      </fieldset>
       <Show
         when={props.course.workspaceAvailable && props.course.authorizationStatus === "pending"}
       >
-        <p class="course-note">
+        <p class={css(styles.note)}>
           <Check size={16} />
           课程空间可用；你的管理员权限正在开通。
         </p>
       </Show>
       <Show when={props.course.syncPausedAt} keyed>
         {(pausedAt) => (
-          <p class="course-note">
+          <p class={css(styles.note)}>
             {props.course.syncPausedBy} 于 {formatTime(pausedAt)} 暂停
             {props.course.syncPauseReason ? `：${props.course.syncPauseReason}` : ""}
           </p>
@@ -469,7 +488,7 @@ function CourseCard(props: {
         </Alert>
       </Show>
       <Show when={props.course.provisioningStatus === "archived"}>
-        <p class="course-note">
+        <p class={css(styles.note)}>
           <Ban size={16} />
           课程已结课归档，知识空间只读保留；需要恢复请联系管理员。
         </p>
@@ -477,28 +496,43 @@ function CourseCard(props: {
       <Show when={props.feedback}>
         <Alert tone={props.feedback?.tone ?? "info"}>{props.feedback?.text}</Alert>
       </Show>
-      <footer class="course-actions">
+      <footer class={css(styles.actions, styles.courseActions)}>
         <Show when={primary()} keyed>
           {(action) => (
-            <Button onClick={() => props.begin(props.course, action)}>{actionLabel(action)}</Button>
+            <Button
+              tone={action === "pause" ? "quiet" : "primary"}
+              css={styles.courseAction}
+              onClick={() => props.begin(props.course, action)}
+            >
+              {actionLabel(action)}
+            </Button>
           )}
         </Show>
         <Show when={props.course.authorizationStatus === "active"}>
-          <a class="button button--quiet" href={`/courses/${props.course.courseId}/roster`}>
+          <LinkButton
+            href={`/courses/${props.course.courseId}/roster`}
+            tone="quiet"
+            css={styles.courseAction}
+          >
             查看成员快照
-          </a>
+          </LinkButton>
         </Show>
         <Show when={canReauthorize(props.course)}>
-          <a
-            class="button button--quiet"
+          <LinkButton
             href={canvasAuthStartUrl(props.course.courseId)}
             target="_self"
+            tone="quiet"
+            css={styles.courseAction}
           >
             重新授权
-          </a>
+          </LinkButton>
         </Show>
         <Show when={canRevokeAuthorization(props.course)}>
-          <Button tone="danger" onClick={() => props.begin(props.course, "revoke")}>
+          <Button
+            tone="danger"
+            css={css.raw(styles.courseAction, styles.dangerSecondary)}
+            onClick={() => props.begin(props.course, "revoke")}
+          >
             撤销授权
           </Button>
         </Show>
@@ -507,7 +541,7 @@ function CourseCard(props: {
             !primary() && ["pending", "deleting"].includes(props.course.provisioningStatus ?? "")
           }
         >
-          <span class="progress-text">
+          <span class={css(styles.muted)}>
             {props.course.provisioningStatus === "deleting"
               ? "删除进行中，点击「刷新状态」查看进度"
               : "等待开通，点击「刷新状态」查看进度"}
@@ -551,13 +585,14 @@ function SupportCopy(props: { course: TeacherCourseSummary; fault: string }) {
     }
   };
   return (
-    <div class="support-copy">
-      <small>包含课程标识和当前状态，供管理员定位</small>
+    <div class={css(styles.support)}>
+      <small class={css(styles.muted)}>包含课程标识和当前状态，供管理员定位</small>
       <Show when={outcome() === "failed"}>
         <span role="status">复制失败，请手动复制以下内容</span>
         {/* Readonly and focused on mount so a keyboard user can copy it with
             the system command without hunting for the field. */}
         <textarea
+          class={css(styles.textarea)}
           aria-label="报障信息"
           readonly
           ref={(element) => {
@@ -571,11 +606,11 @@ function SupportCopy(props: { course: TeacherCourseSummary; fault: string }) {
           value={text()}
         />
       </Show>
-      <div class="support-copy__action">
+      <div class={css(styles.supportAction)}>
         <Show when={outcome() === "copied"}>
           <span role="status">已复制</span>
         </Show>
-        <Button tone="quiet" onClick={() => void copy()}>
+        <Button tone="quiet" css={styles.alertAction} onClick={() => void copy()}>
           <Copy size={16} /> 复制报障信息
         </Button>
       </div>
@@ -585,10 +620,10 @@ function SupportCopy(props: { course: TeacherCourseSummary; fault: string }) {
 
 function StatusCell(props: { label: string; status: StatusView; at: string | null }) {
   return (
-    <div class="status-cell">
-      <span>{props.label}</span>
+    <div class={css(styles.statusCell)}>
+      <span class={css(styles.statusLabel)}>{props.label}</span>
       <StatusBadge status={props.status} />
-      <small>{props.at ? formatTime(props.at) : "—"}</small>
+      <small class={css(styles.statusTime)}>{props.at ? formatTime(props.at) : "—"}</small>
     </div>
   );
 }
@@ -741,11 +776,11 @@ function ConsentCopy(props: {
   children: JSX.Element;
 }): JSX.Element {
   return (
-    <div class="consent-copy">
+    <div>
       <p>
         <strong>{props.course.name}</strong>（{props.course.code}）{props.headerSuffix}
       </p>
-      <ul>
+      <ul class={css(styles.consentList)}>
         {props.children}
         <Show when={props.withPolicyVersion}>
           <li>
