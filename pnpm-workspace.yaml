@@ -11,7 +11,15 @@ allowBuilds:
 overrides:
   h3: 1.15.11
   postcss: 8.5.18
-  brace-expansion: 5.0.9
+  brace-expansion: 5.0.12
+  seroval: 1.6.8
+  seroval-plugins: 1.6.8
+  browserslist: 4.29.0
+  source-map-js: 1.2.2
+  postcss-selector-parser: 7.1.6
+  serialize-javascript: 7.1.2
+  dompurify: 3.4.16
+  katex: 0.18.2
   "@park-ui/cli>effect": 3.20.0
   "@esbuild-kit/core-utils>esbuild": 0.25.0
   "@modelcontextprotocol/sdk>@hono/node-server": 2.0.10
@@ -25,13 +33,21 @@ minimumReleaseAgeExclude:
   - undici@7.29.0
   - fast-uri@3.1.5
   - hono@4.12.34
-  - brace-expansion@5.0.9
   - mermaid@11.16.1
   - js-yaml@4.3.1
-  - dompurify@3.4.13
+  - source-map-js@1.2.2
   - nanoid@3.3.16 || 3.3.18
   - '@lti-tool/core@1.2.2'
   - '@lti-tool/postgresql@2.0.3'
 
 patchedDependencies:
   '@lti-tool/core@1.2.2': patches/@lti-tool__core@1.2.2.patch
+
+auditConfig:
+  # WARN: 以下两个 GHSA 上游暂无 patched 版本，显式忽略
+  # 均为构建/开发期依赖，不进入生产运行时，如果上游发版请立即移除并升级
+  # GHSA-86w9-cpqp-85rv -> node-forge <=1.4.0（vinxi/listhen 自签证书）
+  # GHSA-vfj7-8cjw-p6xm -> braces <=3.0.3（micromatch/glob 构建期 glob）
+  ignoreGhsas:
+    - GHSA-86w9-cpqp-85rv
+    - GHSA-vfj7-8cjw-p6xm
