@@ -2,6 +2,7 @@ import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { Title } from "@solidjs/meta";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import { createResource, createSignal, For, onMount, Show } from "solid-js";
+import { css } from "styled-system/css";
 import {
   authorizationStatus,
   contentStatus,
@@ -16,6 +17,7 @@ import {
 } from "@/components/course-status";
 import { Alert, Button } from "@/components/ui";
 import { courseActionErrorMessage } from "@/shared/course-center";
+import { styles } from "@/styles/ui";
 
 interface CourseDiagnostics {
   grant:
@@ -120,21 +122,20 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
     return state && !isReady(state) ? state.message : undefined;
   };
   return (
-    <main>
+    <main class={css(styles.main)}>
       <Title>课程诊断</Title>
-      <header class="page-header">
-        <div>
-          <p class="eyebrow">Read-only diagnostics</p>
-          <h1>课程 {props.params.courseId}</h1>
-          <p>供给、内容同步、成员同步和 DLQ 只读状态。</p>
+      <header class={css(styles.pageHeader)}>
+        <div class={css(styles.shrink)}>
+          <h1 class={css(styles.pageTitle)}>课程 {props.params.courseId}</h1>
+          <p class={css(styles.pageDescription)}>供给、内容同步、成员同步和 DLQ 只读状态。</p>
         </div>
-        <div class="course-card__links">
+        <div class={css(styles.cardLinks)}>
           <a href={`/admin/courses/${props.params.courseId}/roster`}>查看成员快照</a>
           <a href="/admin/courses">返回课程列表</a>
         </div>
       </header>
       <Show when={!mounted() || detail.loading}>
-        <p class="loading-state" role="status">
+        <p class={css(styles.muted)} role="status">
           加载课程诊断…
         </p>
       </Show>
@@ -143,7 +144,7 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
           <Alert tone="danger">
             <strong>无法加载课程诊断</strong>
             <span>{message()}</span>
-            <Button tone="quiet" onClick={() => void refetch()}>
+            <Button tone="quiet" css={styles.alertAction} onClick={() => void refetch()}>
               <RefreshCw size={17} /> 重试
             </Button>
           </Alert>
@@ -152,8 +153,10 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
       <Show when={diagnostics()}>
         {(value) => (
           <>
-            <section class="course-card">
-              <h2>{value().grant?.courseName || `Canvas 课程 ${props.params.courseId}`}</h2>
+            <section class={css(styles.card)}>
+              <h2 class={css(styles.sectionTitle)}>
+                {value().grant?.courseName || `Canvas 课程 ${props.params.courseId}`}
+              </h2>
               <p>{value().grant?.courseCode || "未记录 code"}</p>
               <StatusBadge
                 status={workspaceStatus(
@@ -170,12 +173,12 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
             <Show when={value().grant}>
               {(grant) => (
                 <Show when={managementRetries(grant()).length > 0}>
-                  <section class="course-card">
-                    <h2>管理操作重试（只读）</h2>
+                  <section class={css(styles.card)}>
+                    <h2 class={css(styles.sectionTitle)}>管理操作重试（只读）</h2>
                     <p>由 daemon 收敛循环在实体上重试；已耗尽的需运维人工处理。</p>
                     <For each={managementRetries(grant())}>
                       {(retry) => (
-                        <div class="alert alert--warning">
+                        <Alert tone="warning">
                           <strong>{retry.label}</strong>
                           <StatusBadge status={retryDisposition(retry.exhaustedAt)} />
                           <span>attempts {retry.attempts}</span>
@@ -183,15 +186,15 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
                           <Show when={retry.lastError}>
                             <span>{retry.lastError}</span>
                           </Show>
-                        </div>
+                        </Alert>
                       )}
                     </For>
                   </section>
                 </Show>
               )}
             </Show>
-            <section class="course-card">
-              <h2>教师授权</h2>
+            <section class={css(styles.card)}>
+              <h2 class={css(styles.sectionTitle)}>教师授权</h2>
               <For each={value().teachers} fallback={<p>无记录</p>}>
                 {(teacher) => (
                   <p>
@@ -207,8 +210,8 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
                 )}
               </For>
             </section>
-            <section class="course-card">
-              <h2>内容同步</h2>
+            <section class={css(styles.card)}>
+              <h2 class={css(styles.sectionTitle)}>内容同步</h2>
               <For each={value().content} fallback={<p>尚未开始</p>}>
                 {(entry) => (
                   <p>
@@ -218,8 +221,8 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
                 )}
               </For>
             </section>
-            <section class="course-card">
-              <h2>成员同步</h2>
+            <section class={css(styles.card)}>
+              <h2 class={css(styles.sectionTitle)}>成员同步</h2>
               <For each={value().roster} fallback={<p>尚无记录</p>}>
                 {(entry) => (
                   <p>
@@ -229,12 +232,12 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
                 )}
               </For>
             </section>
-            <section class="course-card">
-              <h2>DLQ（只读）</h2>
+            <section class={css(styles.card)}>
+              <h2 class={css(styles.sectionTitle)}>DLQ（只读）</h2>
               <p>恢复由运维人员通过 daemon 命令受控执行。Portal 不调度或执行重放。</p>
               <For each={value().dlq} fallback={<p>无待处理条目</p>}>
                 {(entry) => (
-                  <div class="alert alert--warning">
+                  <Alert tone="warning">
                     <strong>{entry.operation}</strong>
                     <StatusBadge status={dlqDisposition(entry.error)} />
                     <span>{failureCategory(entry.operation)}</span>
@@ -244,7 +247,7 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
                     <Show when={entry.error}>
                       <span>{entry.error}</span>
                     </Show>
-                  </div>
+                  </Alert>
                 )}
               </For>
             </section>

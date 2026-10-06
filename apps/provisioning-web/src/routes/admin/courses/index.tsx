@@ -1,6 +1,7 @@
 import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { Title } from "@solidjs/meta";
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
+import { css } from "styled-system/css";
 import {
   pauseStatus,
   StatusBadge,
@@ -9,6 +10,7 @@ import {
 } from "@/components/course-status";
 import { Alert, Button } from "@/components/ui";
 import { courseActionErrorMessageFromResponse } from "@/shared/course-center";
+import { styles } from "@/styles/ui";
 
 interface CourseSummary {
   courseId: number;
@@ -104,15 +106,14 @@ export default function AdminCourses() {
     }
   };
   return (
-    <main>
+    <main class={css(styles.main)}>
       <Title>管理员课程中心</Title>
-      <header class="page-header">
-        <div>
-          <p class="eyebrow">Provisioning Governance</p>
-          <h1>管理员课程中心</h1>
-          <p>全部本地 Course Workspace、同步控制和只读诊断。</p>
+      <header class={css(styles.pageHeader)}>
+        <div class={css(styles.shrink)}>
+          <h1 class={css(styles.pageTitle)}>管理员课程中心</h1>
+          <p class={css(styles.pageDescription)}>全部本地 Course Workspace、同步控制和只读诊断。</p>
         </div>
-        <div class="course-card__links">
+        <div class={css(styles.cardLinks)}>
           <Button tone="quiet" onClick={() => void refetch()}>
             刷新状态
           </Button>
@@ -124,7 +125,7 @@ export default function AdminCourses() {
         {(error) => (
           <Alert tone="danger">
             <span>{error()}</span>
-            <Button tone="quiet" onClick={() => void refetch()}>
+            <Button tone="quiet" css={styles.alertAction} onClick={() => void refetch()}>
               重试
             </Button>
           </Alert>
@@ -134,26 +135,28 @@ export default function AdminCourses() {
         <Show when={!result.loading} fallback={<p>加载中…</p>}>
           <For
             each={courses()?.courses}
-            fallback={<section class="empty-state">暂无本地课程。</section>}
+            fallback={<section class={css(styles.card)}>暂无本地课程。</section>}
           >
             {(course) => (
-              <article class="course-card">
-                <header class="course-card__header">
-                  <div>
-                    <h3>{course.courseName || `Canvas 课程 ${course.courseId}`}</h3>
-                    <p>
+              <article class={css(styles.card)}>
+                <header class={css(styles.cardHeader)}>
+                  <div class={css(styles.shrink)}>
+                    <h3 class={css(styles.cardTitle)}>
+                      {course.courseName || `Canvas 课程 ${course.courseId}`}
+                    </h3>
+                    <p class={css(styles.muted)}>
                       {course.courseCode || "未记录 code"} · Canvas #{course.courseId} ·{" "}
                       {course.termName ?? "未标记学期"}
                     </p>
                   </div>
-                  <div class="course-card__links">
+                  <div class={css(styles.cardLinks)}>
                     <a href={`/admin/courses/${course.courseId}/roster`}>查看成员快照</a>
                     <a href={`/admin/courses/${course.courseId}`}>查看诊断</a>
                   </div>
                 </header>
-                <div class="status-grid">
-                  <div class="status-cell">
-                    <span>课程空间</span>
+                <div class={css(styles.statusGrid, styles.adminStatusGrid)}>
+                  <div class={css(styles.statusCell)}>
+                    <span class={css(styles.statusLabel)}>课程空间</span>
                     <StatusBadge
                       status={workspaceStatus(
                         course.status,
@@ -161,19 +164,19 @@ export default function AdminCourses() {
                       )}
                     />
                   </div>
-                  <div class="status-cell">
-                    <span>同步控制</span>
+                  <div class={css(styles.statusCell)}>
+                    <span class={css(styles.statusLabel)}>同步控制</span>
                     <StatusBadge
                       status={pauseStatus(course.status, Boolean(course.syncPausedAt))}
                     />
-                    <small>{course.syncPausedBy ?? "—"}</small>
+                    <small class={css(styles.statusTime)}>{course.syncPausedBy ?? "—"}</small>
                   </div>
-                  <div class="status-cell">
-                    <span>有效教师</span>
+                  <div class={css(styles.statusCell)}>
+                    <span class={css(styles.statusLabel)}>有效教师</span>
                     <strong>{course.activeTeacherCount}</strong>
                   </div>
-                  <div class="status-cell">
-                    <span>学生</span>
+                  <div class={css(styles.statusCell)}>
+                    <span class={css(styles.statusLabel)}>学生</span>
                     <strong>
                       {course.activeStudents} active / {course.leftStudents} left
                     </strong>
@@ -190,7 +193,7 @@ export default function AdminCourses() {
                     );
                   }}
                 </Show>
-                <footer class="course-actions">
+                <footer class={css(styles.actions, styles.courseActions)}>
                   <Button
                     loading={busyCourseId() === course.courseId}
                     disabled={course.status !== "active"}
@@ -203,7 +206,7 @@ export default function AdminCourses() {
             )}
           </For>
           <Show when={(courses()?.courses.length ?? 0) > 0}>
-            <nav class="roster-pagination" aria-label="课程分页">
+            <nav class={css(styles.nav, styles.pagination)} aria-label="课程分页">
               <Button
                 type="button"
                 tone="quiet"
@@ -212,7 +215,7 @@ export default function AdminCourses() {
               >
                 上一页
               </Button>
-              <span>
+              <span class={css(styles.muted)}>
                 第 {page()} / {pageCount()} 页，共 {courses()?.total ?? 0} 门
               </span>
               <Button
