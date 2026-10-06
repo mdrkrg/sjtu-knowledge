@@ -1,4 +1,5 @@
-.workspace-page {
+.workspace-page,
+.workspace-theme {
   --workspace-bg: #f6f8fb;
   --workspace-surface: #fff;
   --workspace-soft: #f8fafc;
@@ -12,6 +13,9 @@
   --workspace-icon-size: 16px;
   --workspace-motion: 160ms;
   --workspace-motion-complex: 200ms;
+}
+
+.workspace-page {
   display: grid;
   grid-template-rows: 52px minmax(0, 1fr);
   height: var(--visible-viewport-height, var(--viewport-height));

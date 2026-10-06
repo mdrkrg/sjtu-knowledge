@@ -1,0 +1,348 @@
+.guide-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px;
+  color: var(--workspace-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.guide-trigger:hover {
+  color: var(--workspace-blue);
+}
+
+.guide-positioner {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+}
+
+.guide-session {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--workspace-text);
+  isolation: isolate;
+}
+
+.guide-session[data-ready="false"] {
+  visibility: hidden;
+}
+
+.guide-scene {
+  pointer-events: none;
+  user-select: none;
+}
+
+.guide-conversation,
+.guide-right {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+  background: var(--workspace-surface);
+}
+
+.guide-conversation {
+  background: var(--workspace-soft);
+}
+
+.guide-conversation h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.guide-messages {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+
+.guide-user-message {
+  width: fit-content;
+  margin: 0 0 16px auto;
+}
+
+.guide-followups {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  padding-top: 24px;
+}
+
+.guide-messages [data-source-highlighted="true"] {
+  background: #eff6ff;
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.guide-waiting,
+.guide-file-name,
+.guide-selection-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.guide-composer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--workspace-line);
+  background: #fff;
+  padding: 12px;
+}
+
+.guide-composer textarea {
+  min-height: 64px;
+  resize: none;
+}
+
+.guide-composer .workspace-send-button {
+  border-radius: 8px;
+}
+
+.guide-selection-text {
+  background: #bfdbfe;
+  color: inherit;
+}
+
+.guide-selection-action {
+  margin-top: 8px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #fff;
+  box-shadow: 0 4px 12px rgb(15 23 42 / 12%);
+}
+
+.guide-tabs {
+  display: flex;
+  flex: none;
+  margin: 12px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  font-size: 13px;
+}
+
+.guide-tabs span {
+  flex: 1;
+  padding: 6px;
+  text-align: center;
+}
+
+.guide-tabs .is-active {
+  border-radius: 6px;
+  background: #fff;
+  color: var(--workspace-blue);
+}
+
+.guide-source {
+  overflow: auto;
+  padding: 16px;
+}
+
+.guide-file-name {
+  margin-bottom: 16px;
+  color: var(--workspace-muted);
+}
+
+.guide-editor-positioner {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  background: rgb(15 23 42 / 20%);
+}
+
+.guide-editor {
+  min-height: 0;
+  max-height: 100%;
+  pointer-events: none;
+}
+
+.guide-editor h2 {
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.guide-spotlight {
+  position: absolute;
+  z-index: 1;
+  border-radius: 6px;
+  outline: 3px solid #93c5fd;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 65%);
+  pointer-events: none;
+  transition:
+    left 420ms ease-in-out,
+    top 420ms ease-in-out,
+    width 420ms ease-in-out,
+    height 420ms ease-in-out;
+}
+
+.guide-bubble {
+  position: absolute;
+  z-index: 2;
+  width: min(340px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  border: 1px solid #d8e1ee;
+  border-radius: 12px;
+  background: #fff;
+  padding: 18px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 25%);
+  transition:
+    left 420ms ease-in-out,
+    top 420ms ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-spotlight,
+  .guide-bubble {
+    transition: none;
+  }
+}
+
+.guide-progress {
+  padding-right: 28px;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.guide-title {
+  margin-top: 8px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.guide-description {
+  margin-top: 8px;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.guide-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+}
+
+.guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.guide-actions button,
+.guide-editor button {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.guide-actions .guide-primary,
+.guide-editor .guide-primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.guide-actions button[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.guide-trigger:focus-visible,
+.guide-bubble button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+
+.guide-scene [data-pressed="true"] {
+  background: #bfdbfe;
+  box-shadow: 0 0 0 4px #93c5fd;
+}
+
+.guide-scene .workspace-send-button[data-pressed="true"] {
+  background: #1e40af;
+}
+
+@media (max-width: 1279px), (max-height: 599px) {
+  .guide-right {
+    visibility: hidden;
+  }
+
+  .guide-right-open {
+    visibility: visible;
+    border-left: 1px solid var(--workspace-line);
+    box-shadow: -8px 0 20px rgb(15 23 42 / 12%);
+  }
+}
+
+@media (max-width: 767px) {
+  .guide-trigger span {
+    display: none;
+  }
+}
+
+@media (max-height: 480px) {
+  .guide-conversation > header,
+  .guide-tabs,
+  .guide-file-name {
+    display: none;
+  }
+
+  .guide-bubble,
+  .guide-messages,
+  .guide-composer,
+  .guide-source,
+  .guide-editor {
+    padding: 8px;
+  }
+
+  .guide-title,
+  .guide-description,
+  .guide-actions {
+    margin-top: 4px;
+  }
+
+  .guide-composer textarea,
+  .guide-editor .workspace-card-editor {
+    min-height: 40px;
+  }
+
+  .guide-editor .workspace-card-editor-label {
+    margin-top: 8px;
+  }
+}
+
+@media (max-height: 479px) and (min-width: 480px) {
+  .guide-bubble {
+    width: 260px;
+  }
+}
+
+.guide-session[data-motion-ready="false"] .guide-spotlight,
+.guide-session[data-motion-ready="false"] .guide-bubble {
+  transition: none;
+}
