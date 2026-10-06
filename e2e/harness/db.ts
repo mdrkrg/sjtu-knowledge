@@ -3,35 +3,7 @@ import path from "node:path";
 import { Client } from "pg";
 import type { E2eConfig } from "./config";
 import { runContainerOnce } from "./container";
-import { run, waitForPostgres } from "./exec";
-
-/**
- * Resolve the compose provider: docker compose when present, otherwise podman
- * compose (podman delegates to podman-compose). LTI_E2E_COMPOSE_COMMAND
- * overrides with a custom argv, e.g. "podman-compose".
- */
-async function resolveComposeCommand(config: E2eConfig): Promise<string[]> {
-  const override = process.env.LTI_E2E_COMPOSE_COMMAND?.trim();
-  if (override) return override.split(/\s+/);
-  const candidates = [
-    ["docker", "compose"],
-    ["podman", "compose"],
-  ];
-  for (const candidate of candidates) {
-    try {
-      await run(candidate[0], [...candidate.slice(1), "version", "--short"], {
-        cwd: config.repoRoot,
-        timeoutMs: 15_000,
-      });
-      return candidate;
-    } catch {
-      // Try the next provider.
-    }
-  }
-  throw new Error(
-    "no compose provider found; install docker compose or podman compose, or set LTI_E2E_COMPOSE_COMMAND",
-  );
-}
+import { resolveComposeCommand, run, waitForPostgres } from "./exec";
 
 /**
  * Rebuild the workspace packages the daemon runs against when their dist
@@ -82,7 +54,9 @@ async function buildIfStale(
 
 /** Bring up the two throwaway Postgres instances from compose.dev.yaml. */
 export async function upTestDatabases(config: E2eConfig): Promise<void> {
-  const compose = await resolveComposeCommand(config);
+  const compose = await resolveComposeCommand(process.env.LTI_E2E_COMPOSE_COMMAND, {
+    cwd: config.repoRoot,
+  });
   await run(
     compose[0],
     [

@@ -12,6 +12,9 @@ dev-web: setup
     pnpm --filter @sjtu-knowledge/web run cssgen
     pnpm --filter @sjtu-knowledge/web run dev
 
+dev-web-fake: sync
+    pnpm --filter @sjtu-knowledge/e2e run dev:web
+
 dev-provisioning-daemon: setup
     pnpm --filter @sjtu-knowledge/provisioning-daemon run dev
 

@@ -8,6 +8,7 @@ export interface RunOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 /** Run a command to completion; reject with the tail of its output on failure. */
@@ -20,6 +21,7 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
         cwd: options.cwd,
         env: options.env,
         timeout: options.timeoutMs ?? 120_000,
+        signal: options.signal,
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true,
       },
@@ -38,6 +40,32 @@ export function run(command: string, args: string[], options: RunOptions = {}): 
       },
     );
   });
+}
+
+/** Shared provider discovery for the LTI rig and the local Web entry. */
+export async function resolveComposeCommand(
+  override?: string,
+  options: RunOptions = {},
+): Promise<string[]> {
+  options.signal?.throwIfAborted();
+  if (override?.trim()) return override.trim().split(/\s+/u);
+  for (const candidate of [
+    ["docker", "compose"],
+    ["podman", "compose"],
+  ]) {
+    try {
+      await run(candidate[0], [...candidate.slice(1), "version", "--short"], {
+        ...options,
+        timeoutMs: 15_000,
+      });
+      return candidate;
+    } catch {
+      options.signal?.throwIfAborted();
+    }
+  }
+  throw new Error(
+    "no compose provider found; install Docker/Podman Compose or configure a command override",
+  );
 }
 
 export interface ProcessHandle {
@@ -61,7 +89,7 @@ export function startProcess(
   name: string,
   command: string,
   args: string[],
-  options: { cwd: string; env?: NodeJS.ProcessEnv; logDir: string },
+  options: { cwd: string; env?: NodeJS.ProcessEnv; logDir: string; recordState?: boolean },
 ): ProcessHandle {
   // A run may start several instances of the same app (spec beforeAll
   // hooks); unique names keep each instance's log intact.
@@ -76,7 +104,7 @@ export function startProcess(
   if (!child.pid) throw new Error(`failed to start ${name}: ${command} ${args.join(" ")}`);
   child.stdout?.pipe(log);
   child.stderr?.pipe(log);
-  recordStartedProcess(options.logDir, child.pid);
+  if (options.recordState !== false) recordStartedProcess(options.logDir, child.pid);
   const exitCode = new Promise<number | null>((resolve) => {
     child.once("exit", (code) => {
       log.end();
@@ -185,12 +213,21 @@ export async function ensurePortAvailable(port: number): Promise<void> {
 }
 
 /** Poll until any HTTP response comes back (the server may not be healthy yet). */
-export async function waitForUrl(url: string, timeoutMs: number, label: string): Promise<void> {
+export async function waitForUrl(
+  url: string,
+  timeoutMs: number,
+  label: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let lastError: unknown = null;
   while (Date.now() < deadline) {
+    signal?.throwIfAborted();
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      const timeout = AbortSignal.timeout(2000);
+      const response = await fetch(url, {
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+      });
       if (response.status < 600) return;
       lastError = new Error(`status ${response.status}`);
     } catch (error) {
@@ -201,10 +238,15 @@ export async function waitForUrl(url: string, timeoutMs: number, label: string):
   throw new Error(`${label} did not accept connections at ${url}: ${String(lastError)}`);
 }
 
-export async function waitForPostgres(url: string, timeoutMs: number): Promise<void> {
+export async function waitForPostgres(
+  url: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let lastError: unknown = null;
   while (Date.now() < deadline) {
+    signal?.throwIfAborted();
     const client = new Client({ connectionString: url });
     try {
       await client.connect();

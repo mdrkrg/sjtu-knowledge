@@ -7,7 +7,7 @@
 ```sh
 just e2e-browsers   # 首次：安装 chromium
 just test-e2e       # docker 或 podman compose 可用；自动起 test PG + fake + web dev server
-pnpm --filter @sjtu-knowledge/e2e run test:fakes   # 仅验证两个 fake 的契约（无需 docker）
+pnpm --filter @sjtu-knowledge/e2e run test:fakes   # fake 与 harness 契约（无需 docker）
 ```
 
 无 docker 时 harness 自动回退 `podman compose`（`LTI_E2E_COMPOSE_COMMAND` 可指定自定义 argv）。

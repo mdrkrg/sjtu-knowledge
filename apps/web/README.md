@@ -22,4 +22,45 @@ pnpm --filter @sjtu-knowledge/web run test:coverage
 
 UI routes are file based in `src/routes`; server-only database, document, session, retrieval, and LLM modules are in `src/server`. Copy `.env.example` to `.env` and set at least `DATABASE_URL`, `APP_PUBLIC_ORIGIN`, `APP_SESSION_ENCRYPTION_KEY`, and `WEKNORA_BASE_URL`; LTI handoff additionally uses `LTI_HANDOFF_SHARED_SECRET` and read-only `PROVISIONING_DATABASE_URL`. Never commit real secrets.
 
-See `apps/web/AGENTS.md` for the full module layout, conventions, and test-tier rules.
+## Local fake mode
+
+Run the Web app against deterministic fake upstreams, with no real WeKnora, model, Canvas, or
+`.env` setup. Requires Docker or Podman Compose; run from the repository root:
+
+```sh
+just dev-web-fake
+# Or: pnpm install && pnpm --filter @sjtu-knowledge/e2e run dev:web
+```
+
+Open **http://127.0.0.1:4400** and sign in as `teacher@dev.invalid` (owner) or
+`student@dev.invalid` (read-only) with password **`fake-password`**. The fake upstreams run
+alongside: WeKnora on `4401`, an OpenAI-compatible echo on `4402/v1`, and a dedicated PostgreSQL
+at `127.0.0.1:5436/sjtu_knowledge_dev_fake`.
+
+Only the upstreams are fake: authentication, CSRF, SSE, and persistence run the real code paths.
+The server binds `127.0.0.1` only, refuses `NODE_ENV=production`, and overrides upstream settings
+without touching `.env`.
+
+Supported: Markdown/TXT uploads (5 MiB), streaming chat, titles, and citation highlighting.
+Retrieval and echo return deterministic fixtures, so they exercise plumbing, not answer quality.
+Not supported: PDF/Office/image parsing, OAuth/LTI/Canvas sync, and workspace/invitation mutations.
+
+Conversations and cards persist across restarts, but uploads and fake edits reset, so old upload
+references may fail. Sign in again after restarting. Ctrl+C stops the app and fakes but leaves
+PostgreSQL and its volume running; the command never drops databases.
+
+Overrides:
+
+| Variable | Controls | Default |
+| --- | --- | --- |
+| `WEB_FAKE_PORT_BASE` | First of three consecutive HTTP ports | `4400` |
+| `WEB_FAKE_DB_PORT` | PostgreSQL port | `5436` |
+| `WEB_FAKE_COMPOSE_COMMAND` | Compose provider | Docker, then Podman |
+
+Keep the database port stable between runs and do not share it concurrently; a port conflict fails
+instead of shifting. The Web log path is printed at startup, and each fake exposes
+`GET /__test/requests`, which records upstream requests including login bodies.
+
+Config isolation is smoke-tested by `pnpm --filter @sjtu-knowledge/e2e run test:fakes`
+([CASES](../../e2e/CASES.md)). See `apps/web/AGENTS.md` for the full module layout, conventions,
+and test-tier rules.

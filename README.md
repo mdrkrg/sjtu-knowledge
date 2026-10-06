@@ -13,6 +13,13 @@ Deployable applications live in `apps/*`: `web` serves the SSR UI, REST/SSE API,
 
 ## Quick Start
 
+### Local Web without upstream services
+
+Run `just dev-web-fake`. See [local fake mode](apps/web/README.md#local-fake-mode)
+for accounts, prerequisites, and data-retention limits.
+
+### Web with real upstream services
+
 Start the Web development database:
 
 ```sh
