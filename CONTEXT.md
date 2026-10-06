@@ -196,6 +196,10 @@ _Avoid_: Provisioning retry, roster sweep, reauthorization
 The single teacher-facing view of the union of current Canvas teacher-visible courses and courses with a local Teacher Course Authorization or Course Provisioning state. It presents authorization, Course Workspace availability, synchronization, and pause state together so actions remain grounded in one course context.
 _Avoid_: Separate authorization page, authorized-only course list, Canvas-only course list
 
+**Course Workflow Demonstration**:
+An in-place, in-memory teacher guide with fictional courses and people that explains authorization and management without changing any real Teacher Course Authorization, Canvas Credential, or Course Workspace.
+_Avoid_: Test course, real course operation, sandbox authorization
+
 **Portal Reauthorization**:
 Any still-authorized teacher's successful Canvas reauthorization for a Course Provisioning in Reauthorization State. The new usable credential makes that teacher Active Sync Teacher and resumes the existing Course Provisioning without creating another one.
 _Avoid_: Primary Teacher recovery, new Course Provisioning, administrator-supplied consent

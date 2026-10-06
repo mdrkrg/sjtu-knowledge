@@ -10,6 +10,7 @@ PostgreSQL 与 token vault key；Portal 是数据库控制与只读展示面，�
   - `courses/`：教师统一课程中心；`admin/`：管理员课程视图。
   - `api/auth/`（Canvas OAuth 凭证采集）、`api/lti/`（自建 LTI 1.3 登录）、`api/authorize/`、`api/courses/`、`api/admin/`。
 - `src/server`：`auth`（含 `lti/`）、`canvas`、`db`、`provisioning`、`logger`、`request-logging`、`roster-query`、`test-support`。
+- `src/features/guide`：卡片状态驱动的操作说明、账户连接帮助及可选独立示例；播放器和 fixture 只驻留内存，不调用真实操作或资源加载器；产品规格见其 `README.md`。
 - `src/components`、`src/shared`、`src/middleware`；`src/styles` 为 Panda 页面样式、recipes 和 document base；`styled-system` 为生成物。
 
 ## 专属脚本（`pnpm --filter @sjtu-knowledge/provisioning-web run <script>`）
@@ -21,6 +22,7 @@ PostgreSQL 与 token vault key；Portal 是数据库控制与只读展示面，�
 ## 约定
 
 - 样式使用 Panda：tokens 集中在 `panda.config.ts`，Button/Badge/Alert 用 recipes，页面通过 `css.raw` + `css` 组合。组件通过 `css` 属性扩展，utilities layer 覆盖 recipes；不要再叠加手写 class/style。
+- guide 的动态几何仅通过 CSS 变量传入坐标与视口尺寸；其他样式仍用 Panda，不将业务组件绑定到教程步骤。
 - `src/styles.css` 仅为 CSS layer 入口；document base 与减少运动规则也由 Panda 管理。独立 LTI 错误 HTML 保持自包含静态 CSS；保留 Park CLI 与 `components.json` 骨架，预制组件按需引入，不复制主应用整套主题。
 - 数据库 schema 由 `packages/provisioning-core` 拥有；Portal 不持有迁移，`DATABASE_URL` 必须与 daemon 一致。
 - 必须与 daemon 使用同一 `VAULT_ENCRYPTION_KEY`，否则共享凭证无法解密。

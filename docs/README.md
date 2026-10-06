@@ -44,6 +44,7 @@
 |---|---|
 | [`unified-course-center-spec.md`](provisioning-service/unified-course-center-spec.md) | 统一课程中心规格 |
 | [`portal-styling.md`](provisioning-service/portal-styling.md) | Portal Panda 样式所有权、紧凑布局与验收 |
+| [Portal 操作说明](../apps/provisioning-web/src/features/guide/README.md) | 状态驱动的课程帮助产品规格 |
 | [`course-management-spec.md`](provisioning-service/course-management-spec.md) | 教师撤销、暂停与接替能力规格 |
 | [`db-schema.md`](provisioning-service/db-schema.md) | Provisioning 数据库结构与字段语义 |
 | [`api-reference.md`](provisioning-service/api-reference.md) | Canvas 与 WeKnora 端点及配置参考 |
