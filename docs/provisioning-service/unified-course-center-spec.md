@@ -24,6 +24,8 @@
 
 两个角色视图共享状态组件、图标、颜色和中文文案，不共享查询范围或授权规则。
 
+教师课程中心使用平面浅色背景和紧凑内容面；五类状态默认全部可见，以扁平状态行/网格替代嵌套状态卡。时间及危险操作不因降低视觉权重而消失。健康课程暂停为低强调直接操作，撤销入口保持可发现，最终危险确认仍高强调。该布局不改变排序或时间格式语义，也不新增筛选/折叠。
+
 ## 教师课程集合
 
 教师课程中心展示以下集合的并集：
@@ -169,11 +171,13 @@ DLQ 在 Portal 中完全只读。删除现有 DLQ retry API 和按钮。Portal �
 
 管理员诊断相对路径 API 请求在浏览器挂载后执行，并随课程参数变化重新取数；有会话直接打开、刷新、客户端导航均须成功。应用接住 resource 的 Suspense 必须提供可访问的可见加载提示，不能因慢网显示整页空白。长课程名和诊断文本允许断行，表格保留局部横向滚动；这些韧性修复不改变全站视觉风格。
 
-`apps/provisioning-web` 独立配置与主应用相同的 UI 技术栈：
+`apps/provisioning-web` 使用与主应用相同的样式引擎，应用配置与组件各自维护：
 
 - Ark UI Solid primitives；
-- Panda CSS 与 Park UI；
+- Panda CSS：tokens、Button/Badge/Alert recipes、类型安全页面样式及 document base；PostCSS 编译输出；
 - Lucide Solid 图标。
+
+样式随 SSR 首屏与生产构建资产加载。`src/styles.css` 仅声明 CSS layers；独立 LTI 错误 HTML 保留自包含静态 CSS。Portal 不依赖 Park CLI，不从主应用复制整套主题。开发与构建先生成 Panda API，PostCSS 提取 CSS 并支持开发样式更新。
 
 不得从 `apps/web` 直接导入组件，也不为单一消费者创建共享 workspace package。课程卡片、Badge、Alert、Button、Dialog、Spinner、Tooltip 和筛选控件均使用该应用自己的组件层。
 

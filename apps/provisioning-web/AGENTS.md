@@ -10,16 +10,18 @@ PostgreSQL 与 token vault key；Portal 是数据库控制与只读展示面，�
   - `courses/`：教师统一课程中心；`admin/`：管理员课程视图。
   - `api/auth/`（Canvas OAuth 凭证采集）、`api/lti/`（自建 LTI 1.3 登录）、`api/authorize/`、`api/courses/`、`api/admin/`。
 - `src/server`：`auth`（含 `lti/`）、`canvas`、`db`、`provisioning`、`logger`、`request-logging`、`roster-query`、`test-support`。
-- `src/components`、`src/shared`、`src/middleware`；`panda.config.ts` + `styled-system`（生成）。
+- `src/components`、`src/shared`、`src/middleware`；`src/styles` 为 Panda 页面样式、recipes 和 document base；`styled-system` 为生成物。
 
 ## 专属脚本（`pnpm --filter @sjtu-knowledge/provisioning-web run <script>`）
 
-- `dev` / `build` / `start`：开发、构建、启动。
-- `codegen` / `cssgen`：Panda 生成。
+- `dev` / `build` / `start`：开发、构建、启动；dev/build 自动生成 Panda API，PostCSS 提取 CSS。
+- `codegen`：生成 Panda API；`cssgen`：按需导出独立 CSS 供检查；生成物不手改。
 - `typecheck` / `test` / `test:watch` / `check` / `verify`。
 
 ## 约定
 
+- 样式使用 Panda：tokens 集中在 `panda.config.ts`，Button/Badge/Alert 用 recipes，页面通过 `css.raw` + `css` 组合。组件通过 `css` 属性扩展，utilities layer 覆盖 recipes；不要再叠加手写 class/style。
+- `src/styles.css` 仅为 CSS layer 入口；document base 与减少运动规则也由 Panda 管理。独立 LTI 错误 HTML 保持自包含静态 CSS；保留 Park CLI 与 `components.json` 骨架，预制组件按需引入，不复制主应用整套主题。
 - 数据库 schema 由 `packages/provisioning-core` 拥有；Portal 不持有迁移，`DATABASE_URL` 必须与 daemon 一致。
 - 必须与 daemon 使用同一 `VAULT_ENCRYPTION_KEY`，否则共享凭证无法解密。
 - 写操作以 `APP_PUBLIC_ORIGIN` 校验 Origin，不匹配或缺省 403。
