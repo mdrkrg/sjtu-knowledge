@@ -11,6 +11,7 @@
     "check": "biome check . && pnpm run typecheck && pnpm run test:fakes",
     "verify": "biome check . && pnpm run typecheck && pnpm run test:fakes && pnpm run build:portal-ui",
     "test:fakes": "playwright test --config playwright.fakes.config.ts",
+    "test:portal-dev": "playwright test --config playwright.portal-dev.config.ts",
     "browsers:install": "playwright install chromium",
     "typecheck": "tsc --noEmit && tsc --noEmit -p dev/portal-ui/tsconfig.json"
   },

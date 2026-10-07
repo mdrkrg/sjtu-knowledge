@@ -5,7 +5,7 @@ import solid from "vite-plugin-solid";
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
-  plugins: [solid()],
+  plugins: [solid({ hot: false })],
   appType: "custom",
   envDir: false,
   envPrefix: [],
@@ -16,6 +16,8 @@ export default defineConfig({
   },
   server: {
     cors: false,
+    hmr: false,
+    ws: false,
     fs: {
       strict: true,
       allow: [

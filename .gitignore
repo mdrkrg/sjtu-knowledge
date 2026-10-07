@@ -12,5 +12,3 @@ data/
 test-results/
 playwright-report/
 secrets/
-# Disposable frontend sources used to exercise real Vite HMR without editing tracked files.
-/e2e/dev/.portal-ui-test-*/

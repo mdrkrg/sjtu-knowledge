@@ -1,7 +1,15 @@
-export function App() {
+import { Portal } from "solid-js/web";
+import { ControlsPanel } from "./ControlsPanel";
+import type { ConsoleState } from "./state";
+import { Toolbar } from "./Toolbar";
+
+export function App(props: { toolbar: HTMLElement; portalOrigin: string; session: ConsoleState }) {
   return (
-    <header class="toolbar">
-      <h1>Portal 开发沙箱</h1>
-    </header>
+    <>
+      <Portal mount={props.toolbar}>
+        <Toolbar portalOrigin={props.portalOrigin} session={props.session} />
+      </Portal>
+      <ControlsPanel session={props.session} />
+    </>
   );
 }
