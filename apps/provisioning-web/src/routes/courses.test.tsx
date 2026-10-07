@@ -147,6 +147,25 @@ describe("TeacherCourses OAuth recovery", () => {
     expect(await screen.findByRole("heading", { name: "授权 Recovered Course" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "确认授权" })).toBeTruthy();
   });
+
+  it("keeps the intended confirmation through a failed load until retry succeeds", async () => {
+    window.history.replaceState(null, "", "/courses?authorize=3#course-3");
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError("network down"))
+        .mockResolvedValueOnce(centerResponse({ courses: [course] })),
+    );
+    renderCourses();
+
+    await screen.findByText("无法加载课程中心");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /重试/ }));
+
+    expect(await screen.findByRole("heading", { name: "授权 Recovered Course" })).toBeTruthy();
+    expect(screen.queryByText("无法加载课程中心")).toBeNull();
+  });
 });
 
 describe("TeacherCourses re-authorization", () => {
@@ -622,14 +641,11 @@ describe("TeacherCourses Canvas connection prompt", () => {
     });
   }
 
-  it("keeps the first-time connect link out of client-side routing", async () => {
-    const link = await renderWithConnection("none");
-    expect(link.getAttribute("href")).toBe("/api/auth/canvas/start");
-    expect(link.target).toBe("_self");
-  });
-
-  it("keeps the reconnect link out of client-side routing", async () => {
-    const link = await renderWithConnection("expired");
+  it.each([
+    "none",
+    "expired",
+  ] as const)("keeps the %s connection link out of client-side routing", async (status) => {
+    const link = await renderWithConnection(status);
     expect(link.getAttribute("href")).toBe("/api/auth/canvas/start");
     expect(link.target).toBe("_self");
   });
@@ -678,21 +694,7 @@ describe("TeacherCourses top-level session handling", () => {
     const connect = screen.getByRole("link", { name: "连接 Canvas 凭证" }) as HTMLAnchorElement;
     expect(connect.getAttribute("href")).toBe("/api/auth/canvas/start");
     expect(connect.target).toBe("_self");
-  });
-
-  it("keeps sessionStorage free of OAuth attempt bookkeeping", async () => {
-    stubUnauthorizedFetch();
-    renderCourses();
-
-    expect(await screen.findByText("登录已失效")).toBeTruthy();
     expect(sessionStorage.getItem("portal:oauth-attempt")).toBeNull();
-  });
-
-  it("does not answer an unknown course list with an empty state", async () => {
-    stubUnauthorizedFetch();
-    renderCourses();
-
-    expect(await screen.findByText("登录已失效")).toBeTruthy();
     // A 401 says nothing about the teacher's courses; rendering the empty
     // state next to it would report the unknown as an authoritative "暂无课程".
     expect(screen.queryByText("暂无课程。")).toBeNull();
@@ -758,8 +760,8 @@ describe("TeacherCourses course center load failure", () => {
   });
 
   it("treats a transport failure or a body that is not JSON as a load failure", async () => {
-    // Both land in the same `catch`: neither may reject the resource, or every
-    // unguarded `center()` reader throws instead of showing the retry.
+    // Both reject the resource; every reader must handle its error state so
+    // the page keeps the retry rather than throwing into the framework.
     const failingFetches = [
       () => Promise.reject(new TypeError("network down")),
       () => Promise.resolve(new Response("<html>proxy</html>", { status: 200 })),
@@ -772,6 +774,44 @@ describe("TeacherCourses course center load failure", () => {
       expect(await screen.findByText("无法加载课程中心")).toBeTruthy();
       expect(screen.queryByText("暂无课程。")).toBeNull();
     }
+  });
+
+  it.each([
+    "available",
+    "none",
+    "expired",
+  ] as const)("handles a failed refresh after loading %s connection data", async (status) => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(centerResponse({ courses: [activeCourse], canvasConnection: status }))
+      .mockRejectedValueOnce(new TypeError("network down"))
+      .mockResolvedValueOnce(centerResponse({ courses: [activeCourse], canvasConnection: status }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderCourses();
+
+    await screen.findByText("Recovered Course");
+    if (status !== "available") {
+      expect(
+        screen.getByText(status === "none" ? "首次连接 Canvas" : "Canvas 连接失效"),
+      ).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: /刷新状态/ }));
+
+    await screen.findByText("无法加载课程中心");
+    expect(screen.queryByText("Recovered Course")).toBeNull();
+    expect(screen.queryByText("暂无课程。")).toBeNull();
+    expect(screen.queryByText("首次连接 Canvas")).toBeNull();
+    expect(screen.queryByText("Canvas 连接失效")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /重试/ }));
+
+    await screen.findByText("Recovered Course");
+    expect(screen.queryByText("无法加载课程中心")).toBeNull();
+    if (status !== "available") {
+      expect(
+        screen.getByText(status === "none" ? "首次连接 Canvas" : "Canvas 连接失效"),
+      ).toBeTruthy();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("drops a stale load failure when the retry finds the session gone", async () => {
