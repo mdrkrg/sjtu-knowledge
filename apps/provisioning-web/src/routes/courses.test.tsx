@@ -1,5 +1,5 @@
 import { MetaProvider } from "@solidjs/meta";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeacherCourseCenterResponse, TeacherCourseSummary } from "@/shared/course-center";
 import TeacherCourses from "./courses/index";
@@ -66,6 +66,64 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
   sessionStorage.clear();
+});
+
+describe("TeacherCourses contextual help", () => {
+  it("offers different help for unauthorized and paused course cards", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        centerResponse({
+          courses: [
+            course,
+            {
+              ...activeCourse,
+              courseId: 4,
+              name: "Paused Course",
+              syncPausedAt: "2026-08-01T00:00:00Z",
+            },
+          ],
+        }),
+      ),
+    );
+    renderCourses();
+    const authorize = await screen.findByRole("button", { name: /Recovered Course.*操作说明/ });
+    const resume = screen.getByRole("button", { name: /Paused Course.*操作说明/ });
+    expect(screen.queryByRole("button", { name: "课程使用指引" })).toBeNull();
+    fireEvent.click(authorize);
+    await screen.findByRole("dialog", { name: "授权课程说明" });
+    fireEvent.click(screen.getByRole("button", { name: "关闭说明" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(resume);
+    await screen.findByRole("dialog", { name: "恢复同步说明" });
+  });
+
+  it.each([
+    "none",
+    "expired",
+  ] as const)("offers %s account help even without course cards", async (status) => {
+    const fetch = vi.fn().mockResolvedValue(centerResponse({ canvasConnection: status }));
+    vi.stubGlobal("fetch", fetch);
+    renderCourses();
+    const trigger = await screen.findByRole("button", { name: "Canvas 连接说明" });
+    const count = fetch.mock.calls.length;
+    fireEvent.click(trigger);
+    await screen.findByRole("dialog", {
+      name: status === "none" ? "首次连接 Canvas" : "连接与课程恢复",
+    });
+    expect(fetch).toHaveBeenCalledTimes(count);
+  });
+
+  it("does not let help interrupt a real consent confirmation", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(centerResponse({ courses: [course] })));
+    renderCourses();
+    const help = await screen.findByRole("button", { name: /Recovered Course.*操作说明/ });
+    fireEvent.click(screen.getByRole("button", { name: "授权课程" }));
+    await screen.findByRole("dialog", { name: "授权 Recovered Course" });
+    expect(help).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(help).toHaveProperty("disabled", false));
+  });
 });
 
 describe("TeacherCourses OAuth recovery", () => {
@@ -543,7 +601,7 @@ describe("TeacherCourses revocation confirmation", () => {
     expect(screen.getByText("24 名学生成员将立即失去访问。")).toBeTruthy();
     screen.getByRole("button", { name: "确认永久删除" }).click();
 
-    expect(await screen.findByText("撤销已接受；课程知识空间将永久删除。")).toBeTruthy();
+    expect(await screen.findByText(/撤销已接受.*课程知识空间将永久删除/)).toBeTruthy();
     const manage = bodies.filter((entry) => (entry as { action?: string }).action);
     expect(manage).toHaveLength(2);
     expect(manage[0]).toEqual({ action: "revoke" });

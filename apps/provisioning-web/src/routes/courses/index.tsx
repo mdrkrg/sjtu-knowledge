@@ -17,6 +17,8 @@ import { css } from "styled-system/css";
 import { StatusBadge, workspaceStatus } from "@/components/course-status";
 import { CourseStatusGrid } from "@/components/course-status-grid";
 import { Alert, Button, ConfirmDialog, LinkButton } from "@/components/ui";
+import { GuideHost } from "@/features/guide/GuideHost";
+import { guideStyles as gs } from "@/features/guide/styles";
 import {
   CONSENT_POLICY_VERSION,
   canRevokeAuthorization,
@@ -143,7 +145,7 @@ export default function TeacherCourses() {
     // dialog that cannot succeed.
     if (!course.canvasVisible) {
       setIntendedNotice(
-        `${course.name}（${course.code}）在 Canvas 中已不可见，门户无法完成这次授权。请确认课程仍在你的 Canvas 账号下，再从课程内重新进入；必要时联系管理员。`,
+        `${course.name}（${course.code}）在 Canvas 中已不可见，门户无法完成这次授权。请确认课程仍在你的 Canvas 账号下，再从课程内重新进入。必要时联系管理员。`,
       );
       return;
     }
@@ -263,14 +265,20 @@ export default function TeacherCourses() {
       <Title>教师课程中心</Title>
       <header class={css(styles.pageHeader)}>
         <div class={css(styles.shrink)}>
-          <h1 class={css(styles.pageTitle)}>教师课程中心</h1>
-          <p class={css(styles.pageDescription)}>
-            在一个课程上下文中查看授权、课程空间、内容同步、成员同步与同步控制。
-          </p>
+          <div class={css(gs.heading)}>
+            <h1 class={css(styles.pageTitle, { marginBottom: 0 })}>教师课程中心</h1>
+            <GuideHost
+              context={{ kind: "statuses" }}
+              disabled={!mounted() || center.loading || !!pendingCourse()}
+            />
+          </div>
+          <p class={css(styles.pageDescription)}>查看课程授权与同步状态，管理课程知识空间。</p>
         </div>
-        <Button tone="quiet" onClick={() => void refetch()}>
-          <RefreshCw size={17} /> 刷新状态
-        </Button>
+        <div class={css(styles.actions, { marginTop: 0 })}>
+          <Button tone="quiet" onClick={() => void refetch()}>
+            <RefreshCw size={17} /> 刷新状态
+          </Button>
+        </div>
       </header>
       <Show when={sessionLost()}>
         <Show
@@ -280,7 +288,7 @@ export default function TeacherCourses() {
               <strong>登录已失效</strong>
               <span>
                 门户会话不可用。请回到 Canvas
-                重新进入课程供给门户；已在当前浏览器登录的教师也可连接一次 Canvas 凭证后继续。
+                重新进入课程供给门户。已在当前浏览器登录的教师也可连接一次 Canvas 凭证后继续。
               </span>
               <Show when={loadFailed()}>
                 <span>刷新未成功，请先按登录失效提示恢复会话。</span>
@@ -299,7 +307,7 @@ export default function TeacherCourses() {
           <Alert tone="danger">
             <strong>登录已失效</strong>
             <span>
-              请回到 Canvas 刷新页面，重新进入课程供给门户；框架内的会话只能通过重新进入恢复。
+              请回到 Canvas 刷新页面，重新进入课程供给门户。框架内的会话只能通过重新进入恢复。
             </span>
             <LinkButton
               href={canvasAuthStartUrl()}
@@ -329,7 +337,7 @@ export default function TeacherCourses() {
         <Alert tone="danger">
           <strong>无法加载课程中心</strong>
           <span>
-            课程列表没有加载成功，可能是网络或门户服务异常；你的 Canvas 连接与授权状态不受影响。
+            课程列表没有加载成功，可能是网络或门户服务异常。你的 Canvas 连接与授权状态不受影响。
           </span>
           <Button tone="quiet" css={styles.alertAction} onClick={() => void refetch()}>
             <RefreshCw size={17} /> 重试
@@ -348,12 +356,16 @@ export default function TeacherCourses() {
           >
             连接 Canvas
           </LinkButton>
+          <GuideHost
+            context={{ kind: "connection", status: "none" }}
+            disabled={!mounted() || center.loading || !!pendingCourse()}
+          />
         </Alert>
       </Show>
       <Show when={center()?.canvasConnection === "expired"}>
         <Alert tone="warning">
           <strong>Canvas 连接失效</strong>
-          <span>本地课程仍可查看；未授权课程暂不可见。</span>
+          <span>已有课程记录仍可查看。未授权课程暂不可见。</span>
           <LinkButton
             href={canvasAuthStartUrl()}
             target="_self"
@@ -362,6 +374,10 @@ export default function TeacherCourses() {
           >
             重新连接 Canvas
           </LinkButton>
+          <GuideHost
+            context={{ kind: "connection", status: "expired" }}
+            disabled={!mounted() || center.loading || !!pendingCourse()}
+          />
         </Alert>
       </Show>
       <Show when={!loadFailed() && !sessionLost()}>
@@ -376,6 +392,7 @@ export default function TeacherCourses() {
                       course={course}
                       begin={begin}
                       feedback={feedback()[course.courseId]}
+                      helpDisabled={!mounted() || center.loading || !!pendingCourse()}
                     />
                   )}
                 </For>
@@ -406,6 +423,7 @@ function CourseCard(props: {
   course: TeacherCourseSummary;
   begin: (course: TeacherCourseSummary, action: CourseAction) => void;
   feedback: { tone: "info" | "danger"; text: string } | undefined;
+  helpDisabled: boolean;
 }) {
   const primary = () => primaryAction(props.course);
   return (
@@ -427,7 +445,7 @@ function CourseCard(props: {
       >
         <p class={css(styles.note)}>
           <Check size={16} />
-          课程空间可用；你的管理员权限正在开通。
+          课程空间可用，你的管理员权限正在开通。
         </p>
       </Show>
       <Show when={props.course.syncPausedAt} keyed>
@@ -457,7 +475,7 @@ function CourseCard(props: {
       <Show when={props.course.provisioningStatus === "archived"}>
         <p class={css(styles.note)}>
           <Ban size={16} />
-          课程已结课归档，知识空间只读保留；需要恢复请联系管理员。
+          课程已结课归档，知识空间只读保留。需要恢复请联系管理员。
         </p>
       </Show>
       <Show when={props.feedback}>
@@ -514,6 +532,10 @@ function CourseCard(props: {
               : "等待开通，点击「刷新状态」查看进度"}
           </span>
         </Show>
+        <GuideHost
+          context={{ kind: "course", course: props.course }}
+          disabled={props.helpDisabled}
+        />
       </footer>
     </article>
   );
@@ -668,11 +690,11 @@ function successMessage(action: CourseAction, outcome: string | undefined): stri
   // Nothing was applied: a deletion owns the grant until it lands, and this
   // stage queues no intent, so the teacher has to confirm again afterwards.
   if (outcome === "deferred")
-    return "工作区删除尚未完成，本次重新授权未生效；请在课程可重新授权时再试（卡片显示「删除失败」时需管理员处理）。";
+    return "工作区删除尚未完成，本次重新授权未生效。请在课程可重新授权时再试，卡片显示「删除失败」时需管理员处理。";
   if (action === "recover") return "课程恢复请求已接受。";
   if (action === "authorize" || action === "reauthorize")
     return `${CONSENT_LABELS[action]}请求已接受。`;
-  if (outcome === "deleting") return "撤销已接受；课程知识空间将永久删除。";
+  if (outcome === "deleting") return "撤销已接受，课程知识空间将永久删除。";
   return "操作已接受。";
 }
 
@@ -687,9 +709,9 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
   if (action === "reauthorize")
     return (
       <ConsentCopy course={course} withPolicyVersion>
-        <li>将替换你的 Canvas 登录凭证；你的所有课程共用这份凭证。</li>
+        <li>将替换你的 Canvas 登录凭证。你的所有课程共用这份凭证。</li>
         <li>更换凭证不会删除已有课程空间、成员或索引内容。</li>
-        <li>可用授权范围以 Canvas 当前允许的权限为准；更新凭证不会自动恢复已撤销的权限。</li>
+        <li>可用授权范围以 Canvas 当前允许的权限为准。更新凭证不会自动恢复已撤销的权限。</li>
         <Show when={course.provisioningStatus === "error"}>
           <li>该课程的课程空间此前创建失败，确认后系统会继续尝试创建。</li>
         </Show>
@@ -701,22 +723,22 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
   if (action === "recover")
     return (
       <ConsentCopy course={course} withPolicyVersion>
-        <li>将使用新凭证请求恢复这门课程；你的所有课程共用这份凭证。</li>
-        <li>恢复与同步需要后台处理，不会立即完成；可用授权范围以 Canvas 当前允许的权限为准。</li>
+        <li>将使用新凭证请求恢复这门课程。你的所有课程共用这份凭证。</li>
+        <li>恢复与同步需要后台处理，不会立即完成。可用授权范围以 Canvas 当前允许的权限为准。</li>
       </ConsentCopy>
     );
   return (
     <ConsentCopy course={course}>
       <Show when={action === "pause"}>
         <li>
-          暂停这门课程新的内容同步与成员同步；不会删除已有内容或访问权限，也不会中断已经开始的同步。
+          暂停这门课程新的内容同步与成员同步。不会删除已有内容或访问权限，也不会中断已经开始的同步。
         </li>
       </Show>
       <Show when={action === "resume"}>
         <li>恢复这门课程的同步并登记完整同步请求，由后台处理，不会立即完成。</li>
       </Show>
       <Show when={action === "resync"}>
-        <li>请求更新这门课程的内容，由后台处理，不会立即完成；不会手动重跑成员同步。</li>
+        <li>请求更新这门课程的内容，由后台处理，不会立即完成。不会手动重跑成员同步。</li>
       </Show>
       <Show when={action === "revoke"}>
         <li>撤销你对这门课程的授权，后台将移除你的课程空间管理员权限。</li>
