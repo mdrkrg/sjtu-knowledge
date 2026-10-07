@@ -1,10 +1,10 @@
 # bootstrap-canvas 使用说明
 
-开发夹具工具：按 JSON spec 在 Canvas 中创建（或复用已有的）用户、课程与选课记录，
-供 `grant` / `watch` 流程联调。需要 admin access token（`CANVAS_ADMIN_TOKEN`）。
+开发夹具工具：按 JSON spec 在当前配置的 Canvas 中创建或复用用户、课程与选课记录，
+供 `grant` / `watch` 联调。使用 dev mode；执行前确认实例和 `CANVAS_ADMIN_TOKEN`。
 
 ```sh
-pnpm --filter @sjtu-knowledge/provisioning-daemon cli bootstrap-canvas spec.json
+pnpm --filter @sjtu-knowledge/provisioning-daemon cli --mode dev bootstrap-canvas spec.json
 ```
 
 ## 幂等性

@@ -8,16 +8,34 @@
 配置见 `.env.example`（复制为 `.env` 后由 `main.ts` 自动加载），所有命令都可运行：
 
 ```sh
-pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
+pnpm --filter @sjtu-knowledge/provisioning-daemon cli [--mode prod|dev] [--dry-run] <subcommand> [args]
 ```
 
-`dev` 脚本等价于运行 `cli watch`。
+CLI 默认为 **prod**；显式 `--mode dev` 才选择 dev。`--mode` 与 `--dry-run` 位于子命令前，
+顺序不限；非法调用在加载配置和依赖前以状态码 1 退出。
+
+| 命令 | mode | `--dry-run` |
+| --- | --- | --- |
+| `watch` | prod / dev | — |
+| `provision-pending`、`roster-sweep`、`dlq-replay` | prod / dev | 支持 |
+| `retention-cleanup [--loop]` | prod / dev | 仅单次模式 |
+| `poll-once` | dev | 支持 |
+| `bootstrap-canvas`、交互式 `grant` | dev | 支持 |
+
+`dev` 脚本等价于 `cli --mode dev watch`。mode 控制命令范围；数据库与上游目标来自配置，
+Portal 沙箱另以固定目标和更窄的白名单隔离环境。
 
 ## 命令
 
 ### `watch`: 启动守护进程
 
 守护进程主循环。启动后立即执行一轮开通，名单同步与 DLQ 重放待首轮开通结束后才启动；之后每 30s 消费待开通的 grant（`PROVISION_POLL_INTERVAL_MS`）并收敛课程管理命令，每 6h 同步一次全部课程名单（`ROSTER_SWEEP_INTERVAL_HOURS`），每 5 分钟重放到期 DLQ 条目（`DLQ_REPLAY_INTERVAL_MS`）。轮次之间不重叠，单轮失败只记录日志、不影响循环；`HEALTH_PORT`（默认 8080）上提供 `GET /healthz` 存活探针；SIGINT/SIGTERM 停止调度并等待正在执行的轮次结束后退出。
+
+### `poll-once`: 单次管理收敛与开通
+
+单次执行 watch 的 poll：先收敛暂停、撤销、删除、同步请求与凭证推送，再处理 pending grant；
+范围不含名单 sweep 和 DLQ 重放。仅 dev 可用并支持 `--dry-run`；避免与同库的 watch 或其他 CLI
+并行。退出码 0 表示轮次完成，课程结果以 grant / DLQ 为准。
 
 ### `provision-pending`: 单次开通
 
@@ -51,22 +69,20 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon cli <subcommand> [args]
 
 ### `--dry-run`: 只读预演
 
-`provision-pending`、`roster-sweep`、`dlq-replay`、`retention-cleanup` 都支持 `--dry-run`（`retention-cleanup --loop` 除外），用法为
-`cli --dry-run <subcommand>`。守护进程完整走一遍逻辑，但所有副作用（WeKnora 写入、数据库写入、
-Canvas 凭证刷新）只打印 `[dry-run]` 追踪行而不实际执行，退出码恒为 0；roster-sweep 的健康检查
-仍会发起只读的 Canvas 请求，保证预演与真实运行的决定一致。
+用法为 `cli --dry-run <subcommand>`；dev 命令增加 `--mode dev`。预演执行完整判断流程，
+将 WeKnora 写入、数据库写入和 Canvas 凭证刷新替换为 `[dry-run]` 追踪行。正常完成返回 0，参数、
+配置或执行异常返回 1；roster-sweep 仍发起只读 Canvas 请求以保持判断一致。
 
 `grant` 与 `bootstrap-canvas` 也支持 `--dry-run`：grant 打印授权链接与将要记录的 grant 计划，不等待
 授权码；bootstrap-canvas 只校验 spec 并打印将要确保的资源数量，不需要 `CANVAS_ADMIN_TOKEN`。
-`--dry-run watch` 会报错。
 
 ### `grant <courseId> <teacherEmail>`: 交互式授权
 
-开发期替代门户的授权回调：终端打印授权链接，教师在浏览器中完成授权后把 Canvas 页面显示的授权码粘贴回终端；daemon 用授权码换取 access/refresh token，经 vault 加密后记为 pending grant。授权码一次性、十分钟内有效。
+仅 `--mode dev` 可用，开发期替代门户的授权回调：终端打印授权链接，教师在浏览器中完成授权后把 Canvas 页面显示的授权码粘贴回终端；daemon 用授权码换取 access/refresh token，经 vault 加密后记为 pending grant。授权码一次性、十分钟内有效。
 
 ### `bootstrap-canvas <spec-file.json>`: 开发夹具工具
 
-按 spec 创建/复用 Canvas term、用户、课程与选课记录，需要 `CANVAS_ADMIN_TOKEN`。详见 [docs/bootstrap-canvas.md](docs/bootstrap-canvas.md)。
+仅 `--mode dev` 可用，按 spec 创建/复用 Canvas term、用户、课程与选课记录，需要 `CANVAS_ADMIN_TOKEN`。详见 [docs/bootstrap-canvas.md](docs/bootstrap-canvas.md)。
 
 ## 配置
 

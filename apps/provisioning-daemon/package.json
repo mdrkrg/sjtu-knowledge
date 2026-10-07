@@ -11,7 +11,7 @@
     "check": "biome check . && pnpm run typecheck && pnpm run test",
     "verify": "biome check . && pnpm run typecheck && pnpm run test",
     "db:migrate": "node ../../packages/provisioning-core/dist/db/migrate-cli.js",
-    "dev": "node src/main.ts watch",
+    "dev": "node src/main.ts --mode dev watch",
     "format": "biome format --write .",
     "lint": "biome lint .",
     "test": "vitest run",

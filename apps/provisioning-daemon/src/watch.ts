@@ -1,8 +1,8 @@
-import { type ManagementRetryPolicy, runCourseManagement } from "./course-management.ts";
+import type { ManagementRetryPolicy } from "./course-management.ts";
 import type { DaemonDeps } from "./deps.ts";
 import { type DlqBackoff, runDlqReplay } from "./dlq/replay.ts";
 import { closeHealthServer, startHealthServer } from "./health.ts";
-import { runProvisionPending } from "./pipeline/provision.ts";
+import { runPollOnce } from "./poll.ts";
 import { runRosterSweep } from "./roster/sweep.ts";
 
 export interface WatchOptions {
@@ -41,9 +41,7 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
   const sweepIntervalMs = sweepIntervalHours * 60 * 60 * 1000;
   const healthServer = healthPort === undefined ? null : await startHealthServer(healthPort);
 
-  let provisionRunning = false;
-  let sweepRunning = false;
-  let dlqRunning = false;
+  const runningTicks = new Set<"poll" | "sweep" | "dlq">();
   let stopped = false;
   const inFlight = new Set<Promise<void>>();
 
@@ -71,36 +69,22 @@ export async function runWatch(deps: DaemonDeps, options: WatchOptions): Promise
     return task;
   };
 
-  const pollTick = (): Promise<void> => {
-    if (provisionRunning || stopped) return Promise.resolve();
-    provisionRunning = true;
-    return runSafely(async () => {
-      await runCourseManagement(deps, managementRetry);
-      await runProvisionPending(deps);
-    }).finally(() => {
-      provisionRunning = false;
-    });
+  const createTick = (name: "poll" | "sweep" | "dlq", run: () => Promise<void>) => {
+    return (): Promise<void> => {
+      if (runningTicks.has(name) || stopped) return Promise.resolve();
+      runningTicks.add(name);
+      return runSafely(run).finally(() => {
+        runningTicks.delete(name);
+      });
+    };
   };
-
-  const sweepTick = (): Promise<void> => {
-    if (sweepRunning || stopped) return Promise.resolve();
-    sweepRunning = true;
-    return runSafely(() => runRosterSweep(deps)).finally(() => {
-      sweepRunning = false;
-    });
-  };
-
-  const dlqTick = (): Promise<void> => {
-    if (dlqRunning || stopped) return Promise.resolve();
-    dlqRunning = true;
-    return runSafely(() => runDlqReplay(deps, dlqBackoff)).finally(() => {
-      dlqRunning = false;
-    });
-  };
+  const pollTick = createTick("poll", () => runPollOnce(deps, managementRetry));
+  const sweepTick = createTick("sweep", () => runRosterSweep(deps));
+  const dlqTick = createTick("dlq", () => runDlqReplay(deps, dlqBackoff));
 
   void pollTick().finally(() => {
-    sweepTick();
-    dlqTick();
+    void sweepTick();
+    void dlqTick();
   });
 
   const pollTimer = setInterval(pollTick, pollIntervalMs);

@@ -15,13 +15,15 @@
 
 ## 专属脚本（`pnpm --filter @sjtu-knowledge/provisioning-daemon run <script>`）
 
-- `cli <subcommand>`：运行子命令；`dev` 等价 `cli watch`。
+- `cli [--mode prod|dev] [--dry-run] <subcommand>`：默认 prod；`dev` 等价 `cli --mode dev watch`。
 - `db:migrate`：调用 `provisioning-core` 构建产物执行迁移。
 - `typecheck` / `test` / `test:watch` / `check` / `verify`。
 
 ## 约定
 
 - 运行或迁移前先构建 `provisioning-core`（`pnpm --filter @sjtu-knowledge/provisioning-core run build`）。
+- `cli.ts` 集中声明 mode / dry-run 并在加载环境与依赖前校验 argv；`poll-once`、
+  `bootstrap-canvas`、交互式 `grant` 仅 dev 可用。mode 控制命令范围，沙箱配置与白名单隔离目标。
 - watch 启动即执行一轮开通，首轮结束后再启动名单同步与 DLQ 重放的立即轮，之后按
   `PROVISION_POLL_INTERVAL_MS` / `ROSTER_SWEEP_INTERVAL_HOURS` / `DLQ_REPLAY_INTERVAL_MS` 调度；
   轮次不重叠，单轮失败只记日志、不中断循环。
