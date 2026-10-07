@@ -1,0 +1,344 @@
+[
+  {
+    "key": "IDEAL",
+    "name": "理想主线 · 已授权已开通",
+    "auth": "active",
+    "grant": "active",
+    "workspace": true,
+    "content": [
+      {
+        "status": "success",
+        "minutesAgo": 30
+      }
+    ],
+    "roster": [
+      {
+        "status": "success",
+        "minutesAgo": 25
+      }
+    ],
+    "students": {
+      "active": 28,
+      "left": 2
+    }
+  },
+  {
+    "key": "PENDING",
+    "name": "开通中 · 管理员权限待同步",
+    "auth": "pending",
+    "grant": "pending",
+    "workspace": true,
+    "content": [
+      {
+        "status": "running",
+        "minutesAgo": 2
+      }
+    ]
+  },
+  {
+    "key": "ERR-AUTH",
+    "name": "创建失败 · 活跃教师可重新授权",
+    "auth": "active",
+    "grant": "error",
+    "workspace": false,
+    "error": "WeKnora tenant creation failed with 502",
+    "content": [
+      {
+        "status": "failed",
+        "minutesAgo": 45,
+        "error": "tenant unavailable"
+      }
+    ],
+    "roster": [
+      {
+        "status": "failed",
+        "minutesAgo": 44,
+        "error": "tenant unavailable"
+      }
+    ],
+    "retry": {
+      "operation": "credentialPush",
+      "attempts": 3,
+      "error": "canvas 500",
+      "exhausted": true
+    }
+  },
+  {
+    "key": "ERR-PENDING",
+    "name": "创建失败 · 授权仍在开通中",
+    "auth": "pending",
+    "grant": "error",
+    "workspace": false,
+    "error": "WeKnora tenant creation failed with 503"
+  },
+  {
+    "key": "REAUTHZ",
+    "name": "需恢复 Canvas 连接",
+    "auth": "active",
+    "grant": "reauthorize",
+    "workspace": true,
+    "error": "Canvas credential rejected (401)",
+    "content": [
+      {
+        "status": "partial",
+        "minutesAgo": 90,
+        "error": "2 folders skipped"
+      }
+    ],
+    "roster": [
+      {
+        "status": "success",
+        "minutesAgo": 60
+      }
+    ]
+  },
+  {
+    "key": "ARCHIVED",
+    "name": "已结课归档（知识空间只读保留）",
+    "auth": "active",
+    "grant": "archived",
+    "workspace": true,
+    "error": "course concluded; archived",
+    "content": [
+      {
+        "status": "success",
+        "minutesAgo": 200
+      }
+    ],
+    "roster": [
+      {
+        "status": "success",
+        "minutesAgo": 190
+      }
+    ]
+  },
+  {
+    "key": "REVOKING",
+    "name": "撤销处理中 · 空间删除中",
+    "auth": "revoking",
+    "grant": "deleting",
+    "workspace": true,
+    "content": [
+      {
+        "status": "success",
+        "minutesAgo": 20
+      }
+    ],
+    "roster": [
+      {
+        "status": "success",
+        "minutesAgo": 18
+      }
+    ],
+    "retry": {
+      "operation": "delete",
+      "attempts": 2,
+      "error": "weknora 504"
+    }
+  },
+  {
+    "key": "DELETE-ERR",
+    "name": "撤销失败 · 空间删除失败（重试耗尽）",
+    "auth": "revoke_failed",
+    "grant": "delete_error",
+    "workspace": true,
+    "error": "delete retry budget exhausted",
+    "content": [
+      {
+        "status": "failed",
+        "minutesAgo": 15,
+        "error": "delete blocked"
+      }
+    ],
+    "roster": [
+      {
+        "status": "failed",
+        "minutesAgo": 14,
+        "error": "delete blocked"
+      }
+    ],
+    "retry": {
+      "operation": "delete",
+      "attempts": 5,
+      "error": "weknora delete failed with 500",
+      "exhausted": true,
+      "nextMinutes": 10
+    },
+    "dlq": [
+      {
+        "operation": "delete",
+        "error": "retry cap reached: weknora delete failed with 500",
+        "retries": 5
+      },
+      {
+        "operation": "delete",
+        "error": null,
+        "retries": 2,
+        "nextMinutes": 10
+      }
+    ]
+  },
+  {
+    "key": "PURGED",
+    "name": "空间已清除（可重建）",
+    "auth": "revoked",
+    "grant": "purged",
+    "workspace": false
+  },
+  {
+    "key": "PAUSED",
+    "name": "同步已暂停（管理员操作）",
+    "auth": "active",
+    "grant": "active",
+    "workspace": true,
+    "paused": "学期结束，暂停索引更新",
+    "secondTeacher": true,
+    "content": [
+      {
+        "status": "success",
+        "minutesAgo": 120
+      }
+    ],
+    "roster": [
+      {
+        "status": "success",
+        "minutesAgo": 110
+      }
+    ],
+    "students": {
+      "active": 12,
+      "left": 0
+    }
+  },
+  {
+    "key": "CONTENT-FAILED",
+    "name": "内容同步失败（可重新同步）",
+    "auth": "active",
+    "grant": "active",
+    "workspace": true,
+    "content": [
+      {
+        "status": "failed",
+        "minutesAgo": 40,
+        "error": "index job failed"
+      }
+    ],
+    "roster": [
+      {
+        "status": "success",
+        "minutesAgo": 35
+      }
+    ],
+    "retry": {
+      "operation": "syncRequest",
+      "attempts": 2,
+      "error": "weknora 502",
+      "nextMinutes": 5
+    },
+    "dlq": [
+      {
+        "operation": "sync_request",
+        "error": "unreplayable: payload schema mismatch",
+        "retries": 1
+      }
+    ]
+  },
+  {
+    "key": "PARTIAL",
+    "name": "部分成功（内容与成员）",
+    "auth": "active",
+    "grant": "active",
+    "workspace": true,
+    "content": [
+      {
+        "status": "success",
+        "minutesAgo": 300
+      },
+      {
+        "status": "partial",
+        "minutesAgo": 50,
+        "error": "3 files unreadable"
+      }
+    ],
+    "roster": [
+      {
+        "status": "partial",
+        "minutesAgo": 48,
+        "error": "2 students skipped"
+      }
+    ]
+  },
+  {
+    "key": "NOT-VISIBLE",
+    "name": "本地有授权 · Canvas 中已不可见",
+    "auth": "active",
+    "grant": "active",
+    "workspace": true,
+    "visible": false,
+    "content": [
+      {
+        "status": "success",
+        "minutesAgo": 400
+      }
+    ],
+    "roster": [
+      {
+        "status": "success",
+        "minutesAgo": 390
+      }
+    ]
+  },
+  {
+    "key": "NEW",
+    "name": "Canvas 可见 · 尚未授权",
+    "auth": null,
+    "grant": null,
+    "workspace": false
+  },
+  {
+    "key": "FRESH",
+    "name": "刚开通 · 尚无同步记录",
+    "auth": "active",
+    "grant": "active",
+    "workspace": true
+  },
+  {
+    "key": "PAUSED-REVOKING",
+    "name": "已暂停 + 撤销处理中",
+    "auth": "revoking",
+    "grant": "deleting",
+    "workspace": true,
+    "visible": false,
+    "paused": "撤销前冻结同步",
+    "content": [
+      {
+        "status": "success",
+        "minutesAgo": 130
+      }
+    ],
+    "roster": [
+      {
+        "status": "success",
+        "minutesAgo": 125
+      }
+    ]
+  },
+  {
+    "key": "SPRING",
+    "name": "春季学期 · 分组与排序",
+    "auth": "active",
+    "grant": "active",
+    "workspace": true,
+    "spring": true,
+    "content": [
+      {
+        "status": "running",
+        "minutesAgo": 1
+      }
+    ],
+    "students": {
+      "active": 3,
+      "left": 1
+    }
+  }
+]
