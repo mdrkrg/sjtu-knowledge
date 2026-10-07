@@ -18,6 +18,13 @@ Deployable applications live in `apps/*`: `web` serves the SSR UI, REST/SSE API,
 Run `just dev-web-fake`. See [local fake mode](apps/web/README.md#local-fake-mode)
 for accounts, prerequisites, and data-retention limits.
 
+### Local Portal without Canvas or WeKnora
+
+Run `just dev-portal-fake`, then open http://127.0.0.1:4503. The sandbox combines the real
+Portal, fake LTI/OAuth, manual daemon actions, and a 17-state gallery. PostgreSQL persists
+across runs; each restart requires an explicit reset. See the
+[Portal sandbox guide](e2e/dev/README.md#portal-沙箱).
+
 ### Web with real upstream services
 
 Start the Web development database:
