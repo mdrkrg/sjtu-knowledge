@@ -4,7 +4,6 @@ import { courseActionErrorMessage, courseActionErrorMessageFromResponse } from "
 /** One distinguishing phrase per code the course APIs answer with. */
 const NEXT_STEP: Array<[number, string, string]> = [
   [401, "AUTH_REQUIRED", "回到 Canvas 重新进入供给门户"],
-  [409, "CANVAS_AUTH_REQUIRED", "重新连接 Canvas"],
   [403, "COURSE_NOT_AUTHORIZED", "从 Canvas 课程内重新进入"],
   [403, "FORBIDDEN", "没有执行这项操作的权限"],
   [422, "INVALID_COURSE_STATE", "当前状态不允许这项操作"],

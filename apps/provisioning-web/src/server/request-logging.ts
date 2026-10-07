@@ -2,7 +2,7 @@ const routePatterns: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/api\/lti\/(launch|login|jwks)$/, "/api/lti/:action"],
   [/^\/api\/auth\/canvas\/(start|callback)$/, "/api/auth/canvas/:action"],
   [/^\/api\/auth\/logout$/, "/api/auth/logout"],
-  [/^\/api\/authorize\/(confirm|courses)$/, "/api/authorize/:action"],
+  [/^\/api\/authorize\/confirm$/, "/api/authorize/:action"],
   [/^\/api\/courses\/[^/]+\/(manage|roster)$/, "/api/courses/:courseId/:action"],
   [/^\/api\/courses$/, "/api/courses"],
   [/^\/api\/admin\/courses\/[^/]+\/roster$/, "/api/admin/courses/:courseId/roster"],
