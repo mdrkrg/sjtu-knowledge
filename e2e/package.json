@@ -4,20 +4,24 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "build:portal-ui": "vite build --config dev/portal-ui/vite.config.ts",
     "dev:web": "node dev/web.ts",
     "test": "playwright test",
     "test:images": "playwright test --config playwright.images.config.ts",
     "check": "biome check . && pnpm run typecheck && pnpm run test:fakes",
-    "verify": "biome check . && pnpm run typecheck && pnpm run test:fakes",
+    "verify": "biome check . && pnpm run typecheck && pnpm run test:fakes && pnpm run build:portal-ui",
     "test:fakes": "playwright test --config playwright.fakes.config.ts",
     "browsers:install": "playwright install chromium",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p dev/portal-ui/tsconfig.json"
   },
   "devDependencies": {
     "@playwright/test": "1.61.0",
     "@types/node": "26.1.1",
     "@types/pg": "^8.23.0",
     "pg": "^8.23.0",
-    "typescript": "5.9.3"
+    "solid-js": "1.9.14",
+    "typescript": "5.9.3",
+    "vite": "6.4.3",
+    "vite-plugin-solid": "2.11.12"
   }
 }

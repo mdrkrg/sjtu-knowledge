@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Portal 开发沙箱</title>
+  </head>
+  <body>
+    <div id="toolbar-root"></div>
+    <main id="shell" class="shell" data-panel-open="false">
+      <div id="controls-root"></div>
+      <section class="workspace" aria-label="Portal 预览">
+        <!-- Outside Solid's HMR tree: editing controls must not recreate the real Portal. -->
+        <iframe id="portal" title="真实 Portal" src="about:blank" data-origin="__PORTAL_ORIGIN__"></iframe>
+      </section>
+    </main>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>

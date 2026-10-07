@@ -424,9 +424,18 @@ importers:
       pg:
         specifier: ^8.23.0
         version: 8.23.0
+      solid-js:
+        specifier: 1.9.14
+        version: 1.9.14
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+      vite:
+        specifier: 6.4.3
+        version: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      vite-plugin-solid:
+        specifier: 2.11.12
+        version: 2.11.12(solid-js@1.9.14)(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
 
   packages/guide-utils:
     devDependencies:
