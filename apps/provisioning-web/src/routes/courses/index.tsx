@@ -48,7 +48,6 @@ const EMPTY_CENTER: TeacherCourseCenterResponse = {
 export default function TeacherCourses() {
   const [mounted, setMounted] = createSignal(false);
   const [sessionLost, setSessionLost] = createSignal(false);
-  const [loadFailed, setLoadFailed] = createSignal(false);
   const [intendedCourseId, setIntendedCourseId] = createSignal<number>();
   const [intendedNotice, setIntendedNotice] = createSignal<string>();
   const [submitting, setSubmitting] = createSignal(false);
@@ -65,39 +64,29 @@ export default function TeacherCourses() {
     setMounted(true);
   });
   const [center, { refetch }] = createResource(mounted, async () => {
-    try {
-      const response = await fetch("/api/courses");
-      if (response.status === 401) {
-        // The portal session is minted by the LTI launch only, so redirecting a
-        // top-level 401 into the Canvas OAuth flow would not restore it. Prompt
-        // re-entry from Canvas instead (Safari also drops third-party iframe
-        // cookies, so this path is the recovery point for framed sessions).
-        setSessionLost(true);
-        // The lost session is the story, not the load: drop an earlier load
-        // alert so the teacher is not also told the portal is down.
-        setLoadFailed(false);
-        return EMPTY_CENTER;
-      }
-      // The failure is a state of its own: a rejected resource takes the page
-      // down when something reads it, and an empty list would claim the teacher
-      // has no courses.
-      if (!response.ok) {
-        setLoadFailed(true);
-        return EMPTY_CENTER;
-      }
-      const value = (await response.json()) as TeacherCourseCenterResponse;
-      setLoadFailed(false);
-      setSessionLost(false);
-      return value;
-    } catch {
-      // A transport failure and a body that is not JSON are the same dead end
-      // as a non-2xx answer: resolve to the failure state so the retry can
-      // render, instead of the resource rejecting under an unguarded reader.
-      setLoadFailed(true);
+    const response = await fetch("/api/courses");
+    if (response.status === 401) {
+      // The portal session is minted by the LTI launch only, so redirecting a
+      // top-level 401 into the Canvas OAuth flow would not restore it. Prompt
+      // re-entry from Canvas instead (Safari also drops third-party iframe
+      // cookies, so this path is the recovery point for framed sessions).
+      setSessionLost(true);
+      // Resolving also clears any earlier resource error: session recovery is
+      // the story, not a failed load or an empty course list.
       return EMPTY_CENTER;
     }
+    if (!response.ok) {
+      throw new Error(
+        "课程列表没有加载成功，可能是网络或门户服务异常。你的 Canvas 连接与授权状态不受影响。",
+      );
+    }
+    const value = (await response.json()) as TeacherCourseCenterResponse;
+    setSessionLost(false);
+    return value;
   });
   const groups = createMemo(() => {
+    // Memos recompute even when the list's Show is hidden.
+    if (center.error) return [];
     const values = center()?.courses ?? [];
     const terms = new Map<string, TeacherCourseSummary[]>();
     for (const course of values) {
@@ -133,6 +122,7 @@ export default function TeacherCourses() {
   });
 
   createEffect(() => {
+    if (center.error) return;
     const courseId = intendedCourseId();
     const value = center();
     if (!courseId || !value || pendingCourse()) return;
@@ -290,7 +280,7 @@ export default function TeacherCourses() {
                 门户会话不可用。请回到 Canvas
                 重新进入课程供给门户。已在当前浏览器登录的教师也可连接一次 Canvas 凭证后继续。
               </span>
-              <Show when={loadFailed()}>
+              <Show when={center.error}>
                 <span>刷新未成功，请先按登录失效提示恢复会话。</span>
               </Show>
               <LinkButton
@@ -319,7 +309,7 @@ export default function TeacherCourses() {
               在新标签页中继续操作
             </LinkButton>
             <small>新标签页登录仅在该标签页生效，不会恢复 Canvas 框架内的会话。</small>
-            <Show when={loadFailed()}>
+            <Show when={center.error}>
               <span>刷新未成功，请先按登录失效提示恢复会话。</span>
             </Show>
           </Alert>
@@ -333,7 +323,7 @@ export default function TeacherCourses() {
           </Alert>
         )}
       </Show>
-      <Show when={loadFailed() && !sessionLost()}>
+      <Show when={center.error && !sessionLost()}>
         <Alert tone="danger">
           <strong>无法加载课程中心</strong>
           <span>
@@ -344,7 +334,8 @@ export default function TeacherCourses() {
           </Button>
         </Alert>
       </Show>
-      <Show when={center()?.canvasConnection === "none"}>
+      {/* Solid's latest accessor also throws on error; guard both connection hints. */}
+      <Show when={!center.error && center.latest?.canvasConnection === "none"}>
         <Alert tone="info">
           <strong>首次连接 Canvas</strong>
           <span>连接后可查看你的 Canvas 课程并逐门授权。</span>
@@ -362,7 +353,7 @@ export default function TeacherCourses() {
           />
         </Alert>
       </Show>
-      <Show when={center()?.canvasConnection === "expired"}>
+      <Show when={!center.error && center.latest?.canvasConnection === "expired"}>
         <Alert tone="warning">
           <strong>Canvas 连接失效</strong>
           <span>已有课程记录仍可查看。未授权课程暂不可见。</span>
@@ -380,7 +371,7 @@ export default function TeacherCourses() {
           />
         </Alert>
       </Show>
-      <Show when={!loadFailed() && !sessionLost()}>
+      <Show when={!center.error && !sessionLost()}>
         <Show when={!center.loading} fallback={<p class={css(styles.muted)}>加载课程中心…</p>}>
           <For each={groups()} fallback={<section class={css(styles.card)}>暂无课程。</section>}>
             {([term, courses]) => (
