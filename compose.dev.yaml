@@ -6,6 +6,19 @@ x-pg-healthcheck: &pg-healthcheck
   retries: 12
 
 services:
+  portal-fake-db:
+    image: postgres:18-alpine
+    profiles: ["portal-fake"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: provisioning_dev_fake
+    ports:
+      - "127.0.0.1:${PORTAL_FAKE_DB_PORT:-5437}:5432"
+    volumes:
+      - portal-pg-fake-data:/var/lib/postgresql
+    healthcheck: *pg-healthcheck
+
   web-fake-db:
     image: postgres:18-alpine
     profiles: ["dev-fake"]
@@ -70,6 +83,7 @@ services:
     healthcheck: *pg-healthcheck
 
 volumes:
+  portal-pg-fake-data:
   web-pg-fake-data:
   web-pg-dev-data:
   web-pg-test-data:

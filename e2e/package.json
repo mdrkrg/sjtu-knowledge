@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "dev:portal": "node dev/portal.ts",
     "build:portal-ui": "vite build --config dev/portal-ui/vite.config.ts",
     "dev:web": "node dev/web.ts",
     "test": "playwright test",

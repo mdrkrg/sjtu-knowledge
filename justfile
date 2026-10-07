@@ -16,6 +16,12 @@ dev-web: setup
 dev-web-fake: sync
     pnpm --filter @sjtu-knowledge/e2e run dev:web
 
+dev-portal-fake: sync
+    pnpm --filter @sjtu-knowledge/e2e run dev:portal
+
+test-portal-fake:
+    pnpm --filter @sjtu-knowledge/e2e run test:portal-dev
+
 dev-provisioning-daemon: setup
     pnpm --filter @sjtu-knowledge/provisioning-daemon run dev
 
