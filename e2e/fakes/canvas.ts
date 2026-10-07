@@ -1,6 +1,6 @@
 import { createHmac, createPublicKey, createSign, generateKeyPairSync } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type FakeServer, json, startFakeServer } from "./support";
+import { type FakeServer, type FakeServerOptions, json, startFakeServer } from "./support.ts";
 
 /** The portal's LTI 1.3 developer key as the fake models it. */
 export interface FakeCanvasLtiOptions {
@@ -12,7 +12,8 @@ export interface FakeCanvasLtiOptions {
   targetLinkUri: string;
 }
 
-export interface FakeCanvasOptions {
+export interface FakeCanvasOptions
+  extends Pick<FakeServerOptions, "controlToken" | "requestLimit"> {
   port: number;
   /** OAuth client id of the single confidential developer key the fake models. */
   clientId: string;
@@ -276,6 +277,8 @@ export async function startFakeCanvas(options: FakeCanvasOptions): Promise<FakeS
   return startFakeServer({
     name: "canvas",
     port: options.port,
+    controlToken: options.controlToken,
+    requestLimit: options.requestLimit,
     onReset: () => state.reset(),
     handle: async (request: IncomingMessage, response: ServerResponse, body) => {
       // Build URLs against the request's Host so pagination Link headers carry

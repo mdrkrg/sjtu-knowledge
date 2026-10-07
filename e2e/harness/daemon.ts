@@ -4,9 +4,9 @@ import {
   E2E_CANVAS_CLIENT_ID,
   E2E_CANVAS_CLIENT_SECRET,
   E2E_VAULT_ENCRYPTION_KEY,
-} from "./apps";
+} from "./apps.ts";
 import type { E2eConfig } from "./config";
-import { runContainerOnce, startContainerRun } from "./container";
+import { runContainerOnce, startContainerRun } from "./container.ts";
 import {
   ensurePortAvailable,
   type ProcessHandle,
@@ -14,7 +14,7 @@ import {
   startProcess,
   stopProcess,
   waitForUrl,
-} from "./exec";
+} from "./exec.ts";
 
 export type DaemonRunOnceSubcommand = "provision-pending" | "roster-sweep" | "retention-cleanup";
 
@@ -29,7 +29,10 @@ function daemonDir(config: E2eConfig): string {
  * this over process.env; image mode passes exactly this to the container.
  */
 export function daemonAppEnv(
-  config: E2eConfig,
+  config: Pick<
+    E2eConfig,
+    "provisioningDbUrl" | "canvasBaseUrl" | "weknoraBaseUrl" | "weknoraPlatformApiKey"
+  >,
   overrides: NodeJS.ProcessEnv = {},
 ): NodeJS.ProcessEnv {
   return {

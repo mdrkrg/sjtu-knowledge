@@ -89,28 +89,58 @@ export function startProcess(
   name: string,
   command: string,
   args: string[],
-  options: { cwd: string; env?: NodeJS.ProcessEnv; logDir: string; recordState?: boolean },
+  options: {
+    cwd: string;
+    env?: NodeJS.ProcessEnv;
+    logDir: string;
+    recordState?: boolean;
+    onOutput?: (text: string) => void;
+  },
 ): ProcessHandle {
   // A run may start several instances of the same app (spec beforeAll
   // hooks); unique names keep each instance's log intact.
   const logPath = path.join(options.logDir, `${name}-${Date.now()}.log`);
-  const log = createWriteStream(logPath);
+  const log = createWriteStream(logPath, { mode: 0o600 });
   const child: ChildProcess = spawn(command, args, {
     cwd: options.cwd,
     env: options.env,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  if (!child.pid) throw new Error(`failed to start ${name}: ${command} ${args.join(" ")}`);
-  child.stdout?.pipe(log);
-  child.stderr?.pipe(log);
-  if (options.recordState !== false) recordStartedProcess(options.logDir, child.pid);
-  const exitCode = new Promise<number | null>((resolve) => {
-    child.once("exit", (code) => {
-      log.end();
-      resolve(code);
+  let failure: Error | undefined;
+  child.on("error", (error) => {
+    failure = error;
+  });
+  log.on("error", (error) => {
+    failure = error;
+    if (child.pid) signalGroup(child.pid, "SIGKILL");
+  });
+  child.once("exit", () => {
+    // Do not wait forever for pipes inherited by orphaned grandchildren.
+    if (child.pid) signalGroup(child.pid, "SIGKILL");
+  });
+  const exitCode = new Promise<number | null>((resolve, reject) => {
+    child.once("close", (code) => {
+      if (log.destroyed) {
+        if (failure) reject(failure);
+        else resolve(code);
+      } else
+        log.end(() => {
+          if (failure) reject(failure);
+          else resolve(code);
+        });
     });
   });
+  // Callers may register readiness races just after spawn; observe early failures.
+  void exitCode.catch(() => {});
+  if (!child.pid) throw new Error(`failed to start ${name}: ${command} ${args.join(" ")}`);
+  for (const stream of [child.stdout, child.stderr]) {
+    if (!stream) continue;
+    stream.setEncoding("utf8");
+    if (options.onOutput) stream.on("data", options.onOutput);
+    stream.pipe(log, { end: false });
+  }
+  if (options.recordState !== false) recordStartedProcess(options.logDir, child.pid);
   return { name, pid: child.pid, logPath, exitCode };
 }
 
@@ -192,13 +222,21 @@ export async function stopProcess(handle: ProcessHandle, graceMs = 5000): Promis
   }
   signalGroup(handle.pid, "SIGTERM");
   const exited = await Promise.race([
-    handle.exitCode.then(() => true),
+    handle.exitCode.then(
+      () => true,
+      () => true,
+    ),
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), graceMs)),
   ]);
   // The group leader (pnpm) may exit while grandchildren (vinxi workers)
   // survive; escalate unconditionally so nothing is left listening.
   signalGroup(handle.pid, "SIGKILL");
   if (!exited) await handle.exitCode.catch(() => undefined);
+  // The leader can close before killed workers release their listening sockets.
+  const deadline = Date.now() + 250;
+  while (Date.now() < deadline && groupAlive(handle.pid)) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 /** Fail loudly when a port is taken; vinxi would otherwise silently move. */
@@ -238,6 +276,7 @@ export async function waitForUrl(
   throw new Error(`${label} did not accept connections at ${url}: ${String(lastError)}`);
 }
 
+/** Poll PostgreSQL until it accepts a connection or the deadline expires. */
 export async function waitForPostgres(
   url: string,
   timeoutMs: number,

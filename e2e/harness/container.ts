@@ -5,7 +5,7 @@ import {
   run,
   startProcess,
   stopProcessGroup,
-} from "./exec";
+} from "./exec.ts";
 
 /**
  * Image-mode container runtime. Containers join the host network namespace so

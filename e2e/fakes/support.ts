@@ -10,9 +10,14 @@ export interface RecordedRequest {
 
 const RECORDED_HEADERS = ["authorization", "x-api-key", "x-tenant-id", "content-type"] as const;
 
-/** Ring-buffer of everything the fake has received, inspectable from tests. */
+/** Cloneable request history with an optional maximum length. */
 export class RequestRecorder {
   private readonly entries: RecordedRequest[] = [];
+  private readonly limit: number;
+
+  constructor(limit = Number.POSITIVE_INFINITY) {
+    this.limit = limit;
+  }
 
   record(request: IncomingMessage, body: unknown): void {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -41,6 +46,7 @@ export class RequestRecorder {
             )
           : body,
     });
+    if (this.entries.length > this.limit) this.entries.splice(0, this.entries.length - this.limit);
   }
 
   list(): RecordedRequest[] {
@@ -95,6 +101,10 @@ export interface FakeServer {
 export interface FakeServerOptions {
   name: string;
   port: number;
+  /** Require this token for non-health `/__test` endpoints. */
+  controlToken?: string;
+  /** Maximum recorded upstream requests; defaults to unbounded. */
+  requestLimit?: number;
   /** Respond to the request; anything left unanswered falls through to 404. */
   handle: (request: IncomingMessage, res: ServerResponse, body: unknown) => Promise<void>;
   /** Extra hook when tests POST /__test/reset (clear seeded state). */
@@ -107,11 +117,21 @@ export interface FakeServerOptions {
  * (whitelist semantics: new upstream calls must be added explicitly).
  */
 export async function startFakeServer(options: FakeServerOptions): Promise<FakeServer> {
-  const recorder = new RequestRecorder();
+  const recorder = new RequestRecorder(options.requestLimit);
   const server: Server = createServer((request, response) => {
     void (async () => {
-      const body = await readBody(request);
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      if (
+        options.controlToken &&
+        url.pathname.startsWith("/__test") &&
+        url.pathname !== "/__test/health" &&
+        request.headers["x-fake-control-token"] !== options.controlToken
+      ) {
+        request.resume();
+        json(response, 403, { error: "Sandbox fake controls require an internal token" });
+        return;
+      }
+      const body = await readBody(request);
       // Test-control traffic is harness plumbing, not upstream evidence.
       if (!url.pathname.startsWith("/__test")) recorder.record(request, body);
       try {
@@ -143,22 +163,31 @@ export async function startFakeServer(options: FakeServerOptions): Promise<FakeS
       } catch (error) {
         json(response, 500, { error: `${options.name} fake failed: ${String(error)}` });
       }
-    })();
+    })().catch((error: unknown) => {
+      if (!response.writableEnded && !response.destroyed) {
+        json(response, 400, { error: `${options.name} fake request failed: ${String(error)}` });
+      }
+    });
   });
   await listen(server, options.port);
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("fake did not bind a TCP port");
   const port = address.port;
+  let shutdown: Promise<void> | undefined;
   return {
     name: options.name,
     url: `http://127.0.0.1:${port}`,
     port,
     requests: () => recorder.list(),
     clearRequests: () => recorder.clear(),
-    close: () =>
-      new Promise((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      ),
+    close() {
+      shutdown ??= new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+        // Teardown must not wait for unfinished request bodies on active sockets.
+        server.closeAllConnections();
+      });
+      return shutdown;
+    },
   };
 }
 

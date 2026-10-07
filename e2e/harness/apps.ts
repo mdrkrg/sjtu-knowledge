@@ -2,8 +2,8 @@ import { generateKeyPairSync } from "node:crypto";
 import path from "node:path";
 import type { FakeCanvasLtiOptions } from "../fakes/canvas";
 import type { E2eConfig } from "./config";
-import { startContainerRun } from "./container";
-import { ensurePortAvailable, type ProcessHandle, startProcess, waitForUrl } from "./exec";
+import { startContainerRun } from "./container.ts";
+import { ensurePortAvailable, type ProcessHandle, startProcess, waitForUrl } from "./exec.ts";
 
 /** Fixed local-only session encryption key (32 bytes, base64). */
 const WEB_SESSION_ENCRYPTION_KEY = "3q2+7wKcQfVZtMb0LgXJp9Yf8r2N5uHk1sD6wTzAvBc=";
@@ -37,7 +37,9 @@ function portalLtiPrivateKeyBase64(): string {
 }
 
 /** The fake Canvas LTI developer key pointing at the portal's fixed port. */
-export function fakeCanvasLtiOptions(config: E2eConfig): FakeCanvasLtiOptions {
+export function fakeCanvasLtiOptions(
+  config: Pick<E2eConfig, "portalOrigin">,
+): FakeCanvasLtiOptions {
   return {
     clientId: E2E_PORTAL_LTI_CLIENT_ID,
     loginInitiationUrl: `${config.portalOrigin}/api/lti/login`,
@@ -132,7 +134,7 @@ function portalAppDir(config: E2eConfig): string {
 
 /** Portal app env; see webAppEnv for the source/image split. */
 export function portalAppEnv(
-  config: E2eConfig,
+  config: Pick<E2eConfig, "provisioningDbUrl" | "canvasBaseUrl">,
   overrides: WebEnvOverrides,
   port: number,
 ): NodeJS.ProcessEnv {

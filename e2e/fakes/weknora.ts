@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type FakeServer, json, startFakeServer } from "./support.ts";
+import { type FakeServer, type FakeServerOptions, json, startFakeServer } from "./support.ts";
 import { createWebWeknora } from "./weknora-web.ts";
 
-export interface FakeWeknoraOptions {
+export interface FakeWeknoraOptions
+  extends Pick<FakeServerOptions, "controlToken" | "requestLimit"> {
   port: number;
   /**
    * Expected values for the two credential families the real fork checks:
@@ -281,6 +282,8 @@ export async function startFakeWeknora(options: FakeWeknoraOptions): Promise<Fak
   return startFakeServer({
     name: "weknora",
     port: options.port,
+    controlToken: options.controlToken,
+    requestLimit: options.requestLimit,
     onReset: () => {
       state.reset();
       if (web) {
