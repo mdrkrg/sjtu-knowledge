@@ -1,0 +1,33 @@
+{
+  "name": "@sjtu-knowledge/guide-utils",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "biome check . && pnpm run typecheck && pnpm run test && pnpm run build",
+    "verify": "biome check . && pnpm run typecheck && pnpm run test && pnpm run build",
+    "clean": "rm -rf dist node_modules/.cache/tsconfig.build.tsbuildinfo",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "lint": "biome lint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest --passWithNoTests"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.3",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11"
+  }
+}

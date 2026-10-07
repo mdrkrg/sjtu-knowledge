@@ -37,6 +37,7 @@
   ],
   "dependencies": {
     "@ark-ui/solid": "5.37.1",
+    "@sjtu-knowledge/guide-utils": "workspace:*",
     "@sjtu-knowledge/weknora-sdk": "workspace:*",
     "@solidjs/meta": "0.29.4",
     "@solidjs/router": "0.16.1",

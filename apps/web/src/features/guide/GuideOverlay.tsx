@@ -1,8 +1,8 @@
 import { Dialog } from "@ark-ui/solid";
+import { bubblePosition, type GuideRect, rectStyle } from "@sjtu-knowledge/guide-utils";
 import { X } from "lucide-solid";
-import { Show } from "solid-js";
+import { createMemo, Show } from "solid-js";
 import type { GuidePlayer } from "./createGuidePlayer";
-import { bubblePosition, type GuideRect, rectStyle } from "./geometry";
 import { guideEditorDescriptions, guideSteps, guideTargetDescriptions } from "./steps";
 
 export function GuideOverlay(props: {
@@ -15,6 +15,12 @@ export function GuideOverlay(props: {
   close(): void;
 }) {
   const step = () => guideSteps[props.player.step()];
+  const position = createMemo(() =>
+    bubblePosition(props.target, props.bubble, props.viewport, {
+      docked: props.docked,
+      side: false,
+    }),
+  );
   const last = () => props.player.step() === "locate";
   const description = () => {
     if (!props.player.busy()) return step().description;
@@ -31,7 +37,8 @@ export function GuideOverlay(props: {
         ref={props.bubbleRef}
         class="guide-bubble"
         style={{
-          ...bubblePosition(props.target, props.bubble, props.viewport, props.docked),
+          left: `${position().left}px`,
+          top: `${position().top}px`,
           "max-width": props.viewport.width ? `${props.viewport.width - 24}px` : undefined,
           "max-height": props.viewport.height ? `${props.viewport.height - 24}px` : undefined,
         }}

@@ -1,3 +1,4 @@
+import { type GuideRect, rectStyle } from "@sjtu-knowledge/guide-utils";
 import { ArrowUpRight, FileText, LoaderCircle, Pencil, Send, Sparkles } from "lucide-solid";
 import { createMemo, For, Show } from "solid-js";
 import { Button } from "@/components/ui";
@@ -5,7 +6,6 @@ import { AssistantMessageContent } from "@/features/workspace/components/Assista
 import { MarkdownView } from "@/features/workspace/components/MarkdownView";
 import type { GuidePlayer } from "./createGuidePlayer";
 import { guideCitation, guideFixture, guideMessage } from "./fixtures";
-import { type GuideRect, rectStyle } from "./geometry";
 import type { GuideTarget } from "./steps";
 
 export function GuideScene(props: {

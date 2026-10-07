@@ -24,6 +24,7 @@
     "@ark-ui/solid": "5.37.1",
     "@lti-tool/core": "1.2.2",
     "@lti-tool/postgresql": "2.0.3",
+    "@sjtu-knowledge/guide-utils": "workspace:*",
     "@sjtu-knowledge/provisioning-core": "workspace:*",
     "@solidjs/meta": "0.29.4",
     "@solidjs/router": "0.16.1",

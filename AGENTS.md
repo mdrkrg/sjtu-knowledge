@@ -2,7 +2,7 @@
 
 - pnpm workspace（`pnpm@12.5.1`）；Node.js `engines` 为 `>=26.7.0 <27`，运行时由 `devEngines.runtime` 固定为 26.10.0，pnpm 脚本使用该运行时。
 - 可部署应用在 `apps/*`：`web`（知识库前端）、`provisioning-web`（供给 Portal）、`provisioning-daemon`（供给守护进程）。
-- 共享包在 `packages/*`：`weknora-sdk`、`provisioning-core`。
+- 共享包在 `packages/*`：`weknora-sdk`、`provisioning-core`、`guide-utils`。
 - `e2e`（`@sjtu-knowledge/e2e`）是 Playwright LTI 端到端工作区。
 - 各工作区专属功能介绍、模块分层、脚本与约定见其 `AGENTS.md`：
   - `apps/web/AGENTS.md`
@@ -10,6 +10,7 @@
   - `apps/provisioning-daemon/AGENTS.md`
   - `packages/weknora-sdk/AGENTS.md`
   - `packages/provisioning-core/AGENTS.md`
+  - `packages/guide-utils/AGENTS.md`
   - `e2e/AGENTS.md`
 - 不要在第二个应用消费前新增共享包。
 
