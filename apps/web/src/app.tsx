@@ -1,5 +1,5 @@
 // @refresh reload
-import "@unocss/reset/tailwind.css";
+import "./styles/uno-reset.css";
 import "virtual:uno.css";
 import "../styled-system/styles.css";
 import "./styles/global.css";
