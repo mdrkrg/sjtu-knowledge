@@ -1,6 +1,7 @@
 import { Title } from "@solidjs/meta";
 import { createSignal, onMount, Show } from "solid-js";
 import { css } from "styled-system/css";
+import { RichMessage } from "@/components/rich-message";
 import { Alert } from "@/components/ui";
 import { styles } from "@/styles/ui";
 
@@ -15,7 +16,7 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   expired_callback: "授权会话已过期或已被使用，请从课程中心重新发起 Canvas 凭证连接。",
   invalid_callback: "Canvas 回调参数不完整，请从课程中心重新发起 Canvas 凭证连接。",
   canvas_access_denied:
-    "Canvas 授权被拒绝或取消。请重新发起 Canvas 凭证连接，并在授权页点击「授权」。",
+    "Canvas 授权被拒绝或取消。请重新发起 Canvas 凭证连接，并在授权页点击<control>授权</control>。",
   canvas_authorization_error:
     "Canvas 返回了授权错误，请重新发起 Canvas 凭证连接；若反复出现，请联系管理员。",
   canvas_identity_mismatch:
@@ -39,7 +40,7 @@ export default function Home() {
       <Show when={oauthError()}>
         <Alert tone="danger">
           <strong>登录未完成</strong>
-          <span>{oauthError()}</span>
+          <RichMessage message={oauthError() ?? ""} />
         </Alert>
       </Show>
       <nav class={css(styles.nav)}>

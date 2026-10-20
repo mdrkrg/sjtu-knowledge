@@ -51,7 +51,7 @@ export interface TeacherCourseCenterResponse {
 export const CONSENT_POLICY_VERSION = "2026-08";
 
 /**
- * Whether the card offers 「撤销授权」. The repository refuses exactly the
+ * Whether the card offers the 撤销授权 action. The repository refuses exactly the
  * statuses where a deletion is already rolling forward or the workspace is
  * already gone, so offering them would end in a validation error and no state
  * change. A pending or failed provisioning keeps its own recovery path

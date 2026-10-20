@@ -480,8 +480,15 @@ describe("TeacherCourses provisioning progress copy", () => {
     );
     renderCourses();
 
-    expect(await screen.findByText("等待开通，点击「刷新状态」查看进度")).toBeTruthy();
-    expect(screen.getByText("删除进行中，点击「刷新状态」查看进度")).toBeTruthy();
+    const refreshReferences = await screen.findAllByText("刷新状态", {
+      selector: "[data-control-pill]",
+    });
+    expect(refreshReferences.map((element) => element.parentElement?.textContent)).toEqual(
+      expect.arrayContaining([
+        "等待开通，点击刷新状态查看进度",
+        "删除进行中，点击刷新状态查看进度",
+      ]),
+    );
     expect(screen.queryByText(/请稍候/)).toBeNull();
   });
 });

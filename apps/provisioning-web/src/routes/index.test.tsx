@@ -38,6 +38,18 @@ describe("Home OAuth callback errors", () => {
     expect(await screen.findByText(/连接过程出现问题/)).toBeTruthy();
   });
 
+  it("renders an exact Canvas control reference as a pill", async () => {
+    window.history.replaceState(null, "", "/?error=canvas_access_denied");
+    render(() => (
+      <MetaProvider>
+        <Home />
+      </MetaProvider>
+    ));
+
+    const control = await screen.findByText("授权", { selector: "[data-control-pill]" });
+    expect(control.textContent).toBe("授权");
+  });
+
   it("stays silent without an error parameter", () => {
     window.history.replaceState(null, "", "/");
     render(() => (

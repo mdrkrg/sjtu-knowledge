@@ -16,6 +16,7 @@ import {
 import { css } from "styled-system/css";
 import { StatusBadge, workspaceStatus } from "@/components/course-status";
 import { CourseStatusGrid } from "@/components/course-status-grid";
+import { RichMessage } from "@/components/rich-message";
 import { Alert, Button, ConfirmDialog, LinkButton } from "@/components/ui";
 import { GuideHost } from "@/features/guide/GuideHost";
 import { guideStyles as gs } from "@/features/guide/styles";
@@ -470,7 +471,9 @@ function CourseCard(props: {
         </p>
       </Show>
       <Show when={props.feedback}>
-        <Alert tone={props.feedback?.tone ?? "info"}>{props.feedback?.text}</Alert>
+        <Alert tone={props.feedback?.tone ?? "info"}>
+          <RichMessage message={props.feedback?.text ?? ""} />
+        </Alert>
       </Show>
       <footer class={css(styles.actions, styles.courseActions)}>
         <Show when={primary()} keyed>
@@ -518,9 +521,13 @@ function CourseCard(props: {
           }
         >
           <span class={css(styles.muted)}>
-            {props.course.provisioningStatus === "deleting"
-              ? "删除进行中，点击「刷新状态」查看进度"
-              : "等待开通，点击「刷新状态」查看进度"}
+            <RichMessage
+              message={
+                props.course.provisioningStatus === "deleting"
+                  ? "删除进行中，点击<control>刷新状态</control>查看进度"
+                  : "等待开通，点击<control>刷新状态</control>查看进度"
+              }
+            />
           </span>
         </Show>
         <GuideHost
@@ -681,7 +688,7 @@ function successMessage(action: CourseAction, outcome: string | undefined): stri
   // Nothing was applied: a deletion owns the grant until it lands, and this
   // stage queues no intent, so the teacher has to confirm again afterwards.
   if (outcome === "deferred")
-    return "工作区删除尚未完成，本次重新授权未生效。请在课程可重新授权时再试，卡片显示「删除失败」时需管理员处理。";
+    return "工作区删除尚未完成，本次重新授权未生效。请在课程可重新授权时再试，卡片显示<status>删除失败</status>时需管理员处理。";
   if (action === "recover") return "课程恢复请求已接受。";
   if (action === "authorize" || action === "reauthorize")
     return `${CONSENT_LABELS[action]}请求已接受。`;
