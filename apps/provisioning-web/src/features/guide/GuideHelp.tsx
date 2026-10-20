@@ -2,6 +2,7 @@ import { Dialog } from "@ark-ui/solid/dialog";
 import X from "lucide-solid/icons/x";
 import { createSignal, createUniqueId, For, Show } from "solid-js";
 import { css } from "styled-system/css";
+import { RichMessage } from "@/components/rich-message";
 import { Button } from "@/components/ui";
 import { styles } from "@/styles/ui";
 import { type GuideDemo, guideSteps } from "./steps";
@@ -60,7 +61,7 @@ export function GuideHelp(props: {
       <Show when={topic().next}>
         <p class={css(gs.next)}>
           <strong>建议下一步：</strong>
-          {topic().next}
+          <RichMessage message={topic().next} />
         </p>
       </Show>
       <Show when={topic().demos.length}>

@@ -99,7 +99,7 @@ export const guideDialogCopy: Record<GuideDialog, { title: string; description: 
 
 export const guideTargetDescriptions: Partial<Record<GuideTarget, string>> = {
   reconnect:
-    "连接失效时，点击「重新连接 Canvas」。已有课程内容保留，连接成功后仍需确认课程授权或恢复。",
+    "连接失效时，点击<control>重新连接 Canvas</control>。已有课程内容保留，连接成功后仍需确认课程授权或恢复。",
   recover: "连接成功后，确认恢复本课程。原空间与内容保留。",
   filter: "切换在读与已离课筛选，查看上次同步保存的成员状态。",
   search: "按 SIS ID 或邮箱搜索快照中的成员，不会更新 Canvas 名单。",

@@ -50,7 +50,8 @@ it("shows help before playback and keeps the real course, draft and URL unchange
   const url = window.location.href;
   const trigger = screen.getByRole("button", { name: /真实课程.*操作说明/ });
   fireEvent.click(trigger);
-  await screen.findByRole("dialog", { name: "授权课程说明" });
+  const help = await screen.findByRole("dialog", { name: "授权课程说明" });
+  expect(help.querySelector("[data-control-pill]")?.textContent).toBe("授权课程");
   expect(document.querySelector('section[aria-label="示例课程场景"]')).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "查看示例" }));
   await screen.findByRole("dialog", { name: "授权一门课程" });

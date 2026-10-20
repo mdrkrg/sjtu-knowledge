@@ -37,61 +37,61 @@ export const guideTopics = {
   connect: {
     title: "首次连接 Canvas",
     description: "连接 Canvas，查看你可管理的课程。每门课程都需要单独授权。",
-    next: "点击「连接 Canvas」，连接完成后选择课程并确认授权。",
+    next: "点击<control>连接 Canvas</control>，连接完成后选择课程并确认授权。",
     demos: ["connect"],
   },
   connection: {
     title: "连接与课程恢复",
     description:
       "Canvas 连接失效或权限不足时，需要重新连接。你的课程共用这份连接，已有课程内容会保留。",
-    next: "点击「重新连接 Canvas」，完成后按提示恢复课程。重新连接不会自动授权其他课程，也不能恢复 Canvas 已取消的权限。",
+    next: "点击<control>重新连接 Canvas</control>，完成后按提示恢复课程。重新连接不会自动授权其他课程，也不能恢复 Canvas 已取消的权限。",
     demos: ["connection"],
   },
   authorize: {
     title: "授权课程说明",
     description:
       "授权后，系统会同步本课程的资料与成员，并为你开通知识空间管理员权限。每位教师需要分别授权。",
-    next: "点击「授权课程」，阅读说明后确认。开通与同步需要时间，可在卡片中查看各项进度。",
+    next: "点击<control>授权课程</control>，阅读说明后确认。开通与同步需要时间，可在卡片中查看各项进度。",
     demos: ["authorize"],
   },
   progress: {
     title: "开通进度说明",
     description:
       "权限开通、空间创建、内容同步和成员同步分别进行。空间可用时，其他步骤仍可能正在处理中。",
-    next: "稍后点击「刷新状态」查看进度。长时间没有变化时，请联系管理员。",
+    next: "稍后点击<control>刷新状态</control>查看进度。长时间没有变化时，请联系管理员。",
     demos: [],
   },
   manage: {
     title: "日常同步管理",
     description: "课程空间已可用。可以查看资料与成员的同步结果和更新时间。",
-    next: "需要核对名单时，点击「查看成员快照」。需要调整课程更新时，可查看暂停、恢复和内容同步的说明。",
+    next: "需要核对名单时，点击<control>查看成员快照</control>。需要调整课程更新时，可查看暂停、恢复和内容同步的说明。",
     demos: [],
   },
   pause: {
     title: "暂停同步说明",
     description:
       "暂停后，本课程不再开始新的内容与成员同步。已有空间、内容和访问权限保留，已开始的任务仍可能完成。",
-    next: "需要暂时停止更新时，点击「暂停同步」。其他已授权教师和管理员也可以恢复同步。",
+    next: "需要暂时停止更新时，点击<control>暂停同步</control>。其他已授权教师和管理员也可以恢复同步。",
     demos: ["pause"],
   },
   resume: {
     title: "恢复同步说明",
     description:
       "课程同步已暂停，已有内容与访问权限保留。恢复后，系统会继续更新本课程的内容与成员。",
-    next: "点击「恢复同步」并确认。更新需要时间，稍后可刷新状态查看结果。",
+    next: "点击<control>恢复同步</control>并确认。更新需要时间，稍后可刷新状态查看结果。",
     demos: ["resume"],
   },
   resync: {
     title: "内容同步说明",
     description: "内容同步显示课程资料的更新结果。部分成功或失败时，已有资料可能仍可使用。",
-    next: "查看同步结果与更新时间。页面提供「重新同步」时，可请求更新课程内容。该操作不会手动重新同步成员。",
+    next: "查看同步结果与更新时间。页面提供<control>重新同步</control>时，可请求更新课程内容。该操作不会手动重新同步成员。",
     demos: ["resync"],
   },
   roster: {
     title: "成员快照说明",
     description:
       "成员快照是最近一次同步保存的名单，不是 Canvas 实时名单。同步部分成功时，也可能已有成员记录。",
-    next: "点击「查看成员快照」核对名单。筛选、搜索和翻页不会修改成员或触发同步。持续异常时，请联系管理员。",
+    next: "点击<control>查看成员快照</control>核对名单。筛选、搜索和翻页不会修改成员或触发同步。持续异常时，请联系管理员。",
     demos: ["roster"],
   },
   revoke: {
@@ -110,13 +110,13 @@ export const guideTopics = {
   creationError: {
     title: "课程空间创建失败",
     description: "课程空间未能创建完成，可能需要管理员排查。",
-    next: "复制卡片中的支持信息并联系管理员。如果页面提供「重新授权」，可更新 Canvas 连接后继续尝试创建，但不保证解决所有故障。",
+    next: "复制卡片中的支持信息并联系管理员。如果页面提供<control>重新授权</control>，可更新 Canvas 连接后继续尝试创建，但不保证解决所有故障。",
     demos: [],
   },
   deleting: {
     title: "课程空间正在删除",
     description: "课程空间与资料正在删除，尚未完成。",
-    next: "稍后点击「刷新状态」查看结果。长时间未完成时，请联系管理员。",
+    next: "稍后点击<control>刷新状态</control>查看结果。长时间未完成时，请联系管理员。",
     demos: [],
   },
   deleteError: {
@@ -140,7 +140,7 @@ export const guideTopics = {
   invisible: {
     title: "Canvas 中课程不可见",
     description: "你目前无法从 Canvas 查看或管理这门课程。这里仍显示已有授权和空间状态。",
-    next: "联系管理员核对课程和身份。页面仍提供「撤销授权」时，可以撤销自己的管理授权。",
+    next: "联系管理员核对课程和身份。页面仍提供<control>撤销授权</control>时，可以撤销自己的管理授权。",
     demos: [],
   },
 } satisfies Record<

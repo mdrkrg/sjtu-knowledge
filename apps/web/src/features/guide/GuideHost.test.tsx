@@ -51,8 +51,9 @@ it("plays only through the bubble, keeps live DOM and never requests or selects 
   fireEvent.input(liveDraft, { target: { value: "保留这份草稿" } });
   const url = window.location.href;
   fireEvent.click(screen.getByRole("button", { name: "使用指引" }));
-  await screen.findByRole("dialog", { name: "欢迎进入教程模式" });
+  const introduction = await screen.findByRole("dialog", { name: "欢迎进入教程模式" });
   expect(screen.getAllByText(/这是示例演示/)).toHaveLength(1);
+  expect(introduction.querySelector("[data-control-pill]")?.textContent).toBe("开始");
   fireEvent.click(screen.getByRole("button", { name: "开始" }));
   await screen.findByRole("dialog", { name: "输入你的问题" });
   expect(screen.getByText("1 / 6")).toBeTruthy();

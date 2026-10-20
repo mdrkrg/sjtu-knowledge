@@ -2,6 +2,7 @@ import { Dialog } from "@ark-ui/solid";
 import { bubblePosition, type GuideRect, rectStyle } from "@sjtu-knowledge/guide-utils";
 import { X } from "lucide-solid";
 import { createMemo, Show } from "solid-js";
+import { RichMessage } from "@/components/ui/rich-message";
 import type { GuidePlayer } from "./createGuidePlayer";
 import { guideEditorDescriptions, guideSteps, guideTargetDescriptions } from "./steps";
 
@@ -49,7 +50,9 @@ export function GuideOverlay(props: {
         <div aria-live="polite" aria-atomic="true">
           <p class="guide-progress">{step().progress}</p>
           <Dialog.Title class="guide-title">{step().title}</Dialog.Title>
-          <Dialog.Description class="guide-description">{description()}</Dialog.Description>
+          <Dialog.Description class="guide-description">
+            <RichMessage message={description()} />
+          </Dialog.Description>
         </div>
         <div class="guide-actions">
           <Show when={props.player.step() !== "intro"}>

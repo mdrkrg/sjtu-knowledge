@@ -8,6 +8,7 @@ import {
 import X from "lucide-solid/icons/x";
 import { createMemo, Show } from "solid-js";
 import { css } from "styled-system/css";
+import { RichMessage } from "@/components/rich-message";
 import { Button } from "@/components/ui";
 import { styles } from "@/styles/ui";
 import type { GuidePlayer } from "./createGuidePlayer";
@@ -54,7 +55,9 @@ export function GuideOverlay(props: {
         <div aria-live="polite" aria-atomic="true">
           <p class={css(gs.progress)}>示例演示 · 不会修改真实课程</p>
           <Dialog.Title class={css(gs.title)}>{step().title}</Dialog.Title>
-          <Dialog.Description class={css(gs.description)}>{description()}</Dialog.Description>
+          <Dialog.Description class={css(gs.description)}>
+            <RichMessage message={description()} />
+          </Dialog.Description>
         </div>
         <div class={css(styles.actions)}>
           <Button tone="quiet" type="button" onClick={props.back}>
