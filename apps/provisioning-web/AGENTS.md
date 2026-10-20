@@ -22,6 +22,7 @@ PostgreSQL 与 token vault key；Portal 是数据库控制与只读展示面，�
 ## 约定
 
 - 样式使用 Panda：tokens 集中在 `panda.config.ts`，Button/Badge/Alert 用 recipes，页面通过 `css.raw` + `css` 组合。组件通过 `css` 属性扩展，utilities layer 覆盖 recipes；不要再叠加手写 class/style。
+- 富文本文案使用 `src/components/rich-message.tsx`，`<control>` 渲染为 `ControlPill`，`<status>` 渲染为状态 Badge。
 - guide 的动态几何仅通过 CSS 变量传入坐标与视口尺寸；其他样式仍用 Panda，不将业务组件绑定到教程步骤。
 - `src/styles.css` 仅为 CSS layer 入口；document base 与减少运动规则也由 Panda 管理。独立 LTI 错误 HTML 保持自包含静态 CSS；保留 Park CLI 与 `components.json` 骨架，预制组件按需引入，不复制主应用整套主题。
 - 数据库 schema 由 `packages/provisioning-core` 拥有；Portal 不持有迁移，`DATABASE_URL` 必须与 daemon 一致。

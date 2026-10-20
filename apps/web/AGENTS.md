@@ -29,6 +29,8 @@
 
 - 服务端逻辑只放 `src/server`；浏览器代码不得引入。
 - `styled-system` 由 `codegen`/`cssgen` 生成，改 Panda 配置或源样式后重新生成，不手改。
+- 富文本文案使用 `src/components/ui/rich-message.tsx`，`<control>` 渲染为 `ControlPill`。
+- Uno reset 放在 `layer(reset)`，由 Panda utilities 与 recipes 提供组件样式。
 - 测试分层：Hermetic 为默认门禁；Database/Browser/Stream Recovery 按需本地运行；`test:db:ci` 仅 CI 使用。
 - 环境变量见 `apps/web/.env.example`；LTI handoff 另需 `LTI_HANDOFF_SHARED_SECRET` 与只读
   `PROVISIONING_DATABASE_URL`，未设 shared secret 时关闭 LTI 入口。

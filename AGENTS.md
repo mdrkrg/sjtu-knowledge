@@ -19,6 +19,7 @@
 - TypeScript/TSX 一律 ESM（`"type": "module"`）。
 - 遵循 SolidStart 文件路由与 server/client 模块边界；仅服务端逻辑放 `src/server`。
 - 复用既有模式与依赖；无具体需求不加抽象或新包。
+- 在 `apps/web` 与 `apps/provisioning-web` 的说明文案中引用真实 UI 控件时，使用 ICU Rich Text `<control>控件名称</control>`，标签内容保留界面原文，并通过 `RichMessage` 渲染为可随整段文本复制、采用纯展示语义的 Control Pill。
 - 改动保持最小；不手改生成物（`.output`、`.vinxi`、`styled-system`、`dist`、`drizzle/meta`）与 `data` 下本地数据库文件。
 - 不提交密钥；本地配置复制对应 `.env.example` 为 `.env`。
 
