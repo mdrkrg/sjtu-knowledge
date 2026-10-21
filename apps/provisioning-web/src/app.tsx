@@ -3,6 +3,7 @@ import { Router } from "@solidjs/router";
 import { FileRoutes } from "@solidjs/start/router";
 import { Suspense } from "solid-js";
 import { css } from "styled-system/css";
+import { appPath, appRouterBase } from "@/lib/app-path";
 import { styles } from "@/styles/ui";
 import "./styles.css";
 
@@ -10,6 +11,8 @@ export default function App() {
   return (
     <MetaProvider>
       <Router
+        actionBase={appPath("_server")}
+        base={appRouterBase()}
         root={(props) => (
           <Suspense
             fallback={

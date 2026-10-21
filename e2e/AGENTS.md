@@ -18,6 +18,7 @@ Playwright 工作区，覆盖 Canvas LTI 免登与 provisioning 链路：web han
 ## 专属脚本（`pnpm --filter @sjtu-knowledge/e2e run <script>`）
 
 - `test`：全 rig；`test:images`：预构建镜像子集。
+- `test:subpath`：只构建并冒烟验证 `/web/` 与 `/provisioning/`；普通测试仍使用根路径。
 - `test:fakes`：fake 与 harness 契约，无需 Compose。
 - `dev:web`：开发者本地调试（根目录 `just dev-web-fake`）；独立持久化数据库，HTTP 仅监听回环地址。
 - `dev:portal`：独立控制台（`just dev-portal-fake`），真实 Portal + 两种 fake + 白名单 daemon CLI。

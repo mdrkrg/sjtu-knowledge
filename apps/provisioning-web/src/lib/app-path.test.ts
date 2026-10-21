@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appPath, joinAppPath, stripAppPath } from "./app-path";
+import { appPath, appRouterBase, joinAppPath, stripAppPath } from "./app-path";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -19,6 +19,17 @@ describe("appPath", () => {
   it("uses the configured application base", () => {
     vi.stubEnv("BASE_URL", "/provisioning/");
     expect(appPath("/courses?embedded=1")).toBe("/provisioning/courses?embedded=1");
+    expect(appPath("_server")).toBe("/provisioning/_server");
+  });
+});
+
+describe("appRouterBase", () => {
+  it.each([
+    ["/", undefined],
+    ["/provisioning/", "/provisioning"],
+  ])("maps %s to the router base", (base, expected) => {
+    vi.stubEnv("BASE_URL", base);
+    expect(appRouterBase()).toBe(expected);
   });
 });
 

@@ -8,6 +8,7 @@ import { Router, type RouteSectionProps } from "@solidjs/router";
 import { FileRoutes } from "@solidjs/start/router";
 import { onCleanup, onMount, Suspense } from "solid-js";
 import { AppLayout } from "./components/AppLayout";
+import { appPath, appRouterBase } from "./lib/app-path";
 
 function VisibleViewport() {
   onMount(() => {
@@ -38,6 +39,8 @@ export default function App() {
       <VisibleViewport />
       <MetaProvider>
         <Router
+          actionBase={appPath("_server")}
+          base={appRouterBase()}
           root={(props: RouteSectionProps) => (
             <Suspense>
               <AppLayout {...props} />

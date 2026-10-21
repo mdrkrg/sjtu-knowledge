@@ -51,6 +51,9 @@ test-e2e:
 test-e2e-images:
     pnpm --filter @sjtu-knowledge/e2e run test:images
 
+test-subpath: sync
+    pnpm run test:subpath
+
 e2e-browsers:
     pnpm --filter @sjtu-knowledge/e2e run browsers:install
 

@@ -14,6 +14,8 @@ COPY packages/guide-utils/package.json packages/guide-utils/package.json
 RUN pnpm install --frozen-lockfile
 
 FROM dependencies AS build
+ARG APP_BASE_PATH=/
+ENV APP_BASE_PATH=$APP_BASE_PATH
 COPY apps/web apps/web
 COPY packages/weknora-sdk packages/weknora-sdk
 COPY packages/guide-utils packages/guide-utils

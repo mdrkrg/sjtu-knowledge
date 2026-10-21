@@ -19,6 +19,8 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        APP_BASE_PATH: ${WEB_APP_BASE_PATH:-/}
     image: ${SJTU_KNOWLEDGE_IMAGE:-sjtu-knowledge-web:latest}
     init: true
     environment:
@@ -60,6 +62,8 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        APP_BASE_PATH: ${WEB_APP_BASE_PATH:-/}
     image: ${SJTU_KNOWLEDGE_IMAGE:-sjtu-knowledge-web:latest}
     volumes:
       - ${EXTRA_CA_CERT_PATH:-/dev/null}:/etc/ssl/certs/root.crt:ro
@@ -97,6 +101,8 @@ services:
     build:
       context: .
       dockerfile: apps/provisioning-web/Dockerfile
+      args:
+        APP_BASE_PATH: ${PROVISIONING_WEB_APP_BASE_PATH:-/}
     image: ${PROVISIONING_WEB_IMAGE:-sjtu-knowledge-provisioning-web:latest}
     volumes:
       - ${EXTRA_CA_CERT_PATH:-/dev/null}:/etc/ssl/certs/root.crt:ro

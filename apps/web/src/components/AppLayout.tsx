@@ -1,10 +1,11 @@
 import type { RouteSectionProps } from "@solidjs/router";
 import { A, useLocation } from "@solidjs/router";
+import { stripAppPath } from "@/lib/app-path";
 
 export function AppLayout(props: RouteSectionProps) {
   const location = useLocation();
 
-  const home = () => location.pathname === "/";
+  const home = () => stripAppPath(location.pathname) === "/";
 
   return (
     <>

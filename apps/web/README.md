@@ -22,6 +22,12 @@ pnpm --filter @sjtu-knowledge/web run test:coverage
 
 UI routes are file based in `src/routes`; server-only database, document, session, retrieval, and LLM modules are in `src/server`. Copy `.env.example` to `.env` and set at least `DATABASE_URL`, `APP_PUBLIC_ORIGIN`, `APP_SESSION_ENCRYPTION_KEY`, and `WEKNORA_BASE_URL`; LTI handoff additionally uses `LTI_HANDOFF_SHARED_SECRET` and read-only `PROVISIONING_DATABASE_URL`. Never commit real secrets.
 
+The build defaults to the root path. To mount it below an origin, set the build-time-only
+`APP_BASE_PATH` (for example, `APP_BASE_PATH=/web/ pnpm run build`). For the container image, pass
+`--build-arg APP_BASE_PATH=/web/`. Keep `APP_PUBLIC_ORIGIN` as a pure origin without `/web`.
+Run `just test-subpath` from the repository root for the focused Web and Portal production smoke
+checks; the normal test suites and builds intentionally keep the root default.
+
 ## Local fake mode
 
 Run the Web app against deterministic fake upstreams, with no real WeKnora, model, Canvas, or

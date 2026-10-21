@@ -16,6 +16,11 @@ export function joinAppPath(base: string, path: string): string {
   return `${normalizedBase}${relativePath}${suffix}`;
 }
 
+export function appRouterBase(): string | undefined {
+  const base = normalizeBase(import.meta.env.BASE_URL);
+  return base === "/" ? undefined : base.slice(0, -1);
+}
+
 export function appPath(path: string): string {
   return joinAppPath(import.meta.env.BASE_URL, path);
 }

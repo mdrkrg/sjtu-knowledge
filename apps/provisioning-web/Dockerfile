@@ -14,6 +14,8 @@ COPY packages/guide-utils/package.json packages/guide-utils/package.json
 RUN pnpm install --frozen-lockfile
 
 FROM dependencies AS build
+ARG APP_BASE_PATH=/
+ENV APP_BASE_PATH=$APP_BASE_PATH
 COPY apps/provisioning-web apps/provisioning-web
 COPY packages/provisioning-core packages/provisioning-core
 COPY packages/guide-utils packages/guide-utils

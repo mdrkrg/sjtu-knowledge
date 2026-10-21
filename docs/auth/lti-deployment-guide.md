@@ -64,6 +64,12 @@ daemon 无 LTI 专属配置：建号与加成员复用现有平台 API key（需
 
 ### 5. web 配置与最后部署
 
+应用默认仍构建在根路径。生产使用 `/web/` 时，构建阶段设置
+`APP_BASE_PATH=/web/`；构建容器镜像时传入 `--build-arg APP_BASE_PATH=/web/`。
+该变量是构建配置，不得拼入 `APP_PUBLIC_ORIGIN`。可用 `just test-subpath` 对 `/web/` 与
+`/provisioning/` 的生产构建、静态资源和重定向做定向验证；普通测试继续覆盖默认根路径。
+Compose 部署可在构建时设置 `WEB_APP_BASE_PATH=/web/`；不设置仍使用 `/`。
+
 `apps/web/.env`（compose 部署经 `env_file` 注入）：
 
 | 变量 | 值 |
@@ -76,8 +82,24 @@ daemon 无 LTI 专属配置：建号与加成员复用现有平台 API key（需
 
 ### 6. 反向代理
 
+- Nitro 按构建时的 `baseURL` 匹配路由，反向代理必须将 `/web/**` 与
+  `/provisioning/**` 前缀原样转发，不能在发往上游时剥离前缀；
+- 无尾斜杠入口应规范化到 `/web/`、`/provisioning/`；
 - web 前置反代不得对页面输出 `X-Frame-Options: DENY`；
 - Canvas origin 需允许嵌入 web（iframe 宿主）。
+
+Caddy 示例（`reverse_proxy` 默认保留完整请求 URI；不要使用会剥离匹配前缀的
+`handle_path`）：
+
+```caddyfile
+knowledge.example.edu {
+	redir /web /web/ 308
+	reverse_proxy /web/* web:3000
+
+	redir /provisioning /provisioning/ 308
+	reverse_proxy /provisioning/* provisioning-web:3000
+}
+```
 
 ### 7. 会话 cookie 行为变化（无需操作）
 
@@ -106,6 +128,10 @@ Portal（provisioning-web）自建 LTI 1.3 登录，与上文知识库 handoff �
 Key 在 root account 置 ON；测试期可临时加 `course_navigation` placement 便于点击。核对 Canvas `security.yml` 的 `lti_iss` 与 `CANVAS_LTI_ISS` 一致（缺失即 500）。
 
 ### 2. provisioning-web 配置
+
+生产使用 `/provisioning/` 时，构建阶段设置 `APP_BASE_PATH=/provisioning/`；构建容器镜像时
+传入 `--build-arg APP_BASE_PATH=/provisioning/`。Compose 对应变量为
+`PROVISIONING_WEB_APP_BASE_PATH=/provisioning/`；未设置时仍构建在根路径。
 
 `apps/provisioning-web/.env`：
 
