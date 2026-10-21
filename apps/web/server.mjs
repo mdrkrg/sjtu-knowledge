@@ -3,9 +3,8 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Pool } from "pg";
 import { listener } from "./.output/server/index.mjs";
-import { startAuthMaintenanceScheduler } from "./src/server/auth/maintenance.mjs";
+import { startWebRuntime } from "./src/server/runtime.mjs";
 
 const writeLog = (level, event, fields = {}) => {
   const record = {
@@ -19,20 +18,7 @@ const writeLog = (level, event, fields = {}) => {
   };
   process.stdout.write(`${JSON.stringify(record)}\n`);
 };
-const validLogLevels = ["debug", "info", "warn", "error", "fatal"];
-const configuredLogLevel = process.env.LOG_LEVEL ?? "info";
-if (!validLogLevels.includes(configuredLogLevel))
-  throw new Error(`Invalid LOG_LEVEL: ${configuredLogLevel}`);
-const publicOrigin = process.env.APP_PUBLIC_ORIGIN;
-if (!publicOrigin || new URL(publicOrigin).origin !== publicOrigin)
-  throw new Error("APP_PUBLIC_ORIGIN must be an exact URL origin");
-const encryptionKey = process.env.APP_SESSION_ENCRYPTION_KEY;
-if (!encryptionKey || Buffer.from(encryptionKey, "base64").byteLength !== 32)
-  throw new Error("APP_SESSION_ENCRYPTION_KEY must be a 32-byte base64 value");
-const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) throw new Error("DATABASE_URL is required");
-const pool = new Pool({ connectionString: databaseUrl });
-const authMaintenance = startAuthMaintenanceScheduler({ database: { pool }, log: writeLog });
+const runtime = startWebRuntime({ log: writeLog });
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const publicDirectory = path.join(directory, ".output", "public");
@@ -75,8 +61,7 @@ server.listen(port, "0.0.0.0", () => {
   writeLog("info", "service.started", { port });
 });
 const stop = async () => {
-  authMaintenance?.stop();
-  await pool.end();
+  await runtime.stop();
   server.close();
 };
 process.once("SIGTERM", stop);

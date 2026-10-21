@@ -40,6 +40,9 @@ WORKDIR /app
 COPY --from=build --chown=node:node /workspace/apps/web/.output ./apps/web/.output
 COPY --from=build --chown=node:node /workspace/apps/web/drizzle ./apps/web/drizzle
 COPY --from=build --chown=node:node /workspace/apps/web/scripts ./apps/web/scripts
+# server.mjs imports these modules directly; they are not part of Nitro's traced
+# output, so every file it imports must be copied explicitly.
+COPY --from=build --chown=node:node /workspace/apps/web/src/server/runtime.mjs ./apps/web/src/server/runtime.mjs
 COPY --from=build --chown=node:node /workspace/apps/web/src/server/auth/maintenance.mjs ./apps/web/src/server/auth/maintenance.mjs
 COPY --from=build --chown=node:node /workspace/apps/web/server.mjs ./apps/web/server.mjs
 
