@@ -35,6 +35,7 @@
 
 - 行为改动先跑最窄相关测试。
 - TS 改动后跑 `pnpm typecheck`。
+- 运行预计稳定的 just 验证时使用 `just --quiet <recipe>`，失败后才以非 quiet 重跑。
 - 迭代时跑 `just check`：仅对 `origin/main` 变更的工作区及其依赖，不带覆盖率与生产构建。
 - 单独完整验证一个工作区及其依赖时，跑 `just verify <workspace-package-name>`。
 - 完成前跑 `just verify`：全工作区完整门禁。
