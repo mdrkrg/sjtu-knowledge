@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { resolveConfig, UI_BOOT_TIMEOUT_MS } from "../harness/config";
+import { resolveConfig, UI_BOOT_TIMEOUT_MS, webPath, webUrl } from "../harness/config";
 import { seedGrants } from "../harness/provisioning-seed";
 import {
   addWeknoraMember,
@@ -29,7 +29,7 @@ let teacherId: string;
 let studentId: string;
 
 function handoffConfirmUrl(ticket: string): string {
-  return `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`;
+  return webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`);
 }
 
 /** The freshly issued session token, ignoring the Max-Age=0 clears. */
@@ -101,14 +101,15 @@ test.describe("handoff routing and failure semantics", () => {
     page,
   }) => {
     const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
-    await page.goto(
-      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
+    await page.goto(webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`));
+    await page.waitForURL(
+      (url) => url.pathname === webPath(config, "/") && !url.searchParams.has("lti_error"),
+      {
+        timeout: 20_000,
+      },
     );
-    await page.waitForURL((url) => url.pathname === "/" && !url.searchParams.has("lti_error"), {
-      timeout: 20_000,
-    });
 
-    const directory = await page.request.get("/api/workspaces");
+    const directory = await page.request.get(webUrl(config, "/api/workspaces"));
     expect(directory.status()).toBe(200);
     const payload = (await directory.json()) as {
       success: boolean;
@@ -132,14 +133,15 @@ test.describe("handoff routing and failure semantics", () => {
     page,
   }) => {
     const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_B });
-    await page.goto(
-      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
+    await page.goto(webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`));
+    await page.waitForURL(
+      (url) => url.pathname === webPath(config, "/") && !url.searchParams.has("lti_error"),
+      {
+        timeout: 20_000,
+      },
     );
-    await page.waitForURL((url) => url.pathname === "/" && !url.searchParams.has("lti_error"), {
-      timeout: 20_000,
-    });
 
-    const directory = await page.request.get("/api/workspaces");
+    const directory = await page.request.get(webUrl(config, "/api/workspaces"));
     const payload = (await directory.json()) as {
       data: { activeWorkspaceId: string | null };
     };
@@ -171,12 +173,12 @@ test.describe("handoff routing and failure semantics", () => {
     expect(secondSession).not.toBe(firstSession);
     expect(clearedCookieCount(secondCookies)).toBe(2);
 
-    const replay = await fetch(`${config.webOrigin}/api/workspaces`, {
+    const replay = await fetch(webUrl(config, "/api/workspaces"), {
       headers: { cookie: `sjtu_session=${firstSession}` },
     });
     expect(replay.status).toBe(401);
 
-    const current = await fetch(`${config.webOrigin}/api/workspaces`, {
+    const current = await fetch(webUrl(config, "/api/workspaces"), {
       headers: { cookie: `sjtu_session=${secondSession}` },
     });
     expect(current.status).toBe(200);
@@ -184,9 +186,7 @@ test.describe("handoff routing and failure semantics", () => {
 
   test("an unmapped context renders the course-unavailable page", async ({ page }) => {
     const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_UNKNOWN });
-    await page.goto(
-      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
-    );
+    await page.goto(webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`));
     await page.waitForURL((url) => url.searchParams.get("lti_error") === "lti_course_unmapped", {
       timeout: 20_000,
     });
@@ -201,9 +201,7 @@ test.describe("handoff routing and failure semantics", () => {
 
   test("a non-member lands on the roster-missing page", async ({ page }) => {
     const ticket = await mintWeknoraTicket(config, { userId: studentId, contextId: CTX_C });
-    await page.goto(
-      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
-    );
+    await page.goto(webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`));
     await page.waitForURL((url) => url.searchParams.get("lti_error") === "lti_membership_missing", {
       timeout: 20_000,
     });
@@ -221,18 +219,21 @@ test.describe("handoff routing and failure semantics", () => {
     const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
     const confirmPath = `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`;
 
-    const first = await request.get(`${config.webOrigin}${confirmPath}`, { maxRedirects: 0 });
+    const first = await request.get(webUrl(config, confirmPath), { maxRedirects: 0 });
     expect(first.status()).toBe(303);
-    expect(first.headers().location).toBe(`${config.webOrigin}/`);
+    expect(first.headers().location).toBe(webUrl(config, "/"));
 
-    const replay = await request.get(`${config.webOrigin}${confirmPath}`, { maxRedirects: 0 });
+    const replay = await request.get(webUrl(config, confirmPath), { maxRedirects: 0 });
     expect(replay.status()).toBe(303);
     expect(replay.headers().location).toContain("lti_error=lti_ticket_used");
   });
 
   test("an unknown ticket fails as invalid", async ({ request }) => {
     const confirm = await request.get(
-      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent("no-such-ticket")}&confirm=1`,
+      webUrl(
+        config,
+        `/api/auth/lti/handoff?ticket=${encodeURIComponent("no-such-ticket")}&confirm=1`,
+      ),
       { maxRedirects: 0 },
     );
     expect(confirm.status()).toBe(303);
@@ -248,7 +249,7 @@ test.describe("handoff routing and failure semantics", () => {
     });
     const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
     const confirm = await request.get(
-      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`,
+      webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`),
       { maxRedirects: 0 },
     );
     expect(confirm.status()).toBe(303);
@@ -261,7 +262,7 @@ test.describe("handoff routing and failure semantics", () => {
     });
     const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_A });
     const confirm = await request.get(
-      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`,
+      webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`),
       { maxRedirects: 0 },
     );
     expect(confirm.status()).toBe(303);
@@ -273,11 +274,11 @@ test.describe("handoff routing and failure semantics", () => {
   }) => {
     const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: null });
     const confirm = await request.get(
-      `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`,
+      webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`),
       { maxRedirects: 0 },
     );
     expect(confirm.status()).toBe(303);
-    expect(confirm.headers().location).toBe(`${config.webOrigin}/`);
+    expect(confirm.headers().location).toBe(webUrl(config, "/"));
 
     const requests = await listWeknoraRequests(config);
     expect(requests.find((entry) => entry.path === "/lti/tickets/redeem")).toBeDefined();

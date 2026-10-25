@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { resolveConfig } from "./harness/config";
+import { resolveConfig, webUrl } from "./harness/config";
 
 const config = resolveConfig();
 
@@ -28,7 +28,7 @@ export default defineConfig({
   globalSetup: "./global-setup.ts",
   globalTeardown: "./global-teardown.ts",
   use: {
-    baseURL: config.webOrigin,
+    baseURL: webUrl(config),
     trace: "retain-on-failure",
   },
 });

@@ -7,6 +7,7 @@
 ```sh
 just e2e-browsers   # 首次：安装 chromium
 just test-e2e       # docker 或 podman compose 可用；自动起 test PG + fake + web dev server
+LTI_E2E_SUBPATH=1 just test-e2e  # 同一套 LTI 用例，但 web=/web、portal=/provisioning
 pnpm --filter @sjtu-knowledge/e2e run test:fakes   # fake 与 harness 契约（无需 docker）
 ```
 

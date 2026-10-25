@@ -83,6 +83,7 @@ export function resolveDevPortalConfig(env: NodeJS.ProcessEnv = process.env) {
     controlPort: portalPort + 3,
     dbPort,
     portalOrigin,
+    portalBasePath: "",
     controlOrigin,
     logDir: path.join(repoRoot, "e2e", "test-results", "dev-portal", "logs"),
     portalEnv,

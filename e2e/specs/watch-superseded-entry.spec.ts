@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
-import { resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
+import { portalPath, portalUrl, resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
 import { startDaemonWatch } from "../harness/daemon";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, seedCanvas } from "../harness/fake-control";
@@ -58,8 +58,10 @@ test.describe
     });
 
     test("retires a stale provisioning entry once the course converges", async ({ page }) => {
-      await page.goto(`${config.portalOrigin}/api/auth/canvas/start?courseId=${course.id}`);
-      await page.waitForURL((url) => url.pathname === "/courses", { timeout: 60_000 });
+      await page.goto(portalUrl(config, `/api/auth/canvas/start?courseId=${course.id}`));
+      await page.waitForURL((url) => url.pathname === portalPath(config, "/courses"), {
+        timeout: 60_000,
+      });
       const confirm = page.getByRole("button", { name: "确认授权" });
       await expect(confirm).toBeVisible({ timeout: 45_000 });
       await confirm.click();

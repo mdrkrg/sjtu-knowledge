@@ -1,7 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
-import { resolveConfig, SPEC_TIMEOUT_MS, UI_BOOT_TIMEOUT_MS } from "../harness/config";
+import {
+  portalPath,
+  portalUrl,
+  resolveConfig,
+  SPEC_TIMEOUT_MS,
+  UI_BOOT_TIMEOUT_MS,
+} from "../harness/config";
 import { withClient } from "../harness/db";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { expectNoHorizontalOverflow } from "../harness/layout";
@@ -86,8 +92,8 @@ test.describe("portal page states", () => {
   });
 
   test("anonymous detail actually reaches the API and renders its 401", async ({ page }) => {
-    const api = page.waitForResponse(`${config.portalOrigin}/api/admin/courses/${courseId}`);
-    const response = await page.goto(`${config.portalOrigin}/admin/courses/${courseId}`);
+    const api = page.waitForResponse(portalUrl(config, `/api/admin/courses/${courseId}`));
+    const response = await page.goto(portalUrl(config, `/admin/courses/${courseId}`));
     expect(response?.status()).toBe(200);
     expect((await api).status()).toBe(401);
     await expect(
@@ -101,19 +107,19 @@ test.describe("portal page states", () => {
     page,
   }) => {
     await signIn(page, adminEmail);
-    await page.goto(`${config.portalOrigin}/admin/courses/${courseId}`);
+    await page.goto(portalUrl(config, `/admin/courses/${courseId}`));
     const heading = page.getByRole("heading", { name: `UI Course ${courseId}`, exact: true });
     await expect(heading).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
     await expect(page.getByText("无法加载课程诊断", { exact: true })).toHaveCount(0);
     await page.reload();
     await expect(heading).toBeVisible();
-    await page.goto(`${config.portalOrigin}/admin/courses/${emptyCourseId}`);
+    await page.goto(portalUrl(config, `/admin/courses/${emptyCourseId}`));
     await expect(
       page.getByRole("heading", { name: `UI Course ${emptyCourseId}`, exact: true }),
     ).toBeVisible();
     await page.getByRole("link", { name: "返回课程列表", exact: true }).click();
     await expect(page.locator("article").first()).toBeVisible();
-    const link = page.locator(`a[href="/admin/courses/${courseId}"]`);
+    const link = page.locator(`a[href="${portalPath(config, `/admin/courses/${courseId}`)}"]`);
     while ((await link.count()) === 0) {
       await page.getByRole("button", { name: "下一页", exact: true }).click();
       await expect(page.locator("article").first()).toBeVisible();
@@ -126,7 +132,7 @@ test.describe("portal page states", () => {
 
   test("teacher session does not grant admin access", async ({ page }) => {
     await signIn(page, teacherEmail);
-    await page.goto(`${config.portalOrigin}/admin/courses/${courseId}`);
+    await page.goto(portalUrl(config, `/admin/courses/${courseId}`));
     await expect(page.getByText("当前 Canvas 邮箱没有管理员权限。", { exact: true })).toBeVisible({
       timeout: UI_BOOT_TIMEOUT_MS,
     });
@@ -137,7 +143,7 @@ test.describe("portal page states", () => {
   }) => {
     await signIn(page, teacherEmail);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`${config.portalOrigin}/courses`);
+    await page.goto(portalUrl(config, "/courses"));
     const card = page.locator(`#course-${courseId}`);
     await card.scrollIntoViewIfNeeded();
     // The whole card stays within one phone screen, with a little slack for
@@ -165,7 +171,7 @@ test.describe("portal page states", () => {
       });
     });
     try {
-      await page.goto(`${config.portalOrigin}/courses`, { waitUntil: "domcontentloaded" });
+      await page.goto(portalUrl(config, "/courses"), { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("status")).toContainText("正在加载页面", {
         timeout: UI_BOOT_TIMEOUT_MS,
       });
@@ -179,7 +185,7 @@ test.describe("portal page states", () => {
   test("a 320px roster scrolls its table locally without page overflow", async ({ page }) => {
     await signIn(page, teacherEmail);
     await page.setViewportSize({ width: 320, height: 844 });
-    await page.goto(`${config.portalOrigin}/courses/${courseId}/roster`);
+    await page.goto(portalUrl(config, `/courses/${courseId}/roster`));
     await expect(page.getByText(studentEmail, { exact: true })).toBeVisible({
       timeout: UI_BOOT_TIMEOUT_MS,
     });
@@ -203,7 +209,7 @@ test.describe("portal page states", () => {
       await signIn(page, teacherEmail);
       await page.setViewportSize(viewport);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${config.portalOrigin}/courses?guide-check=1#course-${courseId}`);
+      await page.goto(portalUrl(config, `/courses?guide-check=1#course-${courseId}`));
       const card = page.locator(`#course-${courseId}`);
       await expect(card).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
       const original = await card.elementHandle();
@@ -287,7 +293,7 @@ test.describe("portal page states", () => {
   test("course guide first-connection help works without course cards", async ({ page }) => {
     await signIn(page, "portal-ui-new-teacher@example.edu");
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(`${config.portalOrigin}/courses`);
+    await page.goto(portalUrl(config, "/courses"));
     const trigger = page.getByRole("button", { name: "Canvas 连接说明" });
     await expect(trigger).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
     await expect(page.locator("article")).toHaveCount(0);
@@ -316,7 +322,7 @@ test.describe("portal page states", () => {
   }) => {
     await signIn(page, teacherEmail);
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto(`${config.portalOrigin}/courses`);
+    await page.goto(portalUrl(config, "/courses"));
     const trigger = page.locator(`#course-${courseId}`).getByRole("button", { name: /操作说明/ });
     await expect(trigger).toBeEnabled({ timeout: UI_BOOT_TIMEOUT_MS });
     await trigger.click();
@@ -347,13 +353,13 @@ test.describe("portal page states", () => {
     page,
   }) => {
     await signIn(page, teacherEmail);
-    await page.goto(`${config.portalOrigin}/courses/${courseId}/roster`);
+    await page.goto(portalUrl(config, `/courses/${courseId}/roster`));
     await expect(page.getByText("部分成员未同步", { exact: true })).toBeVisible({
       timeout: UI_BOOT_TIMEOUT_MS,
     });
     await expect(page.getByText(studentEmail, { exact: true })).toBeVisible();
     await expect(page.getByText("尚无成功快照", { exact: true })).toHaveCount(0);
-    const teacher = await page.request.get(`${config.portalOrigin}/api/courses/${courseId}/roster`);
+    const teacher = await page.request.get(portalUrl(config, `/api/courses/${courseId}/roster`));
     expect(teacher.status()).toBe(200);
     expect(await teacher.json()).toMatchObject({
       latestSyncStatus: "partial",
@@ -364,21 +370,21 @@ test.describe("portal page states", () => {
     await expect(page.getByText(diagnostic, { exact: true })).toHaveCount(0);
     await signIn(page, adminEmail);
     const response = await page.request.get(
-      `${config.portalOrigin}/api/admin/courses/${courseId}/roster`,
+      portalUrl(config, `/api/admin/courses/${courseId}/roster`),
     );
     expect(response.status()).toBe(200);
     expect(await response.json()).toMatchObject({
       latestSyncStatus: "partial",
       latestError: diagnostic,
     });
-    await page.goto(`${config.portalOrigin}/admin/courses/${courseId}/roster`);
+    await page.goto(portalUrl(config, `/admin/courses/${courseId}/roster`));
     await expect(page.getByText(diagnostic, { exact: true })).toBeVisible();
     await expect(page.getByText("部分成员未同步", { exact: true })).toBeVisible();
   });
 
   test("a never-synced roster has no search advice or inert pagination", async ({ page }) => {
     await signIn(page, teacherEmail);
-    await page.goto(`${config.portalOrigin}/courses/${emptyCourseId}/roster`);
+    await page.goto(portalUrl(config, `/courses/${emptyCourseId}/roster`));
     const emptyState = page.getByText("尚无成员同步记录，请返回课程查看同步状态。", {
       exact: true,
     });

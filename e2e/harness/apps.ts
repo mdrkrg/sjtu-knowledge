@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import path from "node:path";
 import type { FakeCanvasLtiOptions } from "../fakes/canvas";
-import type { E2eConfig } from "./config";
+import { type E2eConfig, portalPath, portalUrl, webPath } from "./config.ts";
 import { startContainerRun } from "./container.ts";
 import { ensurePortAvailable, type ProcessHandle, startProcess, waitForUrl } from "./exec.ts";
 
@@ -38,12 +38,12 @@ function portalLtiPrivateKeyBase64(): string {
 
 /** The fake Canvas LTI developer key pointing at the portal's fixed port. */
 export function fakeCanvasLtiOptions(
-  config: Pick<E2eConfig, "portalOrigin">,
+  config: Pick<E2eConfig, "portalOrigin" | "portalBasePath">,
 ): FakeCanvasLtiOptions {
   return {
     clientId: E2E_PORTAL_LTI_CLIENT_ID,
-    loginInitiationUrl: `${config.portalOrigin}/api/lti/login`,
-    targetLinkUri: `${config.portalOrigin}/courses`,
+    loginInitiationUrl: portalUrl(config, "/api/lti/login"),
+    targetLinkUri: portalUrl(config, "/courses"),
   };
 }
 
@@ -96,7 +96,12 @@ export function buildWebEnv(
   // apps/web/vite.config.ts loads scripts/load-env.mjs, which refills any key
   // that is undefined from apps/web/.env. Use "" (both LTI flags are falsy
   // checks) to keep the entry closed on machines that have a local .env.
-  return cleanEnv({ ...process.env, ...webAppEnv(config, overrides, port) });
+  return cleanEnv({
+    ...process.env,
+    // Image builds bake the base path at build time; source mode reads it here.
+    APP_BASE_PATH: config.webBasePath || "/",
+    ...webAppEnv(config, overrides, port),
+  });
 }
 
 /**
@@ -124,7 +129,7 @@ export async function startWeb(
           env: buildWebEnv(config, overrides, port),
           logDir: config.logDir,
         });
-  await waitForUrl(`http://127.0.0.1:${port}/`, 120_000, "web dev server");
+  await waitForUrl(`http://127.0.0.1:${port}${webPath(config, "/")}`, 120_000, "web dev server");
   return handle;
 }
 
@@ -170,7 +175,12 @@ export function buildPortalEnv(
   overrides: WebEnvOverrides,
   port: number,
 ): NodeJS.ProcessEnv {
-  return cleanEnv({ ...process.env, ...portalAppEnv(config, overrides, port) });
+  return cleanEnv({
+    ...process.env,
+    // Image builds bake the base path at build time; source mode reads it here.
+    APP_BASE_PATH: config.portalBasePath || "/",
+    ...portalAppEnv(config, overrides, port),
+  });
 }
 
 /**
@@ -197,6 +207,10 @@ export async function startPortal(
           env: buildPortalEnv(config, overrides, port),
           logDir: config.logDir,
         });
-  await waitForUrl(`http://127.0.0.1:${port}/`, 120_000, "portal dev server");
+  await waitForUrl(
+    `http://127.0.0.1:${port}${portalPath(config, "/")}`,
+    120_000,
+    "portal dev server",
+  );
   return handle;
 }

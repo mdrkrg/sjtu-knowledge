@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
-import { resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
+import { portalPath, portalUrl, resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
 import { runDaemonOnce } from "../harness/daemon";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, seedCanvas } from "../harness/fake-control";
@@ -59,8 +59,10 @@ test.describe
 
     /** OAuth round trip through the fake Canvas, landing on the course center. */
     async function login(page: Page): Promise<void> {
-      await page.goto(`${config.portalOrigin}/api/auth/canvas/start?courseId=${course.id}`);
-      await page.waitForURL((url) => url.pathname === "/courses", { timeout: 60_000 });
+      await page.goto(portalUrl(config, `/api/auth/canvas/start?courseId=${course.id}`));
+      await page.waitForURL((url) => url.pathname === portalPath(config, "/courses"), {
+        timeout: 60_000,
+      });
     }
 
     test("requeues a failed course and audits the requeue", async ({ page }) => {

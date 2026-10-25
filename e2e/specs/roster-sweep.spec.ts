@@ -1,6 +1,14 @@
 import { chromium, expect, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
-import { resolveConfig, SPEC_TIMEOUT_MS, UI_BOOT_TIMEOUT_MS } from "../harness/config";
+import {
+  portalPath,
+  portalUrl,
+  resolveConfig,
+  SPEC_TIMEOUT_MS,
+  UI_BOOT_TIMEOUT_MS,
+  webPath,
+  webUrl,
+} from "../harness/config";
 import { runDaemonOnce } from "../harness/daemon";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, dropCanvasEnrollments, seedCanvas } from "../harness/fake-control";
@@ -109,10 +117,12 @@ test.describe
       const browser = await chromium.launch();
       const context = await browser.newContext();
       const page = await context.newPage();
-      await page.goto(`${config.portalOrigin}/api/auth/canvas/start`, { timeout: 60_000 });
-      await page.waitForURL((url: URL) => url.pathname === "/courses", { timeout: 60_000 });
+      await page.goto(portalUrl(config, "/api/auth/canvas/start"), { timeout: 60_000 });
+      await page.waitForURL((url: URL) => url.pathname === portalPath(config, "/courses"), {
+        timeout: 60_000,
+      });
       for (const courseId of [courseA.id, courseB.id, courseNoSis.id]) {
-        const response = await page.request.post(`${config.portalOrigin}/api/authorize/confirm`, {
+        const response = await page.request.post(portalUrl(config, "/api/authorize/confirm"), {
           // The portal validates Origin on state-changing routes now that the
           // session cookie is SameSite=None; page.request omits it by default.
           headers: { origin: config.portalOrigin },
@@ -176,14 +186,15 @@ test.describe
         userId,
         contextId: courseA.ltiContextId,
       });
-      await page.goto(
-        `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
+      await page.goto(webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`));
+      await page.waitForURL(
+        (url) => url.pathname === webPath(config, "/") && !url.searchParams.has("lti_error"),
+        {
+          timeout: 20_000,
+        },
       );
-      await page.waitForURL((url) => url.pathname === "/" && !url.searchParams.has("lti_error"), {
-        timeout: 20_000,
-      });
 
-      const session = await page.request.get("/api/auth/session");
+      const session = await page.request.get(webUrl(config, "/api/auth/session"));
       expect(session.status()).toBe(200);
       const payload = (await session.json()) as {
         data: { user: { username: string; email: string } };
@@ -209,9 +220,7 @@ test.describe
         userId,
         contextId: courseB.ltiContextId,
       });
-      await page.goto(
-        `${config.webOrigin}/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`,
-      );
+      await page.goto(webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`));
       await page.waitForURL(
         (url) => url.searchParams.get("lti_error") === "lti_membership_missing",
         {

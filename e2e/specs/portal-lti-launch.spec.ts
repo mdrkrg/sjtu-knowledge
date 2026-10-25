@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
-import { resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
+import { portalPath, portalUrl, resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, seedCanvas } from "../harness/fake-control";
 import {
@@ -76,7 +76,8 @@ test.describe
       const suffix = legacy ? "?deployment=legacy" : "";
       await page.goto(`${config.canvasBaseUrl}/user-navigation/portal${suffix}`);
       await page.waitForURL(
-        (url) => url.origin === config.portalOrigin && url.pathname === "/courses",
+        (url) =>
+          url.origin === config.portalOrigin && url.pathname === portalPath(config, "/courses"),
         { timeout: 60_000 },
       );
     }
@@ -89,7 +90,9 @@ test.describe
       // No Canvas credential yet: the course center is reachable but
       // read-only, with the first-time connect prompt instead of the OAuth
       // redirect.
-      await expect(page.locator('a[href="/api/auth/canvas/start"]')).toBeVisible({
+      await expect(
+        page.locator(`a[href="${portalPath(config, "/api/auth/canvas/start")}"]`),
+      ).toBeVisible({
         timeout: 45_000,
       });
       await expect(page.getByText("暂无课程。")).toBeVisible();
@@ -107,7 +110,9 @@ test.describe
     test("legacy Canvas builds without a deployment field still launch", async ({ page }) => {
       await launchFromCanvas(page, true);
 
-      await expect(page.locator('a[href="/api/auth/canvas/start"]')).toBeVisible({
+      await expect(
+        page.locator(`a[href="${portalPath(config, "/api/auth/canvas/start")}"]`),
+      ).toBeVisible({
         timeout: 45_000,
       });
     });
@@ -124,9 +129,10 @@ test.describe
       // The course center's connect/reconnect link starts OAuth from the LTI
       // session; the callback must bind the credential to that session
       // instead of minting a new top-level one.
-      await page.goto(`${config.portalOrigin}/api/auth/canvas/start?courseId=${courseId}`);
+      await page.goto(portalUrl(config, `/api/auth/canvas/start?courseId=${courseId}`));
       await page.waitForURL(
-        (url) => url.origin === config.portalOrigin && url.pathname === "/courses",
+        (url) =>
+          url.origin === config.portalOrigin && url.pathname === portalPath(config, "/courses"),
         { timeout: 60_000 },
       );
 
@@ -144,8 +150,10 @@ test.describe
       // first; the tokens row is keyed by email, so the subsequent LTI
       // session (a different portal session id) still resolves it.
       const page = await browser.newPage();
-      await page.goto(`${config.portalOrigin}/api/auth/canvas/start`);
-      await page.waitForURL((url) => url.pathname === "/courses", { timeout: 60_000 });
+      await page.goto(portalUrl(config, "/api/auth/canvas/start"));
+      await page.waitForURL((url) => url.pathname === portalPath(config, "/courses"), {
+        timeout: 60_000,
+      });
       await page.getByRole("button", { name: "授权课程" }).click();
       const confirm = page.getByRole("button", { name: "确认授权" });
       await expect(confirm).toBeVisible({ timeout: 45_000 });
@@ -161,12 +169,14 @@ test.describe
       await launchFromCanvas(launchPage);
 
       await expect(launchPage.getByText("人工智能导论")).toBeVisible({ timeout: 60_000 });
-      await expect(launchPage.locator('a[href="/api/auth/canvas/start"]')).toHaveCount(0);
+      await expect(
+        launchPage.locator(`a[href="${portalPath(config, "/api/auth/canvas/start")}"]`),
+      ).toHaveCount(0);
       await context.close();
     });
 
     test("the JWKS endpoint publishes the tool key", async () => {
-      const response = await fetch(`${config.portalOrigin}/api/lti/jwks`);
+      const response = await fetch(portalUrl(config, "/api/lti/jwks"));
       expect(response.status).toBe(200);
       const body = (await response.json()) as { keys: Array<{ kid: string; kty: string }> };
       expect(body.keys[0]).toMatchObject({ kid: "main", kty: "RSA", alg: "RS256", use: "sig" });

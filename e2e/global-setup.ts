@@ -8,7 +8,7 @@ import {
   fakeCanvasLtiOptions,
   startWeb,
 } from "./harness/apps";
-import { resolveConfig } from "./harness/config";
+import { resolveConfig, webUrl } from "./harness/config";
 import {
   migrateProvisioningDatabase,
   migrateWebDatabase,
@@ -72,7 +72,7 @@ export default async function globalSetup(): Promise<void> {
     ),
   );
 
-  const root = await fetch(`${config.webOrigin}/`);
+  const root = await fetch(webUrl(config, "/"));
   if (root.status !== 200) {
     throw new Error(`web root answered ${root.status} at boot; expected 200`);
   }

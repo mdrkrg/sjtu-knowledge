@@ -19,7 +19,6 @@
     "hooks:install": "prek install",
     "hooks:check": "prek validate-config prek.toml && prek run --all-files",
     "sync": "pnpm install && pnpm hooks:install",
-    "test:subpath": "pnpm --filter @sjtu-knowledge/e2e run test:subpath",
     "typecheck": "pnpm -r --workspace-concurrency=4 --stream run typecheck",
     "verify": "pnpm -r --workspace-concurrency=4 --stream run verify"
   },

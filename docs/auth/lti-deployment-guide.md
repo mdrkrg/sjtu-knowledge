@@ -66,8 +66,9 @@ daemon 无 LTI 专属配置：建号与加成员复用现有平台 API key（需
 
 应用默认仍构建在根路径。生产使用 `/web/` 时，构建阶段设置
 `APP_BASE_PATH=/web/`；构建容器镜像时传入 `--build-arg APP_BASE_PATH=/web/`。
-该变量是构建配置，不得拼入 `APP_PUBLIC_ORIGIN`。可用 `just test-subpath` 对 `/web/` 与
-`/provisioning/` 的生产构建、静态资源和重定向做定向验证；普通测试继续覆盖默认根路径。
+该变量是构建配置，不得拼入 `APP_PUBLIC_ORIGIN`。`just test-e2e` 固定重建并冒烟验证
+`/web/` 与 `/provisioning/` 的生产构建、静态资源和重定向；设置 `LTI_E2E_SUBPATH=1`
+后，完整 LTI 套件也会运行在这两个子路径下。
 Compose 部署可在构建时设置 `WEB_APP_BASE_PATH=/web/`；不设置仍使用 `/`。
 
 `apps/web/.env`（compose 部署经 `env_file` 注入）：

@@ -25,8 +25,8 @@ UI routes are file based in `src/routes`; server-only database, document, sessio
 The build defaults to the root path. To mount it below an origin, set the build-time-only
 `APP_BASE_PATH` (for example, `APP_BASE_PATH=/web/ pnpm run build`). For the container image, pass
 `--build-arg APP_BASE_PATH=/web/`. Keep `APP_PUBLIC_ORIGIN` as a pure origin without `/web`.
-Run `just test-subpath` from the repository root for the focused Web and Portal production smoke
-checks; the normal test suites and builds intentionally keep the root default.
+`just test-e2e` always rebuilds and smoke-tests the Web and Portal production outputs below `/web/`
+and `/provisioning/`; set `LTI_E2E_SUBPATH=1` to run the full LTI suite below those paths as well.
 
 ## Local fake mode
 

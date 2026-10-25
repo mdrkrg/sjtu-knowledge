@@ -1,6 +1,6 @@
 import { chromium, expect, type Page, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
-import { resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
+import { portalPath, portalUrl, resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
 import { runDaemonOnce, startDaemonWatch } from "../harness/daemon";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, seedCanvas } from "../harness/fake-control";
@@ -90,13 +90,15 @@ test.describe
 
     /** OAuth round trip through the fake Canvas, landing on the course center. */
     async function login(): Promise<void> {
-      await page.goto(`${config.portalOrigin}/api/auth/canvas/start?courseId=${course.id}`);
-      await page.waitForURL((url) => url.pathname === "/courses", { timeout: 60_000 });
+      await page.goto(portalUrl(config, `/api/auth/canvas/start?courseId=${course.id}`));
+      await page.waitForURL((url) => url.pathname === portalPath(config, "/courses"), {
+        timeout: 60_000,
+      });
     }
 
     /** Revoke the teacher's only authorization, confirming the deletion. */
     async function revokeLastAuthorization(): Promise<void> {
-      const manage = `${config.portalOrigin}/api/courses/${course.id}/manage`;
+      const manage = portalUrl(config, `/api/courses/${course.id}/manage`);
       const headers = { origin: config.portalOrigin };
       const unconfirmed = await page.request.post(manage, {
         headers,
@@ -149,7 +151,7 @@ test.describe
       // this stage queues no intent, so the teacher has to confirm again once
       // the workspace can be re-authorized.
       await login();
-      const deferred = await page.request.post(`${config.portalOrigin}/api/authorize/confirm`, {
+      const deferred = await page.request.post(portalUrl(config, "/api/authorize/confirm"), {
         headers: { origin: config.portalOrigin },
         data: { courseIds: [course.id], policyVersion: "2026-08", recovery: false },
       });
