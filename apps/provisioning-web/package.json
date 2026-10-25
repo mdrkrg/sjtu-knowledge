@@ -37,7 +37,7 @@
     "pino": "^9.14.0",
     "postgres": "3.4.9",
     "solid-js": "1.9.15",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@lti-tool/memory": "1.1.2",

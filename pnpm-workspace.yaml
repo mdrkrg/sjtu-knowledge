@@ -13,6 +13,8 @@ overrides:
   "@solidjs/start@2.1.0>h3": 2.0.7
   "nitro@3.0.260903-beta>h3": 2.0.7
   postcss: 8.5.18
+  zod: 4.6.7
+  follow-redirects: 1.16.1
   brace-expansion: 5.0.12
   seroval: 1.6.11
   seroval-plugins: 1.6.11
@@ -20,7 +22,7 @@ overrides:
   source-map-js: 1.2.2
   postcss-selector-parser: 7.1.6
   serialize-javascript: 7.1.2
-  dompurify: 3.4.16
+  dompurify: 3.4.17
   katex: 0.18.2
   "@park-ui/cli>effect": 3.20.0
   "@esbuild-kit/core-utils>esbuild": 0.25.0

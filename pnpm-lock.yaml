@@ -167,6 +167,8 @@ overrides:
   '@solidjs/start@2.1.0>h3': 2.0.7
   nitro@3.0.260903-beta>h3: 2.0.7
   postcss: 8.5.18
+  zod: 4.6.7
+  follow-redirects: 1.16.1
   brace-expansion: 5.0.12
   seroval: 1.6.11
   seroval-plugins: 1.6.11
@@ -174,7 +176,7 @@ overrides:
   source-map-js: 1.2.2
   postcss-selector-parser: 7.1.6
   serialize-javascript: 7.1.2
-  dompurify: 3.4.16
+  dompurify: 3.4.17
   katex: 0.18.2
   '@park-ui/cli>effect': 3.20.0
   '@esbuild-kit/core-utils>esbuild': 0.25.0
@@ -278,8 +280,8 @@ importers:
         specifier: 1.9.15
         version: 1.9.15
       zod:
-        specifier: 4.4.3
-        version: 4.4.3
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@lti-tool/memory':
         specifier: 1.1.2
@@ -331,10 +333,10 @@ importers:
         version: 0.16.1(solid-js@1.9.14)
       '@solidjs/start':
         specifier: 1.3.2
-        version: 1.3.2(solid-js@1.9.14)(supports-color@10.2.2)(vinxi@0.5.11(@parcel/watcher@2.6.0)(@types/node@26.1.1)(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(debug@4.4.3(supports-color@10.2.2))(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(ioredis@5.11.1(supports-color@10.2.2))(jiti@2.7.0)(lightningcss@1.31.1)(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.15))(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+        version: 1.3.2(solid-js@1.9.14)(supports-color@10.2.2)(vinxi@0.5.11(@parcel/watcher@2.6.0)(@types/node@26.1.1)(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(debug@4.4.3(supports-color@10.2.2))(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(ioredis@5.11.1(supports-color@10.2.2))(jiti@2.7.0)(lightningcss@1.31.1)(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.15))(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       dompurify:
-        specifier: 3.4.16
-        version: 3.4.16
+        specifier: 3.4.17
+        version: 3.4.17
       drizzle-orm:
         specifier: 0.45.2
         version: 0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)
@@ -366,8 +368,8 @@ importers:
         specifier: 0.5.11
         version: 0.5.11(@parcel/watcher@2.6.0)(@types/node@26.1.1)(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(debug@4.4.3(supports-color@10.2.2))(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(ioredis@5.11.1(supports-color@10.2.2))(jiti@2.7.0)(lightningcss@1.31.1)(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.15)
       zod:
-        specifier: 4.4.3
-        version: 4.4.3
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@pandacss/dev':
         specifier: 1.11.5
@@ -392,7 +394,7 @@ importers:
         version: 66.7.5
       '@vitejs/plugin-legacy':
         specifier: 6.1.1
-        version: 6.1.1(supports-color@10.2.2)(terser@5.51.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+        version: 6.1.1(supports-color@10.2.2)(terser@5.51.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       '@vitest/coverage-istanbul':
         specifier: 4.1.11
         version: 4.1.11(supports-color@10.2.2)(vitest@4.1.11)
@@ -407,16 +409,16 @@ importers:
         version: 5.9.3
       unocss:
         specifier: 66.7.5
-        version: 66.7.5(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+        version: 66.7.5(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       vite:
-        specifier: 6.4.3
-        version: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+        specifier: 6.4.5
+        version: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
       vite-plugin-solid:
         specifier: 2.11.12
-        version: 2.11.12(solid-js@1.9.14)(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+        version: 2.11.12(solid-js@1.9.14)(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       vitest:
         specifier: 4.1.11
-        version: 4.1.11(@types/node@26.1.1)(@vitest/coverage-istanbul@4.1.11)(@vitest/coverage-v8@4.1.11)(jsdom@29.1.1)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+        version: 4.1.11(@types/node@26.1.1)(@vitest/coverage-istanbul@4.1.11)(@vitest/coverage-v8@4.1.11)(jsdom@29.1.1)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
 
   e2e:
     devDependencies:
@@ -445,14 +447,14 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
       vite:
-        specifier: 6.4.3
-        version: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+        specifier: 6.4.5
+        version: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
       vite-plugin-solid:
         specifier: 2.11.12
-        version: 2.11.12(solid-js@1.9.14)(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+        version: 2.11.12(solid-js@1.9.14)(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       zod:
-        specifier: 4.4.3
-        version: 4.4.3
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/guide-utils:
     devDependencies:
@@ -497,8 +499,8 @@ importers:
         specifier: 2.0.2
         version: 2.0.2
       zod:
-        specifier: 4.4.3
-        version: 4.4.3
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@biomejs/biome':
         specifier: 2.5.3
@@ -1928,7 +1930,7 @@ packages:
     engines: {node: '>=18'}
     peerDependencies:
       '@cfworker/json-schema': ^4.1.1
-      zod: ^3.25 || ^4.0
+      zod: 4.6.7
     peerDependenciesMeta:
       '@cfworker/json-schema':
         optional: true
@@ -4201,8 +4203,8 @@ packages:
   dom-accessibility-api@0.5.16:
     resolution: {integrity: sha512-X7BJ2yElsnOJ30pZF4uIIDfBEVgF4XEBxL9Bxhy6dnrm5hkzqmsWHGTiHqRiITNhMyFLyAiWndIJP7Z1NTteDg==}
 
-  dompurify@3.4.16:
-    resolution: {integrity: sha512-sqo+pNp3qRhCIpbgRi1y8Tgk27Bo2Ry7w0dC1NBeNTdZChWjz9Xb/KOoZbRP/R6pQZ80Qw8YhXw13hWWBbMRnQ==}
+  dompurify@3.4.17:
+    resolution: {integrity: sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w==}
 
   dot-prop@10.2.0:
     resolution: {integrity: sha512-BTJ9aZYL3vCfZlZOBLy9v8TUqWGQ0pzFnygKwFZt5udj6viBoFIBviKPUoZLDCPn1FoXffv6McQFDenrm5Krfw==}
@@ -4537,8 +4539,8 @@ packages:
     resolution: {integrity: sha512-afd4O7zpqHeRyg4PfDQsXmlDe2PfdHtJt6Akt8jOWaApLOZk5JXs6VMR29lz03pRe9mpykrRCYIYxaJYcfpncQ==}
     engines: {node: '>=18'}
 
-  follow-redirects@1.16.0:
-    resolution: {integrity: sha512-y5rN/uOsadFT/JfYwhxRS5R7Qce+g3zG97+JrtFZlC9klX/W5hD7iiLzScI4nZqUS7DNUdhPgw4xI8W2LuXlUw==}
+  follow-redirects@1.16.1:
+    resolution: {integrity: sha512-FNvFGzoMLWmE6Yj9spb/zjd7yiNCHiAW9/Tg9CXrQ8wuu32HtlJOwWO11OJafl5FfY3DxTdQ0vj42zU1kvv5jg==}
     engines: {node: '>=4.0'}
     peerDependencies:
       debug: '*'
@@ -6814,8 +6816,8 @@ packages:
       '@testing-library/jest-dom':
         optional: true
 
-  vite@6.4.3:
-    resolution: {integrity: sha512-NTKlcQjlAK7MlQoyb6LgaqHc8sso/pVyUJYWMws3jg21uTJw/LddqIFPcPqP6PzpgbIcZyKI85sFE4HBrQDA8A==}
+  vite@6.4.5:
+    resolution: {integrity: sha512-4enwjFfi4IwtEh0w+jPzpLVOFQiPHmmzPxcHXQOyEur47o6u0jE573DmGpjA+7irXoMLYRZD5ZaFUEneS3abPg==}
     engines: {node: ^18.0.0 || ^20.0.0 || >=22.0.0}
     hasBin: true
     peerDependencies:
@@ -7060,13 +7062,10 @@ packages:
   zod-to-json-schema@3.25.2:
     resolution: {integrity: sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA==}
     peerDependencies:
-      zod: ^3.25.28 || ^4
+      zod: 4.6.7
 
-  zod@4.1.12:
-    resolution: {integrity: sha512-JInaHOamG8pt5+Ey8kGmdcAcg3OL9reK8ltczgHTAwNhMys/6ThXHityHxVV2p3fkw/c+MAvBHFVYHFZDmjMCQ==}
-
-  zod@4.4.3:
-    resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
@@ -8466,7 +8465,7 @@ snapshots:
   '@lti-tool/core@1.2.2(patch_hash=9612ecccb9bcaeede9723558f7638a4e4792dfb5d4a8b06488358b2118857f27)(pino@9.14.0)':
     dependencies:
       jose: 6.2.12
-      zod: 4.4.3
+      zod: 4.6.7
     optionalDependencies:
       pino: 9.14.0
 
@@ -8531,7 +8530,7 @@ snapshots:
     dependencies:
       '@chevrotain/types': 11.1.2
 
-  '@modelcontextprotocol/sdk@1.30.0(supports-color@10.2.2)(zod@4.4.3)':
+  '@modelcontextprotocol/sdk@1.30.0(supports-color@10.2.2)(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 2.0.10(hono@4.13.8)
       ajv: 8.20.0
@@ -8548,8 +8547,8 @@ snapshots:
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
       raw-body: 3.0.2
-      zod: 4.4.3
-      zod-to-json-schema: 3.25.2(zod@4.4.3)
+      zod: 4.6.7
+      zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -8802,12 +8801,12 @@ snapshots:
   '@pandacss/mcp@1.11.5(jsdom@29.1.1)(supports-color@10.2.2)(typescript@5.9.3)':
     dependencies:
       '@clack/prompts': 0.11.0
-      '@modelcontextprotocol/sdk': 1.30.0(supports-color@10.2.2)(zod@4.4.3)
+      '@modelcontextprotocol/sdk': 1.30.0(supports-color@10.2.2)(zod@4.6.7)
       '@pandacss/logger': 1.11.5
       '@pandacss/node': 1.11.5(jsdom@29.1.1)(typescript@5.9.3)
       '@pandacss/token-dictionary': 1.11.5
       '@pandacss/types': 1.11.5
-      zod: 4.4.3
+      zod: 4.6.7
     transitivePeerDependencies:
       - '@cfworker/json-schema'
       - jsdom
@@ -9003,7 +9002,7 @@ snapshots:
       tsconfck: 3.1.6(typescript@5.9.3)
       tsconfig-paths: 4.2.0
       typescript: 5.9.3
-      zod: 4.1.12
+      zod: 4.6.7
 
   '@pinojs/redact@0.4.0': {}
 
@@ -9318,9 +9317,9 @@ snapshots:
     dependencies:
       solid-js: 1.9.15
 
-  '@solidjs/start@1.3.2(solid-js@1.9.14)(supports-color@10.2.2)(vinxi@0.5.11(@parcel/watcher@2.6.0)(@types/node@26.1.1)(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(debug@4.4.3(supports-color@10.2.2))(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(ioredis@5.11.1(supports-color@10.2.2))(jiti@2.7.0)(lightningcss@1.31.1)(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.15))(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
+  '@solidjs/start@1.3.2(solid-js@1.9.14)(supports-color@10.2.2)(vinxi@0.5.11(@parcel/watcher@2.6.0)(@types/node@26.1.1)(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(debug@4.4.3(supports-color@10.2.2))(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(ioredis@5.11.1(supports-color@10.2.2))(jiti@2.7.0)(lightningcss@1.31.1)(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.15))(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
     dependencies:
-      '@tanstack/server-functions-plugin': 1.121.21(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+      '@tanstack/server-functions-plugin': 1.121.21(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       '@vinxi/plugin-directives': 0.5.1(vinxi@0.5.11(@parcel/watcher@2.6.0)(@types/node@26.1.1)(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(debug@4.4.3(supports-color@10.2.2))(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(ioredis@5.11.1(supports-color@10.2.2))(jiti@2.7.0)(lightningcss@1.31.1)(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.15))
       '@vinxi/server-components': 0.5.1(vinxi@0.5.11(@parcel/watcher@2.6.0)(@types/node@26.1.1)(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(debug@4.4.3(supports-color@10.2.2))(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(ioredis@5.11.1(supports-color@10.2.2))(jiti@2.7.0)(lightningcss@1.31.1)(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.15))
       cookie-es: 2.0.1
@@ -9335,7 +9334,7 @@ snapshots:
       terracotta: 1.3.0(solid-js@1.9.14)
       tinyglobby: 0.2.17
       vinxi: 0.5.11(@parcel/watcher@2.6.0)(@types/node@26.1.1)(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(debug@4.4.3(supports-color@10.2.2))(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(ioredis@5.11.1(supports-color@10.2.2))(jiti@2.7.0)(lightningcss@1.31.1)(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.15)
-      vite-plugin-solid: 2.11.12(solid-js@1.9.14)(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+      vite-plugin-solid: 2.11.14(solid-js@1.9.14)(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
     transitivePeerDependencies:
       - '@testing-library/jest-dom'
       - solid-js
@@ -9400,7 +9399,7 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@tanstack/directive-functions-plugin@1.121.21(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
+  '@tanstack/directive-functions-plugin@1.121.21(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
     dependencies:
       '@babel/code-frame': 7.26.2
       '@babel/core': 7.29.7(supports-color@10.2.2)
@@ -9409,7 +9408,7 @@ snapshots:
       '@tanstack/router-utils': 1.162.3(supports-color@10.2.2)
       babel-dead-code-elimination: 1.0.12(supports-color@10.2.2)
       tiny-invariant: 1.3.3
-      vite: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      vite: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
     transitivePeerDependencies:
       - supports-color
 
@@ -9426,7 +9425,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@tanstack/server-functions-plugin@1.121.21(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
+  '@tanstack/server-functions-plugin@1.121.21(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
     dependencies:
       '@babel/code-frame': 7.26.2
       '@babel/core': 7.29.7(supports-color@10.2.2)
@@ -9435,7 +9434,7 @@ snapshots:
       '@babel/template': 7.29.7
       '@babel/traverse': 7.29.8(supports-color@10.2.2)
       '@babel/types': 7.29.8
-      '@tanstack/directive-functions-plugin': 1.121.21(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+      '@tanstack/directive-functions-plugin': 1.121.21(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       babel-dead-code-elimination: 1.0.12(supports-color@10.2.2)
       tiny-invariant: 1.3.3
     transitivePeerDependencies:
@@ -9774,7 +9773,7 @@ snapshots:
     dependencies:
       '@unocss/core': 66.7.5
 
-  '@unocss/vite@66.7.5(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
+  '@unocss/vite@66.7.5(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
     dependencies:
       '@jridgewell/remapping': 2.3.5
       '@unocss/config': 66.7.5
@@ -9785,7 +9784,7 @@ snapshots:
       pathe: 2.0.3
       tinyglobby: 0.2.17
       unplugin-utils: 0.3.2
-      vite: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      vite: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
 
   '@upsetjs/venn.js@2.0.0':
     optionalDependencies:
@@ -9855,7 +9854,7 @@ snapshots:
       recast: 0.23.21
       vinxi: 0.5.11(@parcel/watcher@2.6.0)(@types/node@26.1.1)(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(debug@4.4.3(supports-color@10.2.2))(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(ioredis@5.11.1(supports-color@10.2.2))(jiti@2.7.0)(lightningcss@1.31.1)(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(terser@5.51.2)(tsx@4.23.15)
 
-  '@vitejs/plugin-legacy@6.1.1(supports-color@10.2.2)(terser@5.51.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
+  '@vitejs/plugin-legacy@6.1.1(supports-color@10.2.2)(terser@5.51.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
       '@babel/preset-env': 7.29.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
@@ -9866,7 +9865,7 @@ snapshots:
       regenerator-runtime: 0.14.1
       systemjs: 6.15.1
       terser: 5.51.2
-      vite: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      vite: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
     transitivePeerDependencies:
       - supports-color
 
@@ -9909,13 +9908,13 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.1.1
 
-  '@vitest/mocker@4.1.11(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
+  '@vitest/mocker@4.1.11(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))':
     dependencies:
       '@vitest/spy': 4.1.11
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      vite: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
 
   '@vitest/mocker@4.1.11(vite@8.3.4(@types/node@26.1.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15))':
     dependencies:
@@ -11306,7 +11305,7 @@ snapshots:
 
   dom-accessibility-api@0.5.16: {}
 
-  dompurify@3.4.16:
+  dompurify@3.4.17:
     optionalDependencies:
       '@types/trusted-types': 2.0.7
 
@@ -11631,7 +11630,7 @@ snapshots:
 
   find-up-simple@1.0.1: {}
 
-  follow-redirects@1.16.0(debug@4.4.3(supports-color@10.2.2)):
+  follow-redirects@1.16.1(debug@4.4.3(supports-color@10.2.2)):
     optionalDependencies:
       debug: 4.4.3(supports-color@10.2.2)
 
@@ -11820,7 +11819,7 @@ snapshots:
   http-proxy@1.18.1(debug@4.4.3(supports-color@10.2.2)):
     dependencies:
       eventemitter3: 4.0.7
-      follow-redirects: 1.16.0(debug@4.4.3(supports-color@10.2.2))
+      follow-redirects: 1.16.1(debug@4.4.3(supports-color@10.2.2))
       requires-port: 1.0.0
     transitivePeerDependencies:
       - debug
@@ -12290,7 +12289,7 @@ snapshots:
       d3-sankey: 0.12.3
       dagre-d3-es: 7.0.14
       dayjs: 1.11.23
-      dompurify: 3.4.16
+      dompurify: 3.4.17
       es-toolkit: 1.52.0
       katex: 0.18.2
       khroma: 2.1.0
@@ -12395,7 +12394,7 @@ snapshots:
       unenv: 2.0.0-rc.24
       unstorage: 2.0.0-alpha.11
 
-  nitropack@2.13.4(@parcel/watcher@2.6.0)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
+  nitropack@2.13.4(@parcel/watcher@2.6.0)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
     dependencies:
       '@cloudflare/kv-asset-handler': 0.4.2
       '@rollup/plugin-alias': 6.0.0(rollup@4.63.4)
@@ -12460,7 +12459,7 @@ snapshots:
       uncrypto: 0.1.3
       unctx: 2.5.0
       unenv: 2.0.0-rc.24
-      unimport: 6.5.0(esbuild@0.28.2)(oxc-parser@0.131.0)(rolldown@1.2.14)(rollup@4.63.4)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+      unimport: 6.5.0(esbuild@0.28.2)(oxc-parser@0.131.0)(rolldown@1.2.14)(rollup@4.63.4)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       unplugin-utils: 0.3.2
       unstorage: 1.17.5(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(ioredis@5.11.1(supports-color@10.2.2))
       untyped: 2.0.0
@@ -13724,7 +13723,7 @@ snapshots:
 
   unicorn-magic@0.4.0: {}
 
-  unimport@6.5.0(esbuild@0.28.2)(oxc-parser@0.131.0)(rolldown@1.2.14)(rollup@4.63.4)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
+  unimport@6.5.0(esbuild@0.28.2)(oxc-parser@0.131.0)(rolldown@1.2.14)(rollup@4.63.4)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
     dependencies:
       acorn: 8.18.0
       escape-string-regexp: 5.0.0
@@ -13738,7 +13737,7 @@ snapshots:
       scule: 1.3.0
       strip-literal: 4.0.0
       tinyglobby: 0.2.17
-      unplugin: 3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.63.4)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+      unplugin: 3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.63.4)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       unplugin-utils: 0.3.2
     optionalDependencies:
       oxc-parser: 0.131.0
@@ -13779,7 +13778,7 @@ snapshots:
 
   universalify@2.0.1: {}
 
-  unocss@66.7.5(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
+  unocss@66.7.5(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
     dependencies:
       '@unocss/cli': 66.7.5
       '@unocss/core': 66.7.5
@@ -13797,7 +13796,7 @@ snapshots:
       '@unocss/transformer-compile-class': 66.7.5
       '@unocss/transformer-directives': 66.7.5
       '@unocss/transformer-variant-group': 66.7.5
-      '@unocss/vite': 66.7.5(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+      '@unocss/vite': 66.7.5(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
     transitivePeerDependencies:
       - vite
 
@@ -13815,7 +13814,7 @@ snapshots:
       picomatch: 4.0.7
       webpack-virtual-modules: 0.6.2
 
-  unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.63.4)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
+  unplugin@3.4.0(esbuild@0.28.2)(rolldown@1.2.14)(rollup@4.63.4)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
     dependencies:
       '@jridgewell/remapping': 2.3.5
       picomatch: 4.0.7
@@ -13824,7 +13823,7 @@ snapshots:
       esbuild: 0.28.2
       rolldown: 1.2.14
       rollup: 4.63.4
-      vite: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      vite: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
 
   unstorage@1.17.5(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(ioredis@5.11.1(supports-color@10.2.2)):
     dependencies:
@@ -13912,7 +13911,7 @@ snapshots:
       hookable: 5.5.3
       http-proxy: 1.18.1(debug@4.4.3(supports-color@10.2.2))
       micromatch: 4.0.8
-      nitropack: 2.13.4(@parcel/watcher@2.6.0)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+      nitropack: 2.13.4(@parcel/watcher@2.6.0)(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9))(oxc-parser@0.131.0)(rolldown@1.2.14)(srvx@1.0.6)(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       node-fetch-native: 1.6.7
       path-to-regexp: 6.3.0
       pathe: 1.1.2
@@ -13925,8 +13924,8 @@ snapshots:
       unctx: 2.5.0
       unenv: 1.10.0
       unstorage: 1.17.5(db0@0.3.4(drizzle-orm@0.45.2(@types/pg@8.23.1)(pg@8.23.0)(postgres@3.4.9)))(ioredis@5.11.1(supports-color@10.2.2))
-      vite: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
-      zod: 4.4.3
+      vite: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      zod: 4.6.7
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -13982,7 +13981,7 @@ snapshots:
       - xml2js
       - yaml
 
-  vite-plugin-solid@2.11.12(solid-js@1.9.14)(supports-color@10.2.2)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
+  vite-plugin-solid@2.11.12(solid-js@1.9.14)(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
       '@types/babel__core': 7.20.5
@@ -13990,8 +13989,21 @@ snapshots:
       merge-anything: 5.1.7
       solid-js: 1.9.14
       solid-refresh: 0.6.3(solid-js@1.9.14)(supports-color@10.2.2)
-      vite: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
-      vitefu: 1.1.3(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+      vite: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      vitefu: 1.1.3(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+    transitivePeerDependencies:
+      - supports-color
+
+  vite-plugin-solid@2.11.14(solid-js@1.9.14)(supports-color@10.2.2)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
+    dependencies:
+      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@types/babel__core': 7.20.5
+      babel-preset-solid: 1.9.15(@babel/core@7.29.7(supports-color@10.2.2))(solid-js@1.9.14)
+      merge-anything: 5.1.7
+      solid-js: 1.9.14
+      solid-refresh: 0.6.3(solid-js@1.9.14)(supports-color@10.2.2)
+      vite: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      vitefu: 1.1.3(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
     transitivePeerDependencies:
       - supports-color
 
@@ -14008,7 +14020,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15):
+  vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15):
     dependencies:
       esbuild: 0.25.12
       fdir: 6.5.0(picomatch@4.0.7)
@@ -14039,18 +14051,18 @@ snapshots:
       terser: 5.51.2
       tsx: 4.23.15
 
-  vitefu@1.1.3(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
+  vitefu@1.1.3(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
     optionalDependencies:
-      vite: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      vite: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
 
   vitefu@1.1.3(vite@8.3.4(@types/node@26.1.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)):
     optionalDependencies:
       vite: 8.3.4(@types/node@26.1.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)
 
-  vitest@4.1.11(@types/node@26.1.1)(@vitest/coverage-istanbul@4.1.11)(@vitest/coverage-v8@4.1.11)(jsdom@29.1.1)(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
+  vitest@4.1.11(@types/node@26.1.1)(@vitest/coverage-istanbul@4.1.11)(@vitest/coverage-v8@4.1.11)(jsdom@29.1.1)(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)):
     dependencies:
       '@vitest/expect': 4.1.11
-      '@vitest/mocker': 4.1.11(vite@6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
+      '@vitest/mocker': 4.1.11(vite@6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15))
       '@vitest/pretty-format': 4.1.11
       '@vitest/runner': 4.1.11
       '@vitest/snapshot': 4.1.11
@@ -14067,7 +14079,7 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.1
-      vite: 6.4.3(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
+      vite: 6.4.5(@types/node@26.1.1)(jiti@2.7.0)(lightningcss@1.31.1)(terser@5.51.2)(tsx@4.23.15)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 26.1.1
@@ -14250,12 +14262,10 @@ snapshots:
       compress-commons: 6.0.2
       readable-stream: 4.7.0
 
-  zod-to-json-schema@3.25.2(zod@4.4.3):
+  zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:
-      zod: 4.4.3
+      zod: 4.6.7
 
-  zod@4.1.12: {}
-
-  zod@4.4.3: {}
+  zod@4.6.7: {}
 
   zwitch@2.0.4: {}
