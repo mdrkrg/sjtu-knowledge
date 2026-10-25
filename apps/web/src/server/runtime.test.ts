@@ -22,11 +22,23 @@ describe("validateWebRuntimeEnvironment", () => {
     ["LOG_LEVEL", "verbose", "Invalid LOG_LEVEL"],
     ["APP_PUBLIC_ORIGIN", "https://knowledge.example.edu/web", "exact URL origin"],
     ["APP_SESSION_ENCRYPTION_KEY", "short", "32-byte base64 value"],
+    ["APP_SESSION_ENCRYPTION_KEY", `${"A".repeat(42)}B=`, "32-byte base64 value"],
     ["DATABASE_URL", "", "DATABASE_URL is required"],
   ])("rejects an invalid %s", (key, value, message) => {
     expect(() => validateWebRuntimeEnvironment({ ...validEnvironment(), [key]: value })).toThrow(
       message,
     );
+  });
+
+  it("accepts a canonical key without base64 padding", () => {
+    const encryptionKey = Buffer.alloc(32, 7).toString("base64").replace(/=+$/, "");
+
+    expect(
+      validateWebRuntimeEnvironment({
+        ...validEnvironment(),
+        APP_SESSION_ENCRYPTION_KEY: encryptionKey,
+      }).encryptionKey,
+    ).toBe(encryptionKey);
   });
 });
 
