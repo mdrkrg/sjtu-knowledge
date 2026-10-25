@@ -17,9 +17,10 @@ import { css } from "styled-system/css";
 import { StatusBadge, workspaceStatus } from "@/components/course-status";
 import { CourseStatusGrid } from "@/components/course-status-grid";
 import { RichMessage } from "@/components/rich-message";
-import { Alert, Button, ConfirmDialog, LinkButton } from "@/components/ui";
+import { Alert, Button, ConfirmDialog, LinkButton, RouterLinkButton } from "@/components/ui";
 import { GuideHost } from "@/features/guide/GuideHost";
 import { guideStyles as gs } from "@/features/guide/styles";
+import { apiUrl, canvasAuthStartUrl } from "@/lib/http";
 import {
   CONSENT_POLICY_VERSION,
   canRevokeAuthorization,
@@ -65,7 +66,7 @@ export default function TeacherCourses() {
     setMounted(true);
   });
   const [center, { refetch }] = createResource(mounted, async () => {
-    const response = await fetch("/api/courses");
+    const response = await fetch(apiUrl("courses"));
     if (response.status === 401) {
       // The portal session is minted by the LTI launch only, so redirecting a
       // top-level 401 into the Canvas OAuth flow would not restore it. Prompt
@@ -170,7 +171,7 @@ export default function TeacherCourses() {
     try {
       let response: Response;
       if (action === "authorize" || action === "recover" || action === "reauthorize") {
-        response = await fetch("/api/authorize/confirm", {
+        response = await fetch(apiUrl("authorize/confirm"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -192,7 +193,7 @@ export default function TeacherCourses() {
           return;
         }
       } else {
-        response = await fetch(`/api/courses/${course.courseId}/manage`, {
+        response = await fetch(apiUrl(`courses/${course.courseId}/manage`), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -488,13 +489,13 @@ function CourseCard(props: {
           )}
         </Show>
         <Show when={props.course.authorizationStatus === "active"}>
-          <LinkButton
+          <RouterLinkButton
             href={`/courses/${props.course.courseId}/roster`}
             tone="quiet"
             css={styles.courseAction}
           >
             查看成员快照
-          </LinkButton>
+          </RouterLinkButton>
         </Show>
         <Show when={canReauthorize(props.course)}>
           <LinkButton
@@ -677,11 +678,6 @@ const ACTION_LABELS: Record<CourseAction, string> = {
 
 function actionLabel(action: CourseAction | undefined): string {
   return ACTION_LABELS[action ?? "authorize"];
-}
-
-function canvasAuthStartUrl(courseId?: number): string {
-  const query = courseId === undefined ? "" : `?courseId=${courseId}`;
-  return `/api/auth/canvas/start${query}`;
 }
 
 function successMessage(action: CourseAction, outcome: string | undefined): string {

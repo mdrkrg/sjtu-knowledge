@@ -1,5 +1,5 @@
 import type { LTI13JwtPayload } from "@lti-tool/core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LtiRuntime } from "@/server/auth/lti/launch-flow";
 
 const fixture = vi.hoisted(() => ({
@@ -107,6 +107,7 @@ function launchRequest(payload?: LTI13JwtPayload): { request: Request; idToken: 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("BASE_URL", "/");
   process.env.CANVAS_LTI_ISS = ISS;
   process.env.CANVAS_LTI_CLIENT_ID = CLIENT_ID;
   process.env.CANVAS_LTI_STATE_SECRET = "A".repeat(44);
@@ -120,6 +121,8 @@ beforeEach(() => {
     cookies: ESTABLISHED_COOKIES,
   });
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("POST /api/lti/launch", () => {
   it("replaces any previous portal session and redirects to the course center", async () => {
@@ -136,6 +139,14 @@ describe("POST /api/lti/launch", () => {
       sisUserId: "20260001",
       ltiSub: "5f6a9c1e-3a55-4a52-9e0f-4a4b4c4d4e4f",
     });
+  });
+
+  it("redirects a launch inside a non-root application base", async () => {
+    vi.stubEnv("BASE_URL", "/provisioning/");
+
+    const response = await POST(launchRequest());
+
+    expect(response.headers.get("location")).toBe("/provisioning/courses");
   });
 
   it("records the token deployment only after verification", async () => {

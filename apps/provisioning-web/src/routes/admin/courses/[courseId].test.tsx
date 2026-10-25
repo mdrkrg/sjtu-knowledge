@@ -1,4 +1,5 @@
 import { MetaProvider } from "@solidjs/meta";
+import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -66,7 +67,9 @@ describe("AdminCourseDetail dlq section", () => {
 
     render(() => (
       <MetaProvider>
-        <AdminCourseDetail params={{ courseId: "101" }} />
+        <MemoryRouter>
+          <Route path="*" component={() => <AdminCourseDetail params={{ courseId: "101" }} />} />
+        </MemoryRouter>
       </MetaProvider>
     ));
 
@@ -108,7 +111,9 @@ describe("AdminCourseDetail management retries", () => {
 
     render(() => (
       <MetaProvider>
-        <AdminCourseDetail params={{ courseId: "101" }} />
+        <MemoryRouter>
+          <Route path="*" component={() => <AdminCourseDetail params={{ courseId: "101" }} />} />
+        </MemoryRouter>
       </MetaProvider>
     ));
 
@@ -135,13 +140,20 @@ describe("AdminCourseDetail navigation", () => {
     const [courseId, setCourseId] = createSignal("101");
     render(() => (
       <MetaProvider>
-        <AdminCourseDetail
-          params={{
-            get courseId() {
-              return courseId();
-            },
-          }}
-        />
+        <MemoryRouter>
+          <Route
+            path="*"
+            component={() => (
+              <AdminCourseDetail
+                params={{
+                  get courseId() {
+                    return courseId();
+                  },
+                }}
+              />
+            )}
+          />
+        </MemoryRouter>
       </MetaProvider>
     ));
     expect(await screen.findByText("/api/admin/courses/101")).toBeTruthy();
@@ -155,7 +167,9 @@ describe("AdminCourseDetail load failures", () => {
   const renderDetail = () =>
     render(() => (
       <MetaProvider>
-        <AdminCourseDetail params={{ courseId: "101" }} />
+        <MemoryRouter>
+          <Route path="*" component={() => <AdminCourseDetail params={{ courseId: "101" }} />} />
+        </MemoryRouter>
       </MetaProvider>
     ));
 

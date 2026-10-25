@@ -6,7 +6,7 @@ export default function TeacherRosterPage(props: { params: { courseId: string } 
     <>
       <Title>课程成员快照</Title>
       <RosterSnapshotView
-        endpoint={`/api/courses/${props.params.courseId}/roster`}
+        endpoint={`courses/${props.params.courseId}/roster`}
         title={`课程 ${props.params.courseId} 成员快照`}
         backHref={`/courses#course-${props.params.courseId}`}
       />

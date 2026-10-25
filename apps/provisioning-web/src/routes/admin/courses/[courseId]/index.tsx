@@ -1,5 +1,6 @@
 import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { Title } from "@solidjs/meta";
+import { A } from "@solidjs/router";
 import RefreshCw from "lucide-solid/icons/refresh-cw";
 import { createResource, createSignal, For, onMount, Show } from "solid-js";
 import { css } from "styled-system/css";
@@ -16,6 +17,7 @@ import {
   workspaceStatus,
 } from "@/components/course-status";
 import { Alert, Button } from "@/components/ui";
+import { apiUrl } from "@/lib/http";
 import { courseActionErrorMessage } from "@/shared/course-center";
 import { styles } from "@/styles/ui";
 
@@ -98,7 +100,7 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
     () => mounted() && props.params.courseId,
     async (courseId): Promise<DetailState> => {
       try {
-        const response = await fetch(`/api/admin/courses/${courseId}`);
+        const response = await fetch(apiUrl(`admin/courses/${courseId}`));
         if (!response.ok) {
           const body = (await response.json().catch(() => null)) as { error?: string } | null;
           return { kind: "failed", message: detailErrorMessage(response.status, body?.error) };
@@ -130,8 +132,8 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
           <p class={css(styles.pageDescription)}>供给、内容同步、成员同步和 DLQ 只读状态。</p>
         </div>
         <div class={css(styles.cardLinks)}>
-          <a href={`/admin/courses/${props.params.courseId}/roster`}>查看成员快照</a>
-          <a href="/admin/courses">返回课程列表</a>
+          <A href={`/admin/courses/${props.params.courseId}/roster`}>查看成员快照</A>
+          <A href="/admin/courses">返回课程列表</A>
         </div>
       </header>
       <Show when={!mounted() || detail.loading}>

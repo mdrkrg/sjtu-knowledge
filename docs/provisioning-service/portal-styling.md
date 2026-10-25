@@ -22,7 +22,7 @@ Ark 保持弹窗行为与无障碍职责；Lucide 保持图标职责。Portal �
 
 ## 开发与部署
 
-Vitest 无需样式引擎编译插件；开发时 PostCSS 提取的 CSS 由 Vinxi 内嵌进 SSR style 标签，生产构建输出独立 CSS 资产。
+Vitest 无需样式引擎编译插件；开发与生产样式均经 Vite/PostCSS 管线处理，生产构建输出独立 CSS 资产。
 
 ## 样式边界与验收
 

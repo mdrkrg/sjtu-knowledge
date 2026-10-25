@@ -25,7 +25,7 @@ interface MiddlewareOptions {
       locals: Record<string, unknown>;
     },
     response: { body?: unknown },
-  ) => void;
+  ) => Response | undefined;
 }
 
 const options = middleware as unknown as MiddlewareOptions;
@@ -107,8 +107,13 @@ describe("frame-ancestors CSP middleware", () => {
   it("applies the header to every response through the middleware event", () => {
     configure();
     const event = eventFor("/courses");
-    options.onBeforeResponse?.(event, { body: undefined });
+    const response = options.onBeforeResponse?.(event, {
+      body: new Response(null, { status: 200 }),
+    });
     expect(event.response.headers.get("Content-Security-Policy")).toBe(
+      "frame-ancestors https://canvas.example.edu",
+    );
+    expect(response?.headers.get("Content-Security-Policy")).toBe(
       "frame-ancestors https://canvas.example.edu",
     );
   });
@@ -119,10 +124,14 @@ describe("request logging middleware", () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   it("logs api requests at the level matching the status", () => {
     const event = eventFor("/api/courses/42/manage", "POST");
     options.onRequest?.(event);
-    options.onBeforeResponse?.(event, { body: new Response(null, { status: 200 }) });
+    const response = options.onBeforeResponse?.(event, {
+      body: new Response(null, { status: 200 }),
+    });
 
     const logged = lastLog("info");
     expect(logged?.event).toBe("request.completed");
@@ -133,6 +142,7 @@ describe("request logging middleware", () => {
       status: 200,
     });
     expect(event.response.headers.get("X-Request-ID")).toBe(event.locals.requestId);
+    expect(response?.headers.get("X-Request-ID")).toBe(event.locals.requestId);
 
     const detail = eventFor("/api/admin/courses/5");
     options.onRequest?.(detail);
@@ -155,5 +165,16 @@ describe("request logging middleware", () => {
     expect(testLogger.info).not.toHaveBeenCalled();
     expect(testLogger.warn).not.toHaveBeenCalled();
     expect(testLogger.error).not.toHaveBeenCalled();
+  });
+
+  it("strips the application base before matching and normalizing API logs", () => {
+    vi.stubEnv("BASE_URL", "/provisioning/");
+    const event = eventFor("/provisioning/api/courses/42/manage", "POST");
+
+    options.onRequest?.(event);
+    options.onBeforeResponse?.(event, { body: new Response(null, { status: 200 }) });
+
+    expect(event.response.headers.get("X-Request-ID")).toBe(event.locals.requestId);
+    expect(lastLog("info")?.fields).toMatchObject({ route: "/api/courses/:courseId/:action" });
   });
 });

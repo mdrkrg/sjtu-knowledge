@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { appPath } from "@/lib/app-path";
 import { encryptCredential } from "@/server/auth/credential-vault";
 import { canvasOAuthRedirectUri, consumeCanvasAuthorization } from "@/server/auth/oauth";
 import {
@@ -61,13 +62,13 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
   if (canvasError) {
     return redirect(
       canvasError === "access_denied"
-        ? "/?error=canvas_access_denied"
-        : "/?error=canvas_authorization_error",
+        ? appPath("?error=canvas_access_denied")
+        : appPath("?error=canvas_authorization_error"),
     );
   }
-  if (!state || !code) return redirect("/?error=invalid_callback");
+  if (!state || !code) return redirect(appPath("?error=invalid_callback"));
   const transaction = await consumeCanvasAuthorization(state);
-  if (!transaction) return redirect("/?error=expired_callback");
+  if (!transaction) return redirect(appPath("?error=expired_callback"));
   try {
     const redirectUri = canvasOAuthRedirectUri();
     const token = await exchangeCanvasCode(code, redirectUri);
@@ -86,7 +87,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
         "oauth.portal_session_unresolvable",
       );
       await abandonTransaction(transaction.id);
-      return redirect("/?error=session_required");
+      return redirect(appPath("?error=session_required"));
     }
     let sessionId: string;
     let cookies: string[] = [];
@@ -104,7 +105,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
           "oauth.identity_mismatch",
         );
         await abandonTransaction(transaction.id);
-        return redirect("/?error=canvas_identity_mismatch");
+        return redirect(appPath("?error=canvas_identity_mismatch"));
       }
       sessionId = identity.id;
     } else {
@@ -149,13 +150,15 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
     const admins = new PortalAdminRepository();
     await admins.bootstrapAdmins(process.env.OPS_EMAIL_WHITELIST);
     const location = transaction.intendedCourseId
-      ? `/courses?authorize=${transaction.intendedCourseId}#course-${transaction.intendedCourseId}`
-      : "/courses";
+      ? appPath(
+          `courses?authorize=${transaction.intendedCourseId}#course-${transaction.intendedCourseId}`,
+        )
+      : appPath("courses");
     const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
     for (const cookie of cookies) headers.append("Set-Cookie", cookie);
     return new Response(null, { status: 303, headers });
   } catch (error) {
     logger.error({ err: error }, "oauth.login_failed");
-    return redirect("/?error=canvas_login_failed");
+    return redirect(appPath("?error=canvas_login_failed"));
   }
 }

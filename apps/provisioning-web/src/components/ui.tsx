@@ -1,6 +1,7 @@
 import { Dialog } from "@ark-ui/solid/dialog";
+import { A } from "@solidjs/router";
 import LoaderCircle from "lucide-solid/icons/loader-circle";
-import { type JSX, splitProps } from "solid-js";
+import { type ComponentProps, type JSX, splitProps } from "solid-js";
 import { Portal } from "solid-js/web";
 import { css, cx } from "styled-system/css";
 import { portalAlert, portalBadge, portalButton } from "styled-system/recipes";
@@ -43,6 +44,20 @@ export function LinkButton(
     <a {...rest} class={cx(portalButton({ tone: local.tone }), css(local.css))}>
       {local.children}
     </a>
+  );
+}
+
+export function RouterLinkButton(
+  props: Omit<ComponentProps<typeof A>, "class" | "className" | "classList" | "style"> & {
+    tone?: "primary" | "danger" | "quiet";
+    css?: SystemStyleObject;
+  },
+) {
+  const [local, rest] = splitProps(props, ["tone", "css", "children"]);
+  return (
+    <A {...rest} class={cx(portalButton({ tone: local.tone }), css(local.css))}>
+      {local.children}
+    </A>
   );
 }
 

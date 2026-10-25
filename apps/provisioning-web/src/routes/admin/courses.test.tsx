@@ -1,4 +1,5 @@
 import { MetaProvider } from "@solidjs/meta";
+import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AdminCourses from "./courses/index";
@@ -11,7 +12,9 @@ afterEach(() => {
 const renderPage = () =>
   render(() => (
     <MetaProvider>
-      <AdminCourses />
+      <MemoryRouter>
+        <Route path="*" component={AdminCourses} />
+      </MemoryRouter>
     </MetaProvider>
   ));
 

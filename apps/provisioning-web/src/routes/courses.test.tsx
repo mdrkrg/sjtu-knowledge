@@ -1,4 +1,5 @@
 import { MetaProvider } from "@solidjs/meta";
+import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeacherCourseCenterResponse, TeacherCourseSummary } from "@/shared/course-center";
@@ -48,7 +49,9 @@ function centerResponse(overrides: Partial<TeacherCourseCenterResponse> = {}): R
 function renderCourses(): void {
   render(() => (
     <MetaProvider>
-      <TeacherCourses />
+      <MemoryRouter>
+        <Route path="*" component={TeacherCourses} />
+      </MemoryRouter>
     </MetaProvider>
   ));
 }

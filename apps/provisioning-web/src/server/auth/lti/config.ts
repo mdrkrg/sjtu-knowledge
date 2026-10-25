@@ -1,4 +1,4 @@
-import { configuredOrigin } from "@/server/auth/origin";
+import { publicAppUrl } from "@/server/public-url";
 
 /**
  * Environment-driven configuration for the provisioning portal's own LTI 1.3
@@ -91,7 +91,7 @@ function parseStateSecret(raw: string): Uint8Array {
 
 export function loadLtiPortalConfig(): LtiPortalConfig {
   const iss = parseIssuer(requireEnv("CANVAS_LTI_ISS"), "CANVAS_LTI_ISS");
-  const launchUrl = new URL("/api/lti/launch", configuredOrigin()).href;
+  const launchUrl = publicAppUrl("api/lti/launch");
   return {
     iss: iss.href.replace(/\/$/, ""),
     clientId: requireEnv("CANVAS_LTI_CLIENT_ID"),

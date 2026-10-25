@@ -10,10 +10,12 @@ allowBuilds:
 
 overrides:
   h3: 1.15.11
+  "@solidjs/start@2.1.0>h3": 2.0.7
+  "nitro@3.0.260903-beta>h3": 2.0.7
   postcss: 8.5.18
   brace-expansion: 5.0.12
-  seroval: 1.6.8
-  seroval-plugins: 1.6.8
+  seroval: 1.6.11
+  seroval-plugins: 1.6.11
   browserslist: 4.29.0
   source-map-js: 1.2.2
   postcss-selector-parser: 7.1.6
@@ -39,6 +41,7 @@ minimumReleaseAgeExclude:
   - nanoid@3.3.16 || 3.3.18
   - '@lti-tool/core@1.2.2'
   - '@lti-tool/postgresql@2.0.3'
+  - h3@2.0.7
 
 patchedDependencies:
   '@lti-tool/core@1.2.2': patches/@lti-tool__core@1.2.2.patch

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   insert: vi.fn(),
@@ -23,9 +23,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   process.env.CANVAS_BASE_URL = "https://canvas.example.edu";
   process.env.CANVAS_CLIENT_ID = "canvas-client";
-  process.env.CANVAS_OAUTH_REDIRECT_URI = "https://portal.test/api/auth/canvas/callback";
+  process.env.APP_PUBLIC_ORIGIN = "https://portal.test";
+  delete process.env.CANVAS_OAUTH_REDIRECT_URI;
+  vi.stubEnv("BASE_URL", "/");
   delete process.env.CANVAS_OAUTH_SCOPES;
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("Canvas Authorization Session", () => {
   beforeEach(() => {
@@ -42,13 +46,20 @@ describe("Canvas Authorization Session", () => {
     expect(fixture.delete).toHaveBeenCalledTimes(2);
   });
 
-  it("exposes the registered redirect URI for both the start and the callback", () => {
+  it("derives the registered redirect URI from the public origin", () => {
     expect(canvasOAuthRedirectUri()).toBe("https://portal.test/api/auth/canvas/callback");
   });
 
-  it("fails fast when the registered redirect URI is missing", () => {
-    delete process.env.CANVAS_OAUTH_REDIRECT_URI;
-    expect(() => canvasOAuthRedirectUri()).toThrow("CANVAS_OAUTH_REDIRECT_URI is required");
+  it("includes the application base in the registered redirect URI", () => {
+    vi.stubEnv("BASE_URL", "/provisioning/");
+    expect(canvasOAuthRedirectUri()).toBe(
+      "https://portal.test/provisioning/api/auth/canvas/callback",
+    );
+  });
+
+  it("preserves the explicit redirect URI override", () => {
+    process.env.CANVAS_OAUTH_REDIRECT_URI = "https://callback.test/canvas";
+    expect(canvasOAuthRedirectUri()).toBe("https://callback.test/canvas");
   });
 
   it("sends the registered redirect URI in the authorization request", async () => {

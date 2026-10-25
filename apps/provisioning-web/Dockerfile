@@ -27,9 +27,8 @@ ENV PORT=3000
 WORKDIR /app
 
 COPY --from=build --chown=node:node /workspace/apps/provisioning-web/.output ./apps/provisioning-web/.output
-COPY --from=build --chown=node:node /workspace/apps/provisioning-web/server.mjs ./apps/provisioning-web/server.mjs
 
 USER node
 WORKDIR /app/apps/provisioning-web
 EXPOSE 3000
-CMD ["node", "server.mjs"]
+CMD ["node", ".output/server/index.mjs"]

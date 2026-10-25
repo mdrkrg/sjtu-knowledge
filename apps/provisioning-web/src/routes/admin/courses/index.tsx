@@ -1,5 +1,6 @@
 import type { GrantStatus } from "@sjtu-knowledge/provisioning-core";
 import { Title } from "@solidjs/meta";
+import { A } from "@solidjs/router";
 import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js";
 import { css } from "styled-system/css";
 import {
@@ -9,6 +10,7 @@ import {
   workspaceStatus,
 } from "@/components/course-status";
 import { Alert, Button } from "@/components/ui";
+import { apiUrl } from "@/lib/http";
 import { courseActionErrorMessageFromResponse } from "@/shared/course-center";
 import { styles } from "@/styles/ui";
 
@@ -50,7 +52,7 @@ export default function AdminCourses() {
     query,
     async (pageNumber): Promise<CoursePageState> => {
       try {
-        const response = await fetch(`/api/admin/courses?page=${pageNumber}`);
+        const response = await fetch(apiUrl(`admin/courses?page=${pageNumber}`));
         if (!response.ok) {
           return {
             kind: "failed",
@@ -86,7 +88,7 @@ export default function AdminCourses() {
     setBusyCourseId(course.courseId);
     const action = course.syncPausedAt ? "resume" : "pause";
     try {
-      const response = await fetch(`/api/courses/${course.courseId}/manage`, {
+      const response = await fetch(apiUrl(`courses/${course.courseId}/manage`), {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Course-Management-As": "admin" },
         body: JSON.stringify({ action }),
@@ -117,7 +119,7 @@ export default function AdminCourses() {
           <Button tone="quiet" onClick={() => void refetch()}>
             刷新状态
           </Button>
-          <a href="/admin">返回管理门户</a>
+          <A href="/admin">返回管理门户</A>
         </div>
       </header>
       <Show when={message()}>{(value) => <Alert tone={value().tone}>{value().text}</Alert>}</Show>
@@ -150,8 +152,8 @@ export default function AdminCourses() {
                     </p>
                   </div>
                   <div class={css(styles.cardLinks)}>
-                    <a href={`/admin/courses/${course.courseId}/roster`}>查看成员快照</a>
-                    <a href={`/admin/courses/${course.courseId}`}>查看诊断</a>
+                    <A href={`/admin/courses/${course.courseId}/roster`}>查看成员快照</A>
+                    <A href={`/admin/courses/${course.courseId}`}>查看诊断</A>
                   </div>
                 </header>
                 <div class={css(styles.statusGrid, styles.adminStatusGrid)}>

@@ -1,5 +1,7 @@
+import { A } from "@solidjs/router";
 import { createMemo, createResource, createSignal, onMount, Show } from "solid-js";
 import { css } from "styled-system/css";
+import { apiUrl } from "@/lib/http";
 import type { RosterSnapshotResponse } from "@/shared/roster";
 import { styles } from "@/styles/ui";
 import { RosterMemberTable } from "./roster-member-table";
@@ -35,7 +37,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
       page: String(request.page),
     });
     if (request.search) params.set("search", request.search);
-    const response = await fetch(`${props.endpoint}?${params}`);
+    const response = await fetch(apiUrl(`${props.endpoint}?${params}`));
     if (!response.ok) throw new Error("无法加载成员快照，请稍后重试。");
     return (await response.json()) as RosterSnapshotResponse;
   });
@@ -62,7 +64,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
             成员信息来自最近一次课程成员同步，并非 Canvas 实时名单。
           </p>
         </div>
-        <a href={props.backHref}>返回课程</a>
+        <A href={props.backHref}>返回课程</A>
       </header>
 
       <Show when={snapshot.error}>

@@ -4,7 +4,7 @@
     "useDefineForClassFields": true,
     "module": "ESNext",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["vinxi/types/client", "vitest"],
+    "types": ["@solidjs/start/env", "vitest"],
     "skipLibCheck": true,
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
@@ -21,5 +21,5 @@
     "baseUrl": ".",
     "paths": { "@/*": ["src/*"], "styled-system/*": ["styled-system/*"] }
   },
-  "include": ["src", "app.config.ts", "vitest.config.ts", "panda.config.ts"]
+  "include": ["src", "vite.config.ts", "vitest.config.ts", "panda.config.ts"]
 }

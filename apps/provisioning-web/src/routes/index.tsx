@@ -1,4 +1,5 @@
 import { Title } from "@solidjs/meta";
+import { A } from "@solidjs/router";
 import { createSignal, onMount, Show } from "solid-js";
 import { css } from "styled-system/css";
 import { RichMessage } from "@/components/rich-message";
@@ -50,7 +51,7 @@ export default function Home() {
       <section class={css(styles.card)}>
         <h2 class={css(styles.sectionTitle)}>教师课程中心</h2>
         <p>从 Canvas 进入后逐门授权和管理课程。</p>
-        <a href="/courses">进入教师课程中心</a>
+        <A href="/courses">进入教师课程中心</A>
       </section>
     </main>
   );

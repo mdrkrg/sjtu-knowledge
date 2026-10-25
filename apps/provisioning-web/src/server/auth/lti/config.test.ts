@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { frameAncestorsDirective, loadLtiPortalConfig } from "./config";
 
 // The marker is split so this fake key does not trip the detect-private-key hook.
@@ -14,6 +14,7 @@ function setLtiEnv(iss?: string): void {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   delete process.env.CANVAS_LTI_ISS;
   delete process.env.CANVAS_LTI_CLIENT_ID;
   delete process.env.CANVAS_LTI_STATE_SECRET;
@@ -76,6 +77,14 @@ describe("loadLtiPortalConfig", () => {
     expect(config.authUrl).toBe("https://canvas.example.edu/api/lti/authorize_redirect");
     expect(config.tokenUrl).toBe("https://canvas.example.edu/login/oauth2/token");
     expect(config.jwksUrl).toBe("https://canvas.example.edu/api/lti/security/jwks");
+  });
+
+  it("includes a non-root application base in the launch URL", () => {
+    vi.stubEnv("BASE_URL", "/provisioning/");
+
+    expect(loadLtiPortalConfig().launchUrl).toBe(
+      "https://portal.example.edu/provisioning/api/lti/launch",
+    );
   });
 
   it("accepts a raw PEM and honors the endpoint overrides", () => {

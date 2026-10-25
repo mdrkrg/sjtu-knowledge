@@ -1,3 +1,4 @@
+import { appPath } from "@/lib/app-path";
 import { isLtiConfigured } from "@/server/auth/lti/config";
 import { ltiErrorResponse, ltiUnavailableResponse, readBodyParams } from "@/server/auth/lti/http";
 import {
@@ -27,7 +28,7 @@ export async function POST({ request }: { request: Request }): Promise<Response>
     const identity = portalIdentityFromLaunch(payload);
     const { cookies } = await establishPortalSession(request, identity);
     const headers = new Headers({
-      Location: "/courses",
+      Location: appPath("courses"),
       "Cache-Control": "no-store",
     });
     for (const cookie of cookies) headers.append("Set-Cookie", cookie);

@@ -1,3 +1,4 @@
+import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RosterSnapshotResponse } from "@/shared/roster";
@@ -27,11 +28,18 @@ const snapshot = (overrides: Partial<RosterSnapshotResponse> = {}): RosterSnapsh
 
 const renderView = () =>
   render(() => (
-    <RosterSnapshotView
-      endpoint="/api/courses/42/roster"
-      title="测试课程成员快照"
-      backHref="/courses"
-    />
+    <MemoryRouter>
+      <Route
+        path="*"
+        component={() => (
+          <RosterSnapshotView
+            endpoint="/api/courses/42/roster"
+            title="测试课程成员快照"
+            backHref="/courses"
+          />
+        )}
+      />
+    </MemoryRouter>
   ));
 
 describe("RosterSnapshotView", () => {

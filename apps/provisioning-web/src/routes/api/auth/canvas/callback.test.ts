@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   consumeAuthorization: vi.fn(),
@@ -69,8 +69,11 @@ const identity = {
 describe("Canvas OAuth callback route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("BASE_URL", "/");
     fixture.linkTransaction.mockResolvedValue([{ id: "transaction-1" }]);
   });
+
+  afterEach(() => vi.unstubAllEnvs());
 
   it("reports a cancelled authorization and logs the Canvas error", async () => {
     const response = await GET(
@@ -102,6 +105,14 @@ describe("Canvas OAuth callback route", () => {
     const response = await GET(callbackRequest(""));
 
     expect(response.headers.get("location")).toBe("/?error=invalid_callback");
+  });
+
+  it("keeps callback failures inside a non-root application base", async () => {
+    vi.stubEnv("BASE_URL", "/provisioning/");
+
+    const response = await GET(callbackRequest(""));
+
+    expect(response.headers.get("location")).toBe("/provisioning/?error=invalid_callback");
   });
 
   it("binds the credential to the LTI session without writing a cookie", async () => {

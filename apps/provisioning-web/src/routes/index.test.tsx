@@ -1,4 +1,5 @@
 import { MetaProvider } from "@solidjs/meta";
+import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it } from "vitest";
 import Home from "./index";
@@ -19,7 +20,9 @@ describe("Home OAuth callback errors", () => {
     window.history.replaceState(null, "", `/?error=${code}`);
     render(() => (
       <MetaProvider>
-        <Home />
+        <MemoryRouter>
+          <Route path="*" component={Home} />
+        </MemoryRouter>
       </MetaProvider>
     ));
 
@@ -31,7 +34,9 @@ describe("Home OAuth callback errors", () => {
     window.history.replaceState(null, "", "/?error=surprise");
     render(() => (
       <MetaProvider>
-        <Home />
+        <MemoryRouter>
+          <Route path="*" component={Home} />
+        </MemoryRouter>
       </MetaProvider>
     ));
 
@@ -42,7 +47,9 @@ describe("Home OAuth callback errors", () => {
     window.history.replaceState(null, "", "/?error=canvas_access_denied");
     render(() => (
       <MetaProvider>
-        <Home />
+        <MemoryRouter>
+          <Route path="*" component={Home} />
+        </MemoryRouter>
       </MetaProvider>
     ));
 
@@ -54,7 +61,9 @@ describe("Home OAuth callback errors", () => {
     window.history.replaceState(null, "", "/");
     render(() => (
       <MetaProvider>
-        <Home />
+        <MemoryRouter>
+          <Route path="*" component={Home} />
+        </MemoryRouter>
       </MetaProvider>
     ));
 

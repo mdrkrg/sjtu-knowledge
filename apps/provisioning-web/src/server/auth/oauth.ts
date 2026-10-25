@@ -5,6 +5,7 @@ import { purgeExpiredPortalAuth } from "@/server/auth/session";
 import { getDatabase } from "@/server/db/client";
 import { portalOauthTransactions } from "@/server/db/schema";
 import { logger } from "@/server/logger";
+import { publicAppUrl } from "@/server/public-url";
 
 export interface CanvasAuthorization {
   state: string;
@@ -32,12 +33,10 @@ function canvasBaseUrl(): URL {
 /**
  * Canvas rejects the token exchange unless the redirect_uri is byte-identical
  * to the one sent in the authorization request, so both /api/auth/canvas/start
- * and /api/auth/canvas/callback must read this single source of truth.
+ * and the callback must read this single source of truth.
  */
 export function canvasOAuthRedirectUri(): string {
-  const redirectUri = process.env.CANVAS_OAUTH_REDIRECT_URI;
-  if (!redirectUri) throw new Error("CANVAS_OAUTH_REDIRECT_URI is required");
-  return redirectUri;
+  return process.env.CANVAS_OAUTH_REDIRECT_URI || publicAppUrl("api/auth/canvas/callback");
 }
 
 export async function createCanvasAuthorization(
