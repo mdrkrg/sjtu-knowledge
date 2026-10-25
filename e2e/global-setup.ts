@@ -10,9 +10,9 @@ import {
 } from "./harness/apps";
 import { resolveConfig } from "./harness/config";
 import {
-  buildWorkspacePackages,
   migrateProvisioningDatabase,
   migrateWebDatabase,
+  prepareSourceWorkspace,
   resetE2eDatabases,
   upTestDatabases,
 } from "./harness/db";
@@ -31,8 +31,8 @@ export default async function globalSetup(): Promise<void> {
   const config = resolveConfig();
   mkdirSync(config.logDir, { recursive: true });
 
+  await prepareSourceWorkspace(config);
   await upTestDatabases(config);
-  await buildWorkspacePackages(config);
   await resetE2eDatabases(config);
   await migrateWebDatabase(config);
   await migrateProvisioningDatabase(config);

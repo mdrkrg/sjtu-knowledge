@@ -5,19 +5,28 @@ import type { E2eConfig } from "./config";
 import { runContainerOnce } from "./container";
 import { resolveComposeCommand, run, waitForPostgres } from "./exec";
 
-/**
- * Rebuild the workspace packages the daemon runs against when their dist
- * output is stale. A stale provisioning-core silently drops newer columns
- * (e.g. lti_context_id) from every write, so this must never be skipped
- * while sources are newer than dist; when dist is current, the build is
- * skipped so vite's dependency cache (and cold dev boots) stay warm.
- */
-export async function buildWorkspacePackages(config: E2eConfig): Promise<void> {
+/** Prepare every generated source-mode input before databases or dev servers start. */
+export async function prepareSourceWorkspace(config: E2eConfig): Promise<void> {
   // Image mode ships prebuilt images and runs migrations from them, so no
-  // working-tree package is executed and no local dist is needed.
+  // working-tree package or generated Web asset is needed.
   if (config.appMode === "image") return;
+
+  // A stale provisioning-core silently drops newer columns (e.g.
+  // lti_context_id) from every write. Rebuild package outputs only when stale
+  // so Vite's dependency cache and cold dev boots stay warm.
   await buildIfStale(config, "@sjtu-knowledge/weknora-sdk", "packages/weknora-sdk");
   await buildIfStale(config, "@sjtu-knowledge/provisioning-core", "packages/provisioning-core");
+  await buildIfStale(config, "@sjtu-knowledge/guide-utils", "packages/guide-utils");
+
+  // Panda outputs are gitignored and therefore absent in a fresh checkout.
+  // Generate them once here instead of on every startWeb call; specs launch
+  // extra Web instances for configuration-gating cases.
+  for (const script of ["codegen", "cssgen"]) {
+    await run("pnpm", ["--filter", "@sjtu-knowledge/web", "run", script], {
+      cwd: config.repoRoot,
+      timeoutMs: 300_000,
+    });
+  }
 }
 
 function newestMtimeBelow(root: string, relative: string): number {
@@ -131,7 +140,7 @@ export async function migrateProvisioningDatabase(config: E2eConfig): Promise<vo
   );
   if (!existsSync(migrateCli)) {
     throw new Error(
-      "provisioning-core migrate-cli missing; buildWorkspacePackages must run before migrations",
+      "provisioning-core migrate-cli missing; prepareSourceWorkspace must run before migrations",
     );
   }
   await run(process.execPath, [migrateCli], {
