@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   getConfig: vi.fn(),
@@ -59,6 +59,7 @@ const callbackRequest = (query: string) =>
 describe("OAuth auth routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("BASE_URL", "/");
     process.env.APP_PUBLIC_ORIGIN = "http://localhost:3000";
     process.env.NODE_ENV = "test";
     fixture.getConfig.mockResolvedValue({ enabled: true, provider_display_name: "Campus SSO" });
@@ -74,6 +75,8 @@ describe("OAuth auth routes", () => {
       nonce: "nonce",
     });
   });
+
+  afterEach(() => vi.unstubAllEnvs());
 
   it("publishes sanitized provider configuration", async () => {
     await expect((await config()).json()).resolves.toEqual({
@@ -128,6 +131,25 @@ describe("OAuth auth routes", () => {
       "http://localhost:3000/api/auth/oauth/callback",
     );
     expect(fixture.createTransaction).toHaveBeenCalledWith("signed-state", "nonce");
+  });
+
+  it("uses the application base for callback and completion URLs", async () => {
+    vi.stubEnv("BASE_URL", "/web/");
+
+    await start({
+      request: new Request("http://localhost:3000/web/api/auth/oauth/start", {
+        method: "POST",
+        headers: { origin: "http://localhost:3000" },
+      }),
+    });
+    const response = await callback({ request: callbackRequest("state=signed-state") });
+
+    expect(fixture.createAuthorization).toHaveBeenCalledWith(
+      "http://localhost:3000/web/api/auth/oauth/callback",
+    );
+    expect(response.headers.get("location")).toBe(
+      "http://localhost:3000/web/?oauth_error=oauth_invalid_response",
+    );
   });
 
   it("rejects OAuth start when the provider is disabled", async () => {

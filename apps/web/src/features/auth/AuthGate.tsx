@@ -2,6 +2,7 @@ import { BookOpen, KeyRound, RefreshCw } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "@/components/ui";
+import { oauthStartUrl } from "@/lib/http";
 import { isEmbeddedInIframe } from "@/shared/embed";
 import {
   AuthRequestError,
@@ -235,7 +236,7 @@ export function AuthGate(props: AuthGateProps) {
                       <form
                         class="auth-oauth-form"
                         method="post"
-                        action="/api/auth/oauth/start"
+                        action={oauthStartUrl()}
                         aria-busy={oauthSubmitting()}
                         onSubmit={() => {
                           setOAuthSubmitting(true);

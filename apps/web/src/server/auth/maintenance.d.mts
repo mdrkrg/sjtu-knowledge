@@ -22,7 +22,7 @@ export interface AuthMaintenanceTimer {
 }
 
 export interface AuthMaintenanceSchedulerOptions {
-  database: DatabaseConnection;
+  database: Pick<DatabaseConnection, "pool">;
   log: AuthMaintenanceLogger;
   now?: () => Date;
   schedule?: (callback: () => void, delay: number) => AuthMaintenanceTimer;
@@ -35,7 +35,7 @@ export interface AuthMaintenanceScheduler {
 }
 
 export function runAuthMaintenance(
-  database: DatabaseConnection,
+  database: Pick<DatabaseConnection, "pool">,
   now?: Date,
 ): Promise<AuthMaintenanceResult>;
 export function startAuthMaintenanceScheduler(

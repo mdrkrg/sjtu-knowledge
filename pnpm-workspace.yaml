@@ -9,12 +9,9 @@ allowBuilds:
   esbuild: true
 
 overrides:
-  h3: 1.15.11
-  "@solidjs/start@2.1.0>h3": 2.0.7
-  "nitro@3.0.260903-beta>h3": 2.0.7
+  h3: 2.0.7
   postcss: 8.5.18
   zod: 4.6.7
-  follow-redirects: 1.16.1
   brace-expansion: 5.0.12
   seroval: 1.6.11
   seroval-plugins: 1.6.11
@@ -49,10 +46,8 @@ patchedDependencies:
   '@lti-tool/core@1.2.2': patches/@lti-tool__core@1.2.2.patch
 
 auditConfig:
-  # WARN: 以下两个 GHSA 上游暂无 patched 版本，显式忽略
-  # 均为构建/开发期依赖，不进入生产运行时，如果上游发版请立即移除并升级
-  # GHSA-86w9-cpqp-85rv -> node-forge <=1.4.0（vinxi/listhen 自签证书）
+  # WARN: 以下 GHSA 上游暂无 patched 版本，显式忽略
+  # 此为构建/开发期依赖，不进入生产运行时，如果上游发版请立即移除并升级
   # GHSA-vfj7-8cjw-p6xm -> braces <=3.0.3（micromatch/glob 构建期 glob）
   ignoreGhsas:
-    - GHSA-86w9-cpqp-85rv
     - GHSA-vfj7-8cjw-p6xm

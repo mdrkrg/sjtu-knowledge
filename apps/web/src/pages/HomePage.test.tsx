@@ -37,6 +37,7 @@ describe("HomePage", () => {
   });
 
   it("shows the login gate after an unauthenticated session check and enters after login", async () => {
+    let loginBody: unknown;
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(
@@ -54,8 +55,9 @@ describe("HomePage", () => {
           data: { enabled: false, providerDisplayName: "单点登录" },
         }),
       )
-      .mockResolvedValueOnce(
-        Response.json({
+      .mockImplementationOnce(async (input: RequestInfo | URL) => {
+        loginBody = await (input as Request).clone().json();
+        return Response.json({
           success: true,
           data: {
             user: { id: "1", username: "Alice", email: "alice@example.com", avatar: "" },
@@ -63,8 +65,8 @@ describe("HomePage", () => {
             expires_at: "2026-07-25T00:00:00.000Z",
             absolute_expires_at: "2026-07-31T00:00:00.000Z",
           },
-        }),
-      );
+        });
+      });
     vi.stubGlobal("fetch", fetch);
     render(() => (
       <Router>
@@ -73,25 +75,25 @@ describe("HomePage", () => {
     ));
 
     const email = await screen.findByRole("textbox", { name: "邮箱" });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     fireEvent.input(email, { target: { value: "alice@example.com" } });
     fireEvent.input(screen.getByLabelText("密码"), { target: { value: "secret" } });
     fireEvent.click(screen.getByRole("button", { name: "登录" }));
 
-    await screen.findByRole("heading", { name: "智能课程资料 AI 助手" });
-    expect(fetch).toHaveBeenNthCalledWith(
-      1,
-      "/api/auth/session",
-      expect.objectContaining({ method: "GET", credentials: "same-origin" }),
-    );
-    expect(fetch).toHaveBeenNthCalledWith(
-      3,
-      "/api/auth/login",
-      expect.objectContaining({
-        method: "POST",
-        credentials: "same-origin",
-        body: JSON.stringify({ email: "alice@example.com", password: "secret" }),
-      }),
-    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    await screen.findByRole("button", { name: "退出登录" });
+    const sessionRequest = fetch.mock.calls[0]?.[0] as Request;
+    expect(new URL(sessionRequest.url).pathname).toBe("/api/auth/session");
+    expect(sessionRequest.method).toBe("GET");
+    expect(sessionRequest.credentials).toBe("same-origin");
+    const loginRequest = fetch.mock.calls[2]?.[0] as Request;
+    expect(new URL(loginRequest.url).pathname).toBe("/api/auth/login");
+    expect(loginRequest.method).toBe("POST");
+    expect(loginRequest.credentials).toBe("same-origin");
+    expect(loginBody).toEqual({
+      email: "alice@example.com",
+      password: "secret",
+    });
   });
 
   it("shows nested login errors and logs out without storing tokens", async () => {
@@ -157,12 +159,11 @@ describe("HomePage", () => {
     await screen.findByRole("button", { name: "退出登录" });
     fireEvent.click(screen.getByRole("button", { name: "退出登录" }));
     await screen.findByRole("button", { name: "登录" });
-    await waitFor(() =>
-      expect(fetch).toHaveBeenLastCalledWith(
-        "/api/auth/logout",
-        expect.objectContaining({ method: "POST", credentials: "same-origin" }),
-      ),
-    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
+    const logoutRequest = fetch.mock.calls.at(-1)?.[0] as Request;
+    expect(new URL(logoutRequest.url).pathname).toBe("/api/auth/logout");
+    expect(logoutRequest.method).toBe("POST");
+    expect(logoutRequest.credentials).toBe("same-origin");
     expect(storageSpy).not.toHaveBeenCalled();
     storageSpy.mockRestore();
   });

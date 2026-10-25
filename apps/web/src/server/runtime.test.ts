@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { startWebRuntime, validateWebRuntimeEnvironment } from "./runtime.mjs";
+import { startWebRuntime, validateWebRuntimeEnvironment } from "./runtime";
 
 const validEnvironment = (): NodeJS.ProcessEnv => ({
   APP_PUBLIC_ORIGIN: "https://knowledge.example.edu",

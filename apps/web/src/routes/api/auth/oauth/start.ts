@@ -1,7 +1,8 @@
-import { configuredOrigin, requireCsrf } from "@/server/auth/csrf";
+import { requireCsrf } from "@/server/auth/csrf";
 import { createOAuthAuthorization, getOAuthProviderConfig } from "@/server/auth/oauth-provider";
 import { createOAuthTransaction, oauthTransactionCookie } from "@/server/auth/oauth-transaction";
 import { authErrorResponse } from "@/server/auth/session";
+import { publicAppUrl } from "@/server/public-url";
 import { apiError } from "../_shared";
 
 export async function POST({ request }: { request: Request }): Promise<Response> {
@@ -13,7 +14,7 @@ export async function POST({ request }: { request: Request }): Promise<Response>
       response.headers.set("Cache-Control", "no-store");
       return response;
     }
-    const redirectUri = new URL("/api/auth/oauth/callback", configuredOrigin()).href;
+    const redirectUri = publicAppUrl("api/auth/oauth/callback");
     const authorization = await createOAuthAuthorization(redirectUri);
     const transaction = await createOAuthTransaction(authorization.state, authorization.nonce);
     return new Response(null, {

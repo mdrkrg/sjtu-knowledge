@@ -94,6 +94,8 @@ describe("cookie-probe route", () => {
 });
 
 describe("probe cookie and page", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("reads the probe cookie from the request", () => {
     expect(readLtiProbeCookie(probeRequest("other=2; sjtu_lti_probe=1"))).toBe("1");
     expect(readLtiProbeCookie(probeRequest("other=2"))).toBeNull();
@@ -124,6 +126,16 @@ describe("probe cookie and page", () => {
     expect(html).toContain("在完整界面打开");
     expect(html).toContain("/api/auth/lti/cookie-probe");
     expect(html).not.toContain('tick"et');
+  });
+
+  it("keeps the handoff and cookie probe inside a non-root application base", () => {
+    vi.stubEnv("BASE_URL", "/web/");
+
+    const confirmPath = ltiHandoffConfirmPath("ticket-1");
+    const html = ltiProbePageHtml(confirmPath);
+
+    expect(confirmPath).toBe("/web/api/auth/lti/handoff?ticket=ticket-1&confirm=1");
+    expect(html).toContain("/web/api/auth/lti/cookie-probe");
   });
 
   it("rejects non-root-relative confirm paths", () => {

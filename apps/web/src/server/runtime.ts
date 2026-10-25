@@ -1,12 +1,17 @@
-import { Pool } from "pg";
-import { startAuthMaintenanceScheduler } from "./auth/maintenance.mjs";
+import { Pool, type PoolConfig } from "pg";
+import {
+  type AuthMaintenanceLogger,
+  type AuthMaintenanceScheduler,
+  type AuthMaintenanceSchedulerOptions,
+  startAuthMaintenanceScheduler,
+} from "./auth/maintenance.mjs";
 
 const VALID_LOG_LEVELS = new Set(["debug", "info", "warn", "error", "fatal"]);
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 
 // Mirrors the canonical base64 check in auth/crypto.ts so a malformed key fails
 // at startup instead of on the first encrypted session token.
-const isEncryptionKey = (encoded) => {
+const isEncryptionKey = (encoded: string | undefined): encoded is string => {
   if (!encoded || !BASE64_PATTERN.test(encoded)) return false;
   const key = Buffer.from(encoded, "base64");
   return (
@@ -15,7 +20,30 @@ const isEncryptionKey = (encoded) => {
   );
 };
 
-export function validateWebRuntimeEnvironment(environment = process.env) {
+export interface WebRuntimeConfig {
+  databaseUrl: string;
+  encryptionKey: string;
+  logLevel: string;
+  publicOrigin: string;
+}
+
+export interface WebRuntimeOptions {
+  environment?: NodeJS.ProcessEnv;
+  log: AuthMaintenanceLogger;
+  createPool?: (config: PoolConfig) => Pool;
+  startScheduler?: (options: AuthMaintenanceSchedulerOptions) => AuthMaintenanceScheduler;
+}
+
+export interface WebRuntime {
+  authMaintenance: AuthMaintenanceScheduler;
+  config: WebRuntimeConfig;
+  pool: Pool;
+  stop(): Promise<void>;
+}
+
+export function validateWebRuntimeEnvironment(
+  environment: NodeJS.ProcessEnv = process.env,
+): WebRuntimeConfig {
   const logLevel = environment.LOG_LEVEL ?? "info";
   if (!VALID_LOG_LEVELS.has(logLevel)) throw new Error(`Invalid LOG_LEVEL: ${logLevel}`);
 
@@ -38,7 +66,7 @@ export function startWebRuntime({
   log,
   createPool = (config) => new Pool(config),
   startScheduler = startAuthMaintenanceScheduler,
-}) {
+}: WebRuntimeOptions): WebRuntime {
   const config = validateWebRuntimeEnvironment(environment);
   const pool = createPool({ connectionString: config.databaseUrl });
   const authMaintenance = startScheduler({ database: { pool }, log });
@@ -51,7 +79,7 @@ export function startWebRuntime({
     async stop() {
       if (stopped) return;
       stopped = true;
-      authMaintenance?.stop();
+      authMaintenance.stop();
       await pool.end();
     },
   };

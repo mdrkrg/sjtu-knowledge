@@ -1,10 +1,10 @@
-import { configuredOrigin } from "@/server/auth/csrf";
 import { ltiHandoffEnabled } from "@/server/auth/lti/config";
 import { LTI_NO_STORE_HEADERS, LtiHandoffError, ltiErrorRedirect } from "@/server/auth/lti/errors";
 import { consumeLtiTicket } from "@/server/auth/lti/handoff";
 import { ltiHandoffConfirmPath, ltiProbePageHtml } from "@/server/auth/lti/probe";
 import { establishAppSession } from "@/server/auth/session";
 import { errorFields, logger } from "@/server/logging";
+import { publicAppUrl } from "@/server/public-url";
 
 function singleTicket(url: URL): string | null {
   const tickets = url.searchParams.getAll("ticket");
@@ -34,7 +34,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
       authMethod: "lti",
     });
     const headers = new Headers({
-      Location: new URL("/", configuredOrigin()).href,
+      Location: publicAppUrl("/"),
       ...LTI_NO_STORE_HEADERS,
     });
     for (const cookie of cookies) headers.append("Set-Cookie", cookie);

@@ -124,7 +124,7 @@ WHERE id = ...;
 | 变量 | 说明 |
 |---|---|
 | `DATABASE_URL` | PostgreSQL 连接串（compose 本地部署） |
-| `APP_PUBLIC_ORIGIN` | 门户公开源；所有写请求的 `Origin` 头必须与其一致（缺失或不一致一律 403），必须与教师浏览器实际访问的源完全相同 |
+| `APP_PUBLIC_ORIGIN` | 门户公开 origin（不得含 `/provisioning` 等路径）；所有写请求的 `Origin` 头必须与其一致（缺失或不一致一律 403）。OAuth/LTI 公开 URL 由该 origin 与构建 base 组合 |
 | `OPS_SESSION_ENCRYPTION_KEY` | 会话加密密钥（32 字节 base64） |
 | `VAULT_ENCRYPTION_KEY` | 凭证加密密钥（可选，缺省回退 `OPS_SESSION_ENCRYPTION_KEY`） |
 | `LOG_LEVEL` | 日志级别（debug / info / warn / error） |
@@ -138,7 +138,7 @@ WHERE id = ...;
 | `DLQ_BASE_BACKOFF_MS` / `DLQ_MAX_RETRIES` | 重试退避基数（默认 5 分钟）与最大重试次数（默认 10）；重放由 daemon 负责（Portal 只读），达到上限后条目被 park（`next_retry_at` 推后固定 365 天；默认保留期下在 resurface 前被 `retention-cleanup` 清除，保留期调到 365 天以上时会先 resurface 再被 park）待人工处置（教师重新授权只刷新凭证并把 grant 置回 `pending`，不消耗也不消费 DLQ 预算） |
 | `MANAGEMENT_MAX_ATTEMPTS` / `MANAGEMENT_BASE_BACKOFF_MS` / `MANAGEMENT_MAX_BACKOFF_MS` | 课程管理副作用（暂停 / 恢复同步 / 凭证推送 / 删除 / 撤销）在实体上的重试预算：次数（默认 8）、退避基数（默认 30s，指数增长）与退避上限（默认 30 分钟，第 7 次退避达到）；耗尽后写 `*_exhausted_at` 并停止自动重试 |
 | `STORAGE` | daemon 存储后端：`postgres`（默认，配合 `DATABASE_URL`）或 `memory`（进程内，重启即失） |
-| `CANVAS_OAUTH_REDIRECT_URI` | OAuth 回调地址；daemon 终端 `grant` 用 OOB，Portal 必须与 dev key 注册值一致 |
+| `CANVAS_OAUTH_REDIRECT_URI` | daemon 终端 `grant` 默认用 OOB；Portal 通常由 `APP_PUBLIC_ORIGIN` + 构建 base 推导回调，也兼容此显式覆盖。默认根路径为 `/api/auth/canvas/callback`，可选 `/provisioning/` base 下为 `/provisioning/api/auth/canvas/callback` |
 | `CANVAS_ADMIN_TOKEN` | 仅 `bootstrap-canvas` 开发 fixture 工具使用 |
 | `LOG_PRETTY` | daemon 终端美化日志（非 JSON），默认关闭 |
 | `ENROLLMENT_LEFT_RETENTION_DAYS` | 退课（`status='left'`）名单行保留天数（默认 30） |
@@ -147,5 +147,5 @@ WHERE id = ...;
 | `DLQ_RETENTION_DAYS` | DLQ 条目保留天数（默认 365） |
 | `RETENTION_CLEANUP_INTERVAL_SECONDS` | daemon `retention-cleanup --loop` 的清理间隔（默认 86400） |
 | `HEALTH_PORT` | daemon `watch` 与 `retention-cleanup --loop` 的健康探针端口（默认 8080，同一主机只运行其一） |
-| `CANVAS_LTI_ISS` / `CANVAS_LTI_CLIENT_ID` / `CANVAS_LTI_STATE_SECRET` / `CANVAS_LTI_PRIVATE_KEY` | Portal 自建 LTI 工具四项，齐备才启用 `/api/lti/*`（否则 404） |
+| `CANVAS_LTI_ISS` / `CANVAS_LTI_CLIENT_ID` / `CANVAS_LTI_STATE_SECRET` / `CANVAS_LTI_PRIVATE_KEY` | Portal 自建 LTI 工具四项，齐备才启用构建 base 内的 `api/lti/*`（否则 404） |
 | `CANVAS_LTI_AUTH_URL` / `CANVAS_LTI_TOKEN_URL` / `CANVAS_LTI_JWKS_URL` / `CANVAS_LTI_FRAME_ANCESTORS` | Portal LTI 平台端点与 CSP `frame-ancestors` 覆盖项（可选，默认按 `CANVAS_LTI_ISS` 推导） |

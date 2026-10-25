@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   enterLogContext: vi.fn(),
@@ -19,7 +19,10 @@ import middleware from "./index";
 
 type Hooks = {
   onRequest: (event: Record<string, unknown>) => void;
-  onBeforeResponse: (event: Record<string, unknown>, response: { body?: unknown }) => void;
+  onBeforeResponse: (
+    event: Record<string, unknown>,
+    response: { body?: unknown },
+  ) => Response | undefined;
 };
 const hooks = middleware as unknown as Hooks;
 
@@ -34,6 +37,7 @@ const event = (path: string) => ({
 });
 
 beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.unstubAllEnvs());
 
 describe("request logging middleware lifecycle", () => {
   it("ignores non-API requests", () => {
@@ -49,10 +53,11 @@ describe("request logging middleware lifecycle", () => {
     const api = event("/api/sessions/session-1/messages");
     hooks.onRequest(api);
     const requestId = api.response.headers.get("X-Request-ID");
-    hooks.onBeforeResponse(api, { body: new Response(null, { status: 403 }) });
+    const response = hooks.onBeforeResponse(api, { body: new Response(null, { status: 403 }) });
 
     expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
     expect(api.response.headers.get("X-Request-ID")).toBe(requestId);
+    expect(response?.headers.get("X-Request-ID")).toBe(requestId);
     expect(fixture.enterLogContext).toHaveBeenCalledWith({ request_id: requestId });
     expect(fixture.warn).toHaveBeenCalledWith(
       "request.completed",
@@ -74,6 +79,20 @@ describe("request logging middleware lifecycle", () => {
     expect(fixture.error).toHaveBeenCalledWith(
       "request.completed",
       expect.objectContaining({ status: 500, route: "/api/workspaces" }),
+    );
+  });
+
+  it("strips the application base before matching and normalizing API logs", () => {
+    vi.stubEnv("BASE_URL", "/web/");
+    const api = event("/web/api/workspaces");
+
+    hooks.onRequest(api);
+    hooks.onBeforeResponse(api, { body: new Response(null, { status: 200 }) });
+
+    expect(api.response.headers.get("X-Request-ID")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(fixture.info).toHaveBeenCalledWith(
+      "request.completed",
+      expect.objectContaining({ route: "/api/workspaces" }),
     );
   });
 });

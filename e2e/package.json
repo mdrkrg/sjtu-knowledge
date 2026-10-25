@@ -23,10 +23,10 @@
     "@types/pg": "^8.23.0",
     "drizzle-orm": "0.45.2",
     "pg": "^8.23.0",
-    "solid-js": "1.9.14",
+    "solid-js": "1.9.15",
     "typescript": "5.9.3",
     "vite": "6.4.5",
-    "vite-plugin-solid": "2.11.12",
+    "vite-plugin-solid": "2.11.14",
     "zod": "4.6.7"
   }
 }

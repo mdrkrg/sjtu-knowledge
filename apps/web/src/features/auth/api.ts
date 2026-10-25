@@ -1,3 +1,4 @@
+import { api } from "@/lib/http";
 import type { ApiEnvelope, ApiError } from "@/shared/contracts";
 
 export interface AuthSession {
@@ -46,9 +47,10 @@ function isApiError(value: unknown): value is ApiError {
 }
 
 async function sessionRequest(path: string, init?: RequestInit): Promise<AuthSession> {
-  const response = await fetch(path, {
+  const response = await api(path, {
     ...init,
-    credentials: "same-origin",
+    timeout: false,
+    throwHttpErrors: false,
     headers: {
       Accept: "application/json",
       ...init?.headers,
@@ -72,10 +74,9 @@ async function sessionRequest(path: string, init?: RequestInit): Promise<AuthSes
 }
 
 export async function fetchOAuthConfig(signal?: AbortSignal): Promise<OAuthConfig> {
-  const response = await fetch("/api/auth/oauth/config", {
-    method: "GET",
-    credentials: "same-origin",
-    headers: { Accept: "application/json" },
+  const response = await api.get("auth/oauth/config", {
+    timeout: false,
+    throwHttpErrors: false,
     signal,
   });
   const body = await readJson(response);
@@ -86,11 +87,11 @@ export async function fetchOAuthConfig(signal?: AbortSignal): Promise<OAuthConfi
 }
 
 export function fetchAuthSession(signal?: AbortSignal): Promise<AuthSession> {
-  return sessionRequest("/api/auth/session", { method: "GET", signal });
+  return sessionRequest("auth/session", { method: "GET", signal });
 }
 
 export function login(email: string, password: string): Promise<AuthSession> {
-  return sessionRequest("/api/auth/login", {
+  return sessionRequest("auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
@@ -98,10 +99,9 @@ export function login(email: string, password: string): Promise<AuthSession> {
 }
 
 export async function logout(): Promise<void> {
-  const response = await fetch("/api/auth/logout", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { Accept: "application/json" },
+  const response = await api.post("auth/logout", {
+    timeout: false,
+    throwHttpErrors: false,
   });
   if (response.ok) return;
   const body = await readJson(response);

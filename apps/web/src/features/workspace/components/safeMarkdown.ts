@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { Marked, Renderer } from "marked";
+import { apiUrl, markdownResourceUrl } from "@/lib/http";
 
 const escapeHtml = (value: string): string =>
   value.replace(
@@ -18,7 +19,7 @@ const safeLink = (href: string): boolean =>
   /^(?:https?:|mailto:)/i.test(href) || (href.startsWith("/") && !href.startsWith("//"));
 
 const safeImage = (href: string): boolean =>
-  href.startsWith("/api/documents/") && !href.startsWith("//");
+  markdownResourceUrl(href).startsWith(apiUrl("documents/")) && !href.startsWith("//");
 
 const renderer = new Renderer();
 renderer.html = ({ text }) => escapeHtml(text);
@@ -34,7 +35,7 @@ renderer.link = function ({ href, title, tokens }) {
 renderer.image = ({ href, title, text }) => {
   if (!safeImage(href)) return escapeHtml(text);
   const titleAttribute = title ? ` title="${escapeHtml(title)}"` : "";
-  return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}"${titleAttribute}>`;
+  return `<img src="${escapeHtml(markdownResourceUrl(href))}" alt="${escapeHtml(text)}"${titleAttribute}>`;
 };
 
 const purifyOptions = {

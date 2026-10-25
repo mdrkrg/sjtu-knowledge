@@ -110,7 +110,7 @@ export async function migrateWebDatabase(config: E2eConfig): Promise<void> {
   if (config.appMode === "image") {
     await runContainerOnce(config, {
       image: config.webImage,
-      args: ["node", "scripts/migrate-database.mjs"],
+      args: ["node", ".output/migrate-database.mjs"],
       env: { DATABASE_URL: config.webDbUrl, NODE_ENV: "production" },
     });
     return;

@@ -1,4 +1,4 @@
-import { configuredOrigin } from "../csrf";
+import { publicAppUrl } from "../../public-url";
 
 /** Headers shared by every response on the LTI handoff path. */
 export const LTI_NO_STORE_HEADERS: Record<string, string> = {
@@ -29,7 +29,7 @@ export class LtiHandoffError extends Error {
 }
 
 export function ltiErrorRedirect(code: LtiErrorCode): Response {
-  const url = new URL("/", configuredOrigin());
+  const url = new URL(publicAppUrl("/"));
   url.searchParams.set("lti_error", code);
   return new Response(null, {
     status: 303,

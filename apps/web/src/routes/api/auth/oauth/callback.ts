@@ -1,4 +1,3 @@
-import { configuredOrigin } from "@/server/auth/csrf";
 import {
   authenticateOAuthPayload,
   type OAuthAuthenticatedIdentity,
@@ -12,6 +11,7 @@ import {
   OAuthTransactionError,
 } from "@/server/auth/oauth-transaction";
 import { establishAppSession } from "@/server/auth/session";
+import { publicAppUrl } from "@/server/public-url";
 import { createRequestWeKnoraManager, type WeKnoraPrincipal } from "@/server/weknora/client";
 
 type OAuthErrorCode =
@@ -33,7 +33,7 @@ function redirectHeaders(location: string): Headers {
 }
 
 function errorRedirect(code: OAuthErrorCode): Response {
-  const url = new URL("/", configuredOrigin());
+  const url = new URL(publicAppUrl("/"));
   url.searchParams.set("oauth_error", code);
   return new Response(null, { status: 303, headers: redirectHeaders(url.href) });
 }
@@ -100,7 +100,7 @@ export async function GET({ request }: { request: Request }): Promise<Response> 
       refreshToken: identity.refreshToken,
       authMethod: "oauth",
     });
-    const headers = redirectHeaders(new URL("/", configuredOrigin()).href);
+    const headers = redirectHeaders(publicAppUrl("/"));
     for (const cookie of cookies) headers.append("Set-Cookie", cookie);
     return new Response(null, { status: 303, headers });
   } catch (error) {

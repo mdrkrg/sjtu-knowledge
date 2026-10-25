@@ -82,7 +82,7 @@ export interface ProcessHandle {
 
 /**
  * Start a long-lived process as its own process group (detached) so teardown
- * can kill the whole tree (vinxi dev spawns children). Output goes to a log
+ * can kill the whole tree (dev servers spawn children). Output goes to a log
  * file under the e2e test-results directory.
  */
 export function startProcess(
@@ -228,7 +228,7 @@ export async function stopProcess(handle: ProcessHandle, graceMs = 5000): Promis
     ),
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), graceMs)),
   ]);
-  // The group leader (pnpm) may exit while grandchildren (vinxi workers)
+  // The group leader (pnpm) may exit while dev-server workers
   // survive; escalate unconditionally so nothing is left listening.
   signalGroup(handle.pid, "SIGKILL");
   if (!exited) await handle.exitCode.catch(() => undefined);
@@ -239,7 +239,7 @@ export async function stopProcess(handle: ProcessHandle, graceMs = 5000): Promis
   }
 }
 
-/** Fail loudly when a port is taken; vinxi would otherwise silently move. */
+/** Fail loudly when a port is taken; the dev server might otherwise select another one. */
 export async function ensurePortAvailable(port: number): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const probe = net.createServer();

@@ -27,7 +27,7 @@ services:
     depends_on:
       web-db:
         condition: service_healthy
-    command: ["node", "scripts/migrate-database.mjs"]
+    command: ["node", ".output/migrate-database.mjs"]
     restart: "no"
 
   provisioning-db:

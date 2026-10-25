@@ -45,24 +45,24 @@ export type {
 } from "@/shared/contracts";
 
 export function fetchWorkspaceBootstrap(): Promise<WorkspaceBootstrap> {
-  return apiData(api.get("api/workspaces").json<ApiEnvelope<WorkspaceBootstrap>>());
+  return apiData(api.get("workspaces").json<ApiEnvelope<WorkspaceBootstrap>>());
 }
 
 export function switchWorkspace(workspaceId: string): Promise<WorkspaceRecord> {
   return apiData(
     api
-      .post("api/workspaces/switch", { json: { workspace_id: Number(workspaceId) } })
+      .post("workspaces/switch", { json: { workspace_id: Number(workspaceId) } })
       .json<ApiEnvelope<WorkspaceRecord>>(),
   );
 }
 export function fetchCanvasDataSourceConfig(): Promise<CanvasDataSourceConfig> {
-  return apiData(api.get("api/config/datasource").json<ApiEnvelope<CanvasDataSourceConfig>>());
+  return apiData(api.get("config/datasource").json<ApiEnvelope<CanvasDataSourceConfig>>());
 }
 
 export function syncCanvas(workspaceId: string): Promise<CanvasSyncSummary> {
   return apiData(
     api
-      .post(`api/workspaces/${encodeURIComponent(workspaceId)}/canvas-sync`, { timeout: false })
+      .post(`workspaces/${encodeURIComponent(workspaceId)}/canvas-sync`, { timeout: false })
       .json<ApiEnvelope<CanvasSyncSummary>>(),
   );
 }
@@ -72,7 +72,7 @@ export function createWorkspace(input: {
   description?: string;
 }): Promise<CreatedWorkspaceResult> {
   return apiData(
-    api.post("api/workspaces", { json: input }).json<ApiEnvelope<CreatedWorkspaceResult>>(),
+    api.post("workspaces", { json: input }).json<ApiEnvelope<CreatedWorkspaceResult>>(),
   );
 }
 
@@ -81,18 +81,18 @@ export function updateWorkspace(
   input: { name?: string; description?: string },
 ): Promise<void> {
   return apiData(
-    api.put(`api/workspaces/${workspaceId}`, { json: input }).json<ApiEnvelope<null>>(),
+    api.put(`workspaces/${workspaceId}`, { json: input }).json<ApiEnvelope<null>>(),
   ).then(() => undefined);
 }
 
 export function deleteWorkspace(workspaceId: string): Promise<void> {
-  return apiData(api.delete(`api/workspaces/${workspaceId}`).json<ApiEnvelope<null>>()).then(
+  return apiData(api.delete(`workspaces/${workspaceId}`).json<ApiEnvelope<null>>()).then(
     () => undefined,
   );
 }
 
 export function leaveWorkspace(workspaceId: string): Promise<void> {
-  return apiData(api.post(`api/workspaces/${workspaceId}/leave`).json<ApiEnvelope<null>>()).then(
+  return apiData(api.post(`workspaces/${workspaceId}/leave`).json<ApiEnvelope<null>>()).then(
     () => undefined,
   );
 }
@@ -108,7 +108,7 @@ export function listWorkspaceMembers(
   if (params.q) searchParams.set("q", params.q);
   return apiData(
     api
-      .get(`api/workspaces/${workspaceId}/members?${searchParams}`)
+      .get(`workspaces/${workspaceId}/members?${searchParams}`)
       .json<ApiEnvelope<WorkspaceMemberPage>>(),
   );
 }
@@ -120,7 +120,7 @@ export function updateWorkspaceMemberRole(
 ): Promise<void> {
   return apiData(
     api
-      .put(`api/workspaces/${workspaceId}/members/${encodeURIComponent(userId)}`, {
+      .put(`workspaces/${workspaceId}/members/${encodeURIComponent(userId)}`, {
         json: { role },
       })
       .json<ApiEnvelope<null>>(),
@@ -129,7 +129,7 @@ export function updateWorkspaceMemberRole(
 
 export function removeWorkspaceMember(workspaceId: string, userId: string): Promise<void> {
   return workspaceRequest(
-    api.delete(`api/workspaces/${workspaceId}/members/${encodeURIComponent(userId)}`),
+    api.delete(`workspaces/${workspaceId}/members/${encodeURIComponent(userId)}`),
   ).then(() => undefined);
 }
 
@@ -141,7 +141,7 @@ export function listWorkspaceInvitations(
   const search = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
   return apiData(
     api
-      .get(`api/workspaces/${workspaceId}/invitations?${search}`)
+      .get(`workspaces/${workspaceId}/invitations?${search}`)
       .json<ApiEnvelope<WorkspaceInvitationPage>>(),
   );
 }
@@ -152,7 +152,7 @@ export function inviteWorkspaceMember(
 ): Promise<WorkspaceInvitation> {
   return apiData(
     api
-      .post(`api/workspaces/${workspaceId}/invitations`, { json: input })
+      .post(`workspaces/${workspaceId}/invitations`, { json: input })
       .json<ApiEnvelope<WorkspaceInvitation>>(),
   );
 }
@@ -161,9 +161,9 @@ export function revokeWorkspaceInvitation(
   workspaceId: string,
   invitationId: number,
 ): Promise<void> {
-  return workspaceRequest(
-    api.delete(`api/workspaces/${workspaceId}/invitations/${invitationId}`),
-  ).then(() => undefined);
+  return workspaceRequest(api.delete(`workspaces/${workspaceId}/invitations/${invitationId}`)).then(
+    () => undefined,
+  );
 }
 
 export function createWorkspaceInviteLink(
@@ -172,25 +172,25 @@ export function createWorkspaceInviteLink(
 ): Promise<WorkspaceInvitation> {
   return apiData(
     api
-      .post(`api/workspaces/${workspaceId}/invite-links`, { json: input })
+      .post(`workspaces/${workspaceId}/invite-links`, { json: input })
       .json<ApiEnvelope<WorkspaceInvitation>>(),
   );
 }
 
 export function listMyWorkspaceInvitations(): Promise<MyWorkspaceInvitations> {
-  return apiData(api.get("api/workspaces/invitations").json<ApiEnvelope<MyWorkspaceInvitations>>());
+  return apiData(api.get("workspaces/invitations").json<ApiEnvelope<MyWorkspaceInvitations>>());
 }
 
 export function acceptWorkspaceInvitation(invitationId: number): Promise<CreatedWorkspaceResult> {
   return apiData(
     api
-      .post(`api/workspaces/invitations/${invitationId}/accept`)
+      .post(`workspaces/invitations/${invitationId}/accept`)
       .json<ApiEnvelope<CreatedWorkspaceResult>>(),
   );
 }
 
 export function declineWorkspaceInvitation(invitationId: number): Promise<void> {
-  return workspaceRequest(api.post(`api/workspaces/invitations/${invitationId}/decline`)).then(
+  return workspaceRequest(api.post(`workspaces/invitations/${invitationId}/decline`)).then(
     () => undefined,
   );
 }
@@ -237,7 +237,7 @@ export function uploadKnowledgeFile(
   return apiData(
     api
       .post(
-        `api/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents?${workspaceQuery(workspaceId)}`,
+        `knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents?${workspaceQuery(workspaceId)}`,
         { body, signal, timeout: false },
       )
       .json<ApiEnvelope<KnowledgeFileStatus>>(),
@@ -253,7 +253,7 @@ export function getKnowledgeFileStatus(
   return apiData(
     api
       .get(
-        `api/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents/${encodeURIComponent(knowledgeId)}/status?${workspaceQuery(workspaceId)}`,
+        `knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents/${encodeURIComponent(knowledgeId)}/status?${workspaceQuery(workspaceId)}`,
         { signal },
       )
       .json<ApiEnvelope<KnowledgeFileStatus>>(),
@@ -267,7 +267,7 @@ export function reparseKnowledgeFile(
   return apiData(
     api
       .post(
-        `api/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents/${encodeURIComponent(knowledgeId)}/reparse?${workspaceQuery(workspaceId)}`,
+        `knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents/${encodeURIComponent(knowledgeId)}/reparse?${workspaceQuery(workspaceId)}`,
       )
       .json<ApiEnvelope<KnowledgeFileStatus>>(),
   );
@@ -280,26 +280,26 @@ export function deleteKnowledgeFile(
 ): Promise<void> {
   return workspaceRequest(
     api.delete(
-      `api/knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents/${encodeURIComponent(knowledgeId)}?${workspaceQuery(workspaceId)}`,
+      `knowledge-bases/${encodeURIComponent(knowledgeBaseId)}/documents/${encodeURIComponent(knowledgeId)}?${workspaceQuery(workspaceId)}`,
     ),
   ).then(() => undefined);
 }
 
 export function listDocuments(workspaceId: string): Promise<KnowledgeCatalog> {
   return apiData(
-    api.get(`api/documents?${workspaceQuery(workspaceId)}`).json<ApiEnvelope<KnowledgeCatalog>>(),
+    api.get(`documents?${workspaceQuery(workspaceId)}`).json<ApiEnvelope<KnowledgeCatalog>>(),
   );
 }
 
 export function listKnowledgeBases(workspaceId: string): Promise<KnowledgeBaseDetail[]> {
   return workspaceRequest(
-    api.get(`api/knowledge-bases?${workspaceQuery(workspaceId)}`).json<KnowledgeBaseDetail[]>(),
+    api.get(`knowledge-bases?${workspaceQuery(workspaceId)}`).json<KnowledgeBaseDetail[]>(),
   );
 }
 export function getKnowledgeBase(workspaceId: string, id: string): Promise<KnowledgeBaseDetail> {
   return workspaceRequest(
     api
-      .get(`api/knowledge-bases/${encodeURIComponent(id)}?${workspaceQuery(workspaceId)}`)
+      .get(`knowledge-bases/${encodeURIComponent(id)}?${workspaceQuery(workspaceId)}`)
       .json<KnowledgeBaseDetail>(),
   );
 }
@@ -309,7 +309,7 @@ export function createKnowledgeBase(
 ): Promise<KnowledgeBaseDetail> {
   return workspaceRequest(
     api
-      .post(`api/knowledge-bases?${workspaceQuery(workspaceId)}`, { json: input })
+      .post(`knowledge-bases?${workspaceQuery(workspaceId)}`, { json: input })
       .json<KnowledgeBaseDetail>(),
   );
 }
@@ -320,7 +320,7 @@ export function updateKnowledgeBase(
 ): Promise<KnowledgeBaseDetail> {
   return workspaceRequest(
     api
-      .put(`api/knowledge-bases/${encodeURIComponent(id)}?${workspaceQuery(workspaceId)}`, {
+      .put(`knowledge-bases/${encodeURIComponent(id)}?${workspaceQuery(workspaceId)}`, {
         json: input,
       })
       .json<KnowledgeBaseDetail>(),
@@ -328,7 +328,7 @@ export function updateKnowledgeBase(
 }
 export function deleteKnowledgeBase(workspaceId: string, id: string): Promise<void> {
   return workspaceRequest(
-    api.delete(`api/knowledge-bases/${encodeURIComponent(id)}?${workspaceQuery(workspaceId)}`),
+    api.delete(`knowledge-bases/${encodeURIComponent(id)}?${workspaceQuery(workspaceId)}`),
   ).then(() => undefined);
 }
 export function toggleKnowledgeBasePin(
@@ -337,7 +337,7 @@ export function toggleKnowledgeBasePin(
 ): Promise<KnowledgeBaseDetail> {
   return workspaceRequest(
     api
-      .put(`api/knowledge-bases/${encodeURIComponent(id)}/pin?${workspaceQuery(workspaceId)}`)
+      .put(`knowledge-bases/${encodeURIComponent(id)}/pin?${workspaceQuery(workspaceId)}`)
       .json<KnowledgeBaseDetail>(),
   );
 }
@@ -351,7 +351,7 @@ export function fetchDocument(
   if (attempt !== undefined) query.set("attempt", String(attempt));
   return apiData(
     api
-      .get(`api/documents/${encodeURIComponent(documentId)}?${query}`)
+      .get(`documents/${encodeURIComponent(documentId)}?${query}`)
       .json<ApiEnvelope<DocumentResponse>>(),
   );
 }
@@ -362,12 +362,12 @@ export function listSessions(
 ): Promise<CursorPage<SessionSummary>> {
   const search = new URLSearchParams({ workspace_id: workspaceId, limit: "30" });
   if (cursor) search.set("cursor", cursor);
-  return apiData(api.get(`api/sessions?${search}`).json<ApiEnvelope<CursorPage<SessionSummary>>>());
+  return apiData(api.get(`sessions?${search}`).json<ApiEnvelope<CursorPage<SessionSummary>>>());
 }
 export function bootstrapSession(workspaceId: string): Promise<SessionDetail> {
   return apiData(
     api
-      .put("api/sessions/bootstrap", { json: { workspace_id: workspaceId } })
+      .put("sessions/bootstrap", { json: { workspace_id: workspaceId } })
       .json<ApiEnvelope<{ session: SessionDetail; created: boolean }>>(),
   ).then(({ session }) => session);
 }
@@ -376,19 +376,17 @@ export function createSession(request: {
   title?: string;
   workflow_id?: SessionSummary["workflow_id"];
 }): Promise<SessionDetail> {
-  return apiData(api.post("api/sessions", { json: request }).json<ApiEnvelope<SessionDetail>>());
+  return apiData(api.post("sessions", { json: request }).json<ApiEnvelope<SessionDetail>>());
 }
 export function forkSession(sessionId: string, messageId: string): Promise<SessionDetail> {
   return apiData(
     api
-      .post(`api/sessions/${sessionId}/fork`, { json: { message_id: messageId } })
+      .post(`sessions/${sessionId}/fork`, { json: { message_id: messageId } })
       .json<ApiEnvelope<SessionDetail>>(),
   );
 }
 export function listCards(workspaceId: string): Promise<WorkspaceCard[]> {
-  return apiData(
-    api.get(`api/workspaces/${workspaceId}/cards`).json<ApiEnvelope<WorkspaceCard[]>>(),
-  );
+  return apiData(api.get(`workspaces/${workspaceId}/cards`).json<ApiEnvelope<WorkspaceCard[]>>());
 }
 export function createCard(
   workspaceId: string,
@@ -398,7 +396,7 @@ export function createCard(
 ): Promise<WorkspaceCard> {
   return apiData(
     api
-      .post(`api/workspaces/${workspaceId}/cards`, {
+      .post(`workspaces/${workspaceId}/cards`, {
         json: {
           content,
           source_session_id: sessionId,
@@ -415,26 +413,26 @@ export function updateCard(
 ): Promise<WorkspaceCard> {
   return apiData(
     api
-      .patch(`api/workspaces/${workspaceId}/cards/${cardId}`, { json: { content } })
+      .patch(`workspaces/${workspaceId}/cards/${cardId}`, { json: { content } })
       .json<ApiEnvelope<WorkspaceCard>>(),
   );
 }
 export function deleteCard(workspaceId: string, cardId: string): Promise<void> {
-  return workspaceRequest(api.delete(`api/workspaces/${workspaceId}/cards/${cardId}`)).then(
+  return workspaceRequest(api.delete(`workspaces/${workspaceId}/cards/${cardId}`)).then(
     () => undefined,
   );
 }
 export function getCardSource(workspaceId: string, cardId: string): Promise<WorkspaceCardSource> {
   return apiData(
     api
-      .get(`api/workspaces/${workspaceId}/cards/${cardId}/source`)
+      .get(`workspaces/${workspaceId}/cards/${cardId}/source`)
       .json<ApiEnvelope<WorkspaceCardSource>>(),
   );
 }
 export function reorderCards(workspaceId: string, cardIds: string[]): Promise<WorkspaceCard[]> {
   return apiData(
     api
-      .put(`api/workspaces/${workspaceId}/cards/order`, { json: { card_ids: cardIds } })
+      .put(`workspaces/${workspaceId}/cards/order`, { json: { card_ids: cardIds } })
       .json<ApiEnvelope<WorkspaceCard[]>>(),
   );
 }
@@ -442,18 +440,18 @@ export function reorderCards(workspaceId: string, cardIds: string[]): Promise<Wo
 export function fetchSession(sessionId: string, signal?: AbortSignal): Promise<SessionDetail> {
   const search = new URLSearchParams({ message_limit: "50" });
   return apiData(
-    api.get(`api/sessions/${sessionId}?${search}`, { signal }).json<ApiEnvelope<SessionDetail>>(),
+    api.get(`sessions/${sessionId}?${search}`, { signal }).json<ApiEnvelope<SessionDetail>>(),
   );
 }
 
 export function renameSession(sessionId: string, title: string): Promise<SessionSummary> {
   return apiData(
-    api.patch(`api/sessions/${sessionId}`, { json: { title } }).json<ApiEnvelope<SessionSummary>>(),
+    api.patch(`sessions/${sessionId}`, { json: { title } }).json<ApiEnvelope<SessionSummary>>(),
   );
 }
 
 export function deleteSession(sessionId: string): Promise<void> {
-  return workspaceRequest(api.delete(`api/sessions/${sessionId}`)).then(() => undefined);
+  return workspaceRequest(api.delete(`sessions/${sessionId}`)).then(() => undefined);
 }
 
 export async function streamChat(
@@ -463,7 +461,7 @@ export async function streamChat(
   idempotencyKey: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(apiUrl(`api/sessions/${sessionId}/messages`), {
+  const response = await fetch(apiUrl(`sessions/${sessionId}/messages`), {
     method: "POST",
     signal,
     headers: {

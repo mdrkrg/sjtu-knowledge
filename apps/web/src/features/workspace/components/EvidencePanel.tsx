@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Copy, Download } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { documentDownloadUrl } from "@/lib/http";
 import { locateCitationSpans } from "../citationPoints";
 import type { CitationPoint } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
@@ -24,9 +25,7 @@ export function EvidencePanel(props: EvidencePanelProps) {
       ?.files.find((file) => file.id === props.controller.state.previewFileId),
   );
   const downloadUrl = (file: { id: string }) =>
-    `/api/documents/${encodeURIComponent(file.id)}/download?workspace_id=${encodeURIComponent(
-      props.controller.state.activeWorkspaceId ?? "",
-    )}`;
+    documentDownloadUrl(file.id, props.controller.state.activeWorkspaceId ?? "");
   const copyDownloadLink = async (file: { id: string }) => {
     const url = new URL(downloadUrl(file), window.location.href).href;
     if (downloadLinkInput) downloadLinkInput.value = url;

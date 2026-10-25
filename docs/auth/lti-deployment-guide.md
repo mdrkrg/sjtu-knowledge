@@ -43,7 +43,9 @@ daemon 无 LTI 专属配置：建号与加成员复用现有平台 API key（需
 ### 4. WeKnora 侧核对（工具方）
 
 - `LTI_ENABLE=true`；
-- `LTI_HANDOFF_URL` 指向 web 的 handoff 端点：`https://<web 域名>/api/auth/lti/handoff`；
+- `LTI_HANDOFF_URL` 指向 web 的 handoff 端点，默认根路径部署为
+  `https://<web 域名>/api/auth/lti/handoff`；使用可选 `/web/` base 时为
+  `https://<站点域名>/web/api/auth/lti/handoff`；
 - `LTI_HANDOFF_SHARED_SECRET` 与 web 侧**同值成对**；
 - `LTI_FRAME_ANCESTORS` 包含 Canvas origin；
 - 注册行（iss / client_id / JWKS 等）已 SQL 写入；注册行 `directory_claim` 列配置为 Canvas 自定义注入的 claim 键名（身份解析必配，缺失即 launch 渲染「服务配置错误」）；
@@ -87,7 +89,7 @@ Portal（provisioning-web）自建 LTI 1.3 登录，与上文知识库 handoff �
 
 ### 1. Canvas Developer Key 注册
 
-新建 **LTI 1.3 Developer Key**（与 daemon 的 OAuth key 分开），配置：
+新建 **LTI 1.3 Developer Key**（与 daemon 的 OAuth key 分开）。默认根路径部署配置：
 
 - `privacy_level: public`
 - `target_link_uri: https://<portal 域名>/`
@@ -96,6 +98,10 @@ Portal（provisioning-web）自建 LTI 1.3 登录，与上文知识库 handoff �
 - 静态 `public_jwk: { "kty": "RSA", "n": "...", "e": "AQAB", "kid": "...", "alg": "RS256", "use": "sig" }`，由 `CANVAS_LTI_PRIVATE_KEY` 生成
 - `custom_fields` 注入 `sis_user_id=$Canvas.user.sisSourceId` 与 `user_id=$Canvas.user.id`
 - Placement `user_navigation`
+
+使用可选 `/provisioning/` base 时，以上三个应用 URL 分别改为
+`https://<站点域名>/provisioning/`、`https://<站点域名>/provisioning/api/lti/login` 和
+`https://<站点域名>/provisioning/api/lti/launch`。
 
 Key 在 root account 置 ON；测试期可临时加 `course_navigation` placement 便于点击。核对 Canvas `security.yml` 的 `lti_iss` 与 `CANVAS_LTI_ISS` 一致（缺失即 500）。
 
@@ -112,6 +118,14 @@ Key 在 root account 置 ON；测试期可临时加 `course_navigation` placemen
 | `CANVAS_LTI_AUTH_URL` / `CANVAS_LTI_TOKEN_URL` / `CANVAS_LTI_JWKS_URL`（可选） | 平台端点覆盖，默认取 `CANVAS_LTI_ISS` 下的标准路径 |
 | `CANVAS_LTI_FRAME_ANCESTORS`（可选） | CSP frame-ancestors 源列表，默认 `CANVAS_LTI_ISS` origin |
 
+`APP_PUBLIC_ORIGIN` 只填写公开 origin（例如 `https://knowledge.example.edu`），不得带
+`/provisioning`。Portal 将公开 URL 统一由该 origin 与构建 base 组合。Canvas OAuth
+Developer Key 的回调默认注册为 `https://<portal 域名>/api/auth/canvas/callback`；使用可选
+`/provisioning/` base 时注册为
+`https://<站点域名>/provisioning/api/auth/canvas/callback`。Portal 通常无需单独配置回调 URL；
+既有部署可继续用 `CANVAS_OAUTH_REDIRECT_URI` 显式覆盖，但必须与 Developer Key 逐字一致。
+daemon 的 OOB `CANVAS_OAUTH_REDIRECT_URI` 不受影响。
+
 密钥对生成（同时打印 base64 私钥与静态公钥 JWK）：
 
 ```sh
@@ -124,7 +138,7 @@ node -e 'import("jose").then(async ({generateKeyPair, exportJWK, exportPKCS8}) =
 
 ### 3. 部署要点
 
-- 四个必填变量任一缺失时 `/api/lti/*` 三条路由返回 404（与 web handoff 门控一致）。
+- 四个必填变量任一缺失时，构建 base 内的 `api/lti/*` 三条路由返回 404（与 web handoff 门控一致）。
 - `APP_PUBLIC_ORIGIN` 必须与教师浏览器实际访问的 origin 完全一致（反代不得改写对外域名/协议）：所有写请求会校验 `Origin` 头与该值一致，缺失或不一致一律 403 `ORIGIN_REJECTED`，配置漂移表现为「页面能看、所有操作被拒」。
 - 会话 TTL 7 天；生产 cookie 为 CHIPS（`SameSite=None; Secure; Partitioned`）。
 - 登录唯一来自 LTI launch：Canvas OAuth callback 只把凭证绑定到请求携带的 LTI 会话（校验 `canvas_user_id` 与 email），不下发 Set-Cookie；仅请求完全无会话 cookie 时才建立顶层（非分区）会话作为第一方逃逸。见 [ADR 0009](../adr/0009-oauth-credential-collection-only.md)。

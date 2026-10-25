@@ -30,6 +30,7 @@ vi.mock("mermaid", () => ({
 
 afterEach(() => {
   document.body.replaceChildren();
+  vi.unstubAllEnvs();
   katexRender.mockClear();
   mermaidInitialize.mockClear();
   mermaidRender.mockClear();
@@ -82,6 +83,18 @@ E=mc^2
 
     expect(root.querySelector("svg, script, .workspace-mermaid, a, img")).toBeNull();
     expect(root.textContent).toContain("<svg");
+  });
+
+  it("rewrites trusted document images into the application base", () => {
+    vi.stubEnv("BASE_URL", "/web/");
+    const root = document.createElement("div");
+    root.innerHTML = safeMarkdownHtml(
+      "![figure](/api/documents/document/images?file_path=figure.png)",
+    );
+
+    expect(root.querySelector("img")?.getAttribute("src")).toBe(
+      "/web/api/documents/document/images?file_path=figure.png",
+    );
   });
 });
 

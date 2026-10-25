@@ -74,11 +74,11 @@ async function main() {
     );
     fakes.push(await startEchoOpenAI({ port: config.webPort + 2 }));
     controller.signal.throwIfAborted();
-    // Vinxi's --host is boolean; HOST pins the actual listener to loopback.
+    // Pin the dev listener to loopback so the local harness is not exposed.
     web = startProcess(
       "web-fake",
       "pnpm",
-      ["exec", "vinxi", "dev", "--port", String(config.webPort)],
+      ["exec", "vite", "dev", "--port", String(config.webPort)],
       {
         cwd: path.join(config.repoRoot, "apps", "web"),
         env: config.webEnv,

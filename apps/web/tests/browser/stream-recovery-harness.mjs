@@ -219,7 +219,7 @@ async function prepareDatabase() {
     const mapping = run(["port", containerName, "5432/tcp"]);
     const port = mapping.slice(mapping.lastIndexOf(":") + 1);
     const databaseUrl = `postgresql://postgres:${password}@127.0.0.1:${port}/sjtu_stream_recovery`;
-    const migration = spawnSync(process.execPath, ["scripts/migrate-database.mjs"], {
+    const migration = spawnSync(process.execPath, [".output/migrate-database.mjs"], {
       cwd: appDirectory,
       env: { ...process.env, DATABASE_URL: databaseUrl },
       stdio: "inherit",
@@ -264,7 +264,7 @@ async function main() {
   const openAiServer = createOpenAiServer();
   await Promise.all([listen(weKnoraServer, weKnoraPort), listen(openAiServer, openAiPort)]);
 
-  const application = spawn(process.execPath, ["server.mjs"], {
+  const application = spawn(process.execPath, [".output/server/index.mjs"], {
     cwd: appDirectory,
     env: {
       ...process.env,

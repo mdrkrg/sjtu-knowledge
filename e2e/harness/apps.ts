@@ -93,7 +93,7 @@ export function buildWebEnv(
   port: number,
 ): NodeJS.ProcessEnv {
   // An override of undefined removes the variable from the child env, but
-  // apps/web/app.config.ts loads scripts/load-env.mjs, which refills any key
+  // apps/web/vite.config.ts loads scripts/load-env.mjs, which refills any key
   // that is undefined from apps/web/.env. Use "" (both LTI flags are falsy
   // checks) to keep the entry closed on machines that have a local .env.
   return cleanEnv({ ...process.env, ...webAppEnv(config, overrides, port) });

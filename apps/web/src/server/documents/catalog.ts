@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { appPath } from "@/lib/app-path";
 import type { ArtifactRevision, DocumentResponse, DocumentSection } from "@/shared/contracts";
 import type { WeKnoraService } from "../weknora/client";
 
@@ -263,7 +264,7 @@ const rewriteSection = (
       sourceStart: sourceStart + (match.index ?? 0),
       sourceEnd: sourceStart + (match.index ?? 0) + match[0].length,
       replacement: query
-        ? `![${match[1]}](/api/documents/${encodeURIComponent(documentId)}/images?${query}${match[3] ?? ""})`
+        ? `![${match[1]}](${appPath(`/api/documents/${encodeURIComponent(documentId)}/images?${query}`)}${match[3] ?? ""})`
         : "",
     });
   }

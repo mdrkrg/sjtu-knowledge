@@ -1,3 +1,4 @@
+import { appPath } from "@/lib/app-path";
 import { parseCookieHeader, sessionCookieAttributes } from "@/server/auth/session";
 
 export const LTI_PROBE_COOKIE_PRODUCTION = "__Host-sjtu_lti_probe";
@@ -23,7 +24,7 @@ export function readLtiProbeCookie(request: Request): string | null {
 }
 
 export function ltiHandoffConfirmPath(ticket: string): string {
-  return `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`;
+  return appPath(`api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}&confirm=1`);
 }
 
 function scriptSafeJson(value: string): string {
@@ -33,6 +34,7 @@ function scriptSafeJson(value: string): string {
 export function ltiProbePageHtml(confirmPath: string): string {
   if (!confirmPath.startsWith("/")) throw new Error("confirmPath must be root-relative");
   const confirm = scriptSafeJson(confirmPath);
+  const cookieProbe = scriptSafeJson(appPath("api/auth/lti/cookie-probe"));
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -63,8 +65,8 @@ button { margin-top: 1rem; padding: 0.5rem 1.25rem; font-size: 1rem; cursor: poi
     button.hidden = false;
   }
   button.addEventListener("click", function () { window.open(confirmPath, "_blank"); });
-  fetch("/api/auth/lti/cookie-probe", { cache: "no-store" })
-    .then(function () { return fetch("/api/auth/lti/cookie-probe", { cache: "no-store" }); })
+  fetch(${cookieProbe}, { cache: "no-store" })
+    .then(function () { return fetch(${cookieProbe}, { cache: "no-store" }); })
     .then(function (response) { return response.json(); })
     .then(function (data) {
       if (data && data.supported) { window.location.replace(confirmPath); return; }
