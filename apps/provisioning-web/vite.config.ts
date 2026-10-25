@@ -1,7 +1,7 @@
-import path from "node:path";
 import { solidStart } from "@solidjs/start/config";
 import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
+import { alias } from "./vite.alias.ts";
 
 export default defineConfig({
   base: "/",
@@ -11,11 +11,6 @@ export default defineConfig({
     }),
     nitro(),
   ],
-  resolve: {
-    alias: {
-      "@": path.resolve(import.meta.dirname, "src"),
-      "styled-system": path.resolve(import.meta.dirname, "styled-system"),
-    },
-  },
+  resolve: { alias },
   nitro: { preset: "node_server" },
 });

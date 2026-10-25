@@ -1,15 +1,10 @@
-import path from "node:path";
 import solid from "vite-plugin-solid";
 import { defineConfig } from "vitest/config";
+import { alias } from "./vite.alias.ts";
 
 export default defineConfig({
   plugins: [solid()],
-  resolve: {
-    alias: {
-      "@": path.resolve(import.meta.dirname, "src"),
-      "styled-system": path.resolve(import.meta.dirname, "styled-system"),
-    },
-  },
+  resolve: { alias },
   test: {
     environment: "jsdom",
     fileParallelism: false,
