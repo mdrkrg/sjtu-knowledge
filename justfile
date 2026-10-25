@@ -35,8 +35,12 @@ start-web: setup
 check:
     pnpm run check
 
-verify: sync
-    pnpm run verify
+verify workspace="": sync
+    if [ -z {{ quote(workspace) }} ]; then \
+        pnpm run verify; \
+    else \
+        pnpm --filter {{ quote(workspace) }}... run verify; \
+    fi
 
 verify-local: verify
     pnpm --filter @sjtu-knowledge/web run test:local
