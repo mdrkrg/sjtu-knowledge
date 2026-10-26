@@ -14,6 +14,7 @@ import {
   Plus,
   Trash2,
 } from "@/lib/lucide";
+import { workflowLabel } from "../labels";
 import type { FileAsset } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 
@@ -429,7 +430,7 @@ export function LibraryPanel(props: Props) {
                   >
                     <strong>{item.title}</strong>
                     <span>
-                      {item.messageCount} 条消息 · {item.workflowId}
+                      {item.messageCount} 条消息 · {workflowLabel(item.workflowId)}
                     </span>
                   </button>
                   <Show when={props.controller.canUseSessions()}>

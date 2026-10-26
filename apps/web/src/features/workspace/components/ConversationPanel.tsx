@@ -3,6 +3,7 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
 import { GitFork, LoaderCircle, MoreHorizontal, Plus, Send } from "@/lib/lucide";
+import { workflowLabel } from "../labels";
 import type { CitationPoint } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 import { AssistantMessageContent } from "./AssistantMessageContent";
@@ -161,7 +162,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
           <div class="min-w-0">
             <div class="flex items-center gap-2">
               <p class="workspace-eyebrow">当前会话</p>
-              <span class="workspace-session-workflow">{session()?.workflowId ?? "blank"}</span>
+              <span class="workspace-session-workflow">
+                {workflowLabel(session()?.workflowId ?? "blank")}
+              </span>
             </div>
             <h2 class="mt-1 truncate text-lg font-semibold">
               {session()?.title ?? "开始一个新会话"}

@@ -4,7 +4,8 @@ import type { KnowledgeFileStatus } from "@/shared/contracts";
 import * as backend from "./api";
 import { WorkspaceRequestError } from "./api";
 import { citationDocumentIds, deriveCitationPoints, locateCitationSpans } from "./citationPoints";
-import type { FileAsset, Session, WorkflowId, WorkspaceId } from "./model";
+import { workflowLabel } from "./labels";
+import type { FileAsset, Session, WorkspaceId } from "./model";
 import {
   emptyWorkspace,
   initialWorkspaceState,
@@ -15,12 +16,6 @@ import {
 } from "./workspaceControllerMappers";
 import type { WorkspaceApiClient, WorkspaceController } from "./workspaceControllerTypes";
 
-const labels: Record<WorkflowId, string> = {
-  blank: "新对话",
-  quiz: "Quiz 生成",
-  cheatsheet: "Cheatsheet",
-  "crash-course": "速通计划",
-};
 export function createWorkspaceController(
   seed = initialWorkspaceState(),
   client: WorkspaceApiClient = backend,
@@ -853,7 +848,7 @@ export function createWorkspaceController(
       try {
         const detail = await client.createSession({
           workspace_id: workspaceId,
-          title: labels[workflowId],
+          title: workflowLabel(workflowId),
           workflow_id: workflowId,
         });
         if (state.activeWorkspaceId !== workspaceId || detail.workspace_id !== workspaceId)
@@ -1263,7 +1258,7 @@ export function createWorkspaceController(
         try {
           const detail = await client.createSession({
             workspace_id: workspaceId,
-            title: labels.blank,
+            title: workflowLabel("blank"),
             workflow_id: "blank",
           });
           if (

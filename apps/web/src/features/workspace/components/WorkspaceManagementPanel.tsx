@@ -10,7 +10,7 @@ import type {
 } from "@/shared/contracts";
 import { canGrantWorkspaceRole, grantableWorkspaceRoles } from "@/shared/workspacePermissions";
 import * as backend from "../api";
-import { roleLabel } from "../labels";
+import { formatDate, invitationStatusLabel, roleLabel } from "../labels";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 
 const PAGE_SIZE = 10;
@@ -500,8 +500,8 @@ function InvitationRow(props: { invitation: WorkspaceInvitation; children: JSX.E
           {props.invitation.tenant_name || props.invitation.invitee_email || "邀请链接"}
         </strong>
         <small>
-          {roleLabel(props.invitation.role)} · {props.invitation.status} · 到期于{" "}
-          {new Date(props.invitation.expires_at).toLocaleDateString()}
+          {roleLabel(props.invitation.role)} · {invitationStatusLabel(props.invitation.status)} ·
+          到期于 {formatDate(props.invitation.expires_at)}
         </small>
       </div>
       <div class="workspace-management-row-actions">{props.children}</div>

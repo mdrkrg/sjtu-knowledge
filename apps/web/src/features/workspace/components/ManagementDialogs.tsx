@@ -2,6 +2,7 @@ import { Dialog } from "@ark-ui/solid";
 import { createEffect, createSignal, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
+import { knowledgeBaseTypeLabel } from "../labels";
 import type { FileAsset } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 
@@ -165,8 +166,8 @@ export function ManagementDialogs(props: Props) {
                     value={type()}
                     onChange={(event) => setType(event.currentTarget.value as "document" | "faq")}
                   >
-                    <option value="document">document</option>
-                    <option value="faq">faq</option>
+                    <option value="document">{knowledgeBaseTypeLabel("document")}</option>
+                    <option value="faq">{knowledgeBaseTypeLabel("faq")}</option>
                   </select>
                 </label>
               </Show>
