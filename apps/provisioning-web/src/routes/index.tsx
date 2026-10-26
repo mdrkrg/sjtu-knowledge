@@ -12,35 +12,29 @@ import { styles } from "@/styles/ui";
  * authorization page.
  */
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
-  canvas_login_failed:
-    "Canvas 凭证连接失败：令牌交换或资料读取未成功。请重新发起连接；若反复出现，请联系管理员。",
-  expired_callback: "授权会话已过期或已被使用，请从课程中心重新发起 Canvas 凭证连接。",
-  invalid_callback: "Canvas 回调参数不完整，请从课程中心重新发起 Canvas 凭证连接。",
+  canvas_login_failed: "Canvas 凭证连接失败，请重新连接；若反复出现，请联系管理员。",
+  expired_callback: "连接已过期，请重新连接。",
+  invalid_callback: "连接请求不完整，请重新连接。",
   canvas_access_denied:
-    "Canvas 授权被拒绝或取消。请重新发起 Canvas 凭证连接，并在授权页点击<control>授权</control>。",
-  canvas_authorization_error:
-    "Canvas 返回了授权错误，请重新发起 Canvas 凭证连接；若反复出现，请联系管理员。",
+    "Canvas 授权被拒绝或取消。请重新连接，并在授权页点击<control>授权</control>。",
+  canvas_authorization_error: "Canvas 返回了授权错误，请重新连接；若反复出现，请联系管理员。",
   canvas_identity_mismatch:
-    "Canvas 身份与当前门户会话不一致，凭证未保存。请回到 Canvas 重新进入课程供给门户后再连接。",
-  session_required:
-    "门户会话不可用（已过期或无法识别），Canvas 凭证未保存。请回到 Canvas 重新进入课程供给门户后再连接。",
+    "当前登录的 Canvas 身份与之前不一致，凭证没有保存。请回到 Canvas 重新进入后再连接。",
+  session_required: "会话已过期，凭证没有保存。请回到 Canvas 重新进入后再连接。",
 };
 
 export default function Home() {
   const [oauthError, setOauthError] = createSignal<string>();
   onMount(() => {
     const error = new URLSearchParams(window.location.search).get("error");
-    if (error)
-      setOauthError(
-        OAUTH_ERROR_MESSAGES[error] ?? "连接过程出现问题，请从课程中心重新发起 Canvas 凭证连接。",
-      );
+    if (error) setOauthError(OAUTH_ERROR_MESSAGES[error] ?? "连接过程出现问题，请重新连接。");
   });
   return (
     <main class={css(styles.main)}>
       <Title>课程供给门户</Title>
       <Show when={oauthError()}>
         <Alert tone="danger">
-          <strong>登录未完成</strong>
+          <strong>Canvas 连接未完成</strong>
           <RichMessage message={oauthError() ?? ""} />
         </Alert>
       </Show>
