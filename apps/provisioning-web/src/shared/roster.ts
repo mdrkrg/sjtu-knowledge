@@ -10,6 +10,8 @@ export interface RosterMemberSummary {
 
 export interface RosterSnapshotResponse {
   courseId: number;
+  /** Course identity from the provisioning record; null when no grant exists. */
+  course: { name: string; code: string } | null;
   activeCount: number;
   leftCount: number;
   lastSuccessfulSyncAt: string | null;

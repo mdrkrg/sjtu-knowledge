@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { RosterSnapshotQuery, RosterSnapshotResponse } from "@/shared/roster";
 import { getDatabase, type PortalDatabase } from "./client";
@@ -127,43 +127,60 @@ export async function hasActiveTeacherAuthorization(
   return rows.length === 1;
 }
 
-export async function readRosterSnapshot(
-  courseId: number,
-  query: RosterSnapshotQuery,
-  db: PortalDatabase = getDatabase(),
-): Promise<RosterSnapshotResponse> {
+function rosterMemberConditions(courseId: number, query: RosterSnapshotQuery) {
+  const conditions = [eq(enrollments.courseId, courseId), eq(enrollments.status, query.status)];
   const search = query.search.trim();
-  const memberConditions = [
-    eq(enrollments.courseId, courseId),
-    eq(enrollments.status, query.status),
-  ];
-  if (search) {
-    const escapedSearch = search.replace(/[\\%_]/g, "\\$&");
-    const pattern = `%${escapedSearch}%`;
-    const searchCondition = or(
-      ilike(enrollments.studentEmail, pattern),
-      ilike(enrollments.studentSisUserId, pattern),
-    );
-    if (searchCondition) memberConditions.push(searchCondition);
-  }
-  const [members, activeCount, leftCount, total, latestSuccess, latestRun] = await Promise.all([
-    db
-      .select({
-        email: enrollments.studentEmail,
-        sisId: enrollments.studentSisUserId,
-        status: enrollments.status,
-      })
-      .from(enrollments)
-      .where(and(...memberConditions))
-      .orderBy(asc(enrollments.studentSisUserId))
-      .limit(query.pageSize)
-      .offset((query.page - 1) * query.pageSize),
+  if (!search) return conditions;
+  const escapedSearch = search.replace(/[\\%_]/g, "\\$&");
+  const pattern = `%${escapedSearch}%`;
+  const searchCondition = or(
+    ilike(enrollments.studentEmail, pattern),
+    ilike(enrollments.studentSisUserId, pattern),
+  );
+  if (searchCondition) conditions.push(searchCondition);
+  return conditions;
+}
+
+/** Course identity from the provisioning record; null before the first authorization. */
+async function readCourseIdentity(db: PortalDatabase, courseId: number) {
+  const [course] = await db
+    .select({ name: grants.courseName, code: grants.courseCode })
+    .from(grants)
+    .where(eq(grants.courseId, courseId))
+    .limit(1);
+  return course ? { name: course.name, code: course.code } : null;
+}
+
+function readRosterMembers(db: PortalDatabase, query: RosterSnapshotQuery, conditions: SQL[]) {
+  return db
+    .select({
+      email: enrollments.studentEmail,
+      sisId: enrollments.studentSisUserId,
+      status: enrollments.status,
+    })
+    .from(enrollments)
+    .where(and(...conditions))
+    .orderBy(asc(enrollments.studentSisUserId))
+    .limit(query.pageSize)
+    .offset((query.page - 1) * query.pageSize);
+}
+
+/** Unfiltered status counts plus the filtered total for the current query. */
+async function countRosterMembers(db: PortalDatabase, courseId: number, conditions: SQL[]) {
+  const [activeCount, leftCount, total] = await Promise.all([
     db.$count(
       enrollments,
       and(eq(enrollments.courseId, courseId), eq(enrollments.status, "active")),
     ),
     db.$count(enrollments, and(eq(enrollments.courseId, courseId), eq(enrollments.status, "left"))),
-    db.$count(enrollments, and(...memberConditions)),
+    db.$count(enrollments, and(...conditions)),
+  ]);
+  return { activeCount, leftCount, total };
+}
+
+/** Latest successful run and latest run of any status, as separate facts. */
+async function readLatestRosterSync(db: PortalDatabase, courseId: number) {
+  const [success, latest] = await Promise.all([
     db
       .select({ runAt: rosterSyncLog.runAt })
       .from(rosterSyncLog)
@@ -177,19 +194,35 @@ export async function readRosterSnapshot(
       .orderBy(desc(rosterSyncLog.runAt))
       .limit(1),
   ]);
+  return { latestSuccess: success[0], latestRun: latest[0] };
+}
+
+export async function readRosterSnapshot(
+  courseId: number,
+  query: RosterSnapshotQuery,
+  db: PortalDatabase = getDatabase(),
+): Promise<RosterSnapshotResponse> {
+  const conditions = rosterMemberConditions(courseId, query);
+  const [course, members, counts, sync] = await Promise.all([
+    readCourseIdentity(db, courseId),
+    readRosterMembers(db, query, conditions),
+    countRosterMembers(db, courseId, conditions),
+    readLatestRosterSync(db, courseId),
+  ]);
   return {
     courseId,
-    activeCount,
-    leftCount,
-    lastSuccessfulSyncAt: latestSuccess[0]?.runAt.toISOString() ?? null,
+    course,
+    activeCount: counts.activeCount,
+    leftCount: counts.leftCount,
+    lastSuccessfulSyncAt: sync.latestSuccess?.runAt.toISOString() ?? null,
     latestSyncStatus:
-      latestRun[0]?.status === "success" ||
-      latestRun[0]?.status === "partial" ||
-      latestRun[0]?.status === "failed"
-        ? latestRun[0].status
+      sync.latestRun?.status === "success" ||
+      sync.latestRun?.status === "partial" ||
+      sync.latestRun?.status === "failed"
+        ? sync.latestRun.status
         : null,
-    latestError: ["failed", "partial"].includes(latestRun[0]?.status ?? "")
-      ? (latestRun[0]?.error ?? null)
+    latestError: ["failed", "partial"].includes(sync.latestRun?.status ?? "")
+      ? (sync.latestRun?.error ?? null)
       : null,
     members: members.map((member) => ({
       email: member.email,
@@ -198,7 +231,7 @@ export async function readRosterSnapshot(
     })),
     page: query.page,
     pageSize: query.pageSize,
-    total,
+    total: counts.total,
   };
 }
 

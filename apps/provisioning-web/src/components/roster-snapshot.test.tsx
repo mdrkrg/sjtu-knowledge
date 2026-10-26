@@ -11,6 +11,7 @@ afterEach(() => {
 
 const snapshot = (overrides: Partial<RosterSnapshotResponse> = {}): RosterSnapshotResponse => ({
   courseId: 42,
+  course: { name: "测试课程", code: "TEST 101" },
   activeCount: 2,
   leftCount: 1,
   lastSuccessfulSyncAt: "2026-08-20T10:00:00.000Z",
@@ -43,6 +44,28 @@ const renderView = () =>
   ));
 
 describe("RosterSnapshotView", () => {
+  it("names the course once the snapshot loads instead of showing only its id", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(snapshot())),
+    );
+    renderView();
+
+    expect(await screen.findByRole("heading", { name: "测试课程" })).toBeTruthy();
+    expect(screen.getByText(/TEST 101/)).toBeTruthy();
+    expect(screen.queryByText("测试课程成员快照")).toBeNull();
+  });
+
+  it("keeps the generic heading when the portal has no course record", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(snapshot({ course: null }))),
+    );
+    renderView();
+
+    expect(await screen.findByRole("heading", { name: "测试课程成员快照" })).toBeTruthy();
+  });
+
   it("starts with active members, then requests left members, search, and pagination", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

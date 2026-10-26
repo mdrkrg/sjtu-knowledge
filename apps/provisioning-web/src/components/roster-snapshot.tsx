@@ -54,13 +54,19 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
     const value = snapshot();
     return value ? Math.max(1, Math.ceil(value.total / value.pageSize)) : 1;
   };
+  // Reading a resource throws while it is errored, so the header must not
+  // dereference it before the failure branch has rendered.
+  const course = () => (snapshot.error ? undefined : snapshot()?.course);
 
   return (
     <main class={css(styles.main)}>
       <header class={css(styles.pageHeader)}>
         <div class={css(styles.shrink)}>
-          <h1 class={css(styles.pageTitle)}>{props.title}</h1>
-          <p class={css(styles.pageDescription)}>来自最近一次成员同步，不是 Canvas 实时名单。</p>
+          <h1 class={css(styles.pageTitle)}>{course()?.name || props.title}</h1>
+          <p class={css(styles.pageDescription)}>
+            {course()?.code ? `${course()?.code} · ` : ""}
+            本课程的成员信息来自最近一次同步，不是 Canvas 实时名单。
+          </p>
         </div>
         <A href={props.backHref}>返回课程</A>
       </header>
