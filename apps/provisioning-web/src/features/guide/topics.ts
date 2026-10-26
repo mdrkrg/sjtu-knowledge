@@ -30,7 +30,7 @@ export const courseStatusDefinitions = [
 export const guideTopics = {
   statuses: {
     title: "课程状态说明",
-    description: "授权、空间、内容与成员会分别更新。空间可用不代表所有同步都已完成。",
+    description: "授权、空间、内容与成员分别更新。",
     next: "",
     demos: [],
   },
@@ -70,7 +70,7 @@ export const guideTopics = {
   pause: {
     title: "暂停同步说明",
     description:
-      "暂停后，本课程不再开始新的内容与成员同步。已有空间、内容和访问权限保留，已开始的任务仍可能完成。",
+      "暂停后，这门课不再开始新的内容与成员同步。已有内容和访问权限保留，已开始的同步可能继续完成。",
     next: "需要暂时停止更新时，点击<control>暂停同步</control>。其他已授权教师和管理员也可以恢复同步。",
     demos: ["pause"],
   },
@@ -90,7 +90,7 @@ export const guideTopics = {
   roster: {
     title: "成员快照说明",
     description:
-      "成员快照是最近一次同步保存的名单，不是 Canvas 实时名单。同步部分成功时，也可能已有成员记录。",
+      "本课程的成员信息来自最近一次同步，不是 Canvas 实时名单。同步部分成功时，也可能已有成员记录。",
     next: "点击<control>查看成员快照</control>核对名单。筛选、搜索和翻页不会修改成员或触发同步。持续异常时，请联系管理员。",
     demos: ["roster"],
   },
@@ -98,19 +98,19 @@ export const guideTopics = {
     title: "撤销后的权限与空间",
     description:
       "撤销后，你不再管理本课程。其他教师仍有有效授权时，空间和学生访问保留。如果你同时是本课学生，只要空间保留，仍可按学生身份访问。",
-    next: "若撤销的是最后一份有效授权，系统会再次确认永久删除。删除完成后，课程内容不可恢复，本课程学生也无法再访问空间。请仔细阅读确认框中的操作后果。",
+    next: "若撤销的是最后一份有效授权，系统会再次确认永久删除。删除完成后，课程内容不可恢复，本课程学生也无法再访问空间。",
     demos: ["revokeRemaining", "revokeLast"],
   },
   revokeFailed: {
     title: "撤销未完成",
     description: "撤销没有成功，卡片仍显示撤销失败。你的管理权限、课程空间与已同步内容保持不变。",
-    next: "复制卡片中的支持信息并联系管理员。在撤销完成前，课程按当前授权状态继续运行。",
+    next: "联系管理员处理，并提供课程名称和课程代码。在撤销完成前，课程按当前授权状态继续运行。",
     demos: [],
   },
   creationError: {
     title: "课程空间创建失败",
     description: "课程空间未能创建完成，可能需要管理员排查。",
-    next: "复制卡片中的支持信息并联系管理员。如果页面提供<control>重新授权</control>，可更新 Canvas 连接后继续尝试创建，但不保证解决所有故障。",
+    next: "点击<control>复制报障信息</control>并联系管理员。页面提供<control>重新授权</control>时，可更新 Canvas 连接后重试。",
     demos: [],
   },
   deleting: {
@@ -122,13 +122,13 @@ export const guideTopics = {
   deleteError: {
     title: "课程空间删除未完成",
     description: "课程空间尚未成功删除，需要管理员处理。已撤销的管理权限不会恢复。",
-    next: "复制卡片中的支持信息并联系管理员。",
+    next: "点击<control>复制报障信息</control>并联系管理员。",
     demos: [],
   },
   purged: {
     title: "课程空间已清除",
     description: "课程空间和已索引资料已经删除，无法恢复。",
-    next: "需要重新使用这门课时，按页面提示重新授权并同步资料。这会创建新的空间，不会找回已删除的内容。",
+    next: "需要重新使用这门课时，用<control>重新授权</control>重建空间并同步资料。这会创建新的空间，不会找回已删除的内容。",
     demos: [],
   },
   archived: {

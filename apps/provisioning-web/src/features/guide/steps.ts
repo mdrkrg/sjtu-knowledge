@@ -15,7 +15,7 @@ export const guideSteps = {
   pause: {
     title: "暂停课程同步",
     description:
-      "暂停后，这门课不再开始新的内容与成员更新。已有内容、访问权限和课程授权保留，已开始的任务仍可能完成。",
+      "暂停后，这门课不再开始新的内容与成员同步。已有内容和访问权限保留，已开始的同步可能继续完成。",
   },
   resume: {
     title: "恢复课程同步",
@@ -28,7 +28,7 @@ export const guideSteps = {
   roster: {
     title: "查看只读成员快照",
     description:
-      "成员名单来自最近一次同步，不是 Canvas 实时名单。筛选、搜索和翻页只改变显示，不修改成员或触发同步。",
+      "本课程的成员信息来自最近一次同步，不是 Canvas 实时名单。筛选、搜索和翻页只改变显示。",
   },
   revokeRemaining: {
     title: "还有其他教师时撤销授权",
@@ -78,7 +78,7 @@ export const guideDialogCopy: Record<GuideDialog, { title: string; description: 
   },
   pause: {
     title: "暂停同步？",
-    description: "暂停这门课新的内容与成员同步，保留已有内容和访问权限。已开始的任务仍可能完成。",
+    description: "暂停这门课新的内容与成员同步，保留已有内容和访问权限。已开始的同步可能继续完成。",
   },
   resume: {
     title: "恢复同步？",

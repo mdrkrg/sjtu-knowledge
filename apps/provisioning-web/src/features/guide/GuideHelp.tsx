@@ -64,9 +64,6 @@ export function GuideHelp(props: {
           <RichMessage message={topic().next} />
         </p>
       </Show>
-      <Show when={topic().demos.length}>
-        <p class={css(styles.muted)}>示例不会修改你的课程。</p>
-      </Show>
       <div class={css(styles.actions, gs.helpActions)}>
         <button
           type="button"

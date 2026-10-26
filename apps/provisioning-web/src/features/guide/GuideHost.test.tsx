@@ -107,7 +107,7 @@ it("does not offer a repair demonstration for creation failure", async () => {
   fireEvent.click(screen.getByRole("button", { name: /操作说明/ }));
   await screen.findByRole("dialog", { name: "课程空间创建失败" });
   expect(screen.queryByRole("button", { name: "查看示例" })).toBeNull();
-  expect(screen.getByText(/不保证解决所有故障/)).toBeTruthy();
+  expect(screen.getByText(/可更新 Canvas 连接后重试/)).toBeTruthy();
 });
 
 it("explains all five status labels without starting an example", async () => {

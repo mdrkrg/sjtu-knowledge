@@ -68,7 +68,9 @@ export function GuideScene(props: {
               <h2 class={css(styles.sectionTitle)}>数据结构入门 · 成员</h2>
               <Badge tone="info">只读</Badge>
             </header>
-            <p class={css(styles.muted)}>最近保存的成员快照，不是 Canvas 实时名单。</p>
+            <p class={css(styles.muted)}>
+              本课程的成员信息来自最近一次同步，不是 Canvas 实时名单。
+            </p>
             <div class={css(styles.card)}>
               <div class={css(styles.rosterToolbar)}>
                 <fieldset class={css(styles.rosterTabs)} ref={(el) => props.register("filter", el)}>
