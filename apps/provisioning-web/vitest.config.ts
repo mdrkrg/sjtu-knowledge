@@ -1,10 +1,12 @@
+import { browserVitestConfig } from "@sjtu-knowledge/toolchain/vitest";
 import solid from "vite-plugin-solid";
-import { defineConfig } from "vitest/config";
-import { vitestPreset } from "../../scripts/vitest.preset.mts";
+import { defineConfig, mergeConfig } from "vitest/config";
 import { alias } from "./vite.alias.ts";
 
-export default defineConfig({
-  plugins: [solid()],
-  resolve: { alias },
-  test: vitestPreset,
-});
+export default mergeConfig(
+  browserVitestConfig,
+  defineConfig({
+    plugins: [solid()],
+    resolve: { alias },
+  }),
+);

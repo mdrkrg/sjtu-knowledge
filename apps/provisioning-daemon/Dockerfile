@@ -11,12 +11,14 @@ COPY patches/@lti-tool__core@1.2.2.patch patches/@lti-tool__core@1.2.2.patch
 COPY apps/provisioning-daemon/package.json apps/provisioning-daemon/package.json
 COPY packages/provisioning-core/package.json packages/provisioning-core/package.json
 COPY packages/weknora-sdk/package.json packages/weknora-sdk/package.json
+COPY packages/toolchain/package.json packages/toolchain/package.json
 RUN pnpm install --frozen-lockfile
 
 FROM dependencies AS build
 COPY apps/provisioning-daemon apps/provisioning-daemon
 COPY packages/provisioning-core packages/provisioning-core
 COPY packages/weknora-sdk packages/weknora-sdk
+COPY packages/toolchain packages/toolchain
 RUN pnpm --filter @sjtu-knowledge/provisioning-core run build \
   && pnpm --filter @sjtu-knowledge/weknora-sdk run build
 

@@ -38,6 +38,7 @@ variables:
           - apps/web/**/*
           - packages/weknora-sdk/**/*
           - packages/frontend-utils/**/*
+          - packages/toolchain/**/*
           - package.json
           - pnpm-lock.yaml
           - pnpm-workspace.yaml
@@ -60,6 +61,7 @@ variables:
           - apps/provisioning-web/**/*
           - packages/provisioning-core/**/*
           - packages/frontend-utils/**/*
+          - packages/toolchain/**/*
           - package.json
           - pnpm-lock.yaml
           - pnpm-workspace.yaml
@@ -82,6 +84,7 @@ variables:
           - apps/provisioning-daemon/**/*
           - packages/provisioning-core/**/*
           - packages/weknora-sdk/**/*
+          - packages/toolchain/**/*
           - package.json
           - pnpm-lock.yaml
           - pnpm-workspace.yaml

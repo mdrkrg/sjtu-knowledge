@@ -30,6 +30,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
+    "@sjtu-knowledge/toolchain": "workspace:*",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

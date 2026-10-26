@@ -1,0 +1,25 @@
+{
+  "name": "@sjtu-knowledge/toolchain",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./biome": "./biome/base.json",
+    "./typescript/base": "./typescript/base.json",
+    "./typescript/library": "./typescript/library.json",
+    "./typescript/library-build": "./typescript/library-build.json",
+    "./typescript/node": "./typescript/node.json",
+    "./typescript/solid": "./typescript/solid.json",
+    "./vitest": "./vitest/index.ts"
+  },
+  "scripts": {
+    "check": "biome check . && pnpm run typecheck",
+    "verify": "biome check . && pnpm run typecheck",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

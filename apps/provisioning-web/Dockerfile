@@ -11,6 +11,7 @@ COPY patches/@lti-tool__core@1.2.2.patch patches/@lti-tool__core@1.2.2.patch
 COPY apps/provisioning-web/package.json apps/provisioning-web/package.json
 COPY packages/provisioning-core/package.json packages/provisioning-core/package.json
 COPY packages/frontend-utils/package.json packages/frontend-utils/package.json
+COPY packages/toolchain/package.json packages/toolchain/package.json
 RUN pnpm install --frozen-lockfile
 
 FROM dependencies AS build
@@ -19,6 +20,7 @@ ENV APP_BASE_PATH=$APP_BASE_PATH
 COPY apps/provisioning-web apps/provisioning-web
 COPY packages/provisioning-core packages/provisioning-core
 COPY packages/frontend-utils packages/frontend-utils
+COPY packages/toolchain packages/toolchain
 RUN pnpm --filter @sjtu-knowledge/provisioning-core run build \
   && pnpm --filter @sjtu-knowledge/frontend-utils run build \
   && pnpm --filter @sjtu-knowledge/provisioning-web run build

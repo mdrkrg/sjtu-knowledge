@@ -43,6 +43,7 @@
     "@lti-tool/memory": "1.1.2",
     "@pandacss/dev": "1.11.5",
     "@park-ui/cli": "1.0.1",
+    "@sjtu-knowledge/toolchain": "workspace:*",
     "@solidjs/testing-library": "0.8.10",
     "@types/node": "catalog:",
     "jsdom": "29.1.1",

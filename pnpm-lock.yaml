@@ -218,6 +218,9 @@ importers:
       '@j178/prek':
         specifier: 0.4.8
         version: 0.4.8
+      '@sjtu-knowledge/toolchain':
+        specifier: workspace:*
+        version: link:packages/toolchain
       node:
         specifier: runtime:26.10.0
         version: runtime:26.10.0
@@ -234,6 +237,9 @@ importers:
         specifier: ^10.3.1
         version: 10.3.1
     devDependencies:
+      '@sjtu-knowledge/toolchain':
+        specifier: workspace:*
+        version: link:../../packages/toolchain
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.1
@@ -313,6 +319,9 @@ importers:
       '@park-ui/cli':
         specifier: 1.0.1
         version: 1.0.1(typescript@5.9.3)
+      '@sjtu-knowledge/toolchain':
+        specifier: workspace:*
+        version: link:../../packages/toolchain
       '@solidjs/testing-library':
         specifier: 0.8.10
         version: 0.8.10(@solidjs/router@0.16.1(solid-js@1.9.15))(solid-js@1.9.15)
@@ -401,6 +410,9 @@ importers:
       '@playwright/test':
         specifier: 1.61.0
         version: 1.61.0
+      '@sjtu-knowledge/toolchain':
+        specifier: workspace:*
+        version: link:../../packages/toolchain
       '@solidjs/testing-library':
         specifier: 0.8.10
         version: 0.8.10(@solidjs/router@0.16.1(solid-js@1.9.15))(solid-js@1.9.15)
@@ -455,6 +467,9 @@ importers:
       '@sjtu-knowledge/provisioning-core':
         specifier: workspace:*
         version: link:../packages/provisioning-core
+      '@sjtu-knowledge/toolchain':
+        specifier: workspace:*
+        version: link:../packages/toolchain
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.1
@@ -488,6 +503,9 @@ importers:
       '@biomejs/biome':
         specifier: 'catalog:'
         version: 2.5.3
+      '@sjtu-knowledge/toolchain':
+        specifier: workspace:*
+        version: link:../toolchain
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -507,12 +525,27 @@ importers:
       '@biomejs/biome':
         specifier: 'catalog:'
         version: 2.5.3
+      '@sjtu-knowledge/toolchain':
+        specifier: workspace:*
+        version: link:../toolchain
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.1
       drizzle-kit:
         specifier: 0.31.10
         version: 0.31.10
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@26.1.1)(@vitest/coverage-istanbul@4.1.11)(@vitest/coverage-v8@4.1.11)(jsdom@29.1.1)(vite@8.3.4(@types/node@26.1.1)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15))
+
+  packages/toolchain:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.1.1
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -532,6 +565,9 @@ importers:
       '@biomejs/biome':
         specifier: 'catalog:'
         version: 2.5.3
+      '@sjtu-knowledge/toolchain':
+        specifier: workspace:*
+        version: link:../toolchain
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 4.1.11(vitest@4.1.11)

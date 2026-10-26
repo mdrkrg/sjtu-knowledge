@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
-    "@j178/prek": "0.4.8"
+    "@j178/prek": "0.4.8",
+    "@sjtu-knowledge/toolchain": "workspace:*"
   }
 }

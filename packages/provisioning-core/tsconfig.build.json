@@ -1,15 +1,9 @@
 {
-  "extends": "./tsconfig.json",
+  "extends": ["./tsconfig.json", "@sjtu-knowledge/toolchain/typescript/library-build"],
   "compilerOptions": {
-    "declaration": true,
-    "declarationMap": true,
-    "emitDeclarationOnly": false,
-    "noEmit": false,
-    "incremental": true,
     "tsBuildInfoFile": "./node_modules/.cache/tsconfig.build.tsbuildinfo",
     "outDir": "dist",
-    "rootDir": "src",
-    "sourceMap": true
+    "rootDir": "src"
   },
   "exclude": ["src/**/*.test.ts"]
 }

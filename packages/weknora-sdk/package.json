@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
+    "@sjtu-knowledge/toolchain": "workspace:*",
     "@vitest/coverage-v8": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

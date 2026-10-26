@@ -19,6 +19,7 @@
   "devDependencies": {
     "@playwright/test": "1.61.0",
     "@sjtu-knowledge/provisioning-core": "workspace:*",
+    "@sjtu-knowledge/toolchain": "workspace:*",
     "@types/node": "catalog:",
     "@types/pg": "^8.23.0",
     "drizzle-orm": "0.45.2",

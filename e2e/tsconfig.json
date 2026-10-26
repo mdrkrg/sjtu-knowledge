@@ -1,17 +1,9 @@
 {
+  "extends": "@sjtu-knowledge/toolchain/typescript/node",
   "compilerOptions": {
     "target": "es2023",
     "module": "preserve",
-    "moduleResolution": "bundler",
-    "lib": ["es2023"],
-    "types": ["node"],
-    "strict": true,
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
-    "incremental": true,
-    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tsbuildinfo",
-    "skipLibCheck": true,
-    "verbatimModuleSyntax": true
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tsbuildinfo"
   },
   "include": ["**/*.ts"],
   "exclude": ["dev/portal-ui"]
