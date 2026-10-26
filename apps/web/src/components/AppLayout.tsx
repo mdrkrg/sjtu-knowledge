@@ -16,7 +16,7 @@ export function AppLayout(props: RouteSectionProps) {
           <header class="border-b border-slate-800 bg-slate-950/80 backdrop-blur">
             <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
               <A class="font-semibold tracking-tight" href="/">
-                SJTU Knowledge Base
+                课程资料 AI 助手
               </A>
               <nav class="flex gap-4 text-sm text-slate-300">
                 <A activeClass="text-blue-300" class="hover:text-white" end href="/">

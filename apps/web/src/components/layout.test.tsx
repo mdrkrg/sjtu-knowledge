@@ -21,16 +21,14 @@ describe("application layout", () => {
     renderAt("/", () => <p>Workspace home</p>);
 
     expect(screen.getByText("Workspace home")).toBeTruthy();
-    expect(screen.queryByText("SJTU Knowledge Base")).toBeNull();
+    expect(screen.queryByText("课程资料 AI 助手")).toBeNull();
   });
 
   it("wraps secondary routes with navigation", () => {
     renderAt("/missing", () => <NotFoundPage />);
 
     expect(screen.getByRole("heading", { name: "页面不存在" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "SJTU Knowledge Base" }).getAttribute("href")).toBe(
-      "/",
-    );
+    expect(screen.getByRole("link", { name: "课程资料 AI 助手" }).getAttribute("href")).toBe("/");
     expect(screen.getByRole("link", { name: "返回首页" }).getAttribute("href")).toBe("/");
   });
 });

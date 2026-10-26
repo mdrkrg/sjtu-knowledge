@@ -36,16 +36,8 @@
   color: var(--auth-surface);
 }
 
-.auth-eyebrow {
-  margin: 24px 0 4px;
-  color: var(--auth-muted);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-}
-
 .auth-panel h1 {
-  margin: 0;
+  margin: 24px 0 0;
   color: var(--auth-text);
   font-size: 24px;
   line-height: 32px;

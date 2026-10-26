@@ -25,10 +25,7 @@ describe("AppLayout", () => {
     ));
     expect(screen.getByRole("banner")).toBeTruthy();
     expect(screen.getByRole("main").textContent).toContain("Missing content");
-    expect(screen.getByRole("link", { name: "SJTU Knowledge Base" })).toHaveProperty(
-      "pathname",
-      "/",
-    );
+    expect(screen.getByRole("link", { name: "课程资料 AI 助手" })).toHaveProperty("pathname", "/");
     expect(screen.getByRole("link", { name: "首页" })).toHaveProperty("pathname", "/");
   });
 });

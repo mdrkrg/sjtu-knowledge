@@ -154,9 +154,8 @@ export function AuthGate(props: AuthGateProps) {
             <div class="auth-brand-mark" aria-hidden="true">
               <BookOpen size={20} />
             </div>
-            <p class="auth-eyebrow">SJTU KNOWLEDGE BASE</p>
             <h1 id="auth-title">
-              {state() === "checking" ? "正在验证登录状态" : "智能课程资料 AI 助手"}
+              {state() === "checking" ? "正在验证登录状态" : "课程资料 AI 助手"}
             </h1>
 
             <Show when={state() === "checking"}>

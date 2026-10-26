@@ -43,7 +43,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
             <BookOpen size={18} />
           </span>
           <div>
-            <h1>智能课程资料 AI 助手</h1>
+            <h1>课程资料 AI 助手</h1>
           </div>
         </div>
         {props.workspaceSwitcher}

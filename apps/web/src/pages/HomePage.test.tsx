@@ -13,7 +13,7 @@ vi.mock("@/features/workspace/WorkspacePage", () => ({
     accountActions: { logout(): Promise<void>; signingOut(): boolean; error(): string | null };
   }) => (
     <div>
-      <h2>智能课程资料 AI 助手</h2>
+      <h2>课程资料 AI 助手</h2>
       {props.accountActions.error() ? <p role="alert">{props.accountActions.error()}</p> : null}
       <button
         type="button"
