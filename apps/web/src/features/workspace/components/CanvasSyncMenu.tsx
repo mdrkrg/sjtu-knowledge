@@ -1,7 +1,7 @@
 import { Menu } from "@ark-ui/solid";
-import { ChevronDown, ExternalLink, RefreshCw } from "lucide-solid";
 import { createResource, Show } from "solid-js";
 import { Portal } from "solid-js/web";
+import { ChevronDown, ExternalLink, RefreshCw } from "@/lib/lucide";
 import type { CanvasSyncSummary } from "@/shared/contracts";
 import * as backend from "../api";
 

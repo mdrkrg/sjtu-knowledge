@@ -1,6 +1,6 @@
-import { ChevronLeft, ChevronRight, Copy, Link, Mail, Plus, Trash2, UserMinus } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { createEffect, createSignal, For, on, Show } from "solid-js";
+import { ChevronLeft, ChevronRight, Copy, Link, Mail, Plus, Trash2, UserMinus } from "@/lib/lucide";
 import type {
   MyWorkspaceInvitations,
   WorkspaceInvitation,

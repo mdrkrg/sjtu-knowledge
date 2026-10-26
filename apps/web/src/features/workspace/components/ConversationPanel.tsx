@@ -1,8 +1,8 @@
 import { Dialog } from "@ark-ui/solid";
-import { GitFork, LoaderCircle, MoreHorizontal, Plus, Send } from "lucide-solid";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
+import { GitFork, LoaderCircle, MoreHorizontal, Plus, Send } from "@/lib/lucide";
 import type { CitationPoint } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 import { AssistantMessageContent } from "./AssistantMessageContent";

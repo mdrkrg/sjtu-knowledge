@@ -1,8 +1,8 @@
 import { Menu } from "@ark-ui/solid";
-import { BookOpen, ChevronDown, LogOut } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { Show } from "solid-js";
 import type { AccountActions } from "@/features/auth/AuthGate";
+import { BookOpen, ChevronDown, LogOut } from "@/lib/lucide";
 import type { AuthMethod, WorkspaceUser } from "@/shared/contracts";
 
 interface WorkspaceShellProps {

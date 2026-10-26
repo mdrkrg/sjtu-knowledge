@@ -1,4 +1,5 @@
 import { Menu, Tabs } from "@ark-ui/solid";
+import { createSignal, For, Show } from "solid-js";
 import {
   ChevronDown,
   ChevronRight,
@@ -12,8 +13,7 @@ import {
   MoreHorizontal,
   Plus,
   Trash2,
-} from "lucide-solid";
-import { createSignal, For, Show } from "solid-js";
+} from "@/lib/lucide";
 import type { FileAsset } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 

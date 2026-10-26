@@ -1,8 +1,8 @@
 import { Dialog } from "@ark-ui/solid";
 import { bubblePosition, type GuideRect, rectStyle } from "@sjtu-knowledge/guide-utils";
-import { X } from "lucide-solid";
 import { createMemo, Show } from "solid-js";
 import { RichMessage } from "@/components/ui/rich-message";
+import { X } from "@/lib/lucide";
 import type { GuidePlayer } from "./createGuidePlayer";
 import { guideEditorDescriptions, guideSteps, guideTargetDescriptions } from "./steps";
 

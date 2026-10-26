@@ -1,5 +1,5 @@
-import { LoaderCircle } from "lucide-solid";
 import { createEffect, onCleanup } from "solid-js";
+import { LoaderCircle } from "@/lib/lucide";
 import type { ChatMessage, CitationPoint } from "../model";
 import { type MarkdownRenderSession, renderSafeMarkdown } from "./safeMarkdown";
 

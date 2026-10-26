@@ -1,7 +1,7 @@
 import { createListCollection, Select } from "@ark-ui/solid";
-import { Check, ChevronDown, RotateCcw, Users } from "lucide-solid";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Portal } from "solid-js/web";
+import { Check, ChevronDown, RotateCcw, Users } from "@/lib/lucide";
 import type { Workspace } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 

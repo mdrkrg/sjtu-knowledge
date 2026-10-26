@@ -7,10 +7,6 @@ import type { AliasOptions } from "vite";
  */
 export const alias: AliasOptions = [
   { find: "@", replacement: path.resolve(import.meta.dirname, "src") },
-  {
-    find: /^lucide-solid$/,
-    replacement: path.resolve(import.meta.dirname, "src/lib/lucide.ts"),
-  },
   { find: "@styled-system", replacement: path.resolve(import.meta.dirname, "styled-system") },
   { find: "styled-system", replacement: path.resolve(import.meta.dirname, "styled-system") },
 ];

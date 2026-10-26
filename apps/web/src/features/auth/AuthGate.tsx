@@ -1,8 +1,8 @@
-import { BookOpen, KeyRound, RefreshCw } from "lucide-solid";
 import type { JSX } from "solid-js";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "@/components/ui";
 import { oauthStartUrl } from "@/lib/http";
+import { BookOpen, KeyRound, RefreshCw } from "@/lib/lucide";
 import { isEmbeddedInIframe } from "@/shared/embed";
 import {
   AuthRequestError,

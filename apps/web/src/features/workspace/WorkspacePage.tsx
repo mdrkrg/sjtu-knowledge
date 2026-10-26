@@ -1,13 +1,12 @@
 import { Dialog } from "@ark-ui/solid";
 import type { RouteSectionProps } from "@solidjs/router";
-import { Library, PanelRight } from "lucide-solid";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { Portal } from "solid-js/web";
-
 import { Button } from "@/components/ui";
 import type { AccountActions } from "@/features/auth/AuthGate";
 import { GuideHost } from "@/features/guide/GuideHost";
+import { Library, PanelRight } from "@/lib/lucide";
 import { CanvasSyncMenu, type CanvasSyncState } from "./components/CanvasSyncMenu";
 
 import { ConversationPanel } from "./components/ConversationPanel";

@@ -1,8 +1,8 @@
 import { Dialog } from "@ark-ui/solid";
-import { ArrowDown, ArrowUp, ArrowUpRight, Pencil, Trash2 } from "lucide-solid";
 import { createSignal, For, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button } from "@/components/ui";
+import { ArrowDown, ArrowUp, ArrowUpRight, Pencil, Trash2 } from "@/lib/lucide";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 
 export function BoardPanel(props: {
