@@ -1,0 +1,58 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+or {
+  or {
+    JsStringLiteralExpression() as $url,
+    JsTemplateExpression() as $url
+  } where {
+    $url <: r"^[\"'`][/]api(?:[/?#\"'`]|$).*",
+    register_diagnostic(span=$url, message="Use apiUrl() or the base-aware API client instead of a root-absolute API URL.")
+  },
+  JsxAttribute() as $attribute where {
+    $attribute <: r"^href[ \t\r\n]*=[ \t\r\n]*(?:[{][ \t\r\n]*)?[\"'`][/][^/].*",
+    $attribute <: within or {
+      JsxOpeningElement() as $element,
+      JsxSelfClosingElement() as $element
+    } ,
+    $element <: r"^<a(?:[ \t\r\n]|[/]>).*",
+    register_diagnostic(span=$attribute, message="Use appPath() for a plain anchor; router <A> links are already base-aware.")
+  },
+  JsxAttribute() as $attribute where {
+    $attribute <: r"^action[ \t\r\n]*=[ \t\r\n]*(?:[{][ \t\r\n]*)?[\"'`][/][^/].*",
+    $attribute <: within or {
+      JsxOpeningElement() as $element,
+      JsxSelfClosingElement() as $element
+    } ,
+    $element <: r"^<form(?:[ \t\r\n]|[/]>).*",
+    register_diagnostic(span=$attribute, message="Use appPath() for form actions.")
+  },
+  `$location.$method($url)` as $call where {
+    $location <: or {
+      `location`,
+      `window.location`,
+      `globalThis.location`,
+      `document.location`
+    },
+    $method <: or {
+      `assign`,
+      `replace`
+    },
+    $url <: r"^[\"'`][/][^/].*",
+    register_diagnostic(span=$url, message="Use appPath() for browser navigation.")
+  },
+  JsAssignmentExpression() as $assignment where {
+    $assignment <: or {
+      `location = $url`,
+      `location.href = $url`,
+      `window.location = $url`,
+      `window.location.href = $url`,
+      `globalThis.location = $url`,
+      `globalThis.location.href = $url`,
+      `document.location = $url`,
+      `document.location.href = $url`
+    },
+    $url <: r"^[\"'`][/][^/].*",
+    register_diagnostic(span=$url, message="Use appPath() for browser navigation.")
+  }
+}

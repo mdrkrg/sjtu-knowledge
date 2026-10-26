@@ -5,6 +5,36 @@
     "clientKind": "git",
     "useIgnoreFile": true
   },
+  "plugins": [
+    {
+      "path": "./scripts/biome/no-root-absolute-browser-url.grit",
+      "includes": [
+        "**/apps/web/src/**/*.ts",
+        "**/apps/web/src/**/*.tsx",
+        "**/apps/provisioning-web/src/**/*.ts",
+        "**/apps/provisioning-web/src/**/*.tsx",
+        "!**/apps/*/src/**/*.test.ts",
+        "!**/apps/*/src/**/*.test.tsx",
+        "!**/apps/*/src/entry-server.tsx",
+        "!**/apps/*/src/middleware/**",
+        "!**/apps/*/src/routes/api/**",
+        "!**/apps/*/src/server/**",
+        "!**/apps/*/src/lib/app-path.ts",
+        "!**/apps/*/src/lib/http.ts"
+      ]
+    },
+    {
+      "path": "./scripts/biome/no-root-absolute-redirect.grit",
+      "includes": [
+        "**/apps/web/src/**/*.ts",
+        "**/apps/web/src/**/*.tsx",
+        "**/apps/provisioning-web/src/**/*.ts",
+        "**/apps/provisioning-web/src/**/*.tsx",
+        "!**/apps/*/src/**/*.test.ts",
+        "!**/apps/*/src/**/*.test.tsx"
+      ]
+    }
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",

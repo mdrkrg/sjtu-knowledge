@@ -1,0 +1,27 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+or {
+  JsPropertyObjectMember() as $member where {
+    $member <: r"(?i)^[\"']?location[\"']?[ \t\r\n]*:[ \t\r\n]*[\"'`][/][^/].*",
+    register_diagnostic(span=$member, message="Build Location response headers with appPath() or publicAppUrl().")
+  },
+  `$response.setHeader($name, $url, $...)` as $call where {
+    $name <: r"(?i)^[\"']location[\"']$",
+    $url <: r"^[\"'`][/][^/].*",
+    register_diagnostic(span=$url, message="Build Location response headers with appPath() or publicAppUrl().")
+  },
+  `$headers.set($name, $url, $...)` as $call where {
+    $headers <: r"(?:^|.*[.])headers$",
+    $name <: r"(?i)^[\"']location[\"']$",
+    $url <: r"^[\"'`][/][^/].*",
+    register_diagnostic(span=$url, message="Build Location response headers with appPath() or publicAppUrl().")
+  },
+  or {
+    `redirect($url, $...)` as $call,
+    `Response.redirect($url, $...)` as $call
+  } where {
+    $url <: r"^[\"'`][/][^/].*",
+    register_diagnostic(span=$url, message="Build application redirect targets with appPath() or publicAppUrl().")
+  }
+}

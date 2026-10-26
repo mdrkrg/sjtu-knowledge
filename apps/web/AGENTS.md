@@ -28,6 +28,7 @@
 ## 约定
 
 - 服务端逻辑只放 `src/server`；浏览器代码不得引入。
+- 浏览器应用 URL 与服务端重定向必须使用 base-aware helper；Biome 插件禁止手写根绝对应用 URL。
 - `styled-system` 由 `codegen`/`cssgen` 生成，改 Panda 配置或源样式后重新生成，不手改。
 - 富文本文案使用 `src/components/ui/rich-message.tsx`，`<control>` 渲染为 `ControlPill`。
 - Uno reset 放在 `layer(reset)`，由 Panda utilities 与 recipes 提供组件样式。
