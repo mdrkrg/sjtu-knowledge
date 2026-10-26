@@ -4,7 +4,7 @@
 
 ## 模块
 
-- `src/app-path.ts` → `@sjtu-knowledge/frontend-utils/app-path`：`normalizeBase`、`joinAppPath`、`appRouterBase`、`stripAppPath`，全部显式接收 base。调用方各自保留一个薄封装，把 `import.meta.env.BASE_URL` 传进来；库内不读取任何构建环境。
+- `src/app-path.ts` → `@sjtu-knowledge/frontend-utils/app-path`：`normalizeBase`、`resolveAppBase`、`joinAppPath`、`appRouterBase`、`stripAppPath`，全部显式接收 base 或环境值。调用方各自传入 `process.env.APP_BASE_PATH` 或 `import.meta.env.BASE_URL`；库内不读取任何构建环境。
 - `src/guide.ts` → `@sjtu-knowledge/frontend-utils/guide`：`GuideRect`、`GuideBubbleSize`、`GuideDock`、`guideDock`、`clipRect`、`sceneRect`、`bubblePosition`、`rectStyle`、`rectVariables`。
 
 ## 约定

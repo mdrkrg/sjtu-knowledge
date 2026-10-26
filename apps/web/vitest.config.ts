@@ -1,15 +1,13 @@
 import solid from "vite-plugin-solid";
 import { defineConfig } from "vitest/config";
-import { alias } from "./vite.alias";
+import { vitestPreset } from "../../scripts/vitest.preset.mts";
+import { alias } from "./vite.alias.ts";
 
 export default defineConfig({
   plugins: [solid()],
   resolve: { alias },
   test: {
-    fileParallelism: false,
-    testTimeout: process.env.CI ? 30_000 : 5_000,
-    retry: 0,
-    environment: "jsdom",
+    ...vitestPreset,
     setupFiles: ["../../scripts/hermetic-guard.ts"],
     exclude: ["src/**/*.db.test.{ts,tsx}", "tests/browser/**", "node_modules/**", "dist/**"],
     coverage: {

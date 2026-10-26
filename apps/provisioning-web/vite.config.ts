@@ -1,18 +1,10 @@
+import { resolveAppBase } from "@sjtu-knowledge/frontend-utils/app-path";
 import { solidStart } from "@solidjs/start/config";
 import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 import { alias } from "./vite.alias.ts";
 
-const base = resolveBase(process.env.APP_BASE_PATH);
-
-function resolveBase(value: string | undefined): string {
-  const configured = value?.trim() || "/";
-  if (!configured.startsWith("/") || configured.startsWith("//") || /[?#\\]/u.test(configured)) {
-    throw new Error("APP_BASE_PATH must be an absolute URL path");
-  }
-  const pathname = configured.replace(/\/+$/u, "") || "/";
-  return pathname === "/" ? "/" : `${pathname}/`;
-}
+const base = resolveAppBase(process.env.APP_BASE_PATH);
 
 export default defineConfig({
   base,

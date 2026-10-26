@@ -14,6 +14,15 @@ export function normalizeBase(base: string): string {
   return pathname === ROOT_BASE ? ROOT_BASE : `${pathname}/`;
 }
 
+/** Validate and normalize a configured application base path. */
+export function resolveAppBase(value: string | undefined): string {
+  const configured = value?.trim() || ROOT_BASE;
+  if (!configured.startsWith("/") || configured.startsWith("//") || /[?#\\]/u.test(configured)) {
+    throw new Error("APP_BASE_PATH must be an absolute URL path");
+  }
+  return normalizeBase(configured);
+}
+
 function splitPathSuffix(path: string): [pathname: string, suffix: string] {
   const suffixIndex = path.search(/[?#]/);
   return suffixIndex === -1 ? [path, ""] : [path.slice(0, suffixIndex), path.slice(suffixIndex)];

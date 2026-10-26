@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { appRouterBase, joinAppPath, normalizeBase, stripAppPath } from "./app-path";
+import {
+  appRouterBase,
+  joinAppPath,
+  normalizeBase,
+  resolveAppBase,
+  stripAppPath,
+} from "./app-path";
 
 describe("normalizeBase", () => {
   it.each([
@@ -11,6 +17,27 @@ describe("normalizeBase", () => {
     ["/nested/base/", "/nested/base/"],
   ])("normalizes %s", (base, expected) => {
     expect(normalizeBase(base)).toBe(expected);
+  });
+});
+
+describe("resolveAppBase", () => {
+  it.each([
+    [undefined, "/"],
+    ["", "/"],
+    [" /web ", "/web/"],
+    ["/nested/base/", "/nested/base/"],
+  ])("resolves %s", (value, expected) => {
+    expect(resolveAppBase(value)).toBe(expected);
+  });
+
+  it.each([
+    "web",
+    "//example.com/web",
+    "/web?x=1",
+    "/web#top",
+    "/web\\admin",
+  ])("rejects %s", (value) => {
+    expect(() => resolveAppBase(value)).toThrow("APP_BASE_PATH must be an absolute URL path");
   });
 });
 
