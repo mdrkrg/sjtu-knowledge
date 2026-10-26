@@ -77,11 +77,8 @@ export default function TeacherCourses() {
       // the story, not a failed load or an empty course list.
       return EMPTY_CENTER;
     }
-    if (!response.ok) {
-      throw new Error(
-        "课程列表没有加载成功，可能是网络或门户服务异常。你的 Canvas 连接与授权状态不受影响。",
-      );
-    }
+    // The alert below owns the copy; this message only marks the failure.
+    if (!response.ok) throw new Error("course-center-load-failed");
     const value = (await response.json()) as TeacherCourseCenterResponse;
     setSessionLost(false);
     return value;
@@ -137,7 +134,7 @@ export default function TeacherCourses() {
     // dialog that cannot succeed.
     if (!course.canvasVisible) {
       setIntendedNotice(
-        `${course.name}（${course.code}）在 Canvas 中已不可见，门户无法完成这次授权。请确认课程仍在你的 Canvas 账号下，再从课程内重新进入。必要时联系管理员。`,
+        `${course.name}（${course.code}）已不在你的 Canvas 课程列表中，无法授权。请确认课程仍在 Canvas 中，再从课程内重新进入，或联系管理员。`,
       );
       return;
     }
@@ -244,7 +241,7 @@ export default function TeacherCourses() {
         ...current,
         [course.courseId]: {
           tone: "danger",
-          text: "网络异常，未能确认这项操作的结果。请刷新状态后再试。",
+          text: "网络异常，未能确认这项操作的结果。请<control>刷新状态</control>后再试。",
         },
       }));
     } finally {
@@ -278,12 +275,9 @@ export default function TeacherCourses() {
           fallback={
             <Alert tone="danger">
               <strong>登录已失效</strong>
-              <span>
-                门户会话不可用。请回到 Canvas
-                重新进入课程供给门户。已在当前浏览器登录的教师也可连接一次 Canvas 凭证后继续。
-              </span>
+              <span>请回到 Canvas 重新进入课程供给门户，或连接一次 Canvas 凭证后继续。</span>
               <Show when={center.error}>
-                <span>刷新未成功，请先按登录失效提示恢复会话。</span>
+                <span>刷新仍然失败。</span>
               </Show>
               <LinkButton
                 href={canvasAuthStartUrl()}
@@ -298,9 +292,7 @@ export default function TeacherCourses() {
         >
           <Alert tone="danger">
             <strong>登录已失效</strong>
-            <span>
-              请回到 Canvas 刷新页面，重新进入课程供给门户。框架内的会话只能通过重新进入恢复。
-            </span>
+            <span>请回到 Canvas 刷新页面后重新进入课程供给门户。</span>
             <LinkButton
               href={canvasAuthStartUrl()}
               target="_blank"
@@ -310,9 +302,9 @@ export default function TeacherCourses() {
             >
               在新标签页中继续操作
             </LinkButton>
-            <small>新标签页登录仅在该标签页生效，不会恢复 Canvas 框架内的会话。</small>
+            <small>仅在这个新标签页生效。</small>
             <Show when={center.error}>
-              <span>刷新未成功，请先按登录失效提示恢复会话。</span>
+              <span>刷新仍然失败。</span>
             </Show>
           </Alert>
         </Show>
@@ -328,9 +320,7 @@ export default function TeacherCourses() {
       <Show when={center.error && !sessionLost()}>
         <Alert tone="danger">
           <strong>无法加载课程中心</strong>
-          <span>
-            课程列表没有加载成功，可能是网络或门户服务异常。你的 Canvas 连接与授权状态不受影响。
-          </span>
+          <span>课程列表暂时加载失败。你的授权与课程空间不受影响。</span>
           <Button tone="quiet" css={styles.alertAction} onClick={() => void refetch()}>
             <RefreshCw size={17} /> 重试
           </Button>
@@ -555,7 +545,7 @@ function SupportCopy(props: { course: TeacherCourseSummary; fault: string }) {
     const updatedAt = course.provisioningUpdatedAt;
     return [
       `课程：${course.name}（${course.code}）`,
-      `Canvas courseId：${course.courseId}`,
+      `Canvas 课程 ID：${course.courseId}`,
       `故障：${props.fault}`,
       `课程空间：${workspace.label}${updatedAt ? `（状态更新于 ${formatTime(updatedAt)}）` : ""}`,
     ].join("\n");
@@ -574,7 +564,7 @@ function SupportCopy(props: { course: TeacherCourseSummary; fault: string }) {
   };
   return (
     <div class={css(styles.support)}>
-      <small class={css(styles.muted)}>包含课程标识和当前状态，供管理员定位</small>
+      <small class={css(styles.muted)}>供管理员定位问题</small>
       <Show when={outcome() === "failed"}>
         <span role="status">复制失败，请手动复制以下内容</span>
         {/* Readonly and focused on mount so a keyboard user can copy it with
@@ -684,12 +674,12 @@ function successMessage(action: CourseAction, outcome: string | undefined): stri
   // Nothing was applied: a deletion owns the grant until it lands, and this
   // stage queues no intent, so the teacher has to confirm again afterwards.
   if (outcome === "deferred")
-    return "工作区删除尚未完成，本次重新授权未生效。请在课程可重新授权时再试，卡片显示<status>删除失败</status>时需管理员处理。";
+    return "课程空间仍在删除，本次重新授权没有生效。删除完成后再试；若卡片显示<status>删除失败</status>，请联系管理员。";
   if (action === "recover") return "课程恢复请求已接受。";
   if (action === "authorize" || action === "reauthorize")
     return `${CONSENT_LABELS[action]}请求已接受。`;
   if (outcome === "deleting") return "撤销已接受，课程知识空间将永久删除。";
-  return "操作已接受。";
+  return "操作已提交，稍后可在卡片查看结果。";
 }
 
 function dialogDescription(course: TeacherCourseSummary, action: CourseAction | undefined) {

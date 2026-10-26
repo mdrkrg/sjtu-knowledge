@@ -727,7 +727,7 @@ describe("TeacherCourses top-level session handling", () => {
     renderCourses();
     await screen.findByText("登录已失效");
     screen.getByRole("button", { name: /刷新状态/ }).click();
-    expect(await screen.findByText("刷新未成功，请先按登录失效提示恢复会话。")).toBeTruthy();
+    expect(await screen.findByText("刷新仍然失败。")).toBeTruthy();
     expect(screen.queryByText("无法加载课程中心")).toBeNull();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(screen.queryByText("暂无课程。")).toBeNull();
@@ -902,7 +902,7 @@ describe("TeacherCourses Canvas return link", () => {
     renderCourses();
 
     expect(await screen.findByText("无法完成这次授权")).toBeTruthy();
-    expect(screen.getByText(/在 Canvas 中已不可见/)).toBeTruthy();
+    expect(screen.getByText(/已不在你的 Canvas 课程列表中/)).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
@@ -1017,7 +1017,7 @@ describe("TeacherCourses support information copying", () => {
     expect(await screen.findByRole("status")).toHaveProperty("textContent", "已复制");
     const copied = String(writeText.mock.calls[0]?.[0]);
     expect(copied).toContain("Recovered Course");
-    expect(copied).toContain("Canvas courseId：3");
+    expect(copied).toContain("Canvas 课程 ID：3");
     expect(copied).toContain("课程空间创建失败");
     // Locating information only: no roster, no credentials, no internal ids.
     expect(copied).not.toMatch(/student|token|tenant/i);
