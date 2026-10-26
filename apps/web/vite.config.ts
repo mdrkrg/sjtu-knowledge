@@ -1,13 +1,14 @@
 import "./scripts/load-env.mjs";
 import { resolveAppBase } from "@sjtu-knowledge/frontend-utils/app-path";
+import { appAliases } from "@sjtu-knowledge/toolchain/vite";
 import { solidStart } from "@solidjs/start/config";
 import legacy from "@vitejs/plugin-legacy";
 import { nitro } from "nitro/vite";
 import UnoCSS from "unocss/vite";
 import { defineConfig, type Plugin } from "vite";
-import { alias } from "./vite.alias.ts";
 
 const base = resolveAppBase(process.env.APP_BASE_PATH);
+const alias = appAliases(import.meta.dirname, { atStyledSystem: true });
 const clientLegacy = legacy().map(
   (plugin): Plugin => ({
     ...plugin,

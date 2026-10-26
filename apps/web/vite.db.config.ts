@@ -1,16 +1,12 @@
-import path from "node:path";
+import { appAliases } from "@sjtu-knowledge/toolchain/vite";
 import solid from "vite-plugin-solid";
 import { defineConfig } from "vitest/config";
 
+const alias = appAliases(import.meta.dirname, { atStyledSystem: true });
+
 export default defineConfig({
   plugins: [solid()],
-  resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "src"),
-      "@styled-system": path.resolve(__dirname, "styled-system"),
-      "styled-system": path.resolve(__dirname, "styled-system"),
-    },
-  },
+  resolve: { alias },
   test: {
     fileParallelism: false,
     testTimeout: 30_000,

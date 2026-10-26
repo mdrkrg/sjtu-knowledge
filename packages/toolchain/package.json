@@ -10,6 +10,7 @@
     "./typescript/library-build": "./typescript/library-build.json",
     "./typescript/node": "./typescript/node.json",
     "./typescript/solid": "./typescript/solid.json",
+    "./vite": "./vite/index.ts",
     "./vitest": "./vitest/index.ts"
   },
   "scripts": {
