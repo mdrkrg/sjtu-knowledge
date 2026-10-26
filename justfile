@@ -6,7 +6,7 @@ setup: sync
     cd apps/provisioning-daemon && pnpm run db:migrate
     pnpm --filter @sjtu-knowledge/weknora-sdk run build
     pnpm --filter @sjtu-knowledge/provisioning-core run build
-    pnpm --filter @sjtu-knowledge/guide-utils run build
+    pnpm --filter @sjtu-knowledge/frontend-utils run build
 
 dev-web: setup
     pnpm --filter @sjtu-knowledge/web run codegen
@@ -61,8 +61,8 @@ fix: sync
     pnpm --filter @sjtu-knowledge/weknora-sdk exec biome format --write
     pnpm --filter @sjtu-knowledge/provisioning-core exec biome check --write
     pnpm --filter @sjtu-knowledge/provisioning-core exec biome format --write
-    pnpm --filter @sjtu-knowledge/guide-utils exec biome check --write
-    pnpm --filter @sjtu-knowledge/guide-utils exec biome format --write
+    pnpm --filter @sjtu-knowledge/frontend-utils exec biome check --write
+    pnpm --filter @sjtu-knowledge/frontend-utils exec biome format --write
     pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome check --write
     pnpm --filter @sjtu-knowledge/provisioning-daemon exec biome format --write
     pnpm --filter @sjtu-knowledge/provisioning-web exec biome check --write

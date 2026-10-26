@@ -1,4 +1,4 @@
-import { type GuideRect, rectVariables } from "@sjtu-knowledge/guide-utils";
+import { type GuideRect, rectVariables } from "@sjtu-knowledge/frontend-utils/guide";
 import { createMemo, Show } from "solid-js";
 import { css } from "styled-system/css";
 import { CourseStatusGrid } from "@/components/course-status-grid";

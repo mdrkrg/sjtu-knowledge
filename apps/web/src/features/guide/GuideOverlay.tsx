@@ -1,5 +1,5 @@
 import { Dialog } from "@ark-ui/solid";
-import { bubblePosition, type GuideRect, rectStyle } from "@sjtu-knowledge/guide-utils";
+import { bubblePosition, type GuideRect, rectStyle } from "@sjtu-knowledge/frontend-utils/guide";
 import { createMemo, Show } from "solid-js";
 import { RichMessage } from "@/components/ui/rich-message";
 import { X } from "@/lib/lucide";

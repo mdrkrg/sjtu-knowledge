@@ -1,5 +1,5 @@
 {
-  "name": "@sjtu-knowledge/guide-utils",
+  "name": "@sjtu-knowledge/frontend-utils",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,12 +7,15 @@
     "dist"
   ],
   "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+    "./app-path": {
+      "types": "./dist/app-path.d.ts",
+      "import": "./dist/app-path.js"
+    },
+    "./guide": {
+      "types": "./dist/guide.d.ts",
+      "import": "./dist/guide.js"
     }
   },
-  "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "check": "biome check . && pnpm run typecheck && pnpm run test && pnpm run build",
@@ -22,8 +25,8 @@
     "format:check": "biome format .",
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests",
-    "test:watch": "vitest --passWithNoTests"
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",

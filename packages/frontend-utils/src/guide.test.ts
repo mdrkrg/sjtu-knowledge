@@ -8,7 +8,7 @@ import {
   rectStyle,
   rectVariables,
   sceneRect,
-} from "./geometry.js";
+} from "./guide.js";
 
 const viewport: GuideRect = { left: 0, top: 0, width: 1280, height: 720 };
 const bubble = { width: 340, height: 190 };

@@ -11,7 +11,7 @@ pnpm --filter @sjtu-knowledge/e2e run dev:portal
 ```
 
 需要 pnpm 固定的 Node 26.10.0、Docker Compose 或 Podman Compose。手动使用不需要
-Playwright 或 Chromium。启动器构建 core / SDK / guide-utils，迁移专用数据库，
+Playwright 或 Chromium。启动器构建 core / SDK / frontend-utils，迁移专用数据库，
 启动真实 Portal、fake Canvas、fake WeKnora 与控制台；daemon 任务由控制台手动触发。
 
 默认资源全部监听 `127.0.0.1`：

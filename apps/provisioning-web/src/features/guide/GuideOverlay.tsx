@@ -4,7 +4,7 @@ import {
   type GuideRect,
   guideDock,
   rectVariables,
-} from "@sjtu-knowledge/guide-utils";
+} from "@sjtu-knowledge/frontend-utils/guide";
 import X from "lucide-solid/icons/x";
 import { createMemo, Show } from "solid-js";
 import { css } from "styled-system/css";

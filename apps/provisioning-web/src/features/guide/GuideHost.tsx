@@ -1,5 +1,10 @@
 import { Dialog } from "@ark-ui/solid/dialog";
-import { clipRect, type GuideRect, guideDock, sceneRect } from "@sjtu-knowledge/guide-utils";
+import {
+  clipRect,
+  type GuideRect,
+  guideDock,
+  sceneRect,
+} from "@sjtu-knowledge/frontend-utils/guide";
 import CircleHelp from "lucide-solid/icons/circle-help";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { createStore } from "solid-js/store";

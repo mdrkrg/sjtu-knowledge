@@ -1,5 +1,5 @@
 import { Dialog } from "@ark-ui/solid";
-import { clipRect, type GuideRect } from "@sjtu-knowledge/guide-utils";
+import { clipRect, type GuideRect } from "@sjtu-knowledge/frontend-utils/guide";
 import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { Portal } from "solid-js/web";

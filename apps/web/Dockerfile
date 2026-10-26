@@ -10,7 +10,7 @@ COPY .npmrc package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches/@lti-tool__core@1.2.2.patch patches/@lti-tool__core@1.2.2.patch
 COPY apps/web/package.json apps/web/package.json
 COPY packages/weknora-sdk/package.json packages/weknora-sdk/package.json
-COPY packages/guide-utils/package.json packages/guide-utils/package.json
+COPY packages/frontend-utils/package.json packages/frontend-utils/package.json
 RUN pnpm install --frozen-lockfile
 
 FROM dependencies AS build
@@ -18,9 +18,9 @@ ARG APP_BASE_PATH=/
 ENV APP_BASE_PATH=$APP_BASE_PATH
 COPY apps/web apps/web
 COPY packages/weknora-sdk packages/weknora-sdk
-COPY packages/guide-utils packages/guide-utils
+COPY packages/frontend-utils packages/frontend-utils
 RUN pnpm --filter @sjtu-knowledge/weknora-sdk run build \
-  && pnpm --filter @sjtu-knowledge/guide-utils run build \
+  && pnpm --filter @sjtu-knowledge/frontend-utils run build \
   && pnpm --filter @sjtu-knowledge/web run codegen \
   && pnpm --filter @sjtu-knowledge/web run cssgen \
   && pnpm --filter @sjtu-knowledge/web run build

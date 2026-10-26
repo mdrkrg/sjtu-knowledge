@@ -237,9 +237,9 @@ importers:
       '@lti-tool/postgresql':
         specifier: 2.0.3
         version: 2.0.3(@types/pg@8.23.1)(pg@8.23.0)(pino@9.14.0)
-      '@sjtu-knowledge/guide-utils':
+      '@sjtu-knowledge/frontend-utils':
         specifier: workspace:*
-        version: link:../../packages/guide-utils
+        version: link:../../packages/frontend-utils
       '@sjtu-knowledge/provisioning-core':
         specifier: workspace:*
         version: link:../../packages/provisioning-core
@@ -316,9 +316,9 @@ importers:
       '@ark-ui/solid':
         specifier: 5.37.1
         version: 5.37.1(solid-js@1.9.15)
-      '@sjtu-knowledge/guide-utils':
+      '@sjtu-knowledge/frontend-utils':
         specifier: workspace:*
-        version: link:../../packages/guide-utils
+        version: link:../../packages/frontend-utils
       '@sjtu-knowledge/weknora-sdk':
         specifier: workspace:*
         version: link:../../packages/weknora-sdk
@@ -459,7 +459,7 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
-  packages/guide-utils:
+  packages/frontend-utils:
     devDependencies:
       '@biomejs/biome':
         specifier: 2.5.3

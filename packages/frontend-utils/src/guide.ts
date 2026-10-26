@@ -1,3 +1,8 @@
+/**
+ * `@sjtu-knowledge/frontend-utils/guide`: pure geometry that keeps the tutorial
+ * bubble, spotlight, and scene box inside the visible viewport.
+ */
+
 export interface GuideRect {
   left: number;
   top: number;

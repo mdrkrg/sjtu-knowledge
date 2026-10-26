@@ -1,51 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appPath, appRouterBase, joinAppPath, stripAppPath } from "./app-path";
+import { appPath, appRouterBase, stripAppPath } from "./app-path";
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe("joinAppPath", () => {
-  it.each([
-    ["/", "/", "/"],
-    ["/", "/courses?state=ready", "/courses?state=ready"],
-    ["/web/", "/", "/web/"],
-    ["/provisioning/", "/", "/provisioning/"],
-    ["/provisioning/", "/courses?state=ready", "/provisioning/courses?state=ready"],
-  ])("joins %s and %s", (base, path, expected) => {
-    expect(joinAppPath(base, path)).toBe(expected);
-  });
-});
-
-describe("appPath", () => {
-  it("uses the configured application base", () => {
+describe("application base wiring", () => {
+  it("uses the configured base for browser paths", () => {
     vi.stubEnv("BASE_URL", "/provisioning/");
-    expect(appPath("/courses?embedded=1")).toBe("/provisioning/courses?embedded=1");
-    expect(appPath("_server")).toBe("/provisioning/_server");
-  });
-});
-
-describe("appRouterBase", () => {
-  it.each([
-    ["/", undefined],
-    ["/provisioning/", "/provisioning"],
-  ])("maps %s to the router base", (base, expected) => {
-    vi.stubEnv("BASE_URL", base);
-    expect(appRouterBase()).toBe(expected);
-  });
-});
-
-describe("stripAppPath", () => {
-  it.each([
-    ["/provisioning", "/"],
-    ["/provisioning/", "/"],
-    ["/provisioning/courses?state=ready", "/courses?state=ready"],
-    ["/provisioning-tools", "/provisioning-tools"],
-  ])("strips the configured base from %s", (pathname, expected) => {
-    vi.stubEnv("BASE_URL", "/provisioning/");
-    expect(stripAppPath(pathname)).toBe(expected);
+    expect(appPath("/courses?state=ready")).toBe("/provisioning/courses?state=ready");
+    expect(appRouterBase()).toBe("/provisioning");
+    expect(stripAppPath("/provisioning/api/workspaces")).toBe("/api/workspaces");
   });
 
-  it("leaves root-based paths unchanged", () => {
+  it("is transparent at the root base", () => {
     vi.stubEnv("BASE_URL", "/");
-    expect(stripAppPath("/courses?state=ready")).toBe("/courses?state=ready");
+    expect(appPath("courses")).toBe("/courses");
+    expect(appRouterBase()).toBeUndefined();
+    expect(stripAppPath("/api/workspaces")).toBe("/api/workspaces");
   });
 });

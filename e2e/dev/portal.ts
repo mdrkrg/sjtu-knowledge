@@ -206,7 +206,7 @@ export async function startDevPortal(options: DevPortalOptions = {}) {
     for (const [workspace, script] of [
       ["@sjtu-knowledge/provisioning-core", "build"],
       ["@sjtu-knowledge/weknora-sdk", "build"],
-      ["@sjtu-knowledge/guide-utils", "build"],
+      ["@sjtu-knowledge/frontend-utils", "build"],
       ["@sjtu-knowledge/provisioning-core", "db:migrate"],
       ["@sjtu-knowledge/provisioning-web", "codegen"],
     ]) {

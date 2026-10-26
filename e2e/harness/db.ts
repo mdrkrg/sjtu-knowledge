@@ -16,7 +16,7 @@ export async function prepareSourceWorkspace(config: E2eConfig): Promise<void> {
   // so Vite's dependency cache and cold dev boots stay warm.
   await buildIfStale(config, "@sjtu-knowledge/weknora-sdk", "packages/weknora-sdk");
   await buildIfStale(config, "@sjtu-knowledge/provisioning-core", "packages/provisioning-core");
-  await buildIfStale(config, "@sjtu-knowledge/guide-utils", "packages/guide-utils");
+  await buildIfStale(config, "@sjtu-knowledge/frontend-utils", "packages/frontend-utils");
 
   // Panda outputs are gitignored and therefore absent in a fresh checkout.
   // Generate them once here instead of on every startWeb call; specs launch

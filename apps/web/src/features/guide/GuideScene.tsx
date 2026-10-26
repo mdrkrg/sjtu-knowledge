@@ -1,4 +1,4 @@
-import { type GuideRect, rectStyle } from "@sjtu-knowledge/guide-utils";
+import { type GuideRect, rectStyle } from "@sjtu-knowledge/frontend-utils/guide";
 import { createMemo, For, Show } from "solid-js";
 import { Button } from "@/components/ui";
 import { AssistantMessageContent } from "@/features/workspace/components/AssistantMessageContent";

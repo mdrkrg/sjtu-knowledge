@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { appRouterBase, joinAppPath, normalizeBase, stripAppPath } from "./app-path";
+
+describe("normalizeBase", () => {
+  it.each([
+    ["", "/"],
+    ["/", "/"],
+    ["web", "/web/"],
+    ["/web", "/web/"],
+    ["/web/", "/web/"],
+    ["/nested/base/", "/nested/base/"],
+  ])("normalizes %s", (base, expected) => {
+    expect(normalizeBase(base)).toBe(expected);
+  });
+});
+
+describe("joinAppPath", () => {
+  it.each([
+    ["/", "/", "/"],
+    ["/", "/courses?state=ready", "/courses?state=ready"],
+    ["/web/", "/", "/web/"],
+    ["/web/", "/courses?state=ready", "/web/courses?state=ready"],
+    ["/provisioning/", "?embedded=1", "/provisioning/?embedded=1"],
+    ["/web/", "/documents/1?download=1#top", "/web/documents/1?download=1#top"],
+    ["/web/", "courses/42/roster", "/web/courses/42/roster"],
+  ])("joins %s and %s", (base, path, expected) => {
+    expect(joinAppPath(base, path)).toBe(expected);
+  });
+});
+
+describe("appRouterBase", () => {
+  it.each([
+    ["/", undefined],
+    ["/web/", "/web"],
+    ["web", "/web"],
+  ])("derives the router base from %s", (base, expected) => {
+    expect(appRouterBase(base)).toBe(expected);
+  });
+});
+
+describe("stripAppPath", () => {
+  it.each([
+    ["/web/", "/web", "/"],
+    ["/web/", "/web/", "/"],
+    ["/web/", "/web/courses?state=ready", "/courses?state=ready"],
+    ["/web/", "/web#top", "/#top"],
+    ["/web/", "/website", "/website"],
+    ["/web/", "/api/courses", "/api/courses"],
+    ["/provisioning/", "/provisioning/api/courses?page=2", "/api/courses?page=2"],
+  ])("strips %s from %s", (base, pathname, expected) => {
+    expect(stripAppPath(base, pathname)).toBe(expected);
+  });
+
+  it("leaves root-based deployments unchanged", () => {
+    expect(stripAppPath("/", "/courses?state=ready")).toBe("/courses?state=ready");
+  });
+});
