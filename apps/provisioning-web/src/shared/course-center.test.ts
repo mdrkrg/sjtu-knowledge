@@ -9,11 +9,11 @@ const NEXT_STEP: Array<[number, string, string]> = [
   [422, "INVALID_COURSE_STATE", "当前状态不允许这项操作"],
   [404, "COURSE_NOT_FOUND", "门户中没有这门课程"],
   [400, "INVALID_INPUT", "信息不完整或已过期"],
-  [400, "INVALID_COMMAND", "操作集合不一致"],
-  [500, "INTERNAL_ERROR", "门户内部错误"],
+  [400, "INVALID_COMMAND", "页面版本已过期"],
+  [500, "INTERNAL_ERROR", "服务暂时不可用"],
 ];
 
-const GENERIC_MESSAGE = "操作失败，请刷新后重试或联系管理员。";
+const GENERIC_MESSAGE = "操作失败，请刷新后重试。";
 
 describe("courseActionErrorMessage", () => {
   it("names the next step for every code, never the generic line", () => {

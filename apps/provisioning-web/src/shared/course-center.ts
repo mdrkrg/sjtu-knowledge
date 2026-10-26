@@ -71,17 +71,16 @@ export function canRevokeAuthorization(course: TeacherCourseSummary): boolean {
  * refusals, so one table serves both pages; the codes are part of the API
  * contract, the copy is not.
  */
-const COURSE_ACTION_ERROR_MESSAGES: Record<string, string> = {
+export const COURSE_ACTION_ERROR_MESSAGES: Record<string, string> = {
   AUTH_REQUIRED: "登录已失效。请回到 Canvas 重新进入供给门户。",
   COURSE_NOT_AUTHORIZED:
-    "这门课程不在你的可管理范围，或已不再对你可见。请从 Canvas 课程内重新进入；必要时联系管理员。",
-  FORBIDDEN: "当前账号没有执行这项操作的权限。教师需要有效的课程授权，管理员需要在运维白名单内。",
-  INVALID_COURSE_STATE:
-    "课程当前状态不允许这项操作。请刷新状态后重试；若长时间没有变化请联系管理员。",
-  COURSE_NOT_FOUND: "门户中没有这门课程。请刷新状态；课程可能已被移除，或尚未开通服务。",
-  INVALID_INPUT: "提交的信息不完整或已过期。请刷新页面后重试。",
-  INVALID_COMMAND: "门户与服务端的操作集合不一致。请刷新页面；若持续出现请联系管理员。",
-  INTERNAL_ERROR: "门户内部错误。请刷新后重试；若持续出现请联系管理员。",
+    "这门课程不在你可管理的范围内，或已不再对你可见。请从 Canvas 课程内重新进入。",
+  FORBIDDEN: "当前账号没有执行这项操作的权限。教师需要有效的课程授权，管理员需要在管理员名单内。",
+  INVALID_COURSE_STATE: "课程当前状态不允许这项操作，请刷新后重试，若长时间没有变化请联系管理员。",
+  COURSE_NOT_FOUND: "门户中没有这门课程。它可能已被移除，或尚未开通。",
+  INVALID_INPUT: "提交的信息不完整或已过期，请刷新页面后重试。",
+  INVALID_COMMAND: "页面版本已过期，请刷新后重试，若持续出现请联系管理员。",
+  INTERNAL_ERROR: "服务暂时不可用，请刷新后重试，若持续出现请联系管理员。",
 };
 
 /**
@@ -92,7 +91,7 @@ const COURSE_ACTION_ERROR_MESSAGES: Record<string, string> = {
 export function courseActionErrorMessage(status: number, code: string | undefined): string {
   if (status === 401) return COURSE_ACTION_ERROR_MESSAGES.AUTH_REQUIRED;
   if (code && COURSE_ACTION_ERROR_MESSAGES[code]) return COURSE_ACTION_ERROR_MESSAGES[code];
-  return "操作失败，请刷新后重试或联系管理员。";
+  return "操作失败，请刷新后重试。";
 }
 
 /**
