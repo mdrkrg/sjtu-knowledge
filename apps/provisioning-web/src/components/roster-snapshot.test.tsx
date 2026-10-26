@@ -84,13 +84,13 @@ describe("RosterSnapshotView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "在读 2" }));
     await screen.findByText("active@example.edu");
-    fireEvent.input(screen.getByLabelText("按 SIS ID 或邮箱搜索"), {
+    fireEvent.input(screen.getByLabelText("按学工号或邮箱搜索"), {
       target: { value: "S100" },
     });
     fireEvent.click(screen.getByRole("button", { name: "搜索" }));
     await waitFor(() => expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain("search=S100"));
 
-    fireEvent.input(screen.getByLabelText("按 SIS ID 或邮箱搜索"), {
+    fireEvent.input(screen.getByLabelText("按学工号或邮箱搜索"), {
       target: { value: "" },
     });
     fireEvent.click(screen.getByRole("button", { name: "搜索" }));
@@ -154,14 +154,14 @@ describe("RosterSnapshotView", () => {
     renderView();
     expect(await screen.findByText("尚无成员同步记录，请返回课程查看同步状态。")).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "成员分页" })).toBeNull();
-    fireEvent.input(screen.getByLabelText("按 SIS ID 或邮箱搜索"), {
+    fireEvent.input(screen.getByLabelText("按学工号或邮箱搜索"), {
       target: { value: "missing" },
     });
     // Typing is not a submitted filter.
     expect(screen.queryByText(/请尝试调整搜索条件/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "搜索" }));
     expect(await screen.findByText("没有符合条件的在读成员。请尝试调整搜索条件。")).toBeTruthy();
-    fireEvent.input(screen.getByLabelText("按 SIS ID 或邮箱搜索"), { target: { value: "" } });
+    fireEvent.input(screen.getByLabelText("按学工号或邮箱搜索"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "搜索" }));
     fireEvent.click(screen.getByRole("button", { name: "已离课 0" }));
     expect(await screen.findByText("当前快照没有已离课成员。")).toBeTruthy();

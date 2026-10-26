@@ -101,7 +101,7 @@ export function GuideScene(props: {
                     class={css(styles.rosterLabel, styles.searchLabel)}
                     for="guide-roster-search"
                   >
-                    按 SIS ID 或邮箱搜索
+                    按学工号或邮箱搜索
                   </label>
                   <div class={css(styles.searchControls)}>
                     <input

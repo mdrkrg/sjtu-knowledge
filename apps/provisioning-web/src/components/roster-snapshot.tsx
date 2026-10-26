@@ -60,9 +60,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
       <header class={css(styles.pageHeader)}>
         <div class={css(styles.shrink)}>
           <h1 class={css(styles.pageTitle)}>{props.title}</h1>
-          <p class={css(styles.pageDescription)}>
-            成员信息来自最近一次课程成员同步，并非 Canvas 实时名单。
-          </p>
+          <p class={css(styles.pageDescription)}>来自最近一次成员同步，不是 Canvas 实时名单。</p>
         </div>
         <A href={props.backHref}>返回课程</A>
       </header>
@@ -135,7 +133,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                         class={css(styles.rosterLabel, styles.searchLabel)}
                         for="roster-search"
                       >
-                        按 SIS ID 或邮箱搜索
+                        按学工号或邮箱搜索
                       </label>
                       <div class={css(styles.searchControls)}>
                         <input
@@ -144,7 +142,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                           type="search"
                           value={searchInput()}
                           onInput={(event) => setSearchInput(event.currentTarget.value)}
-                          placeholder="输入 SIS ID 或邮箱"
+                          placeholder="输入学工号或邮箱"
                         />
                         <Button type="submit" tone="quiet" css={styles.searchButton}>
                           搜索

@@ -115,14 +115,14 @@ const FAILURE_RULES: FailureRule[] = [
  * An explicit null fails `.optional()`, so these are the usual launch blockers.
  */
 const CLAIM_LABELS: Record<string, string> = {
-  "https://purl.imsglobal.org/spec/lti/claim/lis.person_sourcedid": "person_sourcedid（SIS 账号）",
-  "https://purl.imsglobal.org/spec/lti/claim/custom.sis_user_id": "sis_user_id（学号）",
+  "https://purl.imsglobal.org/spec/lti/claim/lis.person_sourcedid": "person_sourcedid",
+  "https://purl.imsglobal.org/spec/lti/claim/custom.sis_user_id": "sis_user_id",
   "https://purl.imsglobal.org/spec/lti/claim/lis.course_section_sourcedid":
-    "course_section_sourcedid（课程 SIS ID）",
+    "course_section_sourcedid（课程编号）",
 };
 
 const NULL_IDENTITY_HINT =
-  "这通常意味着该 Canvas 账号还没有绑定学号（SIS ID），或 Canvas 端的 LTI 自定义字段尚未配置。请先在 Canvas 中确认账号已绑定 jAccount 学号，再重新进入本页面。";
+  "这通常意味着该 Canvas 账号还没有绑定学工号，或 Canvas 端的 LTI 自定义字段尚未配置。请先在 Canvas 中确认账号已绑定 jAccount 学工号，再重新进入本页面。";
 
 interface ExtractedIssues {
   /** Message text before the JSON payload, with the `[LTI]` marker removed. */

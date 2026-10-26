@@ -390,7 +390,7 @@ test.describe("portal page states", () => {
     });
     await expect(emptyState).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
     await expect(page.getByRole("navigation", { name: "成员分页" })).toHaveCount(0);
-    await page.getByLabel("按 SIS ID 或邮箱搜索").fill("missing");
+    await page.getByLabel("按学工号或邮箱搜索").fill("missing");
     await page.getByRole("button", { name: "搜索", exact: true }).click();
     await expect(
       page.getByText("没有符合条件的在读成员。请尝试调整搜索条件。", { exact: true }),

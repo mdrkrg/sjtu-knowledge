@@ -10,7 +10,7 @@ export function RosterMemberTable(props: { members: RosterMemberSummary[] }) {
         <thead>
           <tr>
             <th class={css(styles.tableCell)} scope="col">
-              SIS ID
+              学工号
             </th>
             <th class={css(styles.tableCell)} scope="col">
               邮箱
