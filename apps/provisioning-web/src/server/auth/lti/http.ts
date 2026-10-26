@@ -45,58 +45,58 @@ const DEFAULT_HINT = "请回到 Canvas 重新进入本页面。若问题持续�
 const FAILURE_RULES: FailureRule[] = [
   {
     match: /missing the email claim/,
-    summary: "Canvas 没有发送邮箱（email），门户无法确认你的身份。",
-    hint: "需要管理员在 Canvas 开发者密钥中开放 email 隐私权限后才能进入。",
+    summary: "Canvas 没有发送邮箱，无法确认你的身份。",
+    hint: "管理员在 Canvas 开放邮箱权限后才能进入。",
   },
   {
     match: /Issuer mismatch|No issuer in (?:token|state)|issuer or client_id/,
     summary: "本次启动不是来自已配置的 Canvas 平台。",
-    hint: "链接可能属于其他 Canvas 实例，或门户的 iss 配置已过期，请联系管理员。",
+    hint: "请从所在 Canvas 重新进入；若仍失败，请联系管理员。",
   },
   {
     match: /Invalid client_id/,
-    summary: "Canvas 发送的 client_id 与门户配置不一致。",
-    hint: "通常是 Canvas 开发者密钥与门户的 CANVAS_LTI_CLIENT_ID 未同步，请联系管理员。",
+    summary: "本次启动与门户配置不一致。",
+    hint: "请从所在 Canvas 重新进入；若仍失败，请联系管理员。",
   },
   {
     match: /Nonce mismatch|Nonce was not issued/,
     summary: "本次启动的状态校验已失效。",
-    hint: "通常是从 Canvas 打开到提交的间隔过长，或页面被重复刷新。请重新从 Canvas 进入本页面。",
+    hint: "请重新从 Canvas 进入本页面。",
   },
   {
     match: /No valid launch config/,
-    summary: "找不到与本次启动匹配的 LTI 部署配置。",
-    hint: "通常是该开发者密钥尚未部署到当前课程，请联系管理员。",
+    summary: "本课程没有配置课程供给门户。",
+    hint: "请联系管理员为本课程添加门户。",
   },
   {
     match: /deployment id .*reserved/,
-    summary: "Canvas 发送的 deployment_id 属于保留值，门户拒绝使用。",
+    summary: "Canvas 的部署配置无效。",
     hint: "请联系管理员检查 Canvas 的部署配置。",
   },
   {
     match: /deployment id must be/,
-    summary: "Canvas 发送的 deployment_id 格式不符合约定。",
+    summary: "Canvas 的部署配置无效。",
     hint: "请联系管理员检查 Canvas 的部署配置。",
   },
   {
     match: /missing the deployment_id claim/,
-    summary: "启动令牌缺少 deployment_id，无法确定所属部署。",
-    hint: "请确认课程使用的是 LTI 1.3 部署；若持续出现，请联系管理员。",
+    summary: "启动令牌缺少部署信息。",
+    hint: "请从所在 Canvas 重新进入；若仍失败，请联系管理员。",
   },
   {
     match: /too many auto-captured/,
-    summary: "门户自动登记的 LTI 部署数量已达上限，暂时停止接受新部署。",
-    hint: "请联系管理员清理自动登记的部署记录后重试。",
+    summary: "门户暂时无法登记新的 Canvas 部署。",
+    hint: "请稍后重试；若仍失败，请联系管理员。",
   },
   {
     match: /failed to register the LTI deployment/,
-    summary: "门户无法登记本次 LTI 部署。",
-    hint: "请稍后重试；若持续失败，请联系管理员检查门户数据库。",
+    summary: "门户无法登记本次部署。",
+    hint: "请稍后重试；若仍失败，请联系管理员。",
   },
   {
     match: /Login initiation failed/,
-    summary: "门户无法向 Canvas 发起登录跳转。",
-    hint: "通常是门户与 Canvas 之间的 JWKS 或网络异常，请稍后重试并联系管理员。",
+    summary: "无法跳转到 Canvas 登录。",
+    hint: "请稍后重试；若仍失败，请联系管理员。",
   },
   {
     match: /missing id_token or state/,
@@ -105,7 +105,7 @@ const FAILURE_RULES: FailureRule[] = [
   },
   {
     match: /not a valid JWT/,
-    summary: "启动令牌（id_token）格式无效。",
+    summary: "启动令牌无效。",
     hint: DEFAULT_HINT,
   },
 ];
@@ -211,7 +211,7 @@ export function renderLtiErrorPage(message: string): string {
   </details>`
     : "";
   return `<!doctype html>
-<html lang="zh">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

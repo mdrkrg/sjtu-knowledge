@@ -36,21 +36,21 @@ describe("describeLtiFailure", () => {
       ["[LTI] Launch verification failed: Issuer mismatch", "不是来自已配置的 Canvas 平台"],
       [
         "[LTI] Launch verification failed: Invalid client_id: expected abc, got def",
-        "client_id 与门户配置不一致",
+        "与门户配置不一致",
       ],
       ["issuer or client_id does not match the configured Canvas platform", "不是来自已配置"],
       [
         "[LTI] Login initiation failed for issuer 'x': No valid launch config found",
-        "匹配的 LTI 部署配置",
+        "没有配置课程供给门户",
       ],
       ["launch is missing the email claim", "没有发送邮箱"],
-      ["id_token is missing the deployment_id claim", "缺少 deployment_id"],
-      ["id_token is not a valid JWT", "格式无效"],
+      ["id_token is missing the deployment_id claim", "缺少部署信息"],
+      ["id_token is not a valid JWT", "启动令牌无效"],
       ["missing id_token or state", "启动请求不完整"],
-      ['deployment id "default" is reserved', "保留值"],
-      ["deployment id must be 1-64 characters from [A-Za-z0-9:_-]", "格式不符合约定"],
-      ["too many auto-captured LTI deployments", "已达上限"],
-      ["failed to register the LTI deployment", "无法登记本次 LTI 部署"],
+      ['deployment id "default" is reserved', "部署配置无效"],
+      ["deployment id must be 1-64 characters from [A-Za-z0-9:_-]", "部署配置无效"],
+      ["too many auto-captured LTI deployments", "暂时无法登记新的 Canvas 部署"],
+      ["failed to register the LTI deployment", "无法登记本次部署"],
     ];
 
     for (const [message, expected] of cases) {
