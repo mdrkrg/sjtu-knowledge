@@ -253,7 +253,13 @@ verify:provisioning-daemon:
   interruptible: true
   script:
     - export IMAGE_NAME="$CI_REGISTRY_IMAGE/$APP_NAME"
-    - podman build --pull=always --platform linux/amd64 --file "$DOCKERFILE" --tag "$IMAGE_NAME:$CI_COMMIT_SHA" .
+    - |
+      if [ -n "${APP_BASE_URL:-}" ]; then
+        set -- --build-arg "APP_BASE_PATH=$APP_BASE_URL"
+      else
+        set --
+      fi
+      podman build --pull=always --platform linux/amd64 --file "$DOCKERFILE" --tag "$IMAGE_NAME:$CI_COMMIT_SHA" "$@" .
     - |
       if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ] || [ -n "$CI_COMMIT_TAG" ]; then
         echo "$CI_REGISTRY_PASSWORD" | podman login --username "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
@@ -275,6 +281,7 @@ build-image:web:
     - .rules:web
   variables:
     APP_NAME: web
+    APP_BASE_URL: /web/
     DOCKERFILE: apps/web/Dockerfile
   needs:
     - job: verify:web
@@ -287,6 +294,7 @@ build-image:provisioning-web:
     - .rules:provisioning-web
   variables:
     APP_NAME: provisioning-web
+    APP_BASE_URL: /provisioning/
     DOCKERFILE: apps/provisioning-web/Dockerfile
   needs:
     - job: verify:provisioning-web
