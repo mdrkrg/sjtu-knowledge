@@ -1,3 +1,16 @@
+set unstable
+set lists
+set lazy
+
+# Prefer Docker and fall back to Podman.
+container_runtime := if which("docker") {
+  "docker"
+} else if which("podman") {
+  "podman"
+} else {
+  error("No usable container runtime found (tried docker and podman)")
+}
+
 sync:
     pnpm run sync
 
@@ -68,3 +81,23 @@ fix: sync
     pnpm --filter @sjtu-knowledge/provisioning-web exec biome check --write
     pnpm --filter @sjtu-knowledge/provisioning-web exec biome format --write
     pnpm exec biome check --write e2e
+
+container-web prefix='localhost' version='latest' base='/web':
+    {{ container_runtime }} build \
+      --file apps/web/Dockerfile \
+      --build-arg APP_BASE_PATH={{ quote(base) }} \
+      --tag {{ quote(prefix + "/sjtu-knowledge/web:" + version) }} \
+      .
+
+container-portal prefix='localhost' version='latest' base='/provisioning':
+    {{ container_runtime }} build \
+      --file apps/provisioning-web/Dockerfile \
+      --build-arg APP_BASE_PATH={{ quote(base) }} \
+      --tag {{ quote(prefix + "/sjtu-knowledge/provisioning-web:" + version) }} \
+      .
+
+container-daemon prefix='localhost' version='latest':
+    {{ container_runtime }} build \
+      --file apps/provisioning-daemon/Dockerfile \
+      --tag {{ quote(prefix + "/sjtu-knowledge/provisioning-daemon:" + version) }} \
+      .
