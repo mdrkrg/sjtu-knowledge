@@ -1,8 +1,7 @@
-import { appPath } from "./app-path";
+import { joinApiPath } from "@sjtu-knowledge/frontend-utils/app-path";
 
 export function apiUrl(path: string): string {
-  const relativePath = path.replace(/^\/+/, "").replace(/^api\//, "");
-  return appPath(`api/${relativePath}`);
+  return joinApiPath(import.meta.env.BASE_URL, path);
 }
 
 export function canvasAuthStartUrl(courseId?: number): string {

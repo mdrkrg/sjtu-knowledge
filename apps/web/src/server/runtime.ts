@@ -1,4 +1,5 @@
 import { Pool, type PoolConfig } from "pg";
+import { requireSessionEncryptionKey } from "./auth/crypto";
 import {
   type AuthMaintenanceLogger,
   type AuthMaintenanceScheduler,
@@ -7,18 +8,6 @@ import {
 } from "./auth/maintenance.mjs";
 
 const VALID_LOG_LEVELS = new Set(["debug", "info", "warn", "error", "fatal"]);
-const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
-
-// Mirrors the canonical base64 check in auth/crypto.ts so a malformed key fails
-// at startup instead of on the first encrypted session token.
-const isEncryptionKey = (encoded: string | undefined): encoded is string => {
-  if (!encoded || !BASE64_PATTERN.test(encoded)) return false;
-  const key = Buffer.from(encoded, "base64");
-  return (
-    key.byteLength === 32 &&
-    encoded.replace(/=+$/, "") === key.toString("base64").replace(/=+$/, "")
-  );
-};
 
 export interface WebRuntimeConfig {
   databaseUrl: string;
@@ -51,9 +40,7 @@ export function validateWebRuntimeEnvironment(
   if (!publicOrigin || URL.parse(publicOrigin)?.origin !== publicOrigin)
     throw new Error("APP_PUBLIC_ORIGIN must be an exact URL origin");
 
-  const encryptionKey = environment.APP_SESSION_ENCRYPTION_KEY;
-  if (!isEncryptionKey(encryptionKey))
-    throw new Error("APP_SESSION_ENCRYPTION_KEY must be a 32-byte base64 value");
+  const encryptionKey = requireSessionEncryptionKey(environment.APP_SESSION_ENCRYPTION_KEY);
 
   const databaseUrl = environment.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required");

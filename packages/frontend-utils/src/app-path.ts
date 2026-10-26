@@ -36,6 +36,17 @@ export function joinAppPath(base: string, path: string): string {
   return `${normalizedBase}${relativePath}${suffix}`;
 }
 
+/** Join an API-relative path onto the application base. */
+export function joinApiPath(base: string, path: string): string {
+  const relativePath = path.replace(/^\/+/, "").replace(/^api\//, "");
+  return joinAppPath(base, `api/${relativePath}`);
+}
+
+/** Build an externally visible URL for a path within the application base. */
+export function joinPublicAppUrl(origin: string | URL, base: string, path: string): string {
+  return new URL(joinAppPath(base, path), origin).href;
+}
+
 /** Router base for `@solidjs/router`, or `undefined` when deployed at the root. */
 export function appRouterBase(base: string): string | undefined {
   const normalizedBase = normalizeBase(base);

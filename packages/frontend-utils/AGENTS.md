@@ -4,12 +4,13 @@
 
 ## 模块
 
-- `src/app-path.ts` → `@sjtu-knowledge/frontend-utils/app-path`：`normalizeBase`、`resolveAppBase`、`joinAppPath`、`appRouterBase`、`stripAppPath`，全部显式接收 base 或环境值。调用方各自传入 `process.env.APP_BASE_PATH` 或 `import.meta.env.BASE_URL`；库内不读取任何构建环境。
+- `src/app-path.ts` → `@sjtu-knowledge/frontend-utils/app-path`：base-aware 应用路径、API 路径与公开 URL helper，全部显式接收 base 或环境值。调用方各自传入 `process.env.APP_BASE_PATH` 或 `import.meta.env.BASE_URL`；库内不读取任何构建环境。
 - `src/guide.ts` → `@sjtu-knowledge/frontend-utils/guide`：`GuideRect`、`GuideBubbleSize`、`GuideDock`、`guideDock`、`clipRect`、`sceneRect`、`bubblePosition`、`rectStyle`、`rectVariables`。
+- `src/response.ts` → `@sjtu-knowledge/frontend-utils/response`：向可变响应就地写 header，并为 header 不可变的响应提供重建回退。
 
 ## 约定
 
-- 无框架与领域依赖：只处理字符串与数字，不引用 Solid、DOM 或应用领域类型。
+- 无框架与领域依赖：处理字符串、数字与标准 Web API，不引用 Solid、DOM 元素或应用领域类型。
 - 不提供根入口：新增共享模块时增加一条子路径导出，避免同一函数出现两种导入路径。
 - 新工具必须先有两个前端应用的实际调用方，不为单一应用预建抽象。
 - app-path：只有 `/` 与 `/<path>/` 两种规范形态；`base` 为空串按 `/` 处理；查询串与哈希原样保留，不得在拼接或剥离时编码/解码。

@@ -1,9 +1,9 @@
+import { joinApiPath } from "@sjtu-knowledge/frontend-utils/app-path";
 import ky from "ky";
 import { appPath } from "./app-path";
 
 export function apiUrl(path: string): string {
-  const relativePath = path.replace(/^\/+/, "").replace(/^api\//, "");
-  return appPath(`api/${relativePath}`);
+  return joinApiPath(import.meta.env.BASE_URL, path);
 }
 
 const apiBaseUrl = appPath("api/");

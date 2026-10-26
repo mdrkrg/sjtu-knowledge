@@ -8,8 +8,7 @@ const TAG_BYTES = 16;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 
-function encryptionKey(): Buffer {
-  const encoded = process.env.APP_SESSION_ENCRYPTION_KEY;
+export function requireSessionEncryptionKey(encoded: string | undefined): string {
   if (!encoded || !BASE64_PATTERN.test(encoded))
     throw new Error("APP_SESSION_ENCRYPTION_KEY must be a 32-byte base64 value");
   const key = Buffer.from(encoded, "base64");
@@ -17,7 +16,11 @@ function encryptionKey(): Buffer {
   const canonicalKey = key.toString("base64").replace(/=+$/, "");
   if (key.byteLength !== 32 || canonicalInput !== canonicalKey)
     throw new Error("APP_SESSION_ENCRYPTION_KEY must be a 32-byte base64 value");
-  return key;
+  return encoded;
+}
+
+function encryptionKey(): Buffer {
+  return Buffer.from(requireSessionEncryptionKey(process.env.APP_SESSION_ENCRYPTION_KEY), "base64");
 }
 
 export function generateSessionToken(): string {

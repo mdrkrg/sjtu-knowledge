@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   appRouterBase,
+  joinApiPath,
   joinAppPath,
+  joinPublicAppUrl,
   normalizeBase,
   resolveAppBase,
   stripAppPath,
@@ -52,6 +54,24 @@ describe("joinAppPath", () => {
     ["/web/", "courses/42/roster", "/web/courses/42/roster"],
   ])("joins %s and %s", (base, path, expected) => {
     expect(joinAppPath(base, path)).toBe(expected);
+  });
+});
+
+describe("joinApiPath", () => {
+  it.each([
+    ["/", "workspaces", "/api/workspaces"],
+    ["/web/", "/workspaces", "/web/api/workspaces"],
+    ["/provisioning/", "api/courses?state=ready", "/provisioning/api/courses?state=ready"],
+  ])("joins %s and %s", (base, path, expected) => {
+    expect(joinApiPath(base, path)).toBe(expected);
+  });
+});
+
+describe("joinPublicAppUrl", () => {
+  it("combines an origin, application base, and application-relative path", () => {
+    expect(joinPublicAppUrl("https://knowledge.example.edu", "/web/", "api/auth/callback")).toBe(
+      "https://knowledge.example.edu/web/api/auth/callback",
+    );
   });
 });
 
