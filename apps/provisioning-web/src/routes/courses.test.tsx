@@ -501,7 +501,7 @@ describe("TeacherCourses confirmation context", () => {
     {
       action: "暂停同步",
       changes: {},
-      consequence: "不会删除已有内容或访问权限，也不会中断已经开始的同步",
+      consequence: "已有内容和访问权限保留，已开始的同步可能继续完成",
     },
     {
       action: "恢复同步",
@@ -511,7 +511,7 @@ describe("TeacherCourses confirmation context", () => {
     {
       action: "重新同步",
       changes: { contentSyncStatus: "failed" as const },
-      consequence: "不会手动重跑成员同步",
+      consequence: "不会重跑成员同步",
     },
     { action: "撤销授权", changes: {}, consequence: "最后一份有效授权" },
     {
@@ -544,8 +544,8 @@ describe("TeacherCourses confirmation context", () => {
     );
     renderCourses();
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("不会自动恢复已撤销的权限");
-    expect(dialog.textContent).toContain("授权条款版本");
+    expect(dialog.textContent).toContain("不会自动恢复在 Canvas 已取消的权限");
+    expect(dialog.textContent).not.toContain("授权条款版本");
     expect(dialog.textContent).not.toMatch(/scope|consent policy version|Admin/);
   });
 });
@@ -627,7 +627,7 @@ describe("TeacherCourses revocation confirmation", () => {
     screen.getByRole("button", { name: "确认撤销授权" }).click();
 
     expect(await screen.findByRole("heading", { name: /永久删除 Recovered Course/ })).toBeTruthy();
-    expect(screen.getByText("24 名学生成员将立即失去访问。")).toBeTruthy();
+    expect(screen.getByText("删除完成后，24 名学生成员将无法再访问空间。")).toBeTruthy();
     screen.getByRole("button", { name: "确认永久删除" }).click();
 
     expect(await screen.findByText(/撤销已接受.*课程知识空间将永久删除/)).toBeTruthy();

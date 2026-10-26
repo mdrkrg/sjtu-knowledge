@@ -685,48 +685,46 @@ function successMessage(action: CourseAction, outcome: string | undefined): stri
 function dialogDescription(course: TeacherCourseSummary, action: CourseAction | undefined) {
   if (action === "authorize")
     return (
-      <ConsentCopy course={course} withPolicyVersion>
+      <ConsentCopy course={course}>
         <li>你将获得此课程知识空间的管理员权限。</li>
-        <li>你的 Canvas 登录凭证将用于课程内容同步和学生自动拉取。</li>
+        <li>你的 Canvas 登录凭证将用于同步课程资料和学生名单。</li>
       </ConsentCopy>
     );
   if (action === "reauthorize")
     return (
-      <ConsentCopy course={course} withPolicyVersion>
-        <li>将替换你的 Canvas 登录凭证。你的所有课程共用这份凭证。</li>
-        <li>更换凭证不会删除已有课程空间、成员或索引内容。</li>
-        <li>可用授权范围以 Canvas 当前允许的权限为准。更新凭证不会自动恢复已撤销的权限。</li>
+      <ConsentCopy course={course}>
+        <li>将替换你的 Canvas 登录凭证。所有课程共用这份凭证。</li>
+        <li>能同步的范围以 Canvas 当前权限为准；更新凭证不会自动恢复在 Canvas 已取消的权限。</li>
+        <li>已有课程空间、成员和资料不受影响。</li>
         <Show when={course.provisioningStatus === "error"}>
           <li>该课程的课程空间此前创建失败，确认后系统会继续尝试创建。</li>
         </Show>
         <Show when={course.provisioningStatus === "purged"}>
-          <li>该课程的知识空间已被清除，确认后将重建，内容需要重新同步。</li>
+          <li>该课程的知识空间已被清除，确认后将重建并重新同步内容。</li>
         </Show>
       </ConsentCopy>
     );
   if (action === "recover")
     return (
-      <ConsentCopy course={course} withPolicyVersion>
-        <li>将使用新凭证请求恢复这门课程。你的所有课程共用这份凭证。</li>
-        <li>恢复与同步需要后台处理，不会立即完成。可用授权范围以 Canvas 当前允许的权限为准。</li>
+      <ConsentCopy course={course}>
+        <li>将使用新凭证恢复这门课程。所有课程共用这份凭证。</li>
+        <li>恢复在后台进行，完成后可在卡片查看进度。</li>
       </ConsentCopy>
     );
   return (
     <ConsentCopy course={course}>
       <Show when={action === "pause"}>
-        <li>
-          暂停这门课程新的内容同步与成员同步。不会删除已有内容或访问权限，也不会中断已经开始的同步。
-        </li>
+        <li>暂停这门课程新的内容与成员同步。已有内容和访问权限保留，已开始的同步可能继续完成。</li>
       </Show>
       <Show when={action === "resume"}>
-        <li>恢复这门课程的同步并登记完整同步请求，由后台处理，不会立即完成。</li>
+        <li>恢复同步，并登记完整同步请求。由后台处理，不会立即完成。</li>
       </Show>
       <Show when={action === "resync"}>
-        <li>请求更新这门课程的内容，由后台处理，不会立即完成。不会手动重跑成员同步。</li>
+        <li>请求更新这门课程的资料。由后台处理，不会立即完成，也不会重跑成员同步。</li>
       </Show>
       <Show when={action === "revoke"}>
-        <li>撤销你对这门课程的授权，后台将移除你的课程空间管理员权限。</li>
-        <li>若这是最后一份有效授权，还需再次确认永久删除课程知识空间及其内容。</li>
+        <li>撤销你对这门课程的授权。后台会移除你的课程空间管理员权限。</li>
+        <li>若这是最后一份有效授权，还需确认永久删除课程知识空间及其内容。</li>
       </Show>
     </ConsentCopy>
   );
@@ -735,7 +733,6 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
 function ConsentCopy(props: {
   course: TeacherCourseSummary;
   headerSuffix?: string;
-  withPolicyVersion?: boolean;
   children: JSX.Element;
 }): JSX.Element {
   return (
@@ -743,14 +740,7 @@ function ConsentCopy(props: {
       <p>
         <strong>{props.course.name}</strong>（{props.course.code}）{props.headerSuffix}
       </p>
-      <ul class={css(styles.consentList)}>
-        {props.children}
-        <Show when={props.withPolicyVersion}>
-          <li>
-            <small>授权条款版本：{CONSENT_POLICY_VERSION}</small>
-          </li>
-        </Show>
-      </ul>
+      <ul class={css(styles.consentList)}>{props.children}</ul>
     </div>
   );
 }
@@ -759,8 +749,8 @@ function deletionDescription(course: TeacherCourseSummary, activeStudentCount: n
   return (
     <ConsentCopy course={course} headerSuffix="是这门课最后一份有效授权。">
       <li>撤销后课程知识空间与全部已索引内容将被永久删除，不可恢复。</li>
-      <li>{activeStudentCount} 名学生成员将立即失去访问。</li>
-      <li>若教师重新授权，需要重新同步全部课程内容。</li>
+      <li>删除完成后，{activeStudentCount} 名学生成员将无法再访问空间。</li>
+      <li>重新授权后需要重新同步全部课程内容。</li>
     </ConsentCopy>
   );
 }

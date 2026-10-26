@@ -111,7 +111,7 @@ Course Sync Pause 同时阻止新的内容同步与成员收敛，但不删除�
 
 管理请求传输失败只表示未能确认结果，不得声称操作未生效，也不自动重放。已确认成功而随后列表刷新失败时，保留成功事实并单独提供刷新重试。会话失效时以恢复会话为主要指引，不同时显示真实无课程空态。
 
-每种确认都展示课程名/code及操作后果：暂停阻止新的内容和成员同步但不删除已有访问、不承诺中断在途任务；恢复登记完整同步请求；重新同步仅作用于内容；撤销个人授权可能进入最后授权的永久删除二次确认。授权说明使用中文“管理员权限”“授权条款版本”；更新共用 Canvas 凭证不等于自动恢复 Canvas 端已撤销的权限。
+每种确认都展示课程名/code及操作后果：暂停阻止新的内容和成员同步但不删除已有访问、不承诺中断在途任务；恢复登记完整同步请求；重新同步仅作用于内容；撤销个人授权可能进入最后授权的永久删除二次确认。授权说明使用中文“管理员权限”“Canvas 登录凭证”；更新共用 Canvas 凭证不等于自动恢复 Canvas 端已取消的权限。
 
 “撤销授权”始终是危险次级操作，只在当前教师 authorization 为 active 时可用。pending 或初始供给 error 时不允许直接撤销，以避免与部分创建或人工恢复并发。Canvas 当前不可见但 authorization 仍 active 时仍允许撤销 consent。
 
@@ -124,8 +124,9 @@ Course Sync Pause 同时阻止新的内容同步与成员收敛，但不删除�
 - 精确课程名称和 code；
 - 教师将获得 Course Workspace admin 权限；
 - Canvas credential 将用于课程内容同步和 roster convergence；
-- 当前 consent policy version；
 - 明确的确认与取消操作。
+
+Consent Record 仍记录当前 consent policy version 供审计，但教师界面不展示版本号：它对教师没有可执行信息，只增加确认成本。
 
 确认后才创建 Teacher Course Authorization、Consent Record 和必要的 pending Course Provisioning 状态。已经授权的重复请求返回幂等结果，不应产生 503 或覆盖 daemon-owned resource mapping。
 
