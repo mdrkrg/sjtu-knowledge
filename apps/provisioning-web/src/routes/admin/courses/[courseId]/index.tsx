@@ -18,7 +18,7 @@ import {
 } from "@/components/course-status";
 import { Alert, Button } from "@/components/ui";
 import { apiUrl } from "@/lib/http";
-import { courseActionErrorMessage } from "@/shared/course-center";
+import { COURSE_ACTION_ERROR_MESSAGES, courseActionErrorMessage } from "@/shared/course-center";
 import { styles } from "@/styles/ui";
 
 interface CourseDiagnostics {
@@ -67,13 +67,11 @@ function isReady(state: DetailState): state is Extract<DetailState, { kind: "rea
   return state.kind === "ready";
 }
 
-const COURSE_MISSING_MESSAGE = "门户中没有这门课程。它可能已被移除，或尚未开通服务。";
-
 /** The detail endpoint answers 400 (a bad course id) and 403 (not an admin)
  * outside the course API's error table, so the status maps to copy; the rest
  * goes through the shared table like every other course-page failure. */
 function detailErrorMessage(status: number, code: string | undefined): string {
-  if (status === 403) return "当前 Canvas 邮箱没有管理员权限。";
+  if (status === 403) return "当前账号没有管理员权限。";
   if (status === 400) return "课程编号无效，请从课程列表重新进入。";
   return courseActionErrorMessage(status, code);
 }
@@ -107,7 +105,7 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
         }
         const diagnostics = (await response.json()) as CourseDiagnostics;
         if (isUnknownCourse(diagnostics)) {
-          return { kind: "failed", message: COURSE_MISSING_MESSAGE };
+          return { kind: "failed", message: COURSE_ACTION_ERROR_MESSAGES.COURSE_NOT_FOUND };
         }
         return { kind: "ready", diagnostics };
       } catch {
@@ -128,8 +126,8 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
       <Title>课程诊断</Title>
       <header class={css(styles.pageHeader)}>
         <div class={css(styles.shrink)}>
-          <h1 class={css(styles.pageTitle)}>课程 {props.params.courseId}</h1>
-          <p class={css(styles.pageDescription)}>供给、内容同步、成员同步和 DLQ 只读状态。</p>
+          <h1 class={css(styles.pageTitle)}>课程诊断</h1>
+          <p class={css(styles.pageDescription)}>课程空间、内容与成员同步、失败队列状态。</p>
         </div>
         <div class={css(styles.cardLinks)}>
           <A href={`/admin/courses/${props.params.courseId}/roster`}>查看成员快照</A>
@@ -159,7 +157,7 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
               <h2 class={css(styles.sectionTitle)}>
                 {value().grant?.courseName || `Canvas 课程 ${props.params.courseId}`}
               </h2>
-              <p>{value().grant?.courseCode || "未记录 code"}</p>
+              <p>{value().grant?.courseCode || "未记录课程代码"}</p>
               <StatusBadge
                 status={workspaceStatus(
                   value().grant?.status ?? null,
@@ -176,15 +174,20 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
               {(grant) => (
                 <Show when={managementRetries(grant()).length > 0}>
                   <section class={css(styles.card)}>
-                    <h2 class={css(styles.sectionTitle)}>管理操作重试（只读）</h2>
-                    <p>由 daemon 收敛循环在实体上重试；已耗尽的需运维人工处理。</p>
+                    <h2 class={css(styles.sectionTitle)}>自动重试</h2>
+                    <p>失败后由后台自动重试，次数用尽后需人工处理。</p>
                     <For each={managementRetries(grant())}>
                       {(retry) => (
                         <Alert tone="warning">
                           <strong>{retry.label}</strong>
                           <StatusBadge status={retryDisposition(retry.exhaustedAt)} />
-                          <span>attempts {retry.attempts}</span>
-                          <span>next {retry.nextRetryAt ?? "—"}</span>
+                          <span>已重试 {retry.attempts} 次</span>
+                          <Show when={retry.nextRetryAt}>
+                            <span>
+                              {retry.exhaustedAt ? "原计划重试" : "下次重试"}{" "}
+                              {formatTime(retry.nextRetryAt)}
+                            </span>
+                          </Show>
                           <Show when={retry.lastError}>
                             <span>{retry.lastError}</span>
                           </Show>
@@ -218,7 +221,7 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
                 {(entry) => (
                   <p>
                     <StatusBadge status={contentStatus(entry.status)} />{" "}
-                    {entry.finishedAt ?? entry.startedAt} {entry.error ?? ""}
+                    {formatTime(entry.finishedAt ?? entry.startedAt)} {entry.error ?? ""}
                   </p>
                 )}
               </For>
@@ -228,24 +231,24 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
               <For each={value().roster} fallback={<p>尚无记录</p>}>
                 {(entry) => (
                   <p>
-                    <StatusBadge status={rosterStatus(entry.status)} /> {entry.runAt}{" "}
+                    <StatusBadge status={rosterStatus(entry.status)} /> {formatTime(entry.runAt)}{" "}
                     {entry.error ?? ""}
                   </p>
                 )}
               </For>
             </section>
             <section class={css(styles.card)}>
-              <h2 class={css(styles.sectionTitle)}>DLQ（只读）</h2>
-              <p>恢复由运维人员通过 daemon 命令受控执行。Portal 不调度或执行重放。</p>
+              <h2 class={css(styles.sectionTitle)}>失败队列</h2>
+              <p>这里只展示；重放由运维人员执行。</p>
               <For each={value().dlq} fallback={<p>无待处理条目</p>}>
                 {(entry) => (
                   <Alert tone="warning">
                     <strong>{entry.operation}</strong>
                     <StatusBadge status={dlqDisposition(entry.error)} />
                     <span>{failureCategory(entry.operation)}</span>
-                    <span>retries {entry.retries}</span>
-                    <span>next {entry.nextRetryAt}</span>
-                    <span>created {entry.createdAt}</span>
+                    <span>已重试 {entry.retries} 次</span>
+                    <span>下次重试 {formatTime(entry.nextRetryAt)}</span>
+                    <span>创建于 {formatTime(entry.createdAt)}</span>
                     <Show when={entry.error}>
                       <span>{entry.error}</span>
                     </Show>
@@ -261,7 +264,14 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
 }
 
 function failureCategory(operation: string): string {
-  if (operation.includes("member") || operation.includes("roster")) return "成员收敛失败";
+  if (operation.includes("member") || operation.includes("roster")) return "成员同步失败";
   if (operation.includes("delete")) return "删除失败";
   return "供给失败";
+}
+
+function formatTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }

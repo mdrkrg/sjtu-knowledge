@@ -117,7 +117,7 @@ describe("AdminCourseDetail management retries", () => {
       </MetaProvider>
     ));
 
-    expect(await screen.findByText("管理操作重试（只读）")).toBeTruthy();
+    expect(await screen.findByText("自动重试")).toBeTruthy();
     expect(screen.getByText("暂停数据源")).toBeTruthy();
     expect(screen.getByText("退避重试中")).toBeTruthy();
     expect(screen.getByText("删除工作区")).toBeTruthy();
@@ -212,7 +212,7 @@ describe("AdminCourseDetail load failures", () => {
 
     renderDetail();
 
-    expect(await screen.findByText("当前 Canvas 邮箱没有管理员权限。")).toBeTruthy();
+    expect(await screen.findByText("当前账号没有管理员权限。")).toBeTruthy();
   });
 
   it("reports a transport failure without a dead retry", async () => {

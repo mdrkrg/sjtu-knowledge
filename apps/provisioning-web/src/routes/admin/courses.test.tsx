@@ -55,9 +55,7 @@ describe("AdminCourses", () => {
     );
 
     renderPage();
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "当前 Canvas 邮箱没有管理员权限",
-    );
+    expect((await screen.findByRole("alert")).textContent).toContain("当前账号没有管理员权限");
   });
 
   it("pages through the course list", async () => {
@@ -164,7 +162,7 @@ describe("AdminCourses", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderPage();
     (await screen.findByRole("button", { name: "暂停同步" })).click();
-    expect(await screen.findByText("无法加载供给状态，请稍后重试。")).toBeTruthy();
+    expect(await screen.findByText("无法加载课程列表，请稍后重试。")).toBeTruthy();
     expect(screen.getByText("同步控制已更新。")).toBeTruthy();
     screen.getByRole("button", { name: "重试" }).click();
     expect(await screen.findByRole("button", { name: "恢复同步" })).toBeTruthy();

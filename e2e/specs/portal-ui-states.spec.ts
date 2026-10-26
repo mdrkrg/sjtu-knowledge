@@ -133,7 +133,7 @@ test.describe("portal page states", () => {
   test("teacher session does not grant admin access", async ({ page }) => {
     await signIn(page, teacherEmail);
     await page.goto(portalUrl(config, `/admin/courses/${courseId}`));
-    await expect(page.getByText("当前 Canvas 邮箱没有管理员权限。", { exact: true })).toBeVisible({
+    await expect(page.getByText("当前账号没有管理员权限。", { exact: true })).toBeVisible({
       timeout: UI_BOOT_TIMEOUT_MS,
     });
   });

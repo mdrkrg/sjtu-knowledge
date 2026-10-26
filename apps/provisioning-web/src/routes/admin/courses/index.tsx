@@ -60,8 +60,8 @@ export default function AdminCourses() {
               response.status === 401
                 ? "请先使用 Canvas 登录。"
                 : response.status === 403
-                  ? "当前 Canvas 邮箱没有管理员权限。"
-                  : "无法加载供给状态，请稍后重试。",
+                  ? "当前账号没有管理员权限。"
+                  : "无法加载课程列表，请稍后重试。",
           };
         }
         return { kind: "ready", page: (await response.json()) as CoursePage };
@@ -113,7 +113,7 @@ export default function AdminCourses() {
       <header class={css(styles.pageHeader)}>
         <div class={css(styles.shrink)}>
           <h1 class={css(styles.pageTitle)}>管理员课程中心</h1>
-          <p class={css(styles.pageDescription)}>全部本地 Course Workspace、同步控制和只读诊断。</p>
+          <p class={css(styles.pageDescription)}>全部课程空间、同步控制和失败诊断。</p>
         </div>
         <div class={css(styles.cardLinks)}>
           <Button tone="quiet" onClick={() => void refetch()}>
@@ -147,8 +147,8 @@ export default function AdminCourses() {
                       {course.courseName || `Canvas 课程 ${course.courseId}`}
                     </h3>
                     <p class={css(styles.muted)}>
-                      {course.courseCode || "未记录 code"} · Canvas #{course.courseId} ·{" "}
-                      {course.termName ?? "未标记学期"}
+                      {course.courseCode || "未记录课程代码"} · Canvas #{course.courseId} ·{" "}
+                      {course.termName ?? "未指定学期"}
                     </p>
                   </div>
                   <div class={css(styles.cardLinks)}>
@@ -180,7 +180,7 @@ export default function AdminCourses() {
                   <div class={css(styles.statusCell)}>
                     <span class={css(styles.statusLabel)}>学生</span>
                     <strong>
-                      {course.activeStudents} active / {course.leftStudents} left
+                      {course.activeStudents} 在读 / {course.leftStudents} 已离课
                     </strong>
                   </div>
                 </div>
