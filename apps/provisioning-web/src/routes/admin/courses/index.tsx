@@ -109,11 +109,11 @@ export default function AdminCourses() {
   };
   return (
     <main class={css(styles.main)}>
-      <Title>管理员课程中心</Title>
+      <Title>课程知识库治理</Title>
       <header class={css(styles.pageHeader)}>
         <div class={css(styles.shrink)}>
-          <h1 class={css(styles.pageTitle)}>管理员课程中心</h1>
-          <p class={css(styles.pageDescription)}>全部课程空间、同步控制和失败诊断。</p>
+          <h1 class={css(styles.pageTitle)}>课程知识库治理</h1>
+          <p class={css(styles.pageDescription)}>全部课程知识库的空间、同步控制和失败诊断。</p>
         </div>
         <div class={css(styles.cardLinks)}>
           <Button tone="quiet" onClick={() => void refetch()}>

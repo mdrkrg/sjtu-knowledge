@@ -266,7 +266,7 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
 function failureCategory(operation: string): string {
   if (operation.includes("member") || operation.includes("roster")) return "成员同步失败";
   if (operation.includes("delete")) return "删除失败";
-  return "供给失败";
+  return "开通失败";
 }
 
 function formatTime(value: string | null | undefined): string {

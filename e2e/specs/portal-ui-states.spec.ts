@@ -96,9 +96,7 @@ test.describe("portal page states", () => {
     const response = await page.goto(portalUrl(config, `/admin/courses/${courseId}`));
     expect(response?.status()).toBe(200);
     expect((await api).status()).toBe(401);
-    await expect(
-      page.getByText("登录已失效。请回到 Canvas 重新进入供给门户。", { exact: true }),
-    ).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
+    await expect(page.getByText(/登录已失效/)).toBeVisible({ timeout: UI_BOOT_TIMEOUT_MS });
     await expect(page.getByText(/网络异常/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: /重试/ })).toBeVisible();
   });

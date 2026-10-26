@@ -41,7 +41,7 @@ describe("describeLtiFailure", () => {
       ["issuer or client_id does not match the configured Canvas platform", "不是来自已配置"],
       [
         "[LTI] Login initiation failed for issuer 'x': No valid launch config found",
-        "没有配置课程供给门户",
+        "没有接入课程知识库",
       ],
       ["launch is missing the email claim", "没有发送邮箱"],
       ["id_token is missing the deployment_id claim", "缺少部署信息"],
@@ -90,7 +90,7 @@ describe("renderLtiErrorPage", () => {
   it("renders a headline, the summary, and a collapsed details block", () => {
     const html = renderLtiErrorPage(NULL_LAUNCH_MESSAGE);
 
-    expect(html).toContain("<h1>无法进入课程供给门户</h1>");
+    expect(html).toContain("<h1>无法进入课程知识库管理中心</h1>");
     expect(html).toContain("sis_user_id");
     expect(html).toContain("<details>");
     expect(html).toContain("<summary>详细信息</summary>");

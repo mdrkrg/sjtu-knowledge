@@ -251,17 +251,19 @@ export default function TeacherCourses() {
 
   return (
     <main class={css(styles.main)}>
-      <Title>教师课程中心</Title>
+      <Title>课程知识库管理</Title>
       <header class={css(styles.pageHeader)}>
         <div class={css(styles.shrink)}>
           <div class={css(gs.heading)}>
-            <h1 class={css(styles.pageTitle, { marginBottom: 0 })}>教师课程中心</h1>
+            <h1 class={css(styles.pageTitle, { marginBottom: 0 })}>课程知识库管理</h1>
             <GuideHost
               context={{ kind: "statuses" }}
               disabled={!mounted() || center.loading || !!pendingCourse()}
             />
           </div>
-          <p class={css(styles.pageDescription)}>查看课程授权与同步状态，管理课程知识空间。</p>
+          <p class={css(styles.pageDescription)}>
+            授权课程并管理它们的知识库空间、内容与成员同步。
+          </p>
         </div>
         <div class={css(styles.actions, { marginTop: 0 })}>
           <Button tone="quiet" onClick={() => void refetch()}>
@@ -275,7 +277,7 @@ export default function TeacherCourses() {
           fallback={
             <Alert tone="danger">
               <strong>登录已失效</strong>
-              <span>请回到 Canvas 重新进入课程供给门户，或连接一次 Canvas 凭证后继续。</span>
+              <span>请回到 Canvas 重新进入课程知识库管理中心，或连接一次 Canvas 凭证后继续。</span>
               <Show when={center.error}>
                 <span>刷新仍然失败。</span>
               </Show>
@@ -292,7 +294,7 @@ export default function TeacherCourses() {
         >
           <Alert tone="danger">
             <strong>登录已失效</strong>
-            <span>请回到 Canvas 刷新页面后重新进入课程供给门户。</span>
+            <span>请回到 Canvas 刷新页面后重新进入课程知识库管理中心。</span>
             <LinkButton
               href={canvasAuthStartUrl()}
               target="_blank"
@@ -319,7 +321,7 @@ export default function TeacherCourses() {
       </Show>
       <Show when={center.error && !sessionLost()}>
         <Alert tone="danger">
-          <strong>无法加载课程中心</strong>
+          <strong>无法加载课程列表</strong>
           <span>课程列表暂时加载失败。你的授权与课程空间不受影响。</span>
           <Button tone="quiet" css={styles.alertAction} onClick={() => void refetch()}>
             <RefreshCw size={17} /> 重试
@@ -364,7 +366,7 @@ export default function TeacherCourses() {
         </Alert>
       </Show>
       <Show when={!center.error && !sessionLost()}>
-        <Show when={!center.loading} fallback={<p class={css(styles.muted)}>加载课程中心…</p>}>
+        <Show when={!center.loading} fallback={<p class={css(styles.muted)}>加载课程列表…</p>}>
           <For each={groups()} fallback={<section class={css(styles.card)}>暂无课程。</section>}>
             {([term, courses]) => (
               <section class={css(styles.term)}>

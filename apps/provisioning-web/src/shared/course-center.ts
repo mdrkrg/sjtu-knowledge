@@ -72,7 +72,7 @@ export function canRevokeAuthorization(course: TeacherCourseSummary): boolean {
  * contract, the copy is not.
  */
 export const COURSE_ACTION_ERROR_MESSAGES: Record<string, string> = {
-  AUTH_REQUIRED: "登录已失效。请回到 Canvas 重新进入供给门户。",
+  AUTH_REQUIRED: "登录已失效。请回到 Canvas 重新进入课程知识库管理中心。",
   COURSE_NOT_AUTHORIZED:
     "这门课程不在你可管理的范围内，或已不再对你可见。请从 Canvas 课程内重新进入。",
   FORBIDDEN: "当前账号没有执行这项操作的权限。教师需要有效的课程授权，管理员需要在管理员名单内。",

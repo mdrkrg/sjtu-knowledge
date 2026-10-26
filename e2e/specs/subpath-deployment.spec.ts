@@ -199,8 +199,8 @@ test("production builds stay base-aware behind one shared origin", async ({ page
     await page.goto(`${origin}${webBasePath}/`, { waitUntil: "domcontentloaded" });
     await page.getByRole("textbox", { name: "邮箱" }).waitFor({ state: "visible" });
     await page.goto(`${origin}${portalBasePath}/`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("heading", { name: "课程供给门户", exact: true }).waitFor();
-    await expect(page.getByRole("link", { name: "进入教师课程中心" })).toHaveAttribute(
+    await page.getByRole("heading", { name: "课程知识库管理中心", exact: true }).waitFor();
+    await expect(page.getByRole("link", { name: "进入课程知识库管理" })).toHaveAttribute(
       "href",
       `${portalBasePath}/courses`,
     );

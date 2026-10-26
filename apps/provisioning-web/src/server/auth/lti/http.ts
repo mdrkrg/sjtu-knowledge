@@ -65,7 +65,7 @@ const FAILURE_RULES: FailureRule[] = [
   },
   {
     match: /No valid launch config/,
-    summary: "本课程没有配置课程供给门户。",
+    summary: "本课程没有接入课程知识库。",
     hint: "请联系管理员为本课程添加门户。",
   },
   {
@@ -215,7 +215,7 @@ export function renderLtiErrorPage(message: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>无法进入课程供给门户</title>
+<title>无法进入课程知识库管理中心</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; background: #f8fafc; color: #1f2933; }
@@ -230,7 +230,7 @@ export function renderLtiErrorPage(message: string): string {
 </head>
 <body>
 <main>
-  <h1>无法进入课程供给门户</h1>
+  <h1>无法进入课程知识库管理中心</h1>
   <p>${escapeHtml(summary)}</p>
   <p class="hint">${escapeHtml(hint)}</p>
   ${detailsBlock}

@@ -31,7 +31,7 @@ export default function Home() {
   });
   return (
     <main class={css(styles.main)}>
-      <Title>课程供给门户</Title>
+      <Title>课程知识库管理中心</Title>
       <Show when={oauthError()}>
         <Alert tone="danger">
           <strong>Canvas 连接未完成</strong>
@@ -39,13 +39,13 @@ export default function Home() {
         </Alert>
       </Show>
       <nav class={css(styles.nav)}>
-        <h1 class={css(styles.pageTitle)}>课程供给门户</h1>
-        <span>请从 Canvas 侧边栏进入课程供给门户。</span>
+        <h1 class={css(styles.pageTitle)}>课程知识库管理中心</h1>
+        <span>从 Canvas 侧边栏进入后，管理课程知识库。</span>
       </nav>
       <section class={css(styles.card)}>
-        <h2 class={css(styles.sectionTitle)}>教师课程中心</h2>
+        <h2 class={css(styles.sectionTitle)}>课程知识库管理</h2>
         <p>从 Canvas 进入后逐门授权和管理课程。</p>
-        <A href="/courses">进入教师课程中心</A>
+        <A href="/courses">进入课程知识库管理</A>
       </section>
     </main>
   );

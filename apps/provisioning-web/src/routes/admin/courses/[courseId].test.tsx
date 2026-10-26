@@ -183,7 +183,7 @@ describe("AdminCourseDetail load failures", () => {
 
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.getByText("无法加载课程诊断")).toBeTruthy();
-    expect(screen.getByText("登录已失效。请回到 Canvas 重新进入供给门户。")).toBeTruthy();
+    expect(screen.getByText("登录已失效。请回到 Canvas 重新进入课程知识库管理中心。")).toBeTruthy();
     expect(screen.getByRole("button", { name: /重试/ })).toBeTruthy();
   });
 

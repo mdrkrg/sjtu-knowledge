@@ -162,12 +162,12 @@ describe("TeacherCourses OAuth recovery", () => {
     );
     renderCourses();
 
-    await screen.findByText("无法加载课程中心");
+    await screen.findByText("无法加载课程列表");
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /重试/ }));
 
     expect(await screen.findByRole("heading", { name: "授权 Recovered Course" })).toBeTruthy();
-    expect(screen.queryByText("无法加载课程中心")).toBeNull();
+    expect(screen.queryByText("无法加载课程列表")).toBeNull();
   });
 });
 
@@ -728,7 +728,7 @@ describe("TeacherCourses top-level session handling", () => {
     await screen.findByText("登录已失效");
     screen.getByRole("button", { name: /刷新状态/ }).click();
     expect(await screen.findByText("刷新仍然失败。")).toBeTruthy();
-    expect(screen.queryByText("无法加载课程中心")).toBeNull();
+    expect(screen.queryByText("无法加载课程列表")).toBeNull();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(screen.queryByText("暂无课程。")).toBeNull();
   });
@@ -759,7 +759,7 @@ describe("TeacherCourses course center load failure", () => {
     renderCourses();
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("无法加载课程中心");
+    expect(alert.textContent).toContain("无法加载课程列表");
     // The errored resource is never read: no list, no blank screen.
     expect(screen.queryByText("Recovered Course")).toBeNull();
 
@@ -781,7 +781,7 @@ describe("TeacherCourses course center load failure", () => {
       vi.stubGlobal("fetch", vi.fn(failingFetch));
       renderCourses();
 
-      expect(await screen.findByText("无法加载课程中心")).toBeTruthy();
+      expect(await screen.findByText("无法加载课程列表")).toBeTruthy();
       expect(screen.queryByText("暂无课程。")).toBeNull();
     }
   });
@@ -807,7 +807,7 @@ describe("TeacherCourses course center load failure", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: /刷新状态/ }));
 
-    await screen.findByText("无法加载课程中心");
+    await screen.findByText("无法加载课程列表");
     expect(screen.queryByText("Recovered Course")).toBeNull();
     expect(screen.queryByText("暂无课程。")).toBeNull();
     expect(screen.queryByText("首次连接 Canvas")).toBeNull();
@@ -815,7 +815,7 @@ describe("TeacherCourses course center load failure", () => {
     fireEvent.click(screen.getByRole("button", { name: /重试/ }));
 
     await screen.findByText("Recovered Course");
-    expect(screen.queryByText("无法加载课程中心")).toBeNull();
+    expect(screen.queryByText("无法加载课程列表")).toBeNull();
     if (status !== "available") {
       expect(
         screen.getByText(status === "none" ? "首次连接 Canvas" : "Canvas 连接失效"),
@@ -832,11 +832,11 @@ describe("TeacherCourses course center load failure", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderCourses();
 
-    await screen.findByText("无法加载课程中心");
+    await screen.findByText("无法加载课程列表");
     screen.getByRole("button", { name: /重试/ }).click();
 
     expect(await screen.findByText("登录已失效")).toBeTruthy();
-    expect(screen.queryByText("无法加载课程中心")).toBeNull();
+    expect(screen.queryByText("无法加载课程列表")).toBeNull();
   });
 });
 
