@@ -116,7 +116,7 @@ describe("workspaceStatus", () => {
 
   it("reports a reauthorizing course as needing recovery despite mappings", () => {
     const status = workspaceStatus("reauthorize", true);
-    expect(status.label).toBe("需要恢复 Canvas 连接");
+    expect(status.label).toBe("待重新连接 Canvas");
     expect(status.tone).toBe("warning");
   });
 });
@@ -124,8 +124,8 @@ describe("workspaceStatus", () => {
 describe("dlqDisposition", () => {
   it("distinguishes the daemon park reasons from entries still cycling", () => {
     const parked: Array<[Exclude<DlqParkReason, null>, string]> = [
-      ["retryCapReached", "重试预算耗尽"],
-      ["unreplayable", "不可重放"],
+      ["retryCapReached", "重试次数用尽"],
+      ["unreplayable", "无法重放"],
     ];
     for (const [reason, label] of parked) {
       const status = dlqDisposition(`${DLQ_PARK_REASONS[reason]}: something went wrong`);

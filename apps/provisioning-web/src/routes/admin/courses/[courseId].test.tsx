@@ -74,8 +74,8 @@ describe("AdminCourseDetail dlq section", () => {
     ));
 
     expect(await screen.findByText("retry cap reached: canvas unreachable")).toBeTruthy();
-    expect(screen.getByText("重试预算耗尽")).toBeTruthy();
-    expect(screen.getByText("不可重放")).toBeTruthy();
+    expect(screen.getByText("重试次数用尽")).toBeTruthy();
+    expect(screen.getByText("无法重放")).toBeTruthy();
     expect(screen.getByText("退避重试中")).toBeTruthy();
     expect(screen.getByText("待重放")).toBeTruthy();
   });
@@ -120,7 +120,7 @@ describe("AdminCourseDetail management retries", () => {
     expect(await screen.findByText("自动重试")).toBeTruthy();
     expect(screen.getByText("暂停数据源")).toBeTruthy();
     expect(screen.getByText("退避重试中")).toBeTruthy();
-    expect(screen.getByText("删除工作区")).toBeTruthy();
+    expect(screen.getByText("删除课程空间")).toBeTruthy();
     expect(screen.getByText("已耗尽，需人工")).toBeTruthy();
   });
 });

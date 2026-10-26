@@ -26,7 +26,7 @@ const AUTHORIZATION_STATUS: Record<string, StatusView> = {
   pending: { label: "权限开通中", tone: "info", icon: LoaderCircle },
   active: { label: "已授权", tone: "success", icon: CheckCircle2 },
   revoking: { label: "撤销中", tone: "warning", icon: Clock3 },
-  revoked: { label: "未授权", tone: "neutral", icon: CircleDashed },
+  revoked: { label: "已撤销", tone: "neutral", icon: CircleDashed },
   revoke_failed: { label: "撤销失败", tone: "danger", icon: XCircle },
 };
 
@@ -73,7 +73,7 @@ export function workspaceStatus(
     pending: { label: "创建中", tone: "info", icon: LoaderCircle },
     active: { label: "可用", tone: "success", icon: CheckCircle2 },
     error: { label: "创建失败", tone: "danger", icon: XCircle },
-    reauthorize: { label: "需要恢复 Canvas 连接", tone: "warning", icon: AlertTriangle },
+    reauthorize: { label: "待重新连接 Canvas", tone: "warning", icon: AlertTriangle },
     archived: { label: "不可用", tone: "neutral", icon: Ban },
     deleting: { label: "删除中", tone: "warning", icon: LoaderCircle },
     delete_error: { label: "删除失败", tone: "danger", icon: XCircle },
@@ -207,7 +207,7 @@ export function managementRetries(grant: GrantRetryState): ManagementRetryView[]
     },
     {
       key: "delete",
-      label: "删除工作区",
+      label: "删除课程空间",
       attempts: grant.deleteAttempts,
       nextRetryAt: grant.deleteNextRetryAt,
       exhaustedAt: grant.deleteExhaustedAt,
@@ -225,8 +225,8 @@ export function retryDisposition(exhaustedAt: string | null): StatusView {
 }
 
 const DLQ_PARKED: Record<Exclude<DlqParkReason, null>, StatusView> = {
-  retryCapReached: { label: "重试预算耗尽", tone: "danger", icon: Ban },
-  unreplayable: { label: "不可重放", tone: "danger", icon: XCircle },
+  retryCapReached: { label: "重试次数用尽", tone: "danger", icon: Ban },
+  unreplayable: { label: "无法重放", tone: "danger", icon: XCircle },
 };
 
 /** Read-only dlq entry disposition: parked terminally, backing off, or pending. */
