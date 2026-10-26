@@ -91,7 +91,7 @@ function createPortalProcessManager(config: DevPortalConfig, signal: AbortSignal
       const handle = startProcess(
         "portal-fake",
         "pnpm",
-        ["exec", "vite", "dev", "--port", String(config.portalPort)],
+        ["exec", "vite", "dev", "--host", "127.0.0.1", "--port", String(config.portalPort)],
         {
           cwd: path.join(config.repoRoot, "apps/provisioning-web"),
           env: config.portalEnv,

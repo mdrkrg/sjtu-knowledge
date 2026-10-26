@@ -74,11 +74,11 @@ async function main() {
     );
     fakes.push(await startEchoOpenAI({ port: config.webPort + 2 }));
     controller.signal.throwIfAborted();
-    // Pin the dev listener to loopback so the local harness is not exposed.
+    // Vite ignores the HOST env var, so bind the dev listener explicitly.
     web = startProcess(
       "web-fake",
       "pnpm",
-      ["exec", "vite", "dev", "--port", String(config.webPort)],
+      ["exec", "vite", "dev", "--host", "127.0.0.1", "--port", String(config.webPort)],
       {
         cwd: path.join(config.repoRoot, "apps", "web"),
         env: config.webEnv,

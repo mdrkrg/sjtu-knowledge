@@ -29,8 +29,8 @@ Web 应用与 WeKnora MAY 跨 Origin。若浏览器直接进入 WeKnora callback
 - **transaction token**：应用生成的至少 256-bit CSPRNG 不透明值；浏览器只持有原值，数据库只保存 SHA-256 摘要。
 - **upstream state**：WeKnora 返回并写入 IdP 授权 URL 的签名 state；应用只保存其 SHA-256 摘要并在 callback 做恒定时间匹配。
 - **upstream nonce**：WeKnora 通过 `weknora_oidc_nonce` Cookie 返回的 nonce；仅加密保存在应用数据库，绝不转发给浏览器。
-- **BASE_URL**：应用的编译期部署路径，默认 `/`；可选子路径部署示例为 `/web/`。
-- **应用 callback**：`${APP_PUBLIC_ORIGIN}${BASE_URL}api/auth/oauth/callback`。它同时是传给 SDK 和 IdP 的精确 `redirect_uri`；`APP_PUBLIC_ORIGIN` 始终是无路径的纯 origin。
+- **APP_BASE_PATH**：应用的编译期部署路径（规范化为 `/` 或 `/<path>/`），默认 `/`；可选子路径部署示例为 `/web/`。
+- **应用 callback**：`${APP_PUBLIC_ORIGIN}${APP_BASE_PATH}api/auth/oauth/callback`。它同时是传给 SDK 和 IdP 的精确 `redirect_uri`；`APP_PUBLIC_ORIGIN` 始终是无路径的纯 origin。
 - **上游 callback**：`${WEKNORA_BASE_URL}/api/v1/auth/oidc/callback`。应用服务端向其转发 IdP query 与 nonce Cookie。
 
 ```mermaid
@@ -75,7 +75,7 @@ FR-2 与 FR-5 以顶层（非 iframe）上下文为前提：Canvas 内嵌会话�
 ### 3.2 发起 OAuth transaction
 
 - FR-6: `POST /api/auth/oauth/start` MUST 使用现有 `requireCsrf()` 规则验证请求 `Origin` 与 `APP_PUBLIC_ORIGIN` 完全一致；失败 MUST 返回 `403 CSRF_REJECTED`，且不得调用 WeKnora。
-- FR-7: start MUST 固定使用 `${APP_PUBLIC_ORIGIN}${BASE_URL}api/auth/oauth/callback` 调用 SDK `auth.getOIDCAuthorizationURL(redirectUri)`；请求不得接受客户端提供的 `redirect_uri`、return URL、provider 或 state。
+- FR-7: start MUST 固定使用 `${APP_PUBLIC_ORIGIN}${APP_BASE_PATH}api/auth/oauth/callback` 调用 SDK `auth.getOIDCAuthorizationURL(redirectUri)`；请求不得接受客户端提供的 `redirect_uri`、return URL、provider 或 state。
 - FR-8: 应用 MUST 通过 SDK client 的自定义 Fetch transport 捕获该次响应的 `weknora_oidc_nonce` Set-Cookie；MUST NOT 把上游 Set-Cookie 原样转发给浏览器。
 - FR-9: start MUST 验证 SDK 响应包含非空 `authorization_url`、非空 `state` 和唯一的非空 nonce Cookie；授权地址 MUST 是绝对 `https:` URL，非生产环境 MAY 接受 `http:`，且 URL 中 `state` MUST 与 SDK 响应 `state` 完全一致。
 - FR-10: start MUST 生成至少 256-bit CSPRNG transaction token，并在单个数据库事务中保存 token 摘要、state 摘要、加密 nonce、创建时间和 10 分钟过期时间。
@@ -93,8 +93,8 @@ FR-2 与 FR-5 以顶层（非 iframe）上下文为前提：Canvas 内嵌会话�
 - FR-19: `oidc_result` MUST 按 base64url 解码并严格验证为 `OIDCCallbackPayload`：`success === true`、`token` 与 `refresh_token` 均为非空字符串；`is_new_user` 若存在 MUST 为 boolean，缺失 MUST 规范化为 `false`。未知字段 MAY 忽略。payload、fragment 和 token MUST NOT 写入日志。
 - FR-20: 获得 token 后，应用 MUST 使用该 token pair 创建临时 `TokenProvider`，调用 `auth.me()`，并以 `auth.me().user.id` 作为主体；不得信任 callback payload、state、query 或 JWT 解码所得用户字段。
 - FR-21: `auth.me()` 成功且主体形状有效后，应用 MUST 复用密码登录的 Workspace directory 构建与 `createAppSession()` 路径，建立相同 `app_auth_sessions` 记录和应用会话 Cookie。
-- FR-22: OAuth 成功 MUST 返回 `303 See Other` 到精确的 `${APP_PUBLIC_ORIGIN}${BASE_URL}`，同时设置应用会话 Cookie并清除 transaction Cookie；响应体和 Location MUST NOT 包含 access token、refresh token、user ID、provider payload 或授权 code。
-- FR-23: callback 任一失败路径 MUST 清除 transaction Cookie，不建立应用会话，并 303 到 `${APP_PUBLIC_ORIGIN}${BASE_URL}?oauth_error=<allowlisted-code>`；首页读取并移除 query 后的地址 MUST 为 `${BASE_URL}`。
+- FR-22: OAuth 成功 MUST 返回 `303 See Other` 到精确的 `${APP_PUBLIC_ORIGIN}${APP_BASE_PATH}`，同时设置应用会话 Cookie并清除 transaction Cookie；响应体和 Location MUST NOT 包含 access token、refresh token、user ID、provider payload 或授权 code。
+- FR-23: callback 任一失败路径 MUST 清除 transaction Cookie，不建立应用会话，并 303 到 `${APP_PUBLIC_ORIGIN}${APP_BASE_PATH}?oauth_error=<allowlisted-code>`；首页读取并移除 query 后的地址 MUST 为 `${APP_BASE_PATH}`。
 - FR-24: `oidc_error`、IdP error、无效 transaction、上游不可用、无效 callback payload 和 `auth.me()` 失败 MUST 分别映射到本规格的稳定错误码；应用 MUST NOT 把原始 provider 错误、堆栈或 query 反射给浏览器。
 - FR-25: 过期或已消费 transaction 记录 MUST 可由显式清理操作删除；请求路径 MAY 顺带批量删除过期记录，但 MUST NOT 对每次请求执行无索引全表扫描。
 
@@ -103,7 +103,7 @@ FR-2 与 FR-5 以顶层（非 iframe）上下文为前提：Canvas 内嵌会话�
 - **NFR-SEC-1（token 隔离）：** WeKnora access token、refresh token、OIDC nonce 和完整 transaction token MUST NOT 出现在浏览器 URL、HTML、JSON、JavaScript 可读 Cookie、`localStorage`、`sessionStorage`、日志或遥测中。
 - **NFR-SEC-2（机密存储）：** nonce MUST 使用现有 `APP_SESSION_ENCRYPTION_KEY` 的 AES-256-GCM 版本化封装加密；数据库只保存 transaction token 与 state 的 SHA-256 摘要。解密失败 MUST fail closed。
 - **NFR-SEC-3（重放防护）：** transaction token MUST 至少含 256 bit CSPRNG 熵；transaction MUST 10 分钟过期且只能原子消费一次。
-- **NFR-SEC-4（重定向约束）：** 客户端不得控制任何 redirect URI。应用对浏览器只允许重定向到 SDK 返回且通过 FR-9 校验的 IdP URL，以及固定的 `${APP_PUBLIC_ORIGIN}${BASE_URL}` 错误或成功页面。
+- **NFR-SEC-4（重定向约束）：** 客户端不得控制任何 redirect URI。应用对浏览器只允许重定向到 SDK 返回且通过 FR-9 校验的 IdP URL，以及固定的 `${APP_PUBLIC_ORIGIN}${APP_BASE_PATH}` 错误或成功页面。
 - **NFR-SEC-5（Cookie）：** 应用会话继续满足 session 规格的 `__Host-sjtu_session`、`Secure`、`HttpOnly`、`Path=/` 要求，生产 `SameSite=None`（含 `Partitioned`）、开发 `SameSite=Lax`；OAuth transaction Cookie MUST 满足 FR-12。
 - **NFR-SEC-6（最小披露）：** provider 展示名 MUST 作为纯文本渲染；长度上限为 80 个 Unicode code point。超长或非字符串值 MUST 回退为“单点登录”。
 - **NFR-REL-1（故障隔离）：** OAuth config、start 或 callback 故障 MUST NOT 影响密码登录、既有应用会话解析或业务 API。
@@ -186,7 +186,7 @@ Cache-Control: no-store
 
 ### 5.3 OAuth callback
 
-以下 HTTP 示例使用可选的 `BASE_URL=/web/` 部署：
+以下 HTTP 示例使用可选的 `APP_BASE_PATH=/web/` 部署：
 
 ```http
 GET /web/api/auth/oauth/callback?code=<opaque>&state=<opaque>
@@ -278,7 +278,7 @@ Given：缺少/伪造 Origin，或请求携带攻击者指定的 redirect URI/pr
 
 ### AC-4: 成功 callback 建立统一会话 (FR-13、FR-14、FR-15、FR-16、FR-17、FR-18、FR-19、FR-20、FR-21、FR-22、NFR-COMP-1)
 
-Given：未过期、未消费且 cookie/state 匹配的 transaction，以及有效 IdP code。When：浏览器进入应用 callback。Then：应用原子消费 transaction，携带存储 nonce relay 一次，严格解码 `OIDCCallbackPayload`，调用 `auth.me()`，创建既有 `app_auth_sessions`，303 到 `${BASE_URL}`；之后 `GET /api/auth/session` 返回同一用户和 Workspace 目录。
+Given：未过期、未消费且 cookie/state 匹配的 transaction，以及有效 IdP code。When：浏览器进入应用 callback。Then：应用原子消费 transaction，携带存储 nonce relay 一次，严格解码 `OIDCCallbackPayload`，调用 `auth.me()`，创建既有 `app_auth_sessions`，303 到 `${APP_BASE_PATH}`；之后 `GET /api/auth/session` 返回同一用户和 Workspace 目录。
 
 ### AC-5: token 不进入浏览器 (FR-17、FR-18、FR-19、FR-20、FR-21、FR-22、FR-23、NFR-SEC-1、NFR-OBS-1)
 
@@ -346,7 +346,7 @@ Given：大量已过期、已消费和有效 transaction。When：执行清理�
 
 1. 新增 `app_oauth_transactions` migration；不得修改既有 `app_auth_sessions` 数据。
 2. 先部署 migration 与服务端 config/start/callback，再部署 AuthGate OAuth 入口；config 为 disabled 时入口自然隐藏。
-3. WeKnora 的 OIDC provider redirect URI MUST 配置为 `${APP_PUBLIC_ORIGIN}${BASE_URL}api/auth/oauth/callback`（使用 `/web/` 子路径时即 `https://<站点域名>/web/api/auth/oauth/callback`），并与应用传入 SDK 的值逐字一致。
+3. WeKnora 的 OIDC provider redirect URI MUST 配置为 `${APP_PUBLIC_ORIGIN}${APP_BASE_PATH}api/auth/oauth/callback`（使用 `/web/` 子路径时即 `https://<站点域名>/web/api/auth/oauth/callback`），并与应用传入 SDK 的值逐字一致。
 4. 发布前 MUST 确认 `APP_PUBLIC_ORIGIN` 与 `WEKNORA_BASE_URL` 均为规范化绝对 Origin，生产使用 HTTPS，`APP_SESSION_ENCRYPTION_KEY` 已配置。
 5. 回滚应用时 MAY 隐藏 OAuth 入口并移除 OAuth routes；过期 transaction 可保留至清理或删除。不得删除/转换由 OAuth 已建立的 `app_auth_sessions`，因为其结构与密码登录会话相同。
 
