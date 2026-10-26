@@ -27,10 +27,10 @@
     "test:watch": "vitest --passWithNoTests"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.3",
-    "@vitest/coverage-v8": "4.1.11",
-    "typescript": "5.9.3",
-    "vitest": "4.1.11"
+    "@biomejs/biome": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "dependencies": {
     "ky": "2.0.2",

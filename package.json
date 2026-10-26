@@ -23,7 +23,7 @@
     "verify": "pnpm -r --workspace-concurrency=4 --stream run verify"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.3",
+    "@biomejs/biome": "catalog:",
     "@j178/prek": "0.4.8"
   }
 }
