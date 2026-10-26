@@ -95,4 +95,17 @@ describe("request logging middleware lifecycle", () => {
       expect.objectContaining({ route: "/api/workspaces" }),
     );
   });
+
+  it("adds the request ID to a response with immutable headers", () => {
+    const api = event("/api/documents/document-1/download");
+    hooks.onRequest(api);
+    const redirected = Response.redirect("https://example.test/document", 303);
+
+    const response = hooks.onBeforeResponse(api, { body: redirected });
+
+    expect(redirected.headers.has("X-Request-ID")).toBe(false);
+    expect(response?.headers.get("X-Request-ID")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response?.status).toBe(303);
+    expect(response?.headers.get("Location")).toBe("https://example.test/document");
+  });
 });

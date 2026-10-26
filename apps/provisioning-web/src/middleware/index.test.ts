@@ -117,6 +117,20 @@ describe("frame-ancestors CSP middleware", () => {
       "frame-ancestors https://canvas.example.edu",
     );
   });
+
+  it("applies the header to a response with immutable headers", () => {
+    configure();
+    const event = eventFor("/courses");
+    const redirected = Response.redirect("https://canvas.example.edu/courses", 302);
+
+    const response = options.onBeforeResponse?.(event, { body: redirected });
+
+    expect(redirected.headers.has("Content-Security-Policy")).toBe(false);
+    expect(response?.headers.get("Content-Security-Policy")).toBe(
+      "frame-ancestors https://canvas.example.edu",
+    );
+    expect(response?.headers.get("Location")).toBe("https://canvas.example.edu/courses");
+  });
 });
 
 describe("request logging middleware", () => {
