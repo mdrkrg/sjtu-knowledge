@@ -77,7 +77,8 @@ export function ManagementDialogs(props: Props) {
               ? await props.controller.deleteKnowledgeBase(kbAction.id)
               : false;
       if (ok) props.close();
-      else setError(props.controller.activeWorkspace()?.knowledgeBaseError || "知识库操作失败");
+      else
+        setError(props.controller.activeWorkspace()?.knowledgeBaseError || "课程知识空间操作失败");
       return;
     }
     const action = props.sessionAction;
@@ -107,9 +108,9 @@ export function ManagementDialogs(props: Props) {
   const isKnowledgeBase = () => Boolean(kbAction());
   const title = () => {
     const action = kbAction()?.action;
-    if (action === "create") return "新建知识库";
-    if (action === "edit") return "编辑知识库";
-    if (action === "delete") return "删除知识库";
+    if (action === "create") return "新建课程知识空间";
+    if (action === "edit") return "编辑课程知识空间";
+    if (action === "delete") return "删除课程知识空间";
     if (props.fileAction) return "删除文件";
     return props.sessionAction?.action === "delete" ? "删除会话" : "重命名会话";
   };
@@ -172,12 +173,12 @@ export function ManagementDialogs(props: Props) {
             </Show>
             <Show when={props.sessionAction?.action === "delete"}>
               <p class="mt-3">
-                永久删除“{sessionTitle()}”及其全部会话记录？由此会话保存的 Card
+                永久删除“{sessionTitle()}”及其全部会话记录？由此会话保存的卡片
                 仍会保留，但对话来源将不可用。此操作无法撤销。
               </p>
             </Show>
             <Show when={kbAction()?.action === "delete"}>
-              <p class="mt-3">删除知识库后，其中的知识可能同时被删除。此操作无法撤销。</p>
+              <p class="mt-3">删除课程知识空间后，其中的资料可能同时被删除。此操作无法撤销。</p>
             </Show>
             <Show when={props.fileAction}>
               {(file) => (

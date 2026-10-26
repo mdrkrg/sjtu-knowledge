@@ -190,7 +190,7 @@ test.describe("handoff routing and failure semantics", () => {
     await page.waitForURL((url) => url.searchParams.get("lti_error") === "lti_course_unmapped", {
       timeout: 20_000,
     });
-    await expect(page.getByText("课程尚未开通知识库服务。")).toBeVisible({
+    await expect(page.getByText("课程尚未开通知识空间。")).toBeVisible({
       timeout: UI_BOOT_TIMEOUT_MS,
     });
 

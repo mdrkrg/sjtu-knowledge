@@ -657,7 +657,7 @@ export function createWorkspaceController(
       "workspaces",
       wi,
       "knowledgeBaseError",
-      error ? (error instanceof Error ? error.message : "知识库操作失败。") : null,
+      error ? (error instanceof Error ? error.message : "课程知识空间操作失败。") : null,
     );
   };
   const refreshWorkspaceDirectory = async (preferredWorkspaceId?: string): Promise<boolean> => {
@@ -701,7 +701,7 @@ export function createWorkspaceController(
     } catch (error) {
       if (disposed) return false;
       setState("workspaceStatus", "error");
-      setState("workspaceError", error instanceof Error ? error.message : "刷新工作区失败。");
+      setState("workspaceError", error instanceof Error ? error.message : "刷新知识空间失败。");
       return false;
     }
   };
@@ -730,7 +730,7 @@ export function createWorkspaceController(
         if (active) await loadWorkspaceData(active, ++workspaceLoadGeneration);
       } catch (error) {
         setState("workspaceStatus", "error");
-        setState("workspaceError", error instanceof Error ? error.message : "加载工作区失败。");
+        setState("workspaceError", error instanceof Error ? error.message : "加载知识空间失败。");
       }
     },
     async selectWorkspace(id) {
@@ -772,7 +772,7 @@ export function createWorkspaceController(
       } catch (error) {
         if (disposed) return false;
         setState("workspaceStatus", "error");
-        setState("workspaceError", error instanceof Error ? error.message : "切换工作区失败。");
+        setState("workspaceError", error instanceof Error ? error.message : "切换知识空间失败。");
         return false;
       }
     },

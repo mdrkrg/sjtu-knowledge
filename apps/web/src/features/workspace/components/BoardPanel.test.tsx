@@ -46,7 +46,7 @@ describe("BoardPanel", () => {
 
     expect(screen.getByRole("alert").textContent).toContain("Could not load cards");
     expect(screen.getByText("加载卡片中…")).toBeTruthy();
-    expect(screen.queryByText("你在当前工作区暂无卡片")).toBeNull();
+    expect(screen.queryByText("你在当前知识空间暂无卡片")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(loadCards).toHaveBeenCalledOnce();
@@ -58,7 +58,7 @@ describe("BoardPanel", () => {
     ));
 
     expect(screen.getByRole("region", { name: "卡片" })).toBeTruthy();
-    expect(screen.getByText("你在当前工作区暂无卡片")).toBeTruthy();
+    expect(screen.getByText("你在当前知识空间暂无卡片")).toBeTruthy();
   });
 
   it("explains that sourced cards link back to their original text", () => {

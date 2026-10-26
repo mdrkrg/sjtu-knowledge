@@ -234,7 +234,7 @@ describe("HomePage", () => {
       </Router>
     ));
 
-    expect((await screen.findByRole("alert")).textContent).toContain("课程尚未开通知识库服务。");
+    expect((await screen.findByRole("alert")).textContent).toContain("课程尚未开通知识空间。");
     expect(window.location.search).toBe("");
   });
 
@@ -332,7 +332,7 @@ describe("HomePage", () => {
       </Router>
     ));
 
-    expect((await screen.findByRole("alert")).textContent).toContain("课程尚未开通知识库服务。");
+    expect((await screen.findByRole("alert")).textContent).toContain("课程尚未开通知识空间。");
     expect(screen.queryByRole("textbox", { name: "邮箱" })).toBeNull();
   });
 });

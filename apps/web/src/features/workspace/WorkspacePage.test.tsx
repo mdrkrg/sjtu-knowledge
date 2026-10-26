@@ -129,7 +129,7 @@ function mockFetch(directory: typeof bootstrap = bootstrap) {
   });
 }
 function workspaceSwitcher(): HTMLElement {
-  return screen.getByRole("combobox", { name: "工作区" });
+  return screen.getByRole("combobox", { name: "知识空间" });
 }
 
 async function chooseWorkspace(name: string): Promise<void> {
@@ -450,7 +450,7 @@ describe("WorkspacePage", () => {
     ));
     await screen.findByText("alice@example.com");
 
-    fireEvent.click(screen.getByRole("combobox", { name: "工作区" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "知识空间" }));
     const betaOptions = await screen.findAllByText("Beta");
     expect(betaOptions).toHaveLength(2);
     fireEvent.click(betaOptions[1] as HTMLElement);
@@ -470,8 +470,8 @@ describe("WorkspacePage", () => {
     );
     expect(document.querySelector(".workspace-switcher-region")?.textContent).toContain("所有者");
     expect(screen.queryByRole("button", { name: "同步 Canvas" })).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "工作区" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "打开工作区管理" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "知识空间" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "打开知识空间管理" })).toBeNull();
 
     await waitFor(() =>
       expect(document.querySelector(".workspace-account-static")?.textContent).toContain("alice"),
@@ -493,7 +493,7 @@ describe("WorkspacePage", () => {
 
     expect(screen.getByRole("button", { name: "同步 Canvas" })).toBeTruthy();
     expect(workspaceSwitcher()).toBeTruthy();
-    expect(screen.getByRole("button", { name: "打开工作区管理" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "打开知识空间管理" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "账户：alice" }));
     await waitFor(() => expect(screen.getByText("退出登录")).toBeTruthy());
@@ -1135,8 +1135,8 @@ describe("WorkspacePage", () => {
         <Route path="/" component={WorkspacePage} />
       </Router>
     ));
-    await waitFor(() => expect(workspaceSwitcher().textContent).toContain("没有可用工作区"));
-    expect(screen.getByText(/请先在 WeKnora 中创建或加入工作区/)).toBeTruthy();
+    await waitFor(() => expect(workspaceSwitcher().textContent).toContain("没有可用知识空间"));
+    expect(screen.getByText(/当前还没有可用知识空间/)).toBeTruthy();
   });
   it("keeps section selection distinct from precise evidence highlighting", async () => {
     const fetchMock = mockFetch();
@@ -1872,11 +1872,11 @@ describe("WorkspacePage", () => {
       </Router>
     ));
 
-    fireEvent.click(await screen.findByRole("button", { name: "打开工作区管理" }));
-    fireEvent.input(await screen.findByLabelText("新 Workspace 名称"), {
+    fireEvent.click(await screen.findByRole("button", { name: "打开知识空间管理" }));
+    fireEvent.input(await screen.findByLabelText("知识空间名称"), {
       target: { value: "Gamma" },
     });
-    fireEvent.input(screen.getByLabelText("新 Workspace 描述"), {
+    fireEvent.input(screen.getByLabelText("知识空间描述"), {
       target: { value: "新课程" },
     });
     fireEvent.click(screen.getByRole("button", { name: "创建并进入" }));
@@ -1952,7 +1952,7 @@ describe("WorkspacePage", () => {
       </Router>
     ));
 
-    fireEvent.click(await screen.findByRole("button", { name: "打开工作区管理" }));
+    fireEvent.click(await screen.findByRole("button", { name: "打开知识空间管理" }));
     expect(await screen.findByText("1 个待处理邀请")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "接受" }));
 

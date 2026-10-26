@@ -65,7 +65,7 @@ describe("ManagementDialogs", () => {
       />
     ));
     expect(screen.getByText(/Planning session/)).toBeTruthy();
-    expect(screen.getByText(/Card 仍会保留/)).toBeTruthy();
+    expect(screen.getByText(/卡片 仍会保留/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "取消" }).className).toContain(
       "workspace-dialog-cancel",
     );

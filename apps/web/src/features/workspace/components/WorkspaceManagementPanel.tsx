@@ -10,15 +10,10 @@ import type {
 } from "@/shared/contracts";
 import { canGrantWorkspaceRole, grantableWorkspaceRoles } from "@/shared/workspacePermissions";
 import * as backend from "../api";
+import { roleLabel } from "../labels";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 
 const PAGE_SIZE = 10;
-const ROLE_LABEL: Record<WorkspaceRole, string> = {
-  owner: "所有者",
-  admin: "管理员",
-  contributor: "贡献者",
-  viewer: "只读",
-};
 
 interface Props {
   controller: WorkspaceController;
@@ -134,10 +129,10 @@ export function WorkspaceManagementPanel(props: Props) {
 
   const workspaceSettings = () => (
     <section class="workspace-management-section">
-      <h3>Workspace 设置</h3>
+      <h3>知识空间设置</h3>
       <Show
         when={workspace()}
-        fallback={<p class="workspace-empty">创建或接受邀请后即可管理 workspace。</p>}
+        fallback={<p class="workspace-empty">创建或接受邀请后即可管理知识空间。</p>}
       >
         {(current) => (
           <>
@@ -170,8 +165,8 @@ export function WorkspaceManagementPanel(props: Props) {
                       description: workspaceDescription(),
                     });
                     await props.controller.refreshWorkspaceDirectory(current().id);
-                    setNotice("Workspace 已更新。");
-                  }, "更新 workspace 失败。")
+                    setNotice("知识空间已更新。");
+                  }, "更新知识空间失败。")
                 }
               >
                 保存设置
@@ -186,17 +181,17 @@ export function WorkspaceManagementPanel(props: Props) {
                   void run(async () => {
                     await backend.leaveWorkspace(current().id);
                     await props.controller.refreshWorkspaceDirectory();
-                  }, "退出 workspace 失败。");
+                  }, "退出知识空间失败。");
                 }}
               >
-                退出 Workspace
+                退出知识空间
               </button>
               <Show when={current().role === "owner"}>
                 <button type="button" disabled aria-describedby="active-workspace-delete-guidance">
-                  <Trash2 size={14} /> 删除 Workspace
+                  <Trash2 size={14} /> 删除知识空间
                 </button>
                 <p id="active-workspace-delete-guidance" class="workspace-empty">
-                  请先切换到其他 Workspace，再删除此 Workspace。
+                  请先切换到其他知识空间，再删除此知识空间。
                 </p>
               </Show>
             </div>
@@ -257,7 +252,7 @@ export function WorkspaceManagementPanel(props: Props) {
                   }}
                 >
                   <For each={grantableWorkspaceRoles(workspace()?.role ?? "")}>
-                    {(role) => <option value={role}>{ROLE_LABEL[role]}</option>}
+                    {(role) => <option value={role}>{roleLabel(role)}</option>}
                   </For>
                 </select>
                 <button
@@ -480,7 +475,7 @@ function RoleAndMessage(props: {
           onChange={(event) => props.setRole(event.currentTarget.value as WorkspaceRole)}
         >
           <For each={grantableWorkspaceRoles(props.actor)}>
-            {(role) => <option value={role}>{ROLE_LABEL[role]}</option>}
+            {(role) => <option value={role}>{roleLabel(role)}</option>}
           </For>
         </select>
       </label>
@@ -505,7 +500,7 @@ function InvitationRow(props: { invitation: WorkspaceInvitation; children: JSX.E
           {props.invitation.tenant_name || props.invitation.invitee_email || "邀请链接"}
         </strong>
         <small>
-          {ROLE_LABEL[props.invitation.role]} · {props.invitation.status} · 到期于{" "}
+          {roleLabel(props.invitation.role)} · {props.invitation.status} · 到期于{" "}
           {new Date(props.invitation.expires_at).toLocaleDateString()}
         </small>
       </div>
@@ -555,9 +550,9 @@ export function CreateWorkspacePanel(props: { controller: WorkspaceController })
   const [error, setError] = createSignal<string | null>(null);
   return (
     <section class="workspace-management-section">
-      <h3>创建 Workspace</h3>
+      <h3>新建知识空间</h3>
       <label>
-        新 Workspace 名称
+        知识空间名称
         <input
           class="workspace-input"
           value={name()}
@@ -565,7 +560,7 @@ export function CreateWorkspacePanel(props: { controller: WorkspaceController })
         />
       </label>
       <label>
-        新 Workspace 描述
+        知识空间描述
         <textarea
           class="workspace-input"
           rows={2}
@@ -589,7 +584,7 @@ export function CreateWorkspacePanel(props: { controller: WorkspaceController })
             setName("");
             setDescription("");
           } catch (caught) {
-            setError(message(caught, "创建 workspace 失败。"));
+            setError(message(caught, "创建知识空间失败。"));
           } finally {
             setBusy(false);
           }

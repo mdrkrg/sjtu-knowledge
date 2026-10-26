@@ -40,7 +40,7 @@ export function ltiProbePageHtml(confirmPath: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>正在进入知识库</title>
+<title>正在进入课程知识空间</title>
 <style>
 body { font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; color: #1f2937; }
 main { text-align: center; padding: 2rem; max-width: 24rem; }

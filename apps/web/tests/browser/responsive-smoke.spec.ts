@@ -224,7 +224,7 @@ test("workspace choices stay above the session conversation pane", async ({ page
   await mockRootApi(page);
   await page.goto("/");
 
-  await page.getByRole("combobox", { name: "工作区" }).click();
+  await page.getByRole("combobox", { name: "知识空间" }).click();
   const choices = page.locator(".workspace-switcher-content");
   await expect(choices).toBeVisible();
   await expect
@@ -269,7 +269,7 @@ test("phone library drawer preserves file action styles", async ({ page }) => {
   await page.getByRole("button", { name: "资料与会话" }).click();
   const drawer = page.getByRole("dialog", { name: "资料与会话" });
   const clearSelection = drawer.getByRole("button", { name: "取消全选文件" });
-  const createKnowledgeBase = drawer.getByRole("button", { name: "新建知识库" });
+  const createKnowledgeBase = drawer.getByRole("button", { name: "新建课程知识空间" });
 
   await expect(clearSelection).toHaveCSS("background-color", "rgb(37, 99, 235)");
   await expect(createKnowledgeBase).toHaveCSS("background-color", "rgb(37, 99, 235)");

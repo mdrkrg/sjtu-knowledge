@@ -40,7 +40,7 @@ export function BoardPanel(props: {
         <p class="workspace-empty">加载卡片中…</p>
       </Show>
       <Show when={workspace()?.cardStatus !== "loading" && !workspace()?.cards.length}>
-        <p class="workspace-empty">你在当前工作区暂无卡片</p>
+        <p class="workspace-empty">你在当前知识空间暂无卡片</p>
       </Show>
       <Show when={workspace()?.cards.some((card) => card.sourceStatus === "idle")}>
         <p class="workspace-board-hint">

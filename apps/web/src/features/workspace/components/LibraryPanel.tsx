@@ -270,7 +270,7 @@ export function LibraryPanel(props: Props) {
                 disabled={workspace()?.knowledgeBaseMutationStatus === "saving"}
                 onClick={() => props.onKnowledgeBaseManage("create")}
               >
-                <Plus size={16} /> 新建知识库
+                <Plus size={16} /> 新建课程知识空间
               </button>
             </Show>
             <Show when={workspace()?.fileStatus === "loading"}>
@@ -319,7 +319,7 @@ export function LibraryPanel(props: Props) {
                           <Menu.Root>
                             <Menu.Trigger
                               class="workspace-session-card-menu"
-                              aria-label="管理知识库"
+                              aria-label="管理课程知识空间"
                             >
                               <MoreHorizontal size={16} />
                             </Menu.Trigger>
@@ -384,7 +384,7 @@ export function LibraryPanel(props: Props) {
                           <Show
                             when={group.files.length}
                             fallback={
-                              <p class="workspace-knowledge-base-empty">该知识库暂无文件</p>
+                              <p class="workspace-knowledge-base-empty">该课程知识空间暂无文件</p>
                             }
                           >
                             <For each={group.files}>{fileRow}</For>
@@ -399,7 +399,7 @@ export function LibraryPanel(props: Props) {
           </Tabs.Content>
           <Tabs.Content value="sessions" class="space-y-3">
             <div>
-              <h3 class="font-medium">当前工作区会话</h3>
+              <h3 class="font-medium">当前知识空间会话</h3>
               <p class="text-xs text-slate-500">选择或管理已有会话</p>
             </div>
             <Show when={workspace()?.sessionStatus === "loading"}>
@@ -413,7 +413,7 @@ export function LibraryPanel(props: Props) {
               )}
             </Show>
             <Show when={workspace()?.sessionStatus === "idle" && !workspace()?.sessions.length}>
-              <p class="workspace-empty">当前工作区暂无会话</p>
+              <p class="workspace-empty">当前知识空间暂无会话</p>
             </Show>
             <For each={workspace()?.sessions ?? []}>
               {(item) => (

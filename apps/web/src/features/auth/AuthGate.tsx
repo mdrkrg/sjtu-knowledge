@@ -42,9 +42,9 @@ const oauthErrorMessages: Record<string, string> = {
 const ltiErrorMessages: Record<string, string> = {
   lti_ticket_used: "进入链接已被使用，请从课程重新进入。",
   lti_invalid_ticket: "进入链接已过期，请从课程重新进入。",
-  lti_course_unmapped: "课程尚未开通知识库服务。",
+  lti_course_unmapped: "课程尚未开通知识空间。",
   lti_membership_missing: "名单尚未同步，请稍后再试。",
-  lti_no_workspace: "账号尚未关联工作区，请联系管理员。",
+  lti_no_workspace: "账号尚未关联知识空间，请联系管理员。",
   lti_provider_unavailable: "服务暂时不可用，请稍后重试。",
   lti_misconfigured: "服务配置异常，请联系管理员。",
 };
@@ -162,7 +162,7 @@ export function AuthGate(props: AuthGateProps) {
             <Show when={state() === "checking"}>
               <div class="auth-loading" role="status" aria-live="polite">
                 <span class="auth-loading-indicator" aria-hidden="true" />
-                <p>正在安全地连接你的工作区…</p>
+                <p>正在安全地连接你的知识空间…</p>
               </div>
             </Show>
 

@@ -63,9 +63,9 @@ switch-tenant 重签顺带更新 WeKnora 侧的最近活跃租户——从课程
 |---|---|---|
 | `lti_ticket_used` | 票据重放（409） | 链接已被使用，请从 Canvas 重新进入 |
 | `lti_invalid_ticket` | 票据无效/过期（410） | 链接已过期，请从 Canvas 重新进入 |
-| `lti_course_unmapped` | 课程未路由到租户 | 课程未开通知识库服务 |
+| `lti_course_unmapped` | 课程未路由到租户 | 课程尚未开通知识空间 |
 | `lti_membership_missing` | switch-tenant 成员校验未过 | 名单尚未同步，请稍后再试 |
-| `lti_no_workspace` | redeem 403 账号无主工作区 | 账号尚未关联工作区，请联系管理员 |
+| `lti_no_workspace` | redeem 403 账号无主工作区 | 账号尚未关联知识空间，请联系管理员 |
 | `lti_provider_unavailable` | redeem/重签网络或服务故障 | 服务暂时不可用 |
 | `lti_misconfigured` | 共享密钥或路由数据源缺失 | 服务配置错误（面向运维） |
 

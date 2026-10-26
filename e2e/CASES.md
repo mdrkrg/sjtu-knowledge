@@ -76,11 +76,11 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 |---|---|---|
 | T2.1 | 教师票 `context_id=C1` 进课 | 探测→confirm→`303 /`；fake 记录 redeem 200(C1) + switch-tenant(N)；UI 当前工作区=课程工作区；web 库有会话行 |
 | T2.2 | 双课回归 | 第二门课票进入后工作区切换 |
-| T2.3 | context 无 grant（含 Account opaque id 形态） | `lti_course_unmapped`「课程尚未开通知识库服务。」；redeem 仍 200 |
+| T2.3 | context 无 grant（含 Account opaque id 形态） | `lti_course_unmapped`「课程尚未开通知识空间。」；redeem 仍 200 |
 | T2.4 | 非该租户成员（fake switch-tenant 403） | `lti_membership_missing`「名单尚未同步」；redeem 200 与 switch 403 分离 |
 | T2.5 | 票据重放（同 confirm URL 二次提交） | 第二次 redeem 409 → `lti_ticket_used` |
 | T2.6 | 票据过期/不存在（fake 410） | `lti_invalid_ticket` |
-| T2.7 | redeem 403 `code=no_workspace`（`/__test/config` 注入） | `lti_no_workspace`「账号尚未关联工作区」 |
+| T2.7 | redeem 403 `code=no_workspace`（`/__test/config` 注入） | `lti_no_workspace`「账号尚未关联知识空间」 |
 | T2.8 | fake-weknora 停机/5xx | `lti_provider_unavailable` |
 | T2.9 | 空 `context_id`（课程外正向路径） | 落默认租户；无 switch-tenant 调用 |
 | T2.10 | 非法 confirm 路径/多 ticket | 拒绝或 `lti_invalid_ticket`（多 ticket 场景在 lti-gating 的 T0.4 覆盖） |

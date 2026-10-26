@@ -120,7 +120,7 @@ describe("WorkspaceManagementPanel", () => {
         description: "New description",
       }),
     );
-    expect(await screen.findByRole("status")).toHaveProperty("textContent", "Workspace 已更新。");
+    expect(await screen.findByRole("status")).toHaveProperty("textContent", "知识空间已更新。");
     expect(refreshWorkspaceDirectory).toHaveBeenCalledWith("workspace-1");
 
     fireEvent.input(screen.getByRole("textbox", { name: "搜索成员" }), {
@@ -246,9 +246,9 @@ describe("WorkspaceManagementPanel", () => {
     render(() => <WorkspaceManagementPanel controller={controller(workspace())} view="manage" />);
     await screen.findByText("Alice");
 
-    const deleteButton = screen.getByRole("button", { name: "删除 Workspace" });
+    const deleteButton = screen.getByRole("button", { name: "删除知识空间" });
     expect(deleteButton).toHaveProperty("disabled", true);
-    expect(screen.getByText("请先切换到其他 Workspace，再删除此 Workspace。")).toBeTruthy();
+    expect(screen.getByText("请先切换到其他知识空间，再删除此知识空间。")).toBeTruthy();
     fireEvent.click(deleteButton);
     expect(api.deleteWorkspace).not.toHaveBeenCalled();
     expect(window.confirm).not.toHaveBeenCalled();
@@ -274,10 +274,10 @@ describe("CreateWorkspacePanel", () => {
     ));
     const create = screen.getByRole("button", { name: /创建并进入/ });
     expect(create).toHaveProperty("disabled", true);
-    fireEvent.input(screen.getByLabelText("新 Workspace 名称"), {
+    fireEvent.input(screen.getByLabelText("知识空间名称"), {
       target: { value: "New workspace" },
     });
-    fireEvent.input(screen.getByLabelText("新 Workspace 描述"), {
+    fireEvent.input(screen.getByLabelText("知识空间描述"), {
       target: { value: "A shared space" },
     });
     fireEvent.click(create);
@@ -288,15 +288,13 @@ describe("CreateWorkspacePanel", () => {
       }),
     );
     await waitFor(() => expect(refreshWorkspaceDirectory).toHaveBeenCalledWith("workspace-new"));
-    await waitFor(() =>
-      expect(screen.getByLabelText("新 Workspace 名称")).toHaveProperty("value", ""),
-    );
+    await waitFor(() => expect(screen.getByLabelText("知识空间名称")).toHaveProperty("value", ""));
   });
 
   it("surfaces workspace creation failures", async () => {
     api.createWorkspace.mockRejectedValueOnce(new Error("Name already exists"));
     render(() => <CreateWorkspacePanel controller={controller()} />);
-    fireEvent.input(screen.getByLabelText("新 Workspace 名称"), {
+    fireEvent.input(screen.getByLabelText("知识空间名称"), {
       target: { value: "Duplicate" },
     });
     fireEvent.click(screen.getByRole("button", { name: /创建并进入/ }));

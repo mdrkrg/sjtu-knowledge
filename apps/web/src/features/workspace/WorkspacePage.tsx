@@ -181,7 +181,7 @@ export function WorkspacePage(
   );
   const header = (
     <header class="workspace-mobile-header">
-      <nav class="workspace-mobile-nav" aria-label="工作区面板">
+      <nav class="workspace-mobile-nav" aria-label="知识空间面板">
         <Button
           variant="outline"
           size="sm"
@@ -281,10 +281,10 @@ export function WorkspacePage(
             <Dialog.Content class="workspace-management-dialog">
               <header class="workspace-management-dialog-header">
                 <div>
-                  <Dialog.Title>工作区管理</Dialog.Title>
-                  <Dialog.Description>管理当前工作区的设置、成员与邀请</Dialog.Description>
+                  <Dialog.Title>知识空间管理</Dialog.Title>
+                  <Dialog.Description>管理当前知识空间的设置、成员与邀请</Dialog.Description>
                 </div>
-                <Dialog.CloseTrigger class="workspace-close" aria-label="关闭工作区管理">
+                <Dialog.CloseTrigger class="workspace-close" aria-label="关闭知识空间管理">
                   ×
                 </Dialog.CloseTrigger>
               </header>

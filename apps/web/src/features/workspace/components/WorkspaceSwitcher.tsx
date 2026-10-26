@@ -2,6 +2,7 @@ import { createListCollection, Select } from "@ark-ui/solid";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Check, ChevronDown, RotateCcw, Users } from "@/lib/lucide";
+import { roleLabel } from "../labels";
 import type { Workspace } from "../model";
 import type { WorkspaceController } from "../workspaceControllerTypes";
 
@@ -12,9 +13,6 @@ interface Props {
 }
 
 type WorkspaceOption = Pick<Workspace, "id" | "name" | "description" | "role">;
-
-const roleLabel = (role: string) =>
-  ({ owner: "所有者", admin: "管理员", contributor: "贡献者", viewer: "只读" })[role] ?? role;
 
 export function WorkspaceSwitcher(props: Props) {
   const [failedWorkspaceId, setFailedWorkspaceId] = createSignal<string | null>(null);
@@ -56,7 +54,7 @@ export function WorkspaceSwitcher(props: Props) {
           fallback={
             <span class="workspace-switcher-trigger workspace-switcher-readonly">
               <span class="workspace-switcher-value">
-                <span>{activeWorkspace()?.name ?? "没有可用工作区"}</span>
+                <span>{activeWorkspace()?.name ?? "没有可用知识空间"}</span>
                 <Show when={activeWorkspace()}>
                   {(workspace) => (
                     <small class="workspace-switcher-role">{roleLabel(workspace().role)}</small>
@@ -81,11 +79,13 @@ export function WorkspaceSwitcher(props: Props) {
                 void switchTo(workspaceId);
             }}
           >
-            <Select.Label class="sr-only">工作区</Select.Label>
+            <Select.Label class="sr-only">知识空间</Select.Label>
             <Select.Control>
-              <Select.Trigger class="workspace-switcher-trigger" aria-label="工作区">
+              <Select.Trigger class="workspace-switcher-trigger" aria-label="知识空间">
                 <span class="workspace-switcher-value">
-                  <Select.ValueText placeholder={isBusy() ? "正在加载工作区" : "没有可用工作区"} />
+                  <Select.ValueText
+                    placeholder={isBusy() ? "正在加载知识空间" : "没有可用知识空间"}
+                  />
                   <Show when={activeWorkspace()}>
                     {(workspace) => (
                       <small class="workspace-switcher-role">{roleLabel(workspace().role)}</small>
@@ -122,7 +122,7 @@ export function WorkspaceSwitcher(props: Props) {
           <button
             class="workspace-manage-trigger"
             type="button"
-            aria-label="打开工作区管理"
+            aria-label="打开知识空间管理"
             onClick={props.onManage}
           >
             <Users size={16} aria-hidden="true" />
@@ -154,7 +154,7 @@ export function WorkspaceSwitcher(props: Props) {
           props.controller.state.tenantRequired
         }
       >
-        <p class="workspace-switcher-empty">请先在 WeKnora 中创建或加入工作区</p>
+        <p class="workspace-switcher-empty">当前还没有可用知识空间，请联系管理员开通</p>
       </Show>
     </div>
   );
