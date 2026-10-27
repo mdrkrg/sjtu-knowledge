@@ -51,7 +51,7 @@ const replaceAnchor = (
     const button = document.createElement("button");
     const sentenceLabel =
       anchor.citation.referenceIds.length > 1
-        ? `，${anchor.citation.referenceIds.length}句证据`
+        ? `，${anchor.citation.referenceIds.length} 条引用`
         : "";
     button.type = "button";
     button.className = "workspace-citation select-none";

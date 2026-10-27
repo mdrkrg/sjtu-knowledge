@@ -170,7 +170,7 @@ export function EvidencePanel(props: EvidencePanelProps) {
       </Show>
       <Show when={currentRevisionVerified()}>
         <p class="workspace-evidence-version-status" role="status">
-          当前版本已精确验证
+          已定位到原文当前版本
         </p>
       </Show>
       <Show when={activeResolved()?.target === "historical"}>
