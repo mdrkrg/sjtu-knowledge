@@ -13,14 +13,14 @@ import { styles } from "@/styles/ui";
  */
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   canvas_login_failed: "Canvas 凭证连接失败，请重新连接，若反复出现请联系管理员。",
-  expired_callback: "连接已过期，请重新连接。",
+  expired_callback: "连接已过期或已被使用，请重新连接。",
   invalid_callback: "连接请求不完整，请重新连接。",
   canvas_access_denied:
     "Canvas 授权被拒绝或取消。请重新连接，并在授权页点击<control>授权</control>。",
   canvas_authorization_error: "Canvas 返回了授权错误，请重新连接，若反复出现请联系管理员。",
   canvas_identity_mismatch:
     "当前登录的 Canvas 身份与之前不一致，凭证没有保存。请回到 Canvas 重新进入后再连接。",
-  session_required: "会话已过期，凭证没有保存。请回到 Canvas 重新进入后再连接。",
+  session_required: "会话已过期或无法识别，凭证没有保存。请回到 Canvas 重新进入后再连接。",
 };
 
 export default function Home() {

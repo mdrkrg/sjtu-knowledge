@@ -47,8 +47,8 @@ describe("describeLtiFailure", () => {
       ["id_token is missing the deployment_id claim", "缺少部署信息"],
       ["id_token is not a valid JWT", "启动令牌无效"],
       ["missing id_token or state", "启动请求不完整"],
-      ['deployment id "default" is reserved', "部署配置无效"],
-      ["deployment id must be 1-64 characters from [A-Za-z0-9:_-]", "部署配置无效"],
+      ['deployment id "default" is reserved', "保留的部署编号"],
+      ["deployment id must be 1-64 characters from [A-Za-z0-9:_-]", "部署编号格式不正确"],
       ["too many auto-captured LTI deployments", "暂时无法登记新的 Canvas 部署"],
       ["failed to register the LTI deployment", "无法登记本次部署"],
     ];

@@ -35,7 +35,6 @@ interface FailureRule {
 }
 
 const DEFAULT_HINT = "请回到 Canvas 重新进入本页面，若问题持续存在请联系管理员。";
-const REENTER_HINT = "请从所在 Canvas 重新进入，若仍失败请联系管理员。";
 const RETRY_HINT = "请稍后重试，若仍失败请联系管理员。";
 const DEPLOYMENT_HINT = "请联系管理员检查 Canvas 的部署配置。";
 
@@ -54,12 +53,12 @@ const FAILURE_RULES: FailureRule[] = [
   {
     match: /Issuer mismatch|No issuer in (?:token|state)|issuer or client_id/,
     summary: "本次启动不是来自已配置的 Canvas 平台。",
-    hint: REENTER_HINT,
+    hint: "链接可能属于其他 Canvas 实例，或门户配置已过期。请从所在 Canvas 重新进入，若仍失败请联系管理员。",
   },
   {
     match: /Invalid client_id/,
     summary: "本次启动与门户配置不一致。",
-    hint: REENTER_HINT,
+    hint: "Canvas 的开发者密钥与门户配置不一致。请从所在 Canvas 重新进入，若仍失败请联系管理员。",
   },
   {
     match: /Nonce mismatch|Nonce was not issued/,
@@ -73,18 +72,18 @@ const FAILURE_RULES: FailureRule[] = [
   },
   {
     match: /deployment id .*reserved/,
-    summary: "Canvas 的部署配置无效。",
+    summary: "Canvas 使用了保留的部署编号，门户无法接受。",
     hint: DEPLOYMENT_HINT,
   },
   {
     match: /deployment id must be/,
-    summary: "Canvas 的部署配置无效。",
+    summary: "Canvas 的部署编号格式不正确。",
     hint: DEPLOYMENT_HINT,
   },
   {
     match: /missing the deployment_id claim/,
     summary: "启动令牌缺少部署信息。",
-    hint: REENTER_HINT,
+    hint: "请从所在 Canvas 重新进入，若仍失败请联系管理员。",
   },
   {
     match: /too many auto-captured/,
