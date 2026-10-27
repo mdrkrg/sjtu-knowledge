@@ -54,7 +54,7 @@ export function ManagementDialogs(props: Props) {
       setDeletingFile(true);
       try {
         if (await props.controller.deleteKnowledgeFile(fileAction.id)) props.close();
-        else setError(props.controller.activeWorkspace()?.fileError || "删除文件失败");
+        else setError(props.controller.activeWorkspace()?.fileError || "删除文件失败。");
       } finally {
         setDeletingFile(false);
       }
@@ -79,7 +79,9 @@ export function ManagementDialogs(props: Props) {
               : false;
       if (ok) props.close();
       else
-        setError(props.controller.activeWorkspace()?.knowledgeBaseError || "课程知识空间操作失败");
+        setError(
+          props.controller.activeWorkspace()?.knowledgeBaseError || "课程知识空间操作失败。",
+        );
       return;
     }
     const action = props.sessionAction;

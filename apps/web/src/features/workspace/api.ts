@@ -213,7 +213,13 @@ async function workspaceRequest<T>(request: Promise<T>): Promise<T> {
   try {
     return await request;
   } catch (error) {
-    if (!isHTTPError(error)) throw error;
+    if (!isHTTPError(error)) {
+      // A transport failure has no server copy, so the browser's English
+      // message must not reach this Chinese interface.
+      if (error instanceof TypeError)
+        throw new WorkspaceRequestError(0, "网络异常，请稍后重试。", "NETWORK_ERROR");
+      throw error;
+    }
     const body = error.data as ApiError | undefined;
     throw new WorkspaceRequestError(
       error.response.status,
