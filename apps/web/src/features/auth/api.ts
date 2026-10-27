@@ -46,6 +46,24 @@ function isApiError(value: unknown): value is ApiError {
   );
 }
 
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  AUTH_EXPIRED: "登录已失效，请重新登录。",
+  AUTH_PROVIDER_ERROR: "登录服务暂时不可用，请稍后重试。",
+  AUTH_REQUIRED: "请先登录。",
+  CSRF_REJECTED: "请求已失效，请刷新页面后重试。",
+  INVALID_CREDENTIALS: "邮箱或密码不正确，请重新输入。",
+  OAUTH_DISABLED: "统一认证登录未启用。",
+};
+
+function authErrorMessage(status: number, code?: string): string {
+  if (code && AUTH_ERROR_MESSAGES[code]) return AUTH_ERROR_MESSAGES[code];
+  if (status === 401) return "登录已失效，请重新登录。";
+  if (status === 403) return "当前账号没有执行这项操作的权限。";
+  if (status === 404) return "请求的内容不存在。";
+  if (status >= 500) return "服务暂时不可用，请稍后重试。";
+  return "登录请求失败，请重试。";
+}
+
 async function sessionRequest(path: string, init?: RequestInit): Promise<AuthSession> {
   const response = await api(path, {
     ...init,
@@ -58,17 +76,12 @@ async function sessionRequest(path: string, init?: RequestInit): Promise<AuthSes
   });
   const body = await readJson(response);
   if (!response.ok) {
-    throw new AuthRequestError(
-      response.status,
-      isApiError(body) ? body.error.message : "Authentication request failed",
-    );
+    const error = isApiError(body) ? body.error : undefined;
+    throw new AuthRequestError(response.status, authErrorMessage(response.status, error?.code));
   }
   const envelope = body as ApiEnvelope<AuthSession> | undefined;
   if (envelope?.success !== true || !envelope.data) {
-    throw new AuthRequestError(
-      response.status,
-      "Authentication service returned an invalid response",
-    );
+    throw new AuthRequestError(response.status, "登录服务响应异常，请重试。");
   }
   return envelope.data;
 }
@@ -82,7 +95,7 @@ export async function fetchOAuthConfig(signal?: AbortSignal): Promise<OAuthConfi
   const body = await readJson(response);
   const envelope = body as ApiEnvelope<OAuthConfig> | undefined;
   if (!response.ok || envelope?.success !== true || !envelope.data)
-    throw new AuthRequestError(response.status, "Single sign-on is unavailable");
+    throw new AuthRequestError(response.status, "统一认证服务暂时不可用，请稍后重试。");
   return envelope.data;
 }
 
@@ -105,8 +118,6 @@ export async function logout(): Promise<void> {
   });
   if (response.ok) return;
   const body = await readJson(response);
-  throw new AuthRequestError(
-    response.status,
-    isApiError(body) ? body.error.message : "Unable to sign out",
-  );
+  const error = isApiError(body) ? body.error : undefined;
+  throw new AuthRequestError(response.status, authErrorMessage(response.status, error?.code));
 }

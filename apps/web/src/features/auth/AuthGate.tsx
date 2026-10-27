@@ -27,16 +27,18 @@ interface AuthGateProps {
 }
 
 function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+  // Only the auth client's own errors carry copy written for this page; a
+  // transport failure would otherwise surface the browser's English message.
+  return error instanceof AuthRequestError && error.message ? error.message : fallback;
 }
 
 const oauthErrorMessages: Record<string, string> = {
-  oauth_cancelled: "已取消单点登录。",
-  oauth_invalid_state: "单点登录请求已失效，请重试。",
-  oauth_expired: "单点登录请求已过期，请重试。",
-  oauth_provider_unavailable: "单点登录服务暂时不可用，请稍后重试。",
-  oauth_invalid_response: "单点登录服务返回了无效响应。",
-  oauth_login_failed: "单点登录失败，请重试或使用账号密码登录。",
+  oauth_cancelled: "已取消统一认证登录。",
+  oauth_invalid_state: "统一认证请求已失效，请重试。",
+  oauth_expired: "统一认证请求已过期，请重试。",
+  oauth_provider_unavailable: "统一认证服务暂时不可用，请稍后重试。",
+  oauth_invalid_response: "统一认证服务响应异常，请重试。",
+  oauth_login_failed: "统一认证登录失败，请重试或使用账号密码登录。",
 };
 
 const ltiErrorMessages: Record<string, string> = {
@@ -74,7 +76,7 @@ export function AuthGate(props: AuthGateProps) {
     // copy would only describe a flow the reader cannot have taken.
     const callbackMessage =
       !embedded && callbackError
-        ? (oauthErrorMessages[callbackError] ?? "单点登录失败，请重试。")
+        ? (oauthErrorMessages[callbackError] ?? "统一认证登录失败，请重试。")
         : ltiError
           ? (ltiErrorMessages[ltiError] ?? "课程进入失败，请从课程重新进入。")
           : "";
@@ -161,7 +163,7 @@ export function AuthGate(props: AuthGateProps) {
             <Show when={state() === "checking"}>
               <div class="auth-loading" role="status" aria-live="polite">
                 <span class="auth-loading-indicator" aria-hidden="true" />
-                <p>正在安全地连接你的知识空间…</p>
+                <p>正在连接你的知识空间…</p>
               </div>
             </Show>
 
@@ -251,13 +253,12 @@ export function AuthGate(props: AuthGateProps) {
                           loadingText="正在跳转"
                         >
                           <KeyRound size={16} />
-                          使用 {config().providerDisplayName || "单点登录"} 登录
+                          使用 {config().providerDisplayName || "统一认证"} 登录
                         </Button>
                       </form>
                     </>
                   )}
                 </Show>
-                <p class="auth-privacy">登录凭据仅发送到本站，浏览器不会保存访问令牌。</p>
               </Show>
             </Show>
           </section>

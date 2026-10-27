@@ -1,7 +1,7 @@
 import { getOAuthProviderConfig } from "@/server/auth/oauth-provider";
 import { apiError } from "../_shared";
 
-const FALLBACK_PROVIDER_NAME = "单点登录";
+const FALLBACK_PROVIDER_NAME = "统一认证";
 
 export async function GET(): Promise<Response> {
   try {

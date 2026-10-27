@@ -65,7 +65,7 @@ sequenceDiagram
 ### 3.1 能力发现与登录 UI
 
 - FR-1: 应用 MUST 提供同源 `GET /api/auth/oauth/config`，通过 SDK `auth.getOIDCConfig()` 返回 OAuth 是否启用及 provider 展示名。
-- FR-2: 登录页 MUST 仅在 config `enabled = true` 时展示 OAuth 按钮；按钮文案 MUST 为“使用 {providerDisplayName} 登录”，展示名为空时 MUST 回退为“单点登录”。
+- FR-2: 登录页 MUST 仅在 config `enabled = true` 时展示 OAuth 按钮；按钮文案 MUST 为“使用 {providerDisplayName} 登录”，展示名为空时 MUST 回退为“统一认证”。
 - FR-3: config 请求失败或返回无效数据时，密码登录 MUST 保持可用；UI MUST NOT 猜测 OAuth 已启用或展示不可用入口。
 - FR-4: OAuth 按钮 MUST 使用顶层 HTML form `POST /api/auth/oauth/start`，不得用 popup、iframe 或客户端直连 WeKnora。
 - FR-5: 授权失败回到首页时，UI MUST 只根据本规格定义的稳定错误码展示本地文案，并立即使用 `history.replaceState` 移除 `oauth_error` query；MUST NOT 展示 IdP/WeKnora 原始错误描述。
@@ -105,7 +105,7 @@ FR-2 与 FR-5 以顶层（非 iframe）上下文为前提：Canvas 内嵌会话�
 - **NFR-SEC-3（重放防护）：** transaction token MUST 至少含 256 bit CSPRNG 熵；transaction MUST 10 分钟过期且只能原子消费一次。
 - **NFR-SEC-4（重定向约束）：** 客户端不得控制任何 redirect URI。应用对浏览器只允许重定向到 SDK 返回且通过 FR-9 校验的 IdP URL，以及固定的 `${APP_PUBLIC_ORIGIN}${APP_BASE_PATH}` 错误或成功页面。
 - **NFR-SEC-5（Cookie）：** 应用会话继续满足 session 规格的 `__Host-sjtu_session`、`Secure`、`HttpOnly`、`Path=/` 要求，生产 `SameSite=None`（含 `Partitioned`）、开发 `SameSite=Lax`；OAuth transaction Cookie MUST 满足 FR-12。
-- **NFR-SEC-6（最小披露）：** provider 展示名 MUST 作为纯文本渲染；长度上限为 80 个 Unicode code point。超长或非字符串值 MUST 回退为“单点登录”。
+- **NFR-SEC-6（最小披露）：** provider 展示名 MUST 作为纯文本渲染；长度上限为 80 个 Unicode code point。超长或非字符串值 MUST 回退为“统一认证”。
 - **NFR-REL-1（故障隔离）：** OAuth config、start 或 callback 故障 MUST NOT 影响密码登录、既有应用会话解析或业务 API。
 - **NFR-REL-2（超时）：** config、授权 URL、callback relay 和 `auth.me()` 的每个上游网络请求 MUST 使用 SDK/应用既有不超过 30 秒的超时且不得自动重试 callback code exchange。
 - **NFR-PERF-1（查询）：** transaction callback lookup MUST 使用唯一 token hash 索引；清理 MUST 使用 expiry 索引。一次 callback 的本地 transaction 读取与消费不得依赖表行数。
@@ -266,7 +266,7 @@ OAuth 成功后不新增认证模型，继续写入既有字段：`user_id` 来�
 
 ### AC-1: 能力发现与渐进降级 (FR-1、FR-2、FR-3、NFR-REL-1、NFR-SEC-6)
 
-Given：WeKnora OIDC 分别为启用、禁用、超时和返回超长展示名。When：未登录用户打开登录页。Then：仅启用且响应有效时展示纯文本 OAuth 按钮；展示名无效时用“单点登录”；禁用或请求失败时密码表单仍可提交且不展示 OAuth 入口。
+Given：WeKnora OIDC 分别为启用、禁用、超时和返回超长展示名。When：未登录用户打开登录页。Then：仅启用且响应有效时展示纯文本 OAuth 按钮；展示名无效时用“统一认证”；禁用或请求失败时密码表单仍可提交且不展示 OAuth 入口。
 
 ### AC-2: 安全发起授权 (FR-4、FR-6、FR-7、FR-8、FR-9、FR-10、FR-11、FR-12、NFR-SEC-1、NFR-SEC-2、NFR-SEC-3、NFR-SEC-4、NFR-SEC-5)
 
@@ -314,7 +314,7 @@ Given：大量已过期、已消费和有效 transaction。When：执行清理�
 
 ## Edge Cases — 边界情况
 
-- EC-1: config 返回 `enabled: true` 但展示名缺失：使用“单点登录”，不阻止授权。
+- EC-1: config 返回 `enabled: true` 但展示名缺失：使用“统一认证”，不阻止授权。
 - EC-2: 授权 URL 响应没有 nonce、出现多个同名 nonce Cookie、nonce 为空或 Set-Cookie 无法解析：start 返回 `502 AUTH_PROVIDER_ERROR`，不创建 transaction。
 - EC-3: SDK `state` 与授权 URL 的 `state` 不一致，或 URL 使用非 HTTP(S)/生产 HTTP：拒绝重定向。
 - EC-4: transaction 已持久化但响应发送前客户端断开：记录保持有效至到期；未持 transaction Cookie 的请求无法消费，后续由清理删除。
@@ -326,7 +326,7 @@ Given：大量已过期、已消费和有效 transaction。When：执行清理�
 - EC-10: callback payload token 可用但 refresh token 缺失：不建立应用会话，不尝试降级为 access-token-only 会话。
 - EC-11: `auth.me()` 成功但 Workspace 列表为空：只要 user ID 合法，仍可按既有 session 契约建立应用会话；Workspace UI 按现有 tenant-required/空目录行为处理。
 - EC-12: callback 成功时浏览器已有应用会话：新应用会话 Cookie 覆盖当前浏览器 Cookie；不得把旧 token 混入新主体。旧会话生命周期沿用现有登录行为，不在本规格额外全局撤销。
-- EC-13: 首页收到未知或重复 `oauth_error`：只显示通用“单点登录失败”，不反射 query，并清理 URL。
+- EC-13: 首页收到未知或重复 `oauth_error`：只显示通用“统一认证登录失败”，不反射 query，并清理 URL。
 - EC-14: transaction 清理与 callback 消费并发：未到期记录不能被清理；到期边界以数据库条件更新时的同一 UTC `now` 判定，最多一个操作获胜。
 
 ## 9. 测试与验证矩阵

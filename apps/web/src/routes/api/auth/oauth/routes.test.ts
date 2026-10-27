@@ -90,7 +90,7 @@ describe("OAuth auth routes", () => {
     const blankName = await config();
     await expect(blankName.json()).resolves.toEqual({
       success: true,
-      data: { enabled: false, providerDisplayName: "单点登录" },
+      data: { enabled: false, providerDisplayName: "统一认证" },
     });
     expect(blankName.headers.get("cache-control")).toBe("no-store");
 
@@ -99,7 +99,7 @@ describe("OAuth auth routes", () => {
       provider_display_name: "a".repeat(81),
     });
     await expect((await config()).json()).resolves.toMatchObject({
-      data: { providerDisplayName: "单点登录" },
+      data: { providerDisplayName: "统一认证" },
     });
   });
 

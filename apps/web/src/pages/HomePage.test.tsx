@@ -52,7 +52,7 @@ describe("HomePage", () => {
       .mockResolvedValueOnce(
         Response.json({
           success: true,
-          data: { enabled: false, providerDisplayName: "单点登录" },
+          data: { enabled: false, providerDisplayName: "统一认证" },
         }),
       )
       .mockImplementationOnce(async (input: RequestInfo | URL) => {
@@ -111,7 +111,7 @@ describe("HomePage", () => {
       .mockResolvedValueOnce(
         Response.json({
           success: true,
-          data: { enabled: false, providerDisplayName: "单点登录" },
+          data: { enabled: false, providerDisplayName: "统一认证" },
         }),
       )
       .mockResolvedValueOnce(
@@ -149,7 +149,9 @@ describe("HomePage", () => {
     });
     fireEvent.input(screen.getByLabelText("密码"), { target: { value: "wrong" } });
     fireEvent.click(screen.getByRole("button", { name: "登录" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Invalid email or password");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "邮箱或密码不正确，请重新输入。",
+    );
 
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "登录" }).hasAttribute("disabled")).toBe(false),
@@ -196,7 +198,7 @@ describe("HomePage", () => {
     ));
 
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "单点登录请求已过期，请重试。",
+      "统一认证请求已过期，请重试。",
     );
     const oauthButton = await screen.findByRole("button", { name: "使用 Campus SSO 登录" });
     expect(oauthButton.closest("form")).toMatchObject({
@@ -305,7 +307,7 @@ describe("HomePage", () => {
     expect(
       await screen.findByText("本页面在 Canvas 课程中打开，请从 Canvas 课程重新进入。"),
     ).toBeTruthy();
-    expect(screen.queryByText("单点登录请求已过期，请重试。")).toBeNull();
+    expect(screen.queryByText("统一认证请求已过期，请重试。")).toBeNull();
     expect(window.location.search).toBe("");
   });
 

@@ -50,7 +50,7 @@ button { margin-top: 1rem; padding: 0.5rem 1.25rem; font-size: 1rem; cursor: poi
 <body>
 <main>
 <p id="lti-status" role="status">正在验证浏览器环境…</p>
-<p id="lti-hint" hidden>当前浏览器不允许在嵌入页面中保存登录状态。可在新标签页中打开完整界面，票据有效期约两分钟，请尽快操作。</p>
+<p id="lti-hint" hidden>当前浏览器不允许在嵌入页面中保存登录状态。请在新标签页中打开完整界面继续。</p>
 <button id="lti-escape" type="button" hidden>在完整界面打开</button>
 </main>
 <script>
