@@ -85,7 +85,7 @@ export function CanvasSyncMenu(props: CanvasSyncMenuProps) {
                 配置数据源
               </Menu.Item>
               <Show when={!config.loading && !config()?.configured}>
-                <p class="workspace-canvas-hint">管理员尚未配置数据源页面入口</p>
+                <p class="workspace-canvas-hint">暂未提供数据源配置入口</p>
               </Show>
               <Menu.Item
                 value="sync"
