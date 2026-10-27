@@ -240,7 +240,7 @@ export default function AdminCourseDetail(props: { params: { courseId: string } 
             </section>
             <section class={css(styles.card)}>
               <h2 class={css(styles.sectionTitle)}>失败队列</h2>
-              <p>这里只展示；重放由运维人员执行。</p>
+              <p>这里只展示。重放由运维人员执行。</p>
               <For each={value().dlq} fallback={<p>无待处理条目</p>}>
                 {(entry) => (
                   <Alert tone="warning">

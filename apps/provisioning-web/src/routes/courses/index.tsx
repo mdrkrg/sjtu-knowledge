@@ -697,7 +697,7 @@ function dialogDescription(course: TeacherCourseSummary, action: CourseAction | 
     return (
       <ConsentCopy course={course}>
         <li>将替换你的 Canvas 登录凭证。所有课程共用这份凭证。</li>
-        <li>能同步的范围以 Canvas 当前权限为准；更新凭证不会自动恢复在 Canvas 已取消的权限。</li>
+        <li>能同步的范围以 Canvas 当前权限为准。更新凭证不会自动恢复在 Canvas 已取消的权限。</li>
         <li>已有课程空间、成员和资料不受影响。</li>
         <Show when={course.provisioningStatus === "error"}>
           <li>该课程的课程空间此前创建失败，确认后系统会继续尝试创建。</li>

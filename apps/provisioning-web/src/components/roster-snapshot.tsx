@@ -105,7 +105,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
                   <strong>
                     {value().latestSyncStatus === "partial" ? "部分成员未同步" : "最近同步失败"}
                   </strong>
-                  <span>当前快照可能不完整或不是最新名单；持续异常请联系管理员。</span>
+                  <span>当前快照可能不完整或不是最新名单。持续异常请联系管理员。</span>
                   <Show when={value().latestError}>{(error) => <span>{error()}</span>}</Show>
                 </Alert>
               </Show>
