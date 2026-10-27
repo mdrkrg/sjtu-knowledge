@@ -2,7 +2,7 @@ export const guideSteps = {
   intro: {
     title: "欢迎进入教程模式",
     description:
-      "这是示例演示，不会修改你的内容。点击<control>开始</control>了解如何提问、核对引用和整理卡片。",
+      "这是示例演示，不会修改你的内容。<control>开始</control>后演示提问、核对引用和整理卡片。",
     progress: "使用指引",
   },
   input: {
