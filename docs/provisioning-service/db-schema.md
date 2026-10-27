@@ -2,6 +2,8 @@
 
 PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + drizzle-kit），门户与 daemon 共用。时间统一存 `timestamptz`。
 
+> 术语：本文与 Portal 界面称「学工号」，即 Canvas `sis_user_id`（Portal API 字段 `sisId`，DB 列 `*_sis_user_id`，LTI claim `person_sourcedid` / `custom.sis_user_id`）。
+
 ## grants — 课程授权与供给映射
 
 | 列 | 类型 | 说明 |

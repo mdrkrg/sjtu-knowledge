@@ -12,6 +12,8 @@ interface RosterSnapshotViewProps {
   endpoint: string;
   title: string;
   backHref: string;
+  /** Admin-only note tying the visible term to the Canvas SIS field. */
+  idHelp?: string;
 }
 
 export function RosterSnapshotView(props: RosterSnapshotViewProps) {
@@ -67,6 +69,7 @@ export function RosterSnapshotView(props: RosterSnapshotViewProps) {
           <p class={css(styles.pageDescription)}>
             {course()?.code ? `${course()?.code} · ` : ""}
             本课程的成员信息来自最近一次同步，不是 Canvas 实时名单。
+            {props.idHelp ? ` ${props.idHelp}` : ""}
           </p>
         </div>
         <A href={props.backHref}>返回课程</A>

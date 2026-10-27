@@ -85,6 +85,8 @@ Canvas credential 不可用时，页面仍展示本地课程。从未连接 Canv
 
 成员快照响应同时保留 `latestSyncStatus`（`success | partial | failed | null`）和 `lastSuccessfulSyncAt`，两者不可互相替代。快照页与课程卡片必须保持严重度一致：partial 使用警告而非失败，即使诊断文本为空也不能隐藏结果。教师响应的 `latestError` 固定为 null，页面根据状态显示受控摘要；内部诊断仅管理员接口返回，不只是前端隐藏。
 
+成员快照列表的「学工号」即 Canvas `sis_user_id`（LTI claim `person_sourcedid` / `custom.sis_user_id`）：教师界面使用「学工号」，管理员视图在页面说明中补一句对应关系。
+
 空态区分已提交的搜索无结果、尚无同步记录、当前快照的在读/已离课名单为空。没有成功记录不代表 partial 从未产生成员数据。0/1 页隐藏无效翻页控件；查询页因名单变化超出范围时提供返回第一页的入口。
 
 ### 同步控制
