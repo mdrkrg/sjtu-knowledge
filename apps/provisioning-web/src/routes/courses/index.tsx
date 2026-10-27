@@ -676,7 +676,7 @@ function successMessage(action: CourseAction, outcome: string | undefined): stri
   // Nothing was applied: a deletion owns the grant until it lands, and this
   // stage queues no intent, so the teacher has to confirm again afterwards.
   if (outcome === "deferred")
-    return "课程空间仍在删除，本次重新授权没有生效。删除完成后再试；若卡片显示<status>删除失败</status>，请联系管理员。";
+    return "课程空间仍在删除，本次重新授权没有生效。删除完成后再试。若卡片显示<status>删除失败</status>，请联系管理员。";
   if (action === "recover") return "课程恢复请求已接受。";
   if (action === "authorize" || action === "reauthorize")
     return `${CONSENT_LABELS[action]}请求已接受。`;

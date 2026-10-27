@@ -34,7 +34,10 @@ interface FailureRule {
   hint: string;
 }
 
-const DEFAULT_HINT = "请回到 Canvas 重新进入本页面。若问题持续存在，请联系管理员。";
+const DEFAULT_HINT = "请回到 Canvas 重新进入本页面，若问题持续存在请联系管理员。";
+const REENTER_HINT = "请从所在 Canvas 重新进入，若仍失败请联系管理员。";
+const RETRY_HINT = "请稍后重试，若仍失败请联系管理员。";
+const DEPLOYMENT_HINT = "请联系管理员检查 Canvas 的部署配置。";
 
 /**
  * Known failure shapes of the launch/login flow, deliberately ordered from
@@ -51,12 +54,12 @@ const FAILURE_RULES: FailureRule[] = [
   {
     match: /Issuer mismatch|No issuer in (?:token|state)|issuer or client_id/,
     summary: "本次启动不是来自已配置的 Canvas 平台。",
-    hint: "请从所在 Canvas 重新进入；若仍失败，请联系管理员。",
+    hint: REENTER_HINT,
   },
   {
     match: /Invalid client_id/,
     summary: "本次启动与门户配置不一致。",
-    hint: "请从所在 Canvas 重新进入；若仍失败，请联系管理员。",
+    hint: REENTER_HINT,
   },
   {
     match: /Nonce mismatch|Nonce was not issued/,
@@ -71,32 +74,32 @@ const FAILURE_RULES: FailureRule[] = [
   {
     match: /deployment id .*reserved/,
     summary: "Canvas 的部署配置无效。",
-    hint: "请联系管理员检查 Canvas 的部署配置。",
+    hint: DEPLOYMENT_HINT,
   },
   {
     match: /deployment id must be/,
     summary: "Canvas 的部署配置无效。",
-    hint: "请联系管理员检查 Canvas 的部署配置。",
+    hint: DEPLOYMENT_HINT,
   },
   {
     match: /missing the deployment_id claim/,
     summary: "启动令牌缺少部署信息。",
-    hint: "请从所在 Canvas 重新进入；若仍失败，请联系管理员。",
+    hint: REENTER_HINT,
   },
   {
     match: /too many auto-captured/,
     summary: "门户暂时无法登记新的 Canvas 部署。",
-    hint: "请稍后重试；若仍失败，请联系管理员。",
+    hint: RETRY_HINT,
   },
   {
     match: /failed to register the LTI deployment/,
     summary: "门户无法登记本次部署。",
-    hint: "请稍后重试；若仍失败，请联系管理员。",
+    hint: RETRY_HINT,
   },
   {
     match: /Login initiation failed/,
     summary: "无法跳转到 Canvas 登录。",
-    hint: "请稍后重试；若仍失败，请联系管理员。",
+    hint: RETRY_HINT,
   },
   {
     match: /missing id_token or state/,
