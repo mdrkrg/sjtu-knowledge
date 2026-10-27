@@ -20,6 +20,7 @@ import { RichMessage } from "@/components/rich-message";
 import { Alert, Button, ConfirmDialog, LinkButton, RouterLinkButton } from "@/components/ui";
 import { GuideHost } from "@/features/guide/GuideHost";
 import { guideStyles as gs } from "@/features/guide/styles";
+import { formatTime } from "@/lib/format-time";
 import { apiUrl, canvasAuthStartUrl } from "@/lib/http";
 import {
   CONSENT_POLICY_VERSION,
@@ -757,9 +758,6 @@ function deletionDescription(course: TeacherCourseSummary, activeStudentCount: n
   );
 }
 
-function formatTime(value: string): string {
-  return new Date(value).toLocaleString("zh-CN");
-}
 function EyeOffIcon() {
   return <span aria-hidden="true">!</span>;
 }

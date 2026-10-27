@@ -1,6 +1,7 @@
 import { A } from "@solidjs/router";
 import { createMemo, createResource, createSignal, onMount, Show } from "solid-js";
 import { css } from "styled-system/css";
+import { formatTime } from "@/lib/format-time";
 import { apiUrl } from "@/lib/http";
 import type { RosterSnapshotResponse } from "@/shared/roster";
 import { styles } from "@/styles/ui";
@@ -222,11 +223,4 @@ function emptyMessage(
   )
     return "尚无成员同步记录，请返回课程查看同步状态。";
   return `当前快照没有${label}成员。`;
-}
-
-function formatTime(value: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
 }

@@ -17,6 +17,7 @@ import {
   workspaceStatus,
 } from "@/components/course-status";
 import { Alert, Button } from "@/components/ui";
+import { formatTime } from "@/lib/format-time";
 import { apiUrl } from "@/lib/http";
 import { COURSE_ACTION_ERROR_MESSAGES, courseActionErrorMessage } from "@/shared/course-center";
 import { styles } from "@/styles/ui";
@@ -267,11 +268,4 @@ function failureCategory(operation: string): string {
   if (operation.includes("member") || operation.includes("roster")) return "成员同步失败";
   if (operation.includes("delete")) return "删除失败";
   return "开通失败";
-}
-
-function formatTime(value: string | null | undefined): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }

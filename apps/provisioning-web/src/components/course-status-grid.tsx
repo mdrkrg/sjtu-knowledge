@@ -1,4 +1,5 @@
 import { css } from "styled-system/css";
+import { formatTime } from "@/lib/format-time";
 import type { TeacherCourseSummary } from "@/shared/course-center";
 import { styles } from "@/styles/ui";
 import {
@@ -50,11 +51,5 @@ function StatusCell(props: { label: string; status: StatusView; at: string | nul
       <StatusBadge status={props.status} />
       <small class={css(styles.statusTime)}>{props.at ? formatTime(props.at) : "—"}</small>
     </div>
-  );
-}
-
-function formatTime(value: string): string {
-  return new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(value),
   );
 }
