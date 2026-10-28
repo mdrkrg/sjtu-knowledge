@@ -198,6 +198,38 @@ export function declineWorkspaceInvitation(invitationId: number): Promise<void> 
 const workspaceQuery = (workspaceId: string): string =>
   new URLSearchParams({ workspace_id: workspaceId }).toString();
 
+/**
+ * Interface copy for the API failure codes this client can receive. Server
+ * messages are diagnostic (English or upstream text), so they stay out of the
+ * Chinese interface; unknown codes fall back to the HTTP status.
+ */
+const REQUEST_ERROR_MESSAGES: Record<string, string> = {
+  ACTIVE_WORKSPACE_DELETE_FORBIDDEN: "请先切换到其他知识空间，再删除当前知识空间。",
+  CARD_SOURCE_UNAVAILABLE: "卡片来源已不可用，请刷新后重试。",
+  INVALID_CURSOR: "列表已更新，请重新加载。",
+  INVALID_MESSAGE: "消息内容无效，请修改后重试。",
+  INVALID_REQUEST: "请求参数无效，请刷新后重试。",
+  INTERNAL_ERROR: "服务暂时不可用，请刷新后重试。",
+  PROVIDER_CONFLICT: "操作与当前状态冲突，请刷新后重试。",
+  PROVIDER_ERROR: "知识空间服务暂时不可用，请稍后重试。",
+  SESSION_BUSY: "会话正在生成回答，请先停止后再试。",
+  SESSION_NOT_FOUND: "会话不存在或已被删除。",
+  WORKSPACE_FORBIDDEN: "没有该知识空间的操作权限。",
+  WORKSPACE_NOT_FOUND: "知识空间不存在或已被删除。",
+};
+
+function requestErrorMessage(status: number, code?: string): string {
+  if (code && REQUEST_ERROR_MESSAGES[code]) return REQUEST_ERROR_MESSAGES[code];
+  if (status === 401) return "登录已失效，请重新登录。";
+  if (status === 403) return "当前账号没有执行这项操作的权限。";
+  if (status === 404) return "内容不存在或已被删除。";
+  if (status === 409) return "操作与当前状态冲突，请刷新后重试。";
+  if (status === 413) return "内容超出大小限制。";
+  if (status === 422) return "提交的内容无效，请检查后重试。";
+  if (status >= 500) return "服务暂时不可用，请稍后重试。";
+  return "操作失败，请稍后重试。";
+}
+
 export class WorkspaceRequestError extends Error {
   constructor(
     readonly status: number,
@@ -209,21 +241,23 @@ export class WorkspaceRequestError extends Error {
   }
 }
 
+function throwTransportError(error: unknown): never {
+  // A transport failure has no server copy, so the browser's English message
+  // must not reach this Chinese interface.
+  if (error instanceof TypeError)
+    throw new WorkspaceRequestError(0, "网络异常，请稍后重试。", "NETWORK_ERROR");
+  throw error;
+}
+
 async function workspaceRequest<T>(request: Promise<T>): Promise<T> {
   try {
     return await request;
   } catch (error) {
-    if (!isHTTPError(error)) {
-      // A transport failure has no server copy, so the browser's English
-      // message must not reach this Chinese interface.
-      if (error instanceof TypeError)
-        throw new WorkspaceRequestError(0, "网络异常，请稍后重试。", "NETWORK_ERROR");
-      throw error;
-    }
+    if (!isHTTPError(error)) throwTransportError(error);
     const body = error.data as ApiError | undefined;
     throw new WorkspaceRequestError(
       error.response.status,
-      body?.error.message || error.message,
+      requestErrorMessage(error.response.status, body?.error.code),
       body?.error.code,
     );
   }
@@ -467,26 +501,35 @@ export async function streamChat(
   idempotencyKey: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(apiUrl(`sessions/${sessionId}/messages`), {
-    method: "POST",
-    signal,
-    headers: {
-      Accept: "text/event-stream",
-      "Content-Type": "application/json",
-      "Idempotency-Key": idempotencyKey,
-    },
-    body: JSON.stringify(request),
-  });
-  if (!response.ok) {
-    let message = response.statusText;
-    try {
-      message = ((await response.json()) as ApiError).error.message || message;
-    } catch {
-      /* Non-JSON error bodies retain status text. */
-    }
-    throw new WorkspaceRequestError(response.status, message);
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(`sessions/${sessionId}/messages`), {
+      method: "POST",
+      signal,
+      headers: {
+        Accept: "text/event-stream",
+        "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify(request),
+    });
+  } catch (error) {
+    throwTransportError(error);
   }
-  if (!response.body) throw new Error("Streaming response has no body");
+  if (!response.ok) {
+    let code: string | undefined;
+    try {
+      code = ((await response.json()) as ApiError).error.code;
+    } catch {
+      /* A non-JSON error body still maps through the HTTP status. */
+    }
+    throw new WorkspaceRequestError(
+      response.status,
+      requestErrorMessage(response.status, code),
+      code,
+    );
+  }
+  if (!response.body) throw new Error("连接中断，请重试。");
 
   const decoder = new TextDecoder();
   let buffer = "";
@@ -512,7 +555,7 @@ export async function streamChat(
     } else if (event === "error") {
       terminal = true;
       handlers.error(payload);
-    } else throw new Error(`Unknown SSE event: ${event}`);
+    } else throw new Error("回答服务响应异常，请重试。");
   };
   const reader = response.body.getReader();
   while (true) {

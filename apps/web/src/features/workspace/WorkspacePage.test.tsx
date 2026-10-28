@@ -1116,7 +1116,9 @@ describe("WorkspacePage", () => {
     await screen.findByText("KB 1");
     await chooseWorkspace("Beta");
 
-    expect((await screen.findByRole("alert")).textContent).toContain("切换被拒绝");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "当前账号没有执行这项操作的权限。",
+    );
     expect(workspaceSwitcher().textContent).toContain("Alpha");
     expect(screen.getByText("KB 1")).toBeTruthy();
 

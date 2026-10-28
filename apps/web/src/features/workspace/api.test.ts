@@ -209,7 +209,7 @@ describe("workspace API", () => {
     );
   });
 
-  it("uses the API error message for failed chat streams", async () => {
+  it("localizes failed chat streams instead of showing server text", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
@@ -233,10 +233,34 @@ describe("workspace API", () => {
         },
         "turn-1",
       ),
-    ).rejects.toEqual(new WorkspaceRequestError(409, "Session is busy"));
+    ).rejects.toEqual(new WorkspaceRequestError(409, "操作与当前状态冲突，请刷新后重试。", "BUSY"));
   });
 
-  it("retains HTTP status text for non-JSON chat errors", async () => {
+  it("maps chat transport failures to Chinese copy", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
+
+    await expect(
+      streamChat(
+        "session",
+        { message: "Hi" },
+        {
+          start: () => undefined,
+          title: () => undefined,
+          delta: () => undefined,
+          complete: () => undefined,
+          error: () => undefined,
+        },
+        "turn-1",
+      ),
+    ).rejects.toEqual(new WorkspaceRequestError(0, "网络异常，请稍后重试。", "NETWORK_ERROR"));
+  });
+
+  it("maps non-JSON chat errors through the HTTP status", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("upstream", { status: 502, statusText: "Bad Gateway" })),
@@ -255,7 +279,7 @@ describe("workspace API", () => {
         },
         "turn-1",
       ),
-    ).rejects.toEqual(new WorkspaceRequestError(502, "Bad Gateway"));
+    ).rejects.toEqual(new WorkspaceRequestError(502, "服务暂时不可用，请稍后重试。"));
   });
 
   it("rejects a successful stream response without a body", async () => {
@@ -276,7 +300,7 @@ describe("workspace API", () => {
         },
         "turn-1",
       ),
-    ).rejects.toThrow("Streaming response has no body");
+    ).rejects.toThrow("连接中断，请重试。");
   });
 
   it("dispatches terminal error events and rejects unknown SSE events", async () => {
@@ -299,7 +323,7 @@ describe("workspace API", () => {
 
     respond('event: mystery\ndata: {"value":1}\n\n');
     await expect(streamChat("session", { message: "Hi" }, handlers, "turn-2")).rejects.toThrow(
-      "Unknown SSE event: mystery",
+      "回答服务响应异常，请重试。",
     );
   });
 });
