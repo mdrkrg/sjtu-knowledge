@@ -128,8 +128,6 @@ Course Sync Pause 同时阻止新的内容同步与成员收敛，但不删除�
 - Canvas credential 将用于课程内容同步和 roster convergence；
 - 明确的确认与取消操作。
 
-Consent Record 仍记录当前 consent policy version 供审计，但教师界面不展示版本号：它对教师没有可执行信息，只增加确认成本。
-
 确认后才创建 Teacher Course Authorization、Consent Record 和必要的 pending Course Provisioning 状态。已经授权的重复请求返回幂等结果，不应产生 503 或覆盖 daemon-owned resource mapping。
 
 ## Credential 与 OAuth 续接

@@ -48,8 +48,6 @@ export interface TeacherCourseCenterResponse {
   resumedCourseId: number | null;
 }
 
-export const CONSENT_POLICY_VERSION = "2026-08";
-
 /**
  * Whether the card offers the 撤销授权 action. The repository refuses exactly the
  * statuses where a deletion is already rolling forward or the workspace is

@@ -126,7 +126,7 @@ test.describe
           // The portal validates Origin on state-changing routes now that the
           // session cookie is SameSite=None; page.request omits it by default.
           headers: { origin: config.portalOrigin },
-          data: { courseIds: [courseId], policyVersion: "2026-08" },
+          data: { courseIds: [courseId] },
         });
         expect(response.status()).toBe(202);
       }

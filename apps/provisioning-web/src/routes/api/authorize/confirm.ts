@@ -13,7 +13,6 @@ import { PostgresAuthorizationStore } from "@/server/provisioning/postgres-store
 
 const inputSchema = z.object({
   courseIds: z.array(z.number().int().positive()).min(1),
-  policyVersion: z.string().min(1).max(64),
   recovery: z.boolean().optional(),
 });
 
@@ -84,7 +83,6 @@ async function authorizeRequest(request: Request): Promise<Response> {
           }
         : null,
     courses: selected,
-    policyVersion: input.data.policyVersion,
     authorizedAt: new Date(),
     authorizationTransactionId: candidates.authorizationTransactionId,
     portalIdentity: {

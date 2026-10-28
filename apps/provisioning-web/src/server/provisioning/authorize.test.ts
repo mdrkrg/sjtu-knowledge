@@ -36,7 +36,6 @@ describe("teacher course authorization transaction", () => {
       courses: [
         { id: 42, name: "Data Structures", code: "CS101", termId: "2026", termName: "Fall" },
       ],
-      policyVersion: "2026-08",
       authorizedAt,
     });
     expect(target.insertGrant).toHaveBeenCalledWith(
@@ -65,7 +64,6 @@ describe("teacher course authorization transaction", () => {
       teacherSisUserId: "1001",
       credential,
       courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-      policyVersion: "2026-08",
       authorizedAt,
     });
     expect(target.insertGrant).not.toHaveBeenCalled();
@@ -93,7 +91,6 @@ describe("teacher course authorization transaction", () => {
       teacherSisUserId: null,
       credential,
       courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-      policyVersion: "2026-08",
       authorizedAt,
       portalIdentity: {
         sessionId: "session-1",
@@ -133,7 +130,6 @@ describe("teacher course authorization transaction", () => {
       teacherSisUserId: null,
       credential,
       courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-      policyVersion: "2026-08",
       authorizedAt,
       portalIdentity: {
         sessionId: "session-1",
@@ -173,7 +169,6 @@ describe("teacher course authorization transaction", () => {
       teacherSisUserId: "1002",
       credential,
       courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-      policyVersion: "2026-08",
       authorizedAt,
       portalIdentity: {
         sessionId: "session-1",
@@ -215,7 +210,6 @@ describe("teacher course authorization transaction", () => {
       teacherSisUserId: "1001",
       credential,
       courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-      policyVersion: "2026-08",
       authorizedAt,
     });
     expect(applyLocalTransition).toHaveBeenCalledWith(42, {
@@ -245,7 +239,6 @@ describe("teacher course authorization transaction", () => {
       teacherSisUserId: "1001",
       credential,
       courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-      policyVersion: "2026-08",
       authorizedAt,
       portalIdentity: {
         sessionId: "session-1",
@@ -281,7 +274,6 @@ describe("teacher course authorization transaction", () => {
         teacherSisUserId: null,
         credential,
         courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-        policyVersion: "2026-08",
         authorizedAt,
       }),
     ).rejects.toThrow("Course authorization changed");
@@ -300,7 +292,6 @@ describe("teacher course authorization transaction", () => {
         { id: 7, name: "Algorithms", code: "CS201", termId: null, termName: null },
         { id: 13, name: "Databases", code: "CS301", termId: null, termName: null },
       ],
-      policyVersion: "2026-08",
       authorizedAt,
     });
 
@@ -330,7 +321,6 @@ describe("teacher course authorization transaction", () => {
         teacherSisUserId: null,
         credential: null,
         courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
-        policyVersion: "2026-08",
         authorizedAt,
         portalIdentity: {
           sessionId: "session-1",

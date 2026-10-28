@@ -146,7 +146,7 @@ async function seedGalleryCourse(
     if (course.auth === "active") {
       await client.query(
         "INSERT INTO portal_consents (teacher_email, course_id, authorized_at, confirmed_at, policy_version) VALUES ($1, $2, now(), now(), $3)",
-        [SANDBOX_TEACHER, canvas.id, "2026-08"],
+        [SANDBOX_TEACHER, canvas.id, "unversioned"],
       );
     }
   }

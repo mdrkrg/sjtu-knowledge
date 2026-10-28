@@ -67,6 +67,8 @@ export const portalConsents = pgTable(
     courseId: bigint("course_id", { mode: "number" }).notNull(),
     authorizedAt: timestamp("authorized_at", { withTimezone: true }).notNull(),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }).notNull(),
+    // TODO(#69): drop after the retired consent version ages out; new rows
+    // are written with a fixed marker by the store.
     policyVersion: text("policy_version").notNull(),
   },
   (table) => [primaryKey({ columns: [table.teacherEmail, table.courseId] })],

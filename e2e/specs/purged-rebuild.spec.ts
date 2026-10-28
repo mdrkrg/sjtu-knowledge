@@ -153,7 +153,7 @@ test.describe
       await login();
       const deferred = await page.request.post(portalUrl(config, "/api/authorize/confirm"), {
         headers: { origin: config.portalOrigin },
-        data: { courseIds: [course.id], policyVersion: "2026-08", recovery: false },
+        data: { courseIds: [course.id], recovery: false },
       });
       expect(deferred.status()).toBe(202);
       expect(await deferred.json()).toEqual({ accepted: [course.id], deferred: true });

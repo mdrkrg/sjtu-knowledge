@@ -101,7 +101,6 @@ export interface AuthorizationStore {
   saveConsent(consent: {
     teacherEmail: string;
     courseId: number;
-    policyVersion: string;
     authorizedAt: Date;
     confirmedAt: Date;
   }): Promise<void>;
@@ -116,7 +115,6 @@ export interface AuthorizeCoursesInput {
   teacherSisUserId: string | null;
   credential: CanvasCredential | null;
   courses: SelectedCanvasCourse[];
-  policyVersion: string;
   authorizedAt: Date;
   authorizationTransactionId?: string | null;
   portalIdentity?: AuthorizationPortalIdentity;
@@ -209,7 +207,6 @@ export async function authorizeCourses(
       await store.saveConsent({
         teacherEmail: email,
         courseId: course.id,
-        policyVersion: input.policyVersion,
         authorizedAt: input.authorizedAt,
         confirmedAt: new Date(),
       });

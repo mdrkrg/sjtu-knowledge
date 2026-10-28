@@ -23,7 +23,6 @@ import { guideStyles as gs } from "@/features/guide/styles";
 import { formatTime } from "@/lib/format-time";
 import { apiUrl, canvasAuthStartUrl } from "@/lib/http";
 import {
-  CONSENT_POLICY_VERSION,
   canRevokeAuthorization,
   courseActionErrorMessageFromResponse,
   type TeacherCourseCenterResponse,
@@ -174,7 +173,6 @@ export default function TeacherCourses() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             courseIds: [course.courseId],
-            policyVersion: CONSENT_POLICY_VERSION,
             // Recovery consumes the fresh temporary credential instead of the
             // stored one. An authorize that returned from OAuth also has a fresh
             // temporary credential; using it avoids the 409 loop when the stored

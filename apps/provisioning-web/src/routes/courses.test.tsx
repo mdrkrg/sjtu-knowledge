@@ -321,7 +321,7 @@ describe("TeacherCourses re-authorization", () => {
     screen.getByRole("button", { name: "确认重新授权" }).click();
 
     await screen.findByText("重新授权请求已接受。");
-    expect(bodies).toEqual([{ courseIds: [3], policyVersion: expect.any(String), recovery: true }]);
+    expect(bodies).toEqual([{ courseIds: [3], recovery: true }]);
   });
 
   it("refreshes the credential when the OAuth return confirms re-authorization", async () => {
@@ -347,7 +347,7 @@ describe("TeacherCourses re-authorization", () => {
     screen.getByRole("button", { name: "确认重新授权" }).click();
 
     await screen.findByText("重新授权请求已接受。");
-    expect(bodies).toEqual([{ courseIds: [3], policyVersion: expect.any(String), recovery: true }]);
+    expect(bodies).toEqual([{ courseIds: [3], recovery: true }]);
   });
 });
 
@@ -379,7 +379,7 @@ describe("TeacherCourses recovery intent", () => {
     screen.getByRole("button", { name: "确认恢复课程" }).click();
 
     await screen.findByText("课程恢复请求已接受。");
-    expect(bodies).toEqual([{ courseIds: [3], policyVersion: expect.any(String), recovery: true }]);
+    expect(bodies).toEqual([{ courseIds: [3], recovery: true }]);
   });
 
   it("offers to rebuild a purged workspace and explains the re-sync", async () => {
@@ -411,7 +411,7 @@ describe("TeacherCourses recovery intent", () => {
     screen.getByRole("button", { name: "确认重新授权" }).click();
 
     await screen.findByText("重新授权请求已接受。");
-    expect(bodies).toEqual([{ courseIds: [3], policyVersion: expect.any(String), recovery: true }]);
+    expect(bodies).toEqual([{ courseIds: [3], recovery: true }]);
   });
 
   it("does not open a dead dialog when a reauthorizing course lacks a fresh credential", async () => {

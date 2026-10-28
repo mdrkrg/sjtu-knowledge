@@ -25,6 +25,8 @@ import type {
   ExistingGrant,
 } from "./authorize";
 
+const RETIRED_CONSENT_POLICY_VERSION = "unversioned";
+
 export class PostgresAuthorizationStore implements AuthorizationStore {
   private transactionDb: PortalDatabase | null = null;
 
@@ -129,16 +131,21 @@ export class PostgresAuthorizationStore implements AuthorizationStore {
     });
   }
 
+  /**
+   * The consent policy version is no longer produced by the teacher flow.
+   * The column stays until #69 drops it, so new rows carry an explicit marker
+   * instead of inventing a version the teacher never accepted.
+   */
   async saveConsent(consent: Parameters<AuthorizationStore["saveConsent"]>[0]): Promise<void> {
     await this.activeDb()
       .insert(portalConsents)
-      .values(consent)
+      .values({ ...consent, policyVersion: RETIRED_CONSENT_POLICY_VERSION })
       .onConflictDoUpdate({
         target: [portalConsents.teacherEmail, portalConsents.courseId],
         set: {
           authorizedAt: consent.authorizedAt,
           confirmedAt: consent.confirmedAt,
-          policyVersion: consent.policyVersion,
+          policyVersion: RETIRED_CONSENT_POLICY_VERSION,
         },
       });
   }

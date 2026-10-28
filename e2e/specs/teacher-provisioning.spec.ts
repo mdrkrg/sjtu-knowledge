@@ -150,7 +150,7 @@ test.describe
 
       const consent = await readConsent(config, teacher.email, courseA.id);
       expect(consent).not.toBeNull();
-      expect(consent?.policy_version).toBe("2026-08");
+      expect(consent?.policy_version).toBe("unversioned");
 
       const grant = await readGrant(config, courseA.id);
       expect(grant?.status).toBe("pending");

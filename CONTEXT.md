@@ -101,7 +101,7 @@ A teacher with a valid Teacher Course Authorization who is a Course Workspace ad
 _Avoid_: Automatically imported teacher, credential owner
 
 **Consent Record**:
-The durable record of a teacher's explicit course selection, consent policy version, and confirmation time for a Canvas Course Reference; token refresh and roster polling do not create new consent.
+The durable record of a teacher's explicit course selection and confirmation time for a Canvas Course Reference; token refresh and roster polling do not create new consent.
 _Avoid_: OAuth login, inferred authorization, refresh consent
 
 **Provisioning Administrator Allowlist**:

@@ -68,7 +68,7 @@ function confirmRequest(origin = "http://localhost"): Parameters<typeof POST>[0]
     request: new Request("http://localhost/api/authorize/confirm", {
       method: "POST",
       headers: { origin },
-      body: JSON.stringify({ courseIds: [42], policyVersion: "policy-1" }),
+      body: JSON.stringify({ courseIds: [42] }),
     }),
   };
 }
