@@ -68,7 +68,7 @@ describe("server database domain", () => {
 
     expect(events.at(-1)).toMatchObject({
       name: "error",
-      data: { code: "invalid_knowledge_scope", message: "Invalid knowledge scope" },
+      data: { code: "invalid_knowledge_scope", message: "所选知识范围无效，请重新选择后重试。" },
     });
     expect(searchMock).not.toHaveBeenCalled();
     expect(generator.stream).not.toHaveBeenCalled();

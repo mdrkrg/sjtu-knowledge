@@ -12,6 +12,7 @@ import {
   parseUuid,
   parseWorkspaceId,
 } from "@/server/validation";
+import { chatErrorMessage } from "@/shared/chat-errors";
 
 interface NativeRequestEvent {
   node?: { req?: IncomingMessage; res?: ServerResponse };
@@ -200,7 +201,7 @@ export async function POST({
                 data: {
                   turn_id: turn.turnId,
                   code: "provider_error",
-                  message: error instanceof Error ? error.message : String(error),
+                  message: chatErrorMessage("provider_error"),
                   retryable: true,
                 },
               });

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/shared/contracts";
 import { AnswerGenerationTimeoutError } from "./generator";
-import { RetrievalConfigurationError, RetrievalTimeoutError } from "./retrieval";
+import { RetrievalTimeoutError } from "./retrieval";
 import { ChatService, type ChatTurnStateError } from "./service";
 
 const sessionId = "10000000-0000-4000-8000-000000000001";
@@ -415,7 +415,7 @@ describe("ChatService durable turns", () => {
       data: {
         turn_id: turnId,
         code: "provider_error",
-        message: "provider unavailable",
+        message: "回答服务暂时不可用，请稍后重试。",
         retryable: true,
       },
     });
@@ -465,7 +465,7 @@ describe("ChatService durable turns", () => {
       data: {
         turn_id: turnId,
         code: "configuration_error",
-        message: new RetrievalConfigurationError().message,
+        message: "回答服务配置异常，请联系管理员。",
         retryable: false,
       },
     });

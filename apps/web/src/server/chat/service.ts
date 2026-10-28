@@ -2,6 +2,7 @@ import type {
   KnowledgeRetrieveHistoryMessage,
   KnowledgeRetrieveTagMention,
 } from "@sjtu-knowledge/weknora-sdk";
+import { chatErrorMessage } from "@/shared/chat-errors";
 import type {
   AnswerPart,
   ChatMessage,
@@ -487,16 +488,7 @@ export class ChatService {
         cancelled: false,
       });
       terminalLogged = true;
-      const publicMessage =
-        error instanceof RetrievalTimeoutError
-          ? error.message
-          : error instanceof AnswerGenerationTimeoutError
-            ? "回答服务响应超时，请重试。"
-            : error instanceof AnswerContextOverflowError
-              ? "检索上下文超出模型限制，请缩小检索范围后重试。"
-              : error instanceof Error
-                ? error.message
-                : String(error);
+      const publicMessage = chatErrorMessage(code);
       yield {
         name: "error",
         data: {

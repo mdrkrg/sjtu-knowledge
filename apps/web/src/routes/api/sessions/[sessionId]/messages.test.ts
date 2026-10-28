@@ -200,7 +200,7 @@ describe("session message SSE route", () => {
 
     const response = await POST({ params: { sessionId }, request: request() });
     expect(await response.text()).toBe(
-      'event: start\ndata: {"turn_id":"00000000-0000-4000-8000-000000000003","message_id":"message-1"}\n\nevent: error\ndata: {"turn_id":"00000000-0000-4000-8000-000000000003","code":"provider_error","message":"upstream failed","retryable":true}\n\n',
+      'event: start\ndata: {"turn_id":"00000000-0000-4000-8000-000000000003","message_id":"message-1"}\n\nevent: error\ndata: {"turn_id":"00000000-0000-4000-8000-000000000003","code":"provider_error","message":"回答服务暂时不可用，请稍后重试。","retryable":true}\n\n',
     );
   });
 
