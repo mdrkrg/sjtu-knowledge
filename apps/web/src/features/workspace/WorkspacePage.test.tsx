@@ -436,7 +436,7 @@ describe("WorkspacePage", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "立即同步" }));
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toContain(
-        "已启动 2 项；1 项正在同步；1 项非活动",
+        "已启动 2 项、1 项正在同步、1 项非活动",
       ),
     );
   });

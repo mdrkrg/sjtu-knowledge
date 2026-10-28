@@ -46,7 +46,7 @@ describe("ConversationPanel", () => {
     expect(screen.getByRole("heading", { name: "Planning session" })).toBeTruthy();
     expect(screen.getByText("What is retrieval?")).toBeTruthy();
     expect(screen.getByText("It finds relevant material.")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("部分引用标签无效");
+    expect(screen.getByRole("status").textContent).toContain("部分引用无法对应");
     expect(screen.getByText("The response stopped")).toBeTruthy();
     expect(messageRef).toHaveBeenCalledWith("user-message", expect.any(HTMLElement));
 
@@ -199,7 +199,7 @@ describe("ConversationPanel", () => {
       />
     ));
 
-    expect(screen.getByRole("status").textContent).toContain("回答未生成可验证引用");
+    expect(screen.getByRole("status").textContent).toContain("未生成可验证引用");
   });
 
   it("creates a session, exposes workspace errors, and disables unavailable commands", () => {

@@ -250,8 +250,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
                               <Show when={message.citationStatus === "degraded"}>
                                 <p class="mt-2 text-xs text-amber-700" role="status">
                                   {message.citationDiagnostics?.missingCitationCount
-                                    ? "回答未生成可验证引用，请谨慎核对原始资料。"
-                                    : "部分引用标签无效，已保留可验证的引用。"}
+                                    ? "未生成可验证引用，请核对原始资料。"
+                                    : "部分引用无法对应，已保留可验证的引用。"}
                                 </p>
                               </Show>
                             </Show>

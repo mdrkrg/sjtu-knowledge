@@ -24,7 +24,7 @@ function summaryMessage(summary: CanvasSyncSummary): string {
   if (summary.inactive > 0) parts.push(`${summary.inactive} 项非活动`);
   if (summary.triggerFailed > 0) parts.push(`${summary.triggerFailed} 项启动失败`);
   if (summary.scanFailed > 0) parts.push(`${summary.scanFailed} 个课程知识空间扫描失败`);
-  return parts.length > 0 ? parts.join("；") : "没有需要同步的 Canvas 数据源";
+  return parts.length > 0 ? parts.join("、") : "没有需要同步的 Canvas 数据源";
 }
 
 export function CanvasSyncMenu(props: CanvasSyncMenuProps) {
