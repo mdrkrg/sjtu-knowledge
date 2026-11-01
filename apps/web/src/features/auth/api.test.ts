@@ -43,6 +43,6 @@ describe("authentication API client", () => {
 
     await fetchAuthSession();
 
-    expect(pageSessionHeaders()).toEqual({ "X-App-Session-Id": "session-1" });
+    expect(pageSessionHeaders()).toEqual({ "App-Session-Id": "session-1" });
   });
 });

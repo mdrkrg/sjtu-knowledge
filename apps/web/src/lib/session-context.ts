@@ -32,5 +32,5 @@ export function notePageSessionEnded(code?: string): void {
 }
 
 export function pageSessionHeaders(): Record<string, string> {
-  return sessionId ? { "X-App-Session-Id": sessionId } : {};
+  return sessionId ? { "App-Session-Id": sessionId } : {};
 }

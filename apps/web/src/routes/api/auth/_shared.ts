@@ -13,7 +13,7 @@ export interface AuthSessionResponse {
   workspaces: WorkspaceRecord[];
   expires_at: string;
   absolute_expires_at: string;
-  /** Not a credential: the opaque page binding echoed back as X-App-Session-Id. */
+  /** Not a credential: the opaque page binding echoed back as App-Session-Id. */
   session_id: string;
 }
 

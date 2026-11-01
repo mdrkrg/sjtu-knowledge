@@ -71,7 +71,7 @@ describe("workspace API", () => {
     expect(request).toBeInstanceOf(Request);
     if (!request) throw new Error("Expected a session request");
     expect(request.url).toContain("/api/sessions?workspace_id=10001&limit=30");
-    expect(request.headers.get("X-App-Session-Id")).toBe("course-session");
+    expect(request.headers.get("App-Session-Id")).toBe("course-session");
   });
 
   it("stops the page once the session it bound to is replaced", async () => {
@@ -162,7 +162,7 @@ describe("workspace API", () => {
 
     await streamChat("session", { message: "Hi", knowledge_ids: [] }, noopHandlers, "turn-1");
 
-    expect(requests[0]?.headers.get("X-App-Session-Id")).toBe("course-session");
+    expect(requests[0]?.headers.get("App-Session-Id")).toBe("course-session");
   });
 
   it("parses split SSE blocks from the message endpoint", async () => {

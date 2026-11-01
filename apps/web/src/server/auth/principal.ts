@@ -16,7 +16,7 @@ export interface RequestPrincipal {
 
 export async function requirePrincipal(request: Request): Promise<RequestPrincipal> {
   const session = await resolveAppSession(request, {
-    expectedSessionId: request.headers.get("X-App-Session-Id") ?? undefined,
+    expectedSessionId: request.headers.get("App-Session-Id") ?? undefined,
   });
   return {
     sessionId: session.sessionId,

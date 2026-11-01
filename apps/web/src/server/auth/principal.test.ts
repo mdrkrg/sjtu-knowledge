@@ -15,7 +15,7 @@ describe("page session binding", () => {
     fixture.resolve.mockResolvedValue({ sessionId: "session-1" });
     const principal = await requirePrincipal(
       new Request("https://app.test/api/workspaces", {
-        headers: { "X-App-Session-Id": "session-1" },
+        headers: { "App-Session-Id": "session-1" },
       }),
     );
     expect(principal.sessionId).toBe("session-1");

@@ -86,7 +86,7 @@ iframe 内没有可用的独立登录：分区 cookie 建立的会话无法由�
 ### 页面会话绑定
 
 - **单会话**：仍采用单 cookie 会话，不承诺多入口独立会话。
-- **绑定**：认证响应返回非凭据的 `session_id`，当前 document 在业务 API（含 SSE）中附带 `X-App-Session-Id`。
+- **绑定**：认证响应返回非凭据的 `session_id`，当前 document 在业务 API（含 SSE）中附带 `App-Session-Id`。
 - **旧页请求**：服务端先验证 cookie 与有效期，再比较绑定 ID；不匹配即返回 `403 AUTH_SESSION_REPLACED`，不刷新空闲期、不清新 cookie，不接纳新语境。
 - **旧页终态**：绑定页一旦发现会话已不属于自己（`AUTH_SESSION_REPLACED`），或会话已失效（撤销、空闲／绝对过期 → `AUTH_REQUIRED`／`AUTH_EXPIRED`），都整页卸载工作区、只留「重新载入」；`GET /api/auth/session` 同受绑定约束，页内无法自行改绑。未绑定的页面不受影响，首次检查仍正常落到签出态。文案与 `authMethod` 无关，不指向 Canvas。
 - **新页面**：重新绑定当前 cookie 对应的会话。整页重载也是新 document，不保留旧页绑定。
