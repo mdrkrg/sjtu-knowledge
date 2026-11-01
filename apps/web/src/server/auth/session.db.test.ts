@@ -102,7 +102,9 @@ describe("app sessions", () => {
     const request = new Request("http://localhost:3000/api/auth/session", {
       headers: { cookie: `other=value; sjtu_session=${created.token}` },
     });
-    const resolved = await resolveAppSession(request, new Date("2026-01-07T00:00:00.000Z"));
+    const resolved = await resolveAppSession(request, {
+      now: new Date("2026-01-07T00:00:00.000Z"),
+    });
 
     expect(resolved).toMatchObject({
       userId: "user-1",
@@ -124,7 +126,7 @@ describe("app sessions", () => {
     });
 
     await expect(
-      resolveAppSession(request, new Date("2026-01-08T00:00:00.000Z")),
+      resolveAppSession(request, { now: new Date("2026-01-08T00:00:00.000Z") }),
     ).rejects.toThrowError(new AuthSessionError("AUTH_EXPIRED"));
 
     const result = await getDatabase().pool.query(
@@ -144,6 +146,27 @@ describe("app sessions", () => {
       access_token_ciphertext: "",
       refresh_token_ciphertext: "",
     });
+  });
+
+  it("leaves the idle timer alone when the page binding does not match", async () => {
+    const created = await createAppSession(
+      { userId: "user-1", accessToken: "access", refreshToken: "refresh", authMethod: "password" },
+      new Date("2026-01-01T00:00:00.000Z"),
+    );
+    const request = new Request("http://localhost:3000/api/auth/session", {
+      headers: { cookie: `sjtu_session=${created.token}` },
+    });
+    const timerQuery = "SELECT last_seen_at, idle_expires_at FROM app_auth_sessions";
+    const before = await getDatabase().pool.query(timerQuery);
+
+    await expect(
+      resolveAppSession(request, {
+        now: new Date("2026-01-02T00:00:00.000Z"),
+        expectedSessionId: "another-session",
+      }),
+    ).rejects.toThrowError(new AuthSessionError("AUTH_SESSION_REPLACED"));
+
+    expect((await getDatabase().pool.query(timerQuery)).rows[0]).toEqual(before.rows[0]);
   });
 
   it("replaces the previous browser session when establishing a new one", async () => {

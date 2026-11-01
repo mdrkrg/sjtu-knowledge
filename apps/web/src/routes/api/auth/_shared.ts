@@ -13,21 +13,29 @@ export interface AuthSessionResponse {
   workspaces: WorkspaceRecord[];
   expires_at: string;
   absolute_expires_at: string;
+  /** Not a credential: the opaque page binding echoed back as X-App-Session-Id. */
+  session_id: string;
+}
+
+export interface AuthSessionSnapshot {
+  user: AuthSessionResponse["user"];
+  workspaces: WorkspaceRecord[];
+  expiresAt: string;
+  absoluteExpiresAt: string;
+  sessionId: string;
 }
 
 export function authSessionResponse(
-  user: AuthSessionResponse["user"],
-  workspaces: WorkspaceRecord[],
-  expiresAt: string,
-  absoluteExpiresAt: string,
+  snapshot: AuthSessionSnapshot,
 ): ApiEnvelope<AuthSessionResponse> {
   return {
     success: true,
     data: {
-      user,
-      workspaces,
-      expires_at: expiresAt,
-      absolute_expires_at: absoluteExpiresAt,
+      user: snapshot.user,
+      workspaces: snapshot.workspaces,
+      expires_at: snapshot.expiresAt,
+      absolute_expires_at: snapshot.absoluteExpiresAt,
+      session_id: snapshot.sessionId,
     },
   };
 }

@@ -40,13 +40,15 @@ export async function POST({ request }: { request: Request }): Promise<Response>
     });
     const headers = new Headers();
     for (const cookie of cookies) headers.append("Set-Cookie", cookie);
+    headers.set("Cache-Control", "no-store");
     return Response.json(
-      authSessionResponse(
-        directory.user,
-        directory.workspaces,
-        created.session.idleExpiresAt,
-        created.session.absoluteExpiresAt,
-      ),
+      authSessionResponse({
+        user: directory.user,
+        workspaces: directory.workspaces,
+        expiresAt: created.session.idleExpiresAt,
+        absoluteExpiresAt: created.session.absoluteExpiresAt,
+        sessionId: created.session.id,
+      }),
       { headers },
     );
   } catch (error) {

@@ -54,6 +54,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   fixture.authErrorResponse.mockReturnValue(undefined);
   fixture.requirePrincipal.mockResolvedValue({
+    sessionId: "session-1",
     userId: "user-1",
     authMethod: "password",
     expiresAt: "2026-08-01T00:00:00.000Z",
@@ -85,6 +86,7 @@ describe("password auth routes", () => {
       created: {
         token: "session-token",
         session: {
+          id: "session-1",
           idleExpiresAt: "2026-08-01T00:00:00.000Z",
           absoluteExpiresAt: "2026-08-30T00:00:00.000Z",
         },
@@ -99,6 +101,7 @@ describe("password auth routes", () => {
     const response = await login({ request: loginRequest });
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(fixture.requireCsrf).toHaveBeenCalledOnce();
     expect(fixture.login).toHaveBeenCalledWith("alice@example.com", "secret");
     expect(fixture.establishAppSession).toHaveBeenCalledWith(loginRequest, {
@@ -113,7 +116,7 @@ describe("password auth routes", () => {
     ]);
     await expect(response.json()).resolves.toMatchObject({
       success: true,
-      data: { user: { id: "user-1" } },
+      data: { user: { id: "user-1" }, session_id: "session-1" },
     });
   });
 
@@ -144,13 +147,15 @@ describe("password auth routes", () => {
     const response = await session({ request: request("/api/auth/session") });
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toEqual(
-      authSessionResponse(
-        { id: "user-1", username: "Alice", email: "a@example.com", avatar: "" },
-        [workspaceRecord],
-        "2026-08-01T00:00:00.000Z",
-        "2026-08-30T00:00:00.000Z",
-      ),
+      authSessionResponse({
+        user: { id: "user-1", username: "Alice", email: "a@example.com", avatar: "" },
+        workspaces: [workspaceRecord],
+        expiresAt: "2026-08-01T00:00:00.000Z",
+        absoluteExpiresAt: "2026-08-30T00:00:00.000Z",
+        sessionId: "session-1",
+      }),
     );
   });
 

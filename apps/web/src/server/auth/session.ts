@@ -10,7 +10,11 @@ export const APP_SESSION_ABSOLUTE_MS = 30 * 24 * 60 * 60 * 1_000;
 export const APP_SESSION_COOKIE_PRODUCTION = "__Host-sjtu_session";
 export const APP_SESSION_COOKIE_DEVELOPMENT = "sjtu_session";
 
-export type AuthSessionErrorCode = "AUTH_REQUIRED" | "AUTH_EXPIRED" | "CSRF_REJECTED";
+export type AuthSessionErrorCode =
+  | "AUTH_REQUIRED"
+  | "AUTH_EXPIRED"
+  | "AUTH_SESSION_REPLACED"
+  | "CSRF_REJECTED";
 
 const isoTimestamp = (value: string): string => {
   const normalized = value.replace(" ", "T").replace(/\+00$/, "Z");
@@ -20,6 +24,7 @@ const isoTimestamp = (value: string): string => {
 const authMessages: Record<AuthSessionErrorCode, string> = {
   AUTH_REQUIRED: "Authentication required",
   AUTH_EXPIRED: "Authentication expired",
+  AUTH_SESSION_REPLACED: "Page session replaced",
   CSRF_REJECTED: "Request origin rejected",
 };
 
@@ -32,7 +37,7 @@ export class AuthSessionError extends Error {
   ) {
     super(message);
     this.name = "AuthSessionError";
-    this.status = code === "CSRF_REJECTED" ? 403 : 401;
+    this.status = code === "CSRF_REJECTED" || code === "AUTH_SESSION_REPLACED" ? 403 : 401;
   }
 }
 
@@ -217,7 +222,7 @@ async function revokeById(sessionId: string, timestamp: string): Promise<void> {
 
 export async function resolveAppSession(
   request: Request,
-  now = new Date(),
+  { now = new Date(), expectedSessionId }: { now?: Date; expectedSessionId?: string } = {},
 ): Promise<ResolvedAppSession> {
   const token = readAppSessionToken(request);
   if (!token) throw new AuthSessionError("AUTH_REQUIRED");
@@ -235,6 +240,13 @@ export async function resolveAppSession(
   ) {
     await revokeById(row.id, now.toISOString());
     throw new AuthSessionError("AUTH_EXPIRED");
+  }
+  // Best-effort page pinning, not an authorization boundary: the cookie stays
+  // authoritative and callers that expect no page binding are unaffected. It
+  // runs before the idle timer below, so a stopped page cannot extend a session
+  // it no longer owns.
+  if (expectedSessionId && expectedSessionId !== row.id) {
+    throw new AuthSessionError("AUTH_SESSION_REPLACED");
   }
   let accessToken: string;
   let refreshToken: string;
