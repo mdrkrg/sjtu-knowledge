@@ -163,13 +163,16 @@ interface AuthSessionResponse {
   workspaces: WorkspaceRecord[];
   expires_at: string;          // 当前滚动空闲期限
   absolute_expires_at: string; // 30 天绝对期限
+  session_id: string;          // 非凭据：页面绑定标识，仅用于回显
 }
 ```
+
+`session_id` 不是凭据，Cookie 仍是唯一认证载体。拿到响应的 document MUST 在后续 API（含 SSE）请求中回显 `App-Session-Id`；服务端先解析 Cookie，再比较两者，不一致 MUST 返回 `403 AUTH_SESSION_REPLACED`，且不重新签发或清除 Cookie。该比较是已绑定页面的语境一致性约束，不替代 membership 校验：省略该 header 的请求（直链资源、非浏览器客户端）照常通过。
 
 | 方法与路径 | 成功 | 主要错误 |
 | --- | --- | --- |
 | `POST /api/auth/login` | `200 ApiSuccess<AuthSessionResponse>` + Set-Cookie | `400 INVALID_REQUEST`、`401 INVALID_CREDENTIALS`、`502 AUTH_PROVIDER_ERROR` |
-| `GET /api/auth/session` | `200 ApiSuccess<AuthSessionResponse>` | `401 AUTH_REQUIRED`、`401 AUTH_EXPIRED` |
+| `GET /api/auth/session` | `200 ApiSuccess<AuthSessionResponse>` | `401 AUTH_REQUIRED`、`401 AUTH_EXPIRED`、`403 AUTH_SESSION_REPLACED` |
 | `POST /api/auth/logout` | `204` + 清除 Cookie | `403 CSRF_REJECTED`；无有效会话时仍幂等返回 `204` |
 
 ### 6.3 会话列表、详情和 bootstrap
@@ -278,6 +281,7 @@ type ChatStreamEvent =
 | 401 | `AUTH_REQUIRED` | 无有效应用会话 |
 | 401 | `AUTH_EXPIRED` | 应用会话或上游 refresh 已失效 |
 | 403 | `CSRF_REJECTED` | unsafe 请求 Origin 不可信 |
+| 403 | `AUTH_SESSION_REPLACED` | 页面绑定与 Cookie 解析出的会话不一致（新 launch 替换后旧页） |
 | 404 | `WORKSPACE_NOT_FOUND` | 当前主体无 membership 或 Workspace 不存在 |
 | 404 | `SESSION_NOT_FOUND` | 会话不存在或不属于当前 `(workspace_id, user_id)` scope |
 | 409 | `SESSION_BUSY` | 不同 key 与活跃回合冲突，或活跃时执行会话变更 |
@@ -292,7 +296,7 @@ type ChatStreamEvent =
 
 | 字段 | 类型 | 约束 |
 | --- | --- | --- |
-| `id` | text | UUID PK，仅服务端日志关联，不写 Cookie |
+| `id` | text | UUID PK，仅服务端日志关联，不写 Cookie；作为非凭据 `session_id` 回显给页面绑定 |
 | `token_hash` | text | SHA-256 hex，NOT NULL UNIQUE |
 | `user_id` | text | NOT NULL，来自 `auth.me()` |
 | `access_token_ciphertext` | text | NOT NULL，AES-GCM 密文 + nonce + tag 版本化封装 |
