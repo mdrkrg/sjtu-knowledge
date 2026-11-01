@@ -15,11 +15,21 @@ vi.mock("@/features/workspace/WorkspacePage", () => ({
       logout(): Promise<void>;
       signingOut(): boolean;
       error(): string | null;
+      notice(): string | null;
+      dismissNotice(): void;
     };
   }) => (
     <div>
       <h2>课程资料 AI 助手</h2>
       {props.accountActions.error() ? <p role="alert">{props.accountActions.error()}</p> : null}
+      {props.accountActions.notice() ? (
+        <div role="alert">
+          <p>{props.accountActions.notice()}</p>
+          <button aria-label="关闭提示" type="button" onClick={props.accountActions.dismissNotice}>
+            关闭
+          </button>
+        </div>
+      ) : null}
       <button
         type="button"
         disabled={props.accountActions.signingOut()}
@@ -244,6 +254,74 @@ describe("HomePage", () => {
 
     expect((await screen.findByRole("alert")).textContent).toContain("课程尚未开通知识空间。");
     expect(window.location.search).toBe("");
+  });
+
+  it("blocks the workspace after a failed course entry until the user continues", async () => {
+    window.history.replaceState({}, "", "/?lti_error=lti_no_workspace");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: {
+            session_id: "session-1",
+            user: { id: "1", username: "Alice", email: "alice@example.com", avatar: "" },
+            workspaces: [],
+            expires_at: "2026-07-25T00:00:00.000Z",
+            absolute_expires_at: "2026-07-31T00:00:00.000Z",
+          },
+        }),
+      ),
+    );
+
+    render(() => (
+      <Router>
+        <Route path="/" component={HomePage} />
+      </Router>
+    ));
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "账号尚未关联知识空间，请联系管理员。",
+    );
+    expect(screen.queryByRole("button", { name: "退出登录" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "课程资料 AI 助手" })).toBeNull();
+    expect(window.location.search).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: "继续使用当前知识空间" }));
+    expect(await screen.findByRole("button", { name: "退出登录" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps an OAuth callback failure as a dismissible notice", async () => {
+    window.history.replaceState({}, "", "/?oauth_error=oauth_expired");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: {
+            session_id: "session-1",
+            user: { id: "1", username: "Alice", email: "alice@example.com", avatar: "" },
+            workspaces: [],
+            expires_at: "2026-07-25T00:00:00.000Z",
+            absolute_expires_at: "2026-07-31T00:00:00.000Z",
+          },
+        }),
+      ),
+    );
+
+    render(() => (
+      <Router>
+        <Route path="/" component={HomePage} />
+      </Router>
+    ));
+
+    expect(await screen.findByRole("button", { name: "退出登录" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("统一认证请求已过期，请重试。");
+    expect(window.location.search).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭提示" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("offers only a reload when a bound page is rejected on a fresh check", async () => {

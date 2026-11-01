@@ -116,6 +116,21 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
         </section>
         {props.rightPanel}
       </div>
+      <Show when={props.accountActions.notice()}>
+        {(message) => (
+          <div class="workspace-notice" role="alert">
+            <p>{message()}</p>
+            <button
+              class="workspace-notice-dismiss"
+              type="button"
+              aria-label="关闭提示"
+              onClick={() => props.accountActions.dismissNotice()}
+            >
+              ×
+            </button>
+          </div>
+        )}
+      </Show>
     </main>
   );
 }

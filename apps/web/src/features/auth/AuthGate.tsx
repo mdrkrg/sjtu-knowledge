@@ -20,7 +20,11 @@ type AuthState = "checking" | "signed-out" | "signed-in" | "session-error";
 export interface AccountActions {
   logout(): Promise<void>;
   signingOut(): boolean;
+  /** The last account action failed; shown next to the account control. */
   error(): string | null;
+  /** A one-off notice from the entry URL; rendered inside the workspace. */
+  notice(): string | null;
+  dismissNotice(): void;
 }
 
 interface AuthGateProps {
@@ -58,8 +62,8 @@ const oauthErrorMessages: Record<string, string> = {
 };
 
 const ltiErrorMessages: Record<string, string> = {
-  lti_ticket_used: "进入链接已被使用，请从课程重新进入。",
-  lti_invalid_ticket: "进入链接已过期，请从课程重新进入。",
+  lti_ticket_used: "进入链接已被使用，请从 Canvas 重新进入。",
+  lti_invalid_ticket: "进入链接已过期，请从 Canvas 重新进入。",
   lti_course_unmapped: "课程尚未开通知识空间。",
   lti_membership_missing: "名单尚未同步，请稍后再试。",
   lti_no_workspace: "账号尚未关联知识空间，请联系管理员。",
@@ -75,6 +79,8 @@ export function AuthGate(props: AuthGateProps) {
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");
   const [error, setError] = createSignal("");
+  const [entryBlock, setEntryBlock] = createSignal("");
+  const [entryNotice, setEntryNotice] = createSignal("");
   const [submitting, setSubmitting] = createSignal(false);
   const [oauthSubmitting, setOAuthSubmitting] = createSignal(false);
   const [signingOut, setSigningOut] = createSignal(false);
@@ -88,20 +94,25 @@ export function AuthGate(props: AuthGateProps) {
     const location = new URL(window.location.href);
     const callbackError = location.searchParams.get("oauth_error");
     const ltiError = location.searchParams.get("lti_error");
+    // A failed course entry names a context the session does not hold, so the
+    // workspace must not appear before the reader acknowledges the mismatch.
+    const ltiMessage = ltiError
+      ? (ltiErrorMessages[ltiError] ?? "进入失败，请从 Canvas 重新进入。")
+      : "";
     // The OAuth entry point is unreachable inside a frame, so its callback
-    // copy would only describe a flow the reader cannot have taken.
-    const callbackMessage =
+    // copy would only describe a flow the reader cannot have taken. It claims
+    // no context either, so it stays a notice over the current workspace.
+    const oauthMessage =
       !embedded && callbackError
         ? (oauthErrorMessages[callbackError] ?? "统一认证登录失败，请重试。")
-        : ltiError
-          ? (ltiErrorMessages[ltiError] ?? "课程进入失败，请从课程重新进入。")
-          : "";
+        : "";
     if (callbackError || ltiError) {
       location.searchParams.delete("oauth_error");
       location.searchParams.delete("lti_error");
       window.history.replaceState(window.history.state, "", location.href);
     }
-    setError(callbackMessage);
+    setEntryBlock(ltiMessage);
+    setEntryNotice(oauthMessage);
     try {
       await fetchAuthSession(sessionAbort.signal);
       setState("signed-in");
@@ -127,6 +138,8 @@ export function AuthGate(props: AuthGateProps) {
     if (submitting() || oauthSubmitting()) return;
     setSubmitting(true);
     setError("");
+    setEntryBlock("");
+    setEntryNotice("");
     try {
       await login(email(), password());
       setPassword("");
@@ -139,7 +152,7 @@ export function AuthGate(props: AuthGateProps) {
   };
 
   const errorAlert = () => (
-    <Show when={error()}>
+    <Show when={error() || entryBlock() || entryNotice()}>
       {(message) => (
         <p class="auth-error" role="alert">
           {message()}
@@ -152,6 +165,8 @@ export function AuthGate(props: AuthGateProps) {
     if (signingOut()) return;
     setSigningOut(true);
     setError("");
+    setEntryBlock("");
+    setEntryNotice("");
     try {
       await logout();
       resetPageSession();
@@ -288,13 +303,29 @@ export function AuthGate(props: AuthGateProps) {
           </AuthPanel>
         }
       >
-        <div class="auth-workspace">
-          {props.children({
-            logout: submitLogout,
-            signingOut,
-            error: () => error() || null,
-          })}
-        </div>
+        <Show
+          when={!entryBlock()}
+          fallback={
+            <AuthPanel title="进入失败">
+              <p class="auth-error" role="alert">
+                {entryBlock()}
+              </p>
+              <Button class="auth-submit" variant="outline" onClick={() => setEntryBlock("")}>
+                继续使用当前知识空间
+              </Button>
+            </AuthPanel>
+          }
+        >
+          <div class="auth-workspace">
+            {props.children({
+              logout: submitLogout,
+              signingOut,
+              error: () => error() || null,
+              notice: () => entryNotice() || null,
+              dismissNotice: () => setEntryNotice(""),
+            })}
+          </div>
+        </Show>
       </Show>
     </Show>
   );

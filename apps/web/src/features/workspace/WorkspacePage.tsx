@@ -28,6 +28,8 @@ const emptyAccountActions: AccountActions = {
   logout: async () => undefined,
   signingOut: () => false,
   error: () => null,
+  notice: () => null,
+  dismissNotice: () => undefined,
 };
 
 export function WorkspacePage(
