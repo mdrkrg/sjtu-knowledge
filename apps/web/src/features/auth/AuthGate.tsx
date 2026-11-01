@@ -3,6 +3,7 @@ import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "@/components/ui";
 import { oauthStartUrl } from "@/lib/http";
 import { BookOpen, KeyRound, RefreshCw } from "@/lib/lucide";
+import { pageSessionEnded, resetPageSession } from "@/lib/session-context";
 import { isEmbeddedInIframe } from "@/shared/embed";
 import {
   AuthRequestError,
@@ -24,6 +25,21 @@ export interface AccountActions {
 
 interface AuthGateProps {
   children(actions: AccountActions): JSX.Element;
+}
+
+/** The gate's single page shell: brand, title, then the state's own content. */
+function AuthPanel(props: { title: string; children: JSX.Element }): JSX.Element {
+  return (
+    <main class="auth-page">
+      <section class="auth-panel" aria-labelledby="auth-panel-title">
+        <div class="auth-brand-mark" aria-hidden="true">
+          <BookOpen size={20} />
+        </div>
+        <h1 id="auth-panel-title">{props.title}</h1>
+        {props.children}
+      </section>
+    </main>
+  );
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -138,6 +154,7 @@ export function AuthGate(props: AuthGateProps) {
     setError("");
     try {
       await logout();
+      resetPageSession();
       setPassword("");
       setState("signed-out");
     } catch (caught) {
@@ -147,19 +164,26 @@ export function AuthGate(props: AuthGateProps) {
     }
   };
 
-  return (
-    <Show
-      when={state() === "signed-in"}
-      fallback={
-        <main class="auth-page">
-          <section class="auth-panel" aria-labelledby="auth-title">
-            <div class="auth-brand-mark" aria-hidden="true">
-              <BookOpen size={20} />
-            </div>
-            <h1 id="auth-title">
-              {state() === "checking" ? "正在验证登录状态" : "课程资料 AI 助手"}
-            </h1>
+  // A page whose session is gone cannot rebind in place, so it must not keep
+  // serving requests: the reload panel replaces every gate state, including a
+  // failed re-check.
+  const endedPanel = () => (
+    <AuthPanel title="页面已过期">
+      <p class="auth-error" role="alert">
+        登录状态已失效或已变化，请重新载入后继续使用。
+      </p>
+      <Button class="auth-submit" variant="outline" onClick={() => window.location.reload()}>
+        重新载入
+      </Button>
+    </AuthPanel>
+  );
 
+  return (
+    <Show when={!pageSessionEnded()} fallback={endedPanel()}>
+      <Show
+        when={state() === "signed-in"}
+        fallback={
+          <AuthPanel title={state() === "checking" ? "正在验证登录状态" : "课程资料 AI 助手"}>
             <Show when={state() === "checking"}>
               <div class="auth-loading" role="status" aria-live="polite">
                 <span class="auth-loading-indicator" aria-hidden="true" />
@@ -261,17 +285,17 @@ export function AuthGate(props: AuthGateProps) {
                 </Show>
               </Show>
             </Show>
-          </section>
-        </main>
-      }
-    >
-      <div class="auth-workspace">
-        {props.children({
-          logout: submitLogout,
-          signingOut,
-          error: () => error() || null,
-        })}
-      </div>
+          </AuthPanel>
+        }
+      >
+        <div class="auth-workspace">
+          {props.children({
+            logout: submitLogout,
+            signingOut,
+            error: () => error() || null,
+          })}
+        </div>
+      </Show>
     </Show>
   );
 }

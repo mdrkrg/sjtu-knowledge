@@ -1,6 +1,7 @@
 import { Route, Router } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bindPageSession, notePageSessionEnded, resetPageSession } from "@/lib/session-context";
 
 const embed = vi.hoisted(() => ({ value: false }));
 
@@ -10,7 +11,11 @@ vi.mock("@/shared/embed", () => ({
 
 vi.mock("@/features/workspace/WorkspacePage", () => ({
   WorkspacePage: (props: {
-    accountActions: { logout(): Promise<void>; signingOut(): boolean; error(): string | null };
+    accountActions: {
+      logout(): Promise<void>;
+      signingOut(): boolean;
+      error(): string | null;
+    };
   }) => (
     <div>
       <h2>课程资料 AI 助手</h2>
@@ -34,6 +39,7 @@ describe("HomePage", () => {
     window.history.replaceState({}, "", "/");
     cleanup();
     vi.unstubAllGlobals();
+    resetPageSession();
   });
 
   it("shows the login gate after an unauthenticated session check and enters after login", async () => {
@@ -238,6 +244,67 @@ describe("HomePage", () => {
 
     expect((await screen.findByRole("alert")).textContent).toContain("课程尚未开通知识空间。");
     expect(window.location.search).toBe("");
+  });
+
+  it("offers only a reload when a bound page is rejected on a fresh check", async () => {
+    bindPageSession("session-old");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            success: false,
+            error: {
+              code: "AUTH_SESSION_REPLACED",
+              message: "Page session replaced",
+              retryable: false,
+            },
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+
+    render(() => (
+      <Router>
+        <Route path="/" component={HomePage} />
+      </Router>
+    ));
+
+    expect(await screen.findByRole("button", { name: "重新载入" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重新连接" })).toBeNull();
+  });
+
+  it("stops the workspace once its page session is replaced", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: {
+            session_id: "session-2",
+            user: { id: "1", username: "Alice", email: "alice@example.com", avatar: "" },
+            workspaces: [],
+            expires_at: "2026-07-25T00:00:00.000Z",
+            absolute_expires_at: "2026-07-31T00:00:00.000Z",
+          },
+        }),
+      ),
+    );
+
+    render(() => (
+      <Router>
+        <Route path="/" component={HomePage} />
+      </Router>
+    ));
+
+    expect(await screen.findByRole("button", { name: "退出登录" })).toBeTruthy();
+
+    notePageSessionEnded("AUTH_SESSION_REPLACED");
+
+    expect((await screen.findByRole("alert")).textContent).toContain("请重新载入后继续使用");
+    expect(screen.queryByRole("button", { name: "退出登录" })).toBeNull();
+    expect(screen.getByRole("button", { name: "重新载入" })).toBeTruthy();
   });
 
   it("asks an embedded signed-out session to re-enter from Canvas", async () => {

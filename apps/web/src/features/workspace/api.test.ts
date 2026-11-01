@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bindPageSession, pageSessionEnded, resetPageSession } from "@/lib/session-context";
 import type { StreamHandlers } from "@/shared/contracts";
 import {
   fetchDocument,
@@ -9,7 +10,38 @@ import {
   WorkspaceRequestError,
 } from "./api";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetPageSession();
+});
+
+const completeEvent =
+  'event: complete\ndata: {"id":"a","role":"assistant","parts":[],"references":[]}\n\n';
+
+const noopHandlers: StreamHandlers = {
+  start: () => undefined,
+  title: () => undefined,
+  delta: () => undefined,
+  complete: () => undefined,
+  error: () => undefined,
+};
+
+/** The chat stream uses its own fetch, so the request has to be captured here. */
+function captureStreamRequests(): Request[] {
+  const requests: Request[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(
+        input instanceof Request
+          ? input
+          : new Request(new URL(String(input), "http://localhost"), init),
+      );
+      return new Response(completeEvent);
+    }),
+  );
+  return requests;
+}
 
 describe("workspace API", () => {
   it("fetches a document through the shared Ky client", async () => {
@@ -33,11 +65,104 @@ describe("workspace API", () => {
         new Response(JSON.stringify({ success: true, data: { items: [], next_cursor: null } })),
     );
     vi.stubGlobal("fetch", fetchMock);
+    bindPageSession("course-session");
     await listSessions("10001");
     const request = (fetchMock.mock.calls as unknown as [Request][])[0]?.[0];
     expect(request).toBeInstanceOf(Request);
     if (!request) throw new Error("Expected a session request");
     expect(request.url).toContain("/api/sessions?workspace_id=10001&limit=30");
+    expect(request.headers.get("X-App-Session-Id")).toBe("course-session");
+  });
+
+  it("stops the page once the session it bound to is replaced", async () => {
+    bindPageSession("course-session");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            success: false,
+            error: {
+              code: "AUTH_SESSION_REPLACED",
+              message: "Page session replaced",
+              retryable: false,
+            },
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+
+    await expect(listSessions("10001")).rejects.toMatchObject({
+      status: 403,
+      code: "AUTH_SESSION_REPLACED",
+    });
+    expect(pageSessionEnded()).toBe(true);
+  });
+
+  it("stops the page when the session it bound to expired", async () => {
+    bindPageSession("course-session");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            success: false,
+            error: { code: "AUTH_EXPIRED", message: "Authentication expired", retryable: false },
+          },
+          { status: 401 },
+        ),
+      ),
+    );
+
+    await expect(listSessions("10001")).rejects.toMatchObject({ status: 401 });
+    expect(pageSessionEnded()).toBe(true);
+  });
+
+  it("keeps an unbound page on a 401 so its first check can render the gate", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            success: false,
+            error: { code: "AUTH_REQUIRED", message: "Authentication required", retryable: false },
+          },
+          { status: 401 },
+        ),
+      ),
+    );
+
+    await expect(listSessions("10001")).rejects.toMatchObject({ status: 401 });
+    expect(pageSessionEnded()).toBe(false);
+  });
+
+  it("keeps a bound page running for a 403 that leaves the session intact", async () => {
+    bindPageSession("course-session");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          {
+            success: false,
+            error: { code: "CSRF_REJECTED", message: "Request origin rejected", retryable: false },
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+
+    await expect(listSessions("10001")).rejects.toMatchObject({ status: 403 });
+    expect(pageSessionEnded()).toBe(false);
+  });
+
+  it("binds streamed chat requests to the page session", async () => {
+    const requests = captureStreamRequests();
+    bindPageSession("course-session");
+
+    await streamChat("session", { message: "Hi", knowledge_ids: [] }, noopHandlers, "turn-1");
+
+    expect(requests[0]?.headers.get("X-App-Session-Id")).toBe("course-session");
   });
 
   it("parses split SSE blocks from the message endpoint", async () => {
@@ -85,35 +210,15 @@ describe("workspace API", () => {
   });
 
   it("serializes multiple and empty knowledge scopes exactly", async () => {
-    const requests: Request[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        requests.push(
-          input instanceof Request
-            ? input
-            : new Request(new URL(String(input), "http://localhost"), init),
-        );
-        return new Response(
-          'event: complete\ndata: {"id":"a","role":"assistant","parts":[],"references":[]}\n\n',
-        );
-      }),
-    );
-    const handlers: StreamHandlers = {
-      start: () => undefined,
-      title: () => undefined,
-      delta: () => undefined,
-      complete: () => undefined,
-      error: () => undefined,
-    };
+    const requests = captureStreamRequests();
 
     await streamChat(
       "session",
       { message: "Scoped", knowledge_ids: ["a", "b"] },
-      handlers,
+      noopHandlers,
       "turn-1",
     );
-    await streamChat("session", { message: "Empty", knowledge_ids: [] }, handlers, "turn-2");
+    await streamChat("session", { message: "Empty", knowledge_ids: [] }, noopHandlers, "turn-2");
 
     await expect(requests[0]?.clone().json()).resolves.toEqual({
       message: "Scoped",

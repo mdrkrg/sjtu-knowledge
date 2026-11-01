@@ -1,5 +1,6 @@
 import { isHTTPError } from "ky";
 import { api, apiUrl } from "@/lib/http";
+import { notePageSessionEnded, pageSessionHeaders } from "@/lib/session-context";
 import type {
   ApiEnvelope,
   ApiError,
@@ -255,10 +256,12 @@ async function workspaceRequest<T>(request: Promise<T>): Promise<T> {
   } catch (error) {
     if (!isHTTPError(error)) throwTransportError(error);
     const body = error.data as ApiError | undefined;
+    const code = body?.error?.code;
+    notePageSessionEnded(code);
     throw new WorkspaceRequestError(
       error.response.status,
-      requestErrorMessage(error.response.status, body?.error.code),
-      body?.error.code,
+      requestErrorMessage(error.response.status, code),
+      code,
     );
   }
 }
@@ -510,6 +513,7 @@ export async function streamChat(
         Accept: "text/event-stream",
         "Content-Type": "application/json",
         "Idempotency-Key": idempotencyKey,
+        ...pageSessionHeaders(),
       },
       body: JSON.stringify(request),
     });
@@ -523,6 +527,7 @@ export async function streamChat(
     } catch {
       /* A non-JSON error body still maps through the HTTP status. */
     }
+    notePageSessionEnded(code);
     throw new WorkspaceRequestError(
       response.status,
       requestErrorMessage(response.status, code),

@@ -1,7 +1,9 @@
 import { api } from "@/lib/http";
+import { bindPageSession, notePageSessionEnded } from "@/lib/session-context";
 import type { ApiEnvelope, ApiError } from "@/shared/contracts";
 
 export interface AuthSession {
+  session_id: string;
   user: {
     id: string;
     username: string;
@@ -77,12 +79,14 @@ async function sessionRequest(path: string, init?: RequestInit): Promise<AuthSes
   const body = await readJson(response);
   if (!response.ok) {
     const error = isApiError(body) ? body.error : undefined;
+    notePageSessionEnded(error?.code);
     throw new AuthRequestError(response.status, authErrorMessage(response.status, error?.code));
   }
   const envelope = body as ApiEnvelope<AuthSession> | undefined;
   if (envelope?.success !== true || !envelope.data) {
     throw new AuthRequestError(response.status, "登录服务响应异常，请重试。");
   }
+  bindPageSession(envelope.data.session_id);
   return envelope.data;
 }
 
