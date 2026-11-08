@@ -1,10 +1,105 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import type { Citation, KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getDocumentArtifact, resetDocumentArtifactCacheForTests } from "../documents/catalog";
 import { markdownCodeRanges, overlapsCode } from "../documents/markdown-code";
 import { serializeGenerationInput } from "./generator";
 import { buildRetrievalContext, projectCitationUnits } from "./retrieval";
 
 afterEach(resetDocumentArtifactCacheForTests);
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+
+const runeLength = (value: string) => [...value].length;
+
+/** Rune `[start_at, end_at)` of `text` inside `markdown`. */
+const rangeOf = (markdown: string, text: string) => {
+  const start = runeLength(markdown.slice(0, markdown.indexOf(text)));
+  return { start_at: start, end_at: start + runeLength(text) };
+};
+
+const citation = (
+  markdown: string,
+  text: string,
+  chunkId: string,
+  options: { chunkType?: string; knowledgeId?: string } = {},
+): Citation => ({
+  ...rangeOf(markdown, text),
+  text,
+  chunk_id: chunkId,
+  knowledge_id: options.knowledgeId ?? "knowledge-1",
+  content_revision: 3,
+  chunk_type: options.chunkType ?? "child",
+  locatable: true,
+});
+
+const uncitableCitation = (
+  text: string,
+  chunkId: string,
+  knowledgeId = "knowledge-1",
+): Citation => ({
+  text,
+  chunk_id: chunkId,
+  knowledge_id: knowledgeId,
+  start_at: 0,
+  end_at: 0,
+  content_revision: 3,
+  chunk_type: "summary",
+  locatable: false,
+});
+
+const retrieveResult = (
+  overrides: Partial<KnowledgeRetrieveResult> & Pick<KnowledgeRetrieveResult, "id">,
+): KnowledgeRetrieveResult => ({
+  content: "",
+  knowledge_id: "knowledge-1",
+  chunk_index: 0,
+  knowledge_title: "Document",
+  start_at: 0,
+  end_at: 0,
+  score: 1,
+  match_type: "vector",
+  sub_chunk_id: [],
+  metadata: {},
+  chunk_type: "child",
+  parent_chunk_id: "",
+  image_info: "",
+  knowledge_filename: "document.md",
+  knowledge_source: "file",
+  knowledge_channel: "api",
+  chunk_metadata: {},
+  matched_content: "",
+  knowledge_description: "",
+  knowledge_base_id: "kb-1",
+  citations: [],
+  ...overrides,
+});
+
+type ArtifactLoader = (id: string, type: string, params?: { attempt?: number }) => Promise<unknown>;
+
+const artifactService = (markdown: string, options: { getArtifact?: ArtifactLoader } = {}) => ({
+  workspaceId: 1,
+  client: {
+    knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+    knowledge: {
+      get: async () => ({
+        id: "knowledge-1",
+        title: "Document",
+        tenant_id: 1,
+        knowledge_base_id: "kb-1",
+      }),
+      getArtifact:
+        options.getArtifact ??
+        ((_id: string, type: string, params?: { attempt?: number }) =>
+          Promise.resolve({
+            knowledge_id: "knowledge-1",
+            content: type === "markdown" ? markdown : "{}",
+            parse_attempt: params?.attempt ?? 1,
+          })),
+      getChunk: async (id: string) => ({ id, knowledge_id: "knowledge-1" }),
+    },
+  },
+});
 
 describe("citation unit projection", () => {
   it("covers mixed semantic structures without a sentence limit", () => {
@@ -127,13 +222,17 @@ describe("citation unit projection", () => {
       score: 1,
       match_type: "vector",
       sub_chunk_id: [],
-      content_segments: [
+      parse_attempt: 1,
+      artifact_available: true,
+      citations: [
         {
           text: markdown,
           chunk_id: "chunk-1",
           knowledge_id: "knowledge-1",
-          source_start: 0,
-          source_end: [...markdown].length,
+          start_at: 0,
+          end_at: [...markdown].length,
+          content_revision: 0,
+          locatable: true,
           chunk_type: "text",
         },
       ],
@@ -245,13 +344,17 @@ describe("citation unit projection", () => {
       score: 1,
       match_type: "vector",
       sub_chunk_id: [],
-      content_segments: [
+      parse_attempt: 1,
+      artifact_available: true,
+      citations: [
         {
           text: markdown,
           chunk_id: "chunk-code",
           knowledge_id: "knowledge-code",
-          source_start: 0,
-          source_end: [...markdown].length,
+          start_at: 0,
+          end_at: [...markdown].length,
+          content_revision: 0,
+          locatable: true,
           chunk_type: "text",
         },
       ],
@@ -300,59 +403,35 @@ describe("citation unit projection", () => {
     expect(input).not.toContain("local://private/p.png");
   });
 
-  it("never joins semantic text across segment boundaries", () => {
+  it("never joins semantic text across citation boundaries", () => {
     const first = projectCitationUnits("First half");
     const second = projectCitationUnits(" finishes here.");
 
     expect(first.map((unit) => unit.text)).toEqual(["First half"]);
     expect(second.map((unit) => unit.text)).toEqual(["finishes here."]);
   });
+});
 
-  it("locates each segment from its absolute source range and isolates failures", async () => {
+describe("citation evidence adoption", () => {
+  it("locates each citation from its artifact range and isolates failures", async () => {
     const markdown = "Alpha. Beta. Gamma.";
-    const segments = [
-      { text: "Alpha.", chunk_id: "chunk-a", source_start: 0, source_end: 6 },
-      { text: "Beta.", chunk_id: "chunk-b", source_start: 7, source_end: 12 },
-      { text: "Gamma.", chunk_id: "chunk-c", source_start: 99, source_end: 105 },
-    ].map((segment) => ({
-      ...segment,
-      knowledge_id: "knowledge-1",
-      chunk_type: "text",
-    }));
-    const result = {
+    const result = retrieveResult({
       id: "result-1",
-      knowledge_id: "knowledge-1",
       content: "provider merge must not be cited",
-      score: 1,
-      match_type: "vector",
-      sub_chunk_id: [],
-      content_segments: segments,
-    };
-    const service = {
-      workspaceId: 1,
-      client: {
-        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
-        knowledge: {
-          get: async () => ({
-            id: "knowledge-1",
-            title: "Document",
-            tenant_id: 1,
-            knowledge_base_id: "kb-1",
-          }),
-          getArtifact: async (_: string, type: string) => ({
-            knowledge_id: "knowledge-1",
-            content: type === "markdown" ? markdown : "{}",
-            parse_attempt: 3,
-          }),
-          getChunk: async (id: string) => ({ id, knowledge_id: "knowledge-1" }),
-        },
-      },
-    };
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: true,
+      citations: [
+        citation(markdown, "Alpha.", "chunk-a"),
+        citation(markdown, "Beta.", "chunk-b"),
+        { ...citation(markdown, "Gamma.", "chunk-c"), start_at: 99, end_at: 105 },
+      ],
+    });
 
     const context = await buildRetrievalContext(
-      [result as never],
+      [result],
       new Set(["knowledge-1"]),
-      service as never,
+      artifactService(markdown) as never,
     );
 
     expect(context.units.map((unit) => unit.text)).toEqual(["Alpha.", "Beta."]);
@@ -361,192 +440,133 @@ describe("citation unit projection", () => {
       { start: 7, end: 12, text: "Beta." },
     ]);
     expect(context.units.map((unit) => unit.spans[0]?.parseAttempt)).toEqual([3, 3]);
+    expect(context.units.map((unit) => unit.spans[0]?.chunkId)).toEqual(["chunk-a", "chunk-b"]);
     expect(context.results[0]?.unitIds).toEqual([1, 2]);
     expect(context.uncitableContexts).toEqual([
       { resultId: "result-1", rank: 1, score: 1, text: "Gamma." },
+      { resultId: "result-1", rank: 1, score: 1, text: "provider merge must not be cited" },
     ]);
   });
-  it("keeps explicit zero-range segments as uncitable context without source lookup", async () => {
-    const getArtifact = async () => {
-      throw new Error("zero-range segments must not load source artifacts");
-    };
-    const result = {
+
+  it("keeps unlocatable citations as uncitable context without loading an artifact", async () => {
+    const text = "Generated evidence without a trustworthy source range.";
+    const result = retrieveResult({
       id: "result-generated",
-      knowledge_id: "knowledge-1",
-      content: "Generated projection.",
+      content: text,
       score: 0.8,
       match_type: "unknown",
-      sub_chunk_id: [],
-      content_segments: [
-        {
-          text: "Generated evidence without a trustworthy source range.",
-          chunk_id: "chunk-generated",
-          knowledge_id: "knowledge-1",
-          source_start: 0,
-          source_end: 0,
-          chunk_type: "summary",
-        },
-      ],
-    };
-    const service = {
-      workspaceId: 1,
-      client: {
-        knowledge: {
-          getArtifact,
-          getChunk: async () => ({ id: "chunk-generated", knowledge_id: "knowledge-1" }),
-        },
-      },
-    };
+      parse_attempt: 3,
+      artifact_sha256: sha256("unrelated artifact"),
+      artifact_available: true,
+      citations: [uncitableCitation(text, "chunk-generated")],
+    });
+    const getArtifact = vi.fn(() => Promise.reject(new Error("artifact must not load")));
 
     const context = await buildRetrievalContext(
-      [result as never],
+      [result],
       new Set(["knowledge-1"]),
-      service as never,
+      artifactService("", { getArtifact }) as never,
     );
 
+    expect(getArtifact).not.toHaveBeenCalled();
     expect(context.units).toEqual([]);
     expect(context.results[0]?.unitIds).toEqual([]);
     expect(context.uncitableContexts).toEqual([
-      {
-        resultId: "result-generated",
-        rank: 1,
-        score: 0.8,
-        text: "Generated evidence without a trustworthy source range.",
-      },
+      { resultId: "result-generated", rank: 1, score: 0.8, text },
     ]);
   });
 
-  it("treats pruned result content and parent source segments as independent projections", async () => {
-    const firstSegment = [
-      "# 瀑布模型",
+  it("adopts child and parent citations and keeps uncovered content as residue", async () => {
+    const childText = [
       "瀑布模型要求按顺序完成软件生命周期的各个阶段。",
       "![阶段图](local://private/waterfall.png)",
-      "阶段依次推进。",
     ].join("\n");
-    const secondSegment = "评审通过后才能进入下一阶段。";
-    const markdown = `${firstSegment}\n${secondSegment}`;
-    const result = {
+    const parentText = ["阶段依次推进。", "评审通过后才能进入下一阶段。"].join("\n");
+    const markdown = ["# 瀑布模型", childText, parentText].join("\n");
+    const summaryText = "由查询扩展生成的小结。";
+    const content = "瀑布模型要求生命周期阶段依次推进。";
+    const result = retrieveResult({
       id: "result-1",
-      knowledge_id: "knowledge-1",
-      content: "瀑布模型要求生命周期阶段依次推进。",
-      score: 1,
-      match_type: "vector",
+      content,
+      match_type: "parent_chunk",
       sub_chunk_id: ["chunk-a", "chunk-b"],
-      content_segments: [
-        {
-          text: firstSegment,
-          chunk_id: "chunk-a",
-          knowledge_id: "knowledge-1",
-          source_start: 0,
-          source_end: firstSegment.length,
-          chunk_type: "parent_text",
-        },
-        {
-          text: secondSegment,
-          chunk_id: "chunk-b",
-          knowledge_id: "knowledge-1",
-          source_start: firstSegment.length + 1,
-          source_end: markdown.length,
-          chunk_type: "parent_text",
-        },
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: true,
+      citations: [
+        citation(markdown, childText, "chunk-a", { chunkType: "child" }),
+        citation(markdown, parentText, "chunk-b", { chunkType: "parent_text" }),
+        uncitableCitation(summaryText, "chunk-summary"),
       ],
-    };
-    const service = {
-      workspaceId: 1,
-      client: {
-        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
-        knowledge: {
-          get: async () => ({
-            id: "knowledge-1",
-            title: "Document",
-            tenant_id: 1,
-            knowledge_base_id: "kb-1",
-          }),
-          getArtifact: async (_: string, type: string) => ({
-            knowledge_id: "knowledge-1",
-            content: type === "markdown" ? markdown : "{}",
-            parse_attempt: 1,
-          }),
-          getChunk: async (id: string) => ({ id, knowledge_id: "knowledge-1" }),
-        },
-      },
-    };
+    });
 
     const context = await buildRetrievalContext(
-      [result as never],
+      [result],
       new Set(["knowledge-1"]),
-      service as never,
+      artifactService(markdown) as never,
     );
 
-    expect(result.content).not.toBe(
-      result.content_segments.map((segment) => segment.text).join(""),
-    );
     expect(context.units.map((unit) => unit.text)).toEqual([
-      "瀑布模型",
       "瀑布模型要求按顺序完成软件生命周期的各个阶段。",
       "阶段依次推进。",
       "评审通过后才能进入下一阶段。",
     ]);
     expect(context.units.some((unit) => unit.text.includes("local://"))).toBe(false);
-    expect(context.units.map((unit) => unit.spans[0]?.source.text)).toEqual([
-      "瀑布模型",
-      "瀑布模型要求按顺序完成软件生命周期的各个阶段。",
-      "阶段依次推进。",
-      "评审通过后才能进入下一阶段。",
+    expect(context.units.map((unit) => unit.spans[0]?.source.text)).toEqual(
+      context.units.map((unit) => unit.rawSnapshot),
+    );
+    expect(context.units.map((unit) => unit.spans[0]?.chunkId)).toEqual([
+      "chunk-a",
+      "chunk-b",
+      "chunk-b",
     ]);
-    expect(context.results[0]?.unitIds).toEqual([1, 2, 3, 4]);
+    expect(context.results[0]?.unitIds).toEqual([1, 2, 3]);
+    expect(context.uncitableContexts).toEqual([
+      { resultId: "result-1", rank: 1, score: 1, text: summaryText },
+      { resultId: "result-1", rank: 1, score: 1, text: content },
+    ]);
+    expect(context.snapshots[0]?.content).toBe(content);
+  });
+
+  it("keeps citations and content without duplicating covered chat projections", async () => {
+    const markdown = "Alpha. Beta.";
+    const result = retrieveResult({
+      id: "result-1",
+      content: "Beta.",
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: true,
+      citations: [citation(markdown, "Alpha. Beta.", "chunk-a")],
+    });
+
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      artifactService(markdown) as never,
+    );
+
+    expect(context.units.map((unit) => unit.text)).toEqual(["Alpha.", "Beta."]);
     expect(context.uncitableContexts).toEqual([]);
-    expect(context.snapshots[0]?.content).toBe(result.content);
   });
 
   it("converts rune ranges before locating supplementary-plane evidence", async () => {
     const prefix = "😀𠮷 prefix\n";
-    const segmentText = "Before 😀. After evidence.";
-    const markdown = `${prefix}${segmentText}`;
-    const sourceStart = [...prefix].length;
-    const result = {
+    const citationText = "Before 😀. After evidence.";
+    const markdown = `${prefix}${citationText}`;
+    const result = retrieveResult({
       id: "result-unicode",
-      knowledge_id: "knowledge-unicode",
-      content: "Short projection.",
-      score: 1,
-      match_type: "vector",
+      content: citationText,
       sub_chunk_id: ["chunk-unicode"],
-      content_segments: [
-        {
-          text: segmentText,
-          chunk_id: "chunk-unicode",
-          knowledge_id: "knowledge-unicode",
-          source_start: sourceStart,
-          source_end: sourceStart + [...segmentText].length,
-          chunk_type: "parent_text",
-        },
-      ],
-    };
-    const service = {
-      workspaceId: 1,
-      client: {
-        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
-        knowledge: {
-          get: async () => ({
-            id: "knowledge-unicode",
-            title: "Unicode",
-            tenant_id: 1,
-            knowledge_base_id: "kb-1",
-          }),
-          getArtifact: async (_: string, type: string) => ({
-            knowledge_id: "knowledge-unicode",
-            content: type === "markdown" ? markdown : "{}",
-            parse_attempt: 1,
-          }),
-          getChunk: async () => ({ id: "chunk-unicode", knowledge_id: "knowledge-unicode" }),
-        },
-      },
-    };
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: true,
+      citations: [citation(markdown, citationText, "chunk-unicode")],
+    });
 
     const context = await buildRetrievalContext(
-      [result as never],
-      new Set(["knowledge-unicode"]),
-      service as never,
+      [result],
+      new Set(["knowledge-1"]),
+      artifactService(markdown) as never,
     );
 
     expect(context.units.map((unit) => unit.text)).toEqual(["Before 😀.", "After evidence."]);
@@ -571,50 +591,33 @@ describe("citation unit projection", () => {
       [-1, 1],
       [2, 1],
       [0.5, 2],
-      [0, [...markdown].length + 1],
+      [0, runeLength(markdown) + 1],
     ];
-    const service = {
-      workspaceId: 1,
-      client: {
-        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
-        knowledge: {
-          get: async () => ({
-            id: "knowledge-1",
-            title: "Document",
-            tenant_id: 1,
-            knowledge_base_id: "kb-1",
-          }),
-          getArtifact: async (_: string, type: string) => ({
+    const results = ranges.map(([start_at, end_at], index) =>
+      retrieveResult({
+        id: `result-${index}`,
+        parse_attempt: 3,
+        artifact_sha256: sha256(markdown),
+        artifact_available: true,
+        citations: [
+          {
+            text: "Exact evidence.",
+            chunk_id: `chunk-${index}`,
             knowledge_id: "knowledge-1",
-            content: type === "markdown" ? markdown : "{}",
-          }),
-          getChunk: async (id: string) => ({ id, knowledge_id: "knowledge-1" }),
-        },
-      },
-    };
-    const results = ranges.map(([source_start, source_end], index) => ({
-      id: `result-${index}`,
-      knowledge_id: "knowledge-1",
-      content: "",
-      score: 1,
-      match_type: "vector",
-      sub_chunk_id: [`chunk-${index}`],
-      content_segments: [
-        {
-          text: "Exact evidence.",
-          chunk_id: `chunk-${index}`,
-          knowledge_id: "knowledge-1",
-          source_start,
-          source_end,
-          chunk_type: "text",
-        },
-      ],
-    }));
+            start_at,
+            end_at,
+            content_revision: 3,
+            chunk_type: "child",
+            locatable: true,
+          },
+        ],
+      }),
+    );
 
     const context = await buildRetrievalContext(
-      results as never,
+      results,
       new Set(["knowledge-1"]),
-      service as never,
+      artifactService(markdown) as never,
     );
 
     expect(context.units).toEqual([]);
@@ -625,16 +628,14 @@ describe("citation unit projection", () => {
       "result-3",
     ]);
   });
-  it("keeps missing segments as complete uncitable context", async () => {
-    const result = {
+
+  it("keeps results without citations as complete uncitable context", async () => {
+    const result = retrieveResult({
       id: "result-1",
-      knowledge_id: "knowledge-1",
       content: "Complete provider context <unsafe>.",
       score: 0.5,
-      match_type: "vector",
-      sub_chunk_id: [],
-    };
-    const context = await buildRetrievalContext([result as never], new Set(["knowledge-1"]), {
+    });
+    const context = await buildRetrievalContext([result], new Set(["knowledge-1"]), {
       client: { knowledge: {} },
     } as never);
 
@@ -643,5 +644,96 @@ describe("citation unit projection", () => {
     expect(context.uncitableContexts).toEqual([
       { resultId: "result-1", rank: 1, score: 0.5, text: result.content },
     ]);
+  });
+
+  it("degrades to uncitable text when the artifact revision drifted from the citation", async () => {
+    const markdown = "Alpha. Beta.";
+    const result = retrieveResult({
+      id: "result-drift",
+      content: "Alpha.",
+      parse_attempt: 3,
+      artifact_sha256: sha256("an older revision"),
+      artifact_available: true,
+      citations: [citation(markdown, "Alpha.", "chunk-a")],
+    });
+
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      artifactService(markdown) as never,
+    );
+
+    expect(context.units).toEqual([]);
+    expect(context.uncitableContexts).toEqual([
+      { resultId: "result-drift", rank: 1, score: 1, text: "Alpha." },
+    ]);
+  });
+
+  it("does not load artifacts the provider reports as unavailable", async () => {
+    const markdown = "Alpha. Beta.";
+    const result = retrieveResult({
+      id: "result-unavailable",
+      content: "Beta.",
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: false,
+      citations: [citation(markdown, "Alpha.", "chunk-a"), citation(markdown, "Beta.", "chunk-b")],
+    });
+    const getArtifact = vi.fn();
+
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      artifactService(markdown, { getArtifact }) as never,
+    );
+
+    expect(getArtifact).not.toHaveBeenCalled();
+    expect(context.units).toEqual([]);
+    expect(context.uncitableContexts.map((item) => item.text)).toEqual(["Alpha.", "Beta."]);
+  });
+
+  it("loads one artifact per knowledge and parse attempt", async () => {
+    const markdown = "Alpha. Beta.";
+    const getArtifact = vi.fn((_id: string, type: string, params?: { attempt?: number }) =>
+      Promise.resolve({
+        knowledge_id: "knowledge-1",
+        content: type === "markdown" ? markdown : "{}",
+        parse_attempt: params?.attempt ?? 1,
+      }),
+    );
+    const result = (id: string, parseAttempt: number) =>
+      retrieveResult({
+        id,
+        parse_attempt: parseAttempt,
+        artifact_sha256: sha256(markdown),
+        artifact_available: true,
+        citations: [citation(markdown, "Alpha.", "chunk-a")],
+      });
+
+    await buildRetrievalContext(
+      [result("result-1", 3), result("result-2", 3), result("result-3", 2)],
+      new Set(["knowledge-1"]),
+      artifactService(markdown, { getArtifact }) as never,
+    );
+
+    expect(getArtifact.mock.calls.filter((call) => call[1] === "markdown")).toHaveLength(2);
+    expect(
+      getArtifact.mock.calls
+        .filter((call) => call[1] === "markdown")
+        .map((call) => (call[2] as { attempt?: number } | undefined)?.attempt),
+    ).toEqual([3, 2]);
+  });
+
+  it("rejects citations whose knowledge identity escapes the request scope", async () => {
+    const markdown = "Alpha.";
+    const result = retrieveResult({
+      id: "result-1",
+      content: "Alpha.",
+      citations: [citation(markdown, "Alpha.", "chunk-a", { knowledgeId: "knowledge-2" })],
+    });
+
+    await expect(
+      buildRetrievalContext([result], new Set(["knowledge-1"]), artifactService(markdown) as never),
+    ).rejects.toThrow("Invalid knowledge scope");
   });
 });

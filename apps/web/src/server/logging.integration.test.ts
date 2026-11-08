@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { retrieve } from "./chat/retrieval";
@@ -48,14 +49,19 @@ describe("retrieval and citation observability", () => {
         start_at: evidenceStart,
         end_at: markdown.length,
         score: 1,
-        content_segments: [
+        parse_attempt: 1,
+        artifact_sha256: createHash("sha256").update(markdown).digest("hex"),
+        artifact_available: true,
+        citations: [
           {
             text: "Exact evidence.",
             chunk_id: "valid",
             knowledge_id: "knowledge-1",
-            source_start: evidenceStart,
-            source_end: markdown.length,
-            chunk_type: "text",
+            start_at: evidenceStart,
+            end_at: markdown.length,
+            content_revision: 1,
+            chunk_type: "child",
+            locatable: true,
           },
         ],
       },
@@ -66,6 +72,7 @@ describe("retrieval and citation observability", () => {
         start_at: 0,
         end_at: 0,
         score: 0.5,
+        citations: [],
       },
     ] as KnowledgeRetrieveResult[];
     await retrieve("question", {
@@ -97,11 +104,11 @@ describe("retrieval and citation observability", () => {
             tenant_id: 1,
             knowledge_base_id: "kb-1",
           }),
-          getArtifact: vi.fn((_: string, type: string) =>
+          getArtifact: vi.fn((_: string, type: string, params?: { attempt?: number }) =>
             Promise.resolve({
               knowledge_id: "knowledge-1",
               content: type === "markdown" ? markdown : "{}",
-              parse_attempt: 1,
+              parse_attempt: params?.attempt ?? 1,
             }),
           ),
           getChunk: vi.fn((id: string) => {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/shared/contracts";
 import { AnswerGenerationTimeoutError } from "./generator";
@@ -34,66 +35,83 @@ const service = () => ({
   client: { search: { retrieve: vi.fn() } },
 });
 
+const citationService = (markdown: string, result: { id: string; citations: unknown[] }) => ({
+  workspaceId: 10001,
+  listKnowledgeCatalog: vi.fn().mockResolvedValue({
+    knowledgeBases: [{ id: "kb-1", name: "Base", summary_model_id: "chat-model" }],
+    files: [
+      {
+        id: "knowledge-1",
+        knowledgeBaseId: "kb-1",
+        parseStatus: "completed",
+        enableStatus: "enabled",
+      },
+    ],
+  }),
+  client: {
+    search: {
+      retrieve: vi.fn().mockResolvedValue({
+        results: [
+          {
+            id: result.id,
+            knowledge_id: "knowledge-1",
+            content: markdown,
+            score: 1,
+            match_type: "vector",
+            sub_chunk_id: [],
+            parse_attempt: 1,
+            artifact_sha256: createHash("sha256").update(markdown).digest("hex"),
+            artifact_available: true,
+            citations: result.citations,
+          },
+        ],
+      }),
+    },
+    knowledgeBases: {
+      list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 10001 }]),
+    },
+    knowledge: {
+      get: vi.fn().mockResolvedValue({
+        id: "knowledge-1",
+        title: "Fixture",
+        tenant_id: 10001,
+        knowledge_base_id: "kb-1",
+      }),
+      getArtifact: vi.fn(async (_id: string, type: string, params?: { attempt?: number }) => ({
+        knowledge_id: "knowledge-1",
+        content: type === "markdown" ? markdown : "{}",
+        parse_attempt: params?.attempt ?? 1,
+      })),
+      getChunk: vi.fn().mockResolvedValue({ id: "chunk-1", knowledge_id: "knowledge-1" }),
+    },
+  },
+});
+
 const serviceWithCitationUnit = () => {
   const markdown = "The verification codename is SJTU-E2E-7F31.";
-  return {
-    workspaceId: 10001,
-    listKnowledgeCatalog: vi.fn().mockResolvedValue({
-      knowledgeBases: [{ id: "kb-1", name: "Base", summary_model_id: "chat-model" }],
-      files: [
-        {
-          id: "knowledge-1",
-          knowledgeBaseId: "kb-1",
-          parseStatus: "completed",
-          enableStatus: "enabled",
-        },
-      ],
-    }),
-    client: {
-      search: {
-        retrieve: vi.fn().mockResolvedValue({
-          results: [
-            {
-              id: "result-1",
-              knowledge_id: "knowledge-1",
-              content: markdown,
-              score: 1,
-              match_type: "vector",
-              sub_chunk_id: ["chunk-1"],
-              content_segments: [
-                {
-                  text: markdown,
-                  chunk_id: "chunk-1",
-                  knowledge_id: "knowledge-1",
-                  source_start: 0,
-                  source_end: markdown.length,
-                  chunk_type: "content",
-                },
-              ],
-            },
-          ],
-        }),
+  return citationService(markdown, {
+    id: "result-1",
+    citations: [
+      {
+        text: markdown,
+        chunk_id: "chunk-1",
+        knowledge_id: "knowledge-1",
+        start_at: 0,
+        end_at: [...markdown].length,
+        content_revision: 1,
+        chunk_type: "child",
+        locatable: true,
       },
-      knowledgeBases: {
-        list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 10001 }]),
-      },
-      knowledge: {
-        get: vi.fn().mockResolvedValue({
-          id: "knowledge-1",
-          title: "Fixture",
-          tenant_id: 10001,
-          knowledge_base_id: "kb-1",
-        }),
-        getArtifact: vi.fn(async (_id: string, type: string) => ({
-          knowledge_id: "knowledge-1",
-          content: type === "markdown" ? markdown : "{}",
-          parse_attempt: 1,
-        })),
-        getChunk: vi.fn().mockResolvedValue({ id: "chunk-1", knowledge_id: "knowledge-1" }),
-      },
-    },
-  };
+    ],
+  });
 };
+
+/** A retrieval result with `content` but no citable citation projection. */
+const serviceWithUncitableResult = () =>
+  citationService("Uncitable provider context.", {
+    id: "result-1",
+    citations: [],
+  });
 
 const sessions = (status = "pending", messages = [userMessage]) => ({
   scope: vi.fn(() => ({ id: sessionId, workspace_id: "10001" })),
@@ -322,6 +340,33 @@ describe("ChatService durable turns", () => {
       },
       expect.any(Array),
     );
+  });
+
+  it("degrades an answer when retrieval returned results without any citable unit", async () => {
+    const sessionStore = sessions();
+    const generator = {
+      async *stream() {
+        yield "The codename is only available as uncitable context.";
+      },
+    };
+
+    const events = await collect(
+      new ChatService(sessionStore as never, serviceWithUncitableResult() as never, generator),
+    );
+
+    expect(events.map((event) => event.name)).toEqual(["start", "delta", "warning", "complete"]);
+    expect(events.at(-2)).toMatchObject({
+      name: "warning",
+      data: { code: "citation_degraded", missing_citation_count: 1 },
+    });
+    expect(events.at(-1)).toMatchObject({
+      name: "complete",
+      data: {
+        citation_status: "degraded",
+        citation_diagnostics: { missingCitationCount: 1 },
+        references: [],
+      },
+    });
   });
 
   it("replays a completed turn from persistence without retrieval or generation", async () => {

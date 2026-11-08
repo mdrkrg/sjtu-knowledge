@@ -322,7 +322,12 @@ export class ChatService {
       const output = filter.output();
       failureStage = "citation_parsing";
       const diagnostics = {} as CitationParseDiagnostics;
-      const { parts, references } = this.parseAnswer(output, retrieval.units, diagnostics);
+      const { parts, references } = this.parseAnswer(
+        output,
+        retrieval.units,
+        diagnostics,
+        retrieval.results.length,
+      );
       outputChars = parts.reduce((count, part) => count + Array.from(part.text).length, 0);
       if (!parts.some((part) => part.text.trim()))
         throw new EmptyAnswerError("回答服务未返回内容，请重试。");
@@ -522,6 +527,7 @@ export class ChatService {
     output: string,
     units: readonly CitationUnit[],
     diagnostics?: CitationParseDiagnostics,
+    resultCount = 0,
   ): { parts: AnswerPart[]; references: SourceReference[] } {
     const startedAt = performance.now();
     const parts: AnswerPart[] = [];
@@ -610,7 +616,7 @@ export class ChatService {
     const hasCitationProtocolError =
       malformedTagCount > 0 || unknownIdCount > 0 || duplicateIdCount > 0 || unboundTagCount > 0;
     const missingCitationCount =
-      units.length > 0 &&
+      (units.length > 0 || resultCount > 0) &&
       parts.some((part) => part.text.trim()) &&
       resolvedOccurrences === 0 &&
       !hasCitationProtocolError
