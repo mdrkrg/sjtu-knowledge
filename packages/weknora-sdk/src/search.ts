@@ -114,21 +114,6 @@ export interface KnowledgeRetrieveInput {
 }
 
 /**
- * One source portion of a pre-v0.9.0 enhanced retrieval result.
- *
- * @deprecated WeKnora v0.9.0 returns `citations` instead; this field is retained for one release
- * so existing consumers keep compiling. Do not project evidence from it.
- */
-export interface ContentSegment {
-  text: string;
-  chunk_id: string;
-  knowledge_id: string;
-  source_start: number;
-  source_end: number;
-  chunk_type: string;
-}
-
-/**
  * One evidence citation of an enhanced retrieval result.
  *
  * `start_at` and `end_at` are left-closed, right-open Unicode code-point (Go rune) offsets into
@@ -180,8 +165,6 @@ export interface KnowledgeRetrieveResult {
   /** `false` when the provider could not confirm artifact availability for this result. */
   artifact_available?: boolean;
   citations: Citation[];
-  /** @deprecated Retired projection; evidence comes from `citations` only. */
-  content_segments?: ContentSegment[];
 }
 
 /** Query-understanding metadata and ranked results from enhanced retrieval. */

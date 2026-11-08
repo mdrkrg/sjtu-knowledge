@@ -249,30 +249,39 @@ export function createWebWeknora(state: FakeWeknoraState) {
       send({
         rewrite_query: input.query,
         intent: "kb_search",
-        results: selected.map((doc) => ({
-          id: `chunk-${doc.id}`,
-          knowledge_id: doc.id,
-          knowledge_base_id: doc.kbId,
-          knowledge_title: doc.name,
-          knowledge_filename: doc.name,
-          content: doc.markdown,
-          chunk_index: 0,
-          start_at: 0,
-          end_at: Array.from(doc.markdown).length,
-          score: 1,
-          match_type: "direct_load",
-          chunk_type: "text",
-          content_segments: [
-            {
-              text: doc.markdown,
-              chunk_id: `chunk-${doc.id}`,
-              knowledge_id: doc.id,
-              source_start: 0,
-              source_end: Array.from(doc.markdown).length,
-              chunk_type: "text",
-            },
-          ],
-        })),
+        results: selected.map((doc) => {
+          const runeLength = Array.from(doc.markdown).length;
+          return {
+            id: `chunk-${doc.id}`,
+            knowledge_id: doc.id,
+            knowledge_base_id: doc.kbId,
+            knowledge_title: doc.name,
+            knowledge_filename: doc.name,
+            content: doc.markdown,
+            chunk_index: 0,
+            start_at: 0,
+            end_at: runeLength,
+            score: 1,
+            match_type: "direct_load",
+            chunk_type: "text",
+            parse_attempt: doc.attempt,
+            artifact_sha256: sha256(doc.markdown),
+            artifact_available: true,
+            citations: [
+              {
+                text: doc.markdown,
+                chunk_id: `chunk-${doc.id}`,
+                knowledge_id: doc.id,
+                knowledge_base_id: doc.kbId,
+                start_at: 0,
+                end_at: runeLength,
+                content_revision: doc.attempt,
+                chunk_type: "text",
+                locatable: runeLength > 0,
+              },
+            ],
+          };
+        }),
       });
       return true;
     }
