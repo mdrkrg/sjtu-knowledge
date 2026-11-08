@@ -70,6 +70,7 @@ export interface RetrievalContext {
 
 interface BuiltRetrievalContext extends RetrievalContext {
   invalidChunkCount: number;
+  emptyCitationCount: number;
 }
 
 interface ProjectedChar {
@@ -111,6 +112,8 @@ interface AdoptedResult {
   projections: CitationProjection[];
   located: { projection: CitationProjection; spans: CitationSpan[] }[];
   uncitable: UncitableContext[];
+  /** Locatable citations whose text projects no supported unit (for example image-only text). */
+  emptyCitationCount: number;
 }
 
 const semanticProjectionVersion = 6;
@@ -408,36 +411,27 @@ const parseAttemptOf = (result: KnowledgeRetrieveResult): number | undefined => 
   return Number.isSafeInteger(attempt) && (attempt as number) > 0 ? attempt : undefined;
 };
 
-const fingerprint = (
-  unit: ProjectedUnit,
-  projection: CitationProjection,
-  span: CitationSpan | undefined,
-  failure: CitationLocatorFailure | undefined,
-): string =>
+/**
+ * Identity of one located citation unit. A unit exists only with its exact source span, so the
+ * fingerprint is revision-pinned evidence and no unlocated variant exists.
+ */
+const fingerprint = (unit: ProjectedUnit, span: CitationSpan): string =>
   hash([
     `citation-unit-v${semanticProjectionVersion}`,
     unit.kind,
     unit.text,
-    ...(span
-      ? [
-          span.documentId,
-          span.sectionId,
-          String(span.source.start),
-          String(span.source.end),
-          span.revision.markdownSha256,
-          span.revision.imageManifestSha256 ?? "missing",
-          String(span.revision.mappingSchemaVersion),
-        ]
-      : [
-          projection.citation.knowledge_id,
-          projection.result.id,
-          String(projection.citationIndex),
-          projection.citation.chunk_id,
-          String(projection.citation.start_at),
-          String(projection.citation.end_at),
-          failure ?? "unlocated",
-        ]),
+    span.documentId,
+    span.sectionId,
+    String(span.source.start),
+    String(span.source.end),
+    span.revision.markdownSha256,
+    span.revision.imageManifestSha256 ?? "missing",
+    String(span.revision.mappingSchemaVersion),
   ]);
+
+/** A citation without a usable identity claim cannot be scoped or cited. */
+const citationHasIdentity = (citation: Citation): boolean =>
+  typeof citation.knowledge_id === "string" && citation.knowledge_id.trim() !== "";
 
 const validateResultIdentities = (
   results: readonly KnowledgeRetrieveResult[],
@@ -446,25 +440,32 @@ const validateResultIdentities = (
   for (const result of results) {
     if (!selected.has(result.knowledge_id)) throw new InvalidKnowledgeScopeError();
     const citations = Array.isArray(result.citations) ? result.citations : [];
-    if (
-      citations.some(
-        (citation) =>
-          citation.knowledge_id !== result.knowledge_id || !selected.has(citation.knowledge_id),
-      )
-    )
-      throw new InvalidKnowledgeScopeError();
+    for (const citation of citations) {
+      // A present identity that escapes the request scope is a contract violation; a citation
+      // with no identity at all is dropped during adoption instead of failing the turn.
+      if (!citationHasIdentity(citation)) continue;
+      if (citation.knowledge_id !== result.knowledge_id || !selected.has(citation.knowledge_id))
+        throw new InvalidKnowledgeScopeError();
+    }
   }
 };
 
+/**
+ * Advisory chunk identity check. It never changes a located span; failures only surface as
+ * `invalid_chunk_count`. `parent_text` citations reference parent chunks, and whether the
+ * upstream `/chunks/by-id` route serves parent chunk ids is not established, so a lookup failure
+ * stays a warning rather than evidence of a bad citation.
+ */
 const checkChunks = async (
   projections: readonly CitationProjection[],
   service: WeKnoraService,
   signal?: AbortSignal,
 ): Promise<number> => {
   const unique = new Map<string, CitationProjection>();
-  for (const projection of projections)
-    if (!unique.has(projection.citation.chunk_id))
-      unique.set(projection.citation.chunk_id, projection);
+  for (const projection of projections) {
+    const key = `${projection.citation.knowledge_id}:${projection.citation.chunk_id}`;
+    if (!unique.has(key)) unique.set(key, projection);
+  }
   let invalidChunkCount = 0;
   await Promise.all(
     [...unique.values()].map(async (projection) => {
@@ -553,7 +554,19 @@ const adoptResult = async (
     if (text) uncitable.push({ resultId: result.id, rank, score: result.score, text });
   };
   const projections: CitationProjection[] = [];
+  const usable: Citation[] = [];
   for (const [citationIndex, citation] of citations.entries()) {
+    if (!citationHasIdentity(citation)) {
+      // Never forward text that cannot be attributed to the requested knowledge scope.
+      logger.warn("retrieval.citation_identity_missing", {
+        result_id: result.id,
+        rank,
+        citation_index: citationIndex,
+        chunk_id: citation.chunk_id,
+      });
+      continue;
+    }
+    usable.push(citation);
     if (!citationHasSourceRange(citation)) {
       addUncitable(citation.text);
       continue;
@@ -566,6 +579,7 @@ const adoptResult = async (
       units: projectCitationUnits(citation.text),
     });
   }
+  const emptyCitationCount = projections.filter((projection) => !projection.units.length).length;
 
   const located: AdoptedResult["located"] = [];
   if (projections.length) {
@@ -600,7 +614,7 @@ const adoptResult = async (
   }
 
   const content = result.content ?? "";
-  const hasCitations = citations.length > 0;
+  const hasCitations = usable.length > 0;
   if (!located.length)
     logger.warn(
       hasCitations
@@ -616,7 +630,7 @@ const adoptResult = async (
   if (
     hasUncoveredContent(
       content,
-      citations.map((item) => item.text),
+      usable.map((item) => item.text),
     )
   ) {
     addUncitable(content);
@@ -628,7 +642,7 @@ const adoptResult = async (
         content_chars: content.length,
       });
   }
-  return { result, rank, projections, located, uncitable };
+  return { result, rank, projections, located, uncitable, emptyCitationCount };
 };
 
 export function withoutRetrieval(query: string): RetrievalContext {
@@ -668,6 +682,7 @@ export async function buildRetrievalContext(
     service,
     signal,
   );
+  const emptyCitationCount = adopted.reduce((count, item) => count + item.emptyCitationCount, 0);
   const uncitableContexts = adopted.flatMap((item) => item.uncitable);
   const unitsByFingerprint = new Map<string, CitationUnit>();
   const groupFingerprints = resultsInput.map(() => [] as string[]);
@@ -681,7 +696,7 @@ export async function buildRetrievalContext(
       for (const [unitIndex, unit] of projection.units.entries()) {
         const span = spans[unitIndex];
         if (!span) continue;
-        const value = fingerprint(unit, projection, span, undefined);
+        const value = fingerprint(unit, span);
         let citation = unitsByFingerprint.get(value);
         if (!citation) {
           citation = {
@@ -726,7 +741,14 @@ export async function buildRetrievalContext(
       unitFingerprints: groupFingerprints[index] ?? [],
     }),
   );
-  return { units, results, uncitableContexts, snapshots, invalidChunkCount };
+  return {
+    units,
+    results,
+    uncitableContexts,
+    snapshots,
+    invalidChunkCount,
+    emptyCitationCount,
+  };
 }
 
 export interface RetrievalScope {
@@ -829,10 +851,9 @@ export async function retrieve(
       attempt_count: attemptCount,
       result_count: context.results.length,
       citation_unit_count: context.units.length,
-      located_unit_count: context.units.filter((unit) => unit.spans.length > 0).length,
-      snapshot_only_unit_count: context.units.filter((unit) => unit.spans.length === 0).length,
       uncitable_context_count: context.uncitableContexts.length,
       invalid_chunk_count: context.invalidChunkCount,
+      empty_citation_count: context.emptyCitationCount,
       duration_ms: performance.now() - startedAt,
     });
     return {

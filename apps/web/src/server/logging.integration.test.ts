@@ -130,8 +130,7 @@ describe("retrieval and citation observability", () => {
       outcome: "citation_units_ready",
       result_count: 2,
       citation_unit_count: 1,
-      located_unit_count: 1,
-      snapshot_only_unit_count: 0,
+      empty_citation_count: 0,
     });
     expect(JSON.stringify(terminal)).not.toContain("Exact evidence");
   });
@@ -228,8 +227,7 @@ describe("retrieval and citation observability", () => {
       outcome: "citation_units_ready",
       result_count: 2,
       citation_unit_count: expect.any(Number),
-      located_unit_count: expect.any(Number),
-      snapshot_only_unit_count: expect.any(Number),
+      empty_citation_count: expect.any(Number),
     });
     expect(getArtifact).not.toHaveBeenCalled();
     expect(JSON.stringify(terminal)).not.toContain("Sensitive evidence");

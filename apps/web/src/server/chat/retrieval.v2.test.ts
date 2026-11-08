@@ -756,6 +756,143 @@ describe("citation evidence adoption", () => {
     ).toEqual([3, 2]);
   });
 
+  it("drops citations without a knowledge identity instead of failing the turn", async () => {
+    const markdown = "Alpha. Beta.";
+    const result = retrieveResult({
+      id: "result-1",
+      content: "Alpha.",
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: true,
+      citations: [
+        citation(markdown, "Alpha.", "chunk-a"),
+        { ...citation(markdown, "Beta.", "chunk-b"), knowledge_id: undefined as never },
+      ],
+    });
+
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      artifactService(markdown) as never,
+    );
+
+    expect(context.units.map((unit) => unit.text)).toEqual(["Alpha."]);
+    expect(context.uncitableContexts).toEqual([]);
+  });
+
+  it("counts locatable citations that project no unit", async () => {
+    const markdown = "![阶段图](local://private/waterfall.png)";
+    const result = retrieveResult({
+      id: "result-image",
+      content: markdown,
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: true,
+      citations: [citation(markdown, markdown, "chunk-image")],
+    });
+
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      artifactService(markdown) as never,
+    );
+
+    expect(context.units).toEqual([]);
+    expect(context.emptyCitationCount).toBe(1);
+  });
+
+  it("keeps located citations when a parent chunk cannot be re-read", async () => {
+    const markdown = "Parent text. Child text.";
+    const result = retrieveResult({
+      id: "result-parent",
+      content: "Child text.",
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: true,
+      citations: [
+        citation(markdown, "Parent text.", "chunk-parent", { chunkType: "parent_text" }),
+        citation(markdown, "Child text.", "chunk-child"),
+      ],
+    });
+    const getChunk = vi.fn((id: string) =>
+      id === "chunk-parent"
+        ? Promise.reject(new Error("chunk not found"))
+        : Promise.resolve({ id, knowledge_id: "knowledge-1" }),
+    );
+
+    const context = await buildRetrievalContext([result], new Set(["knowledge-1"]), {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: {
+          get: async () => ({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact: (id: string, type: string, params?: { attempt?: number }) =>
+            Promise.resolve({
+              knowledge_id: id,
+              content: type === "markdown" ? markdown : "{}",
+              parse_attempt: params?.attempt ?? 1,
+            }),
+          getChunk,
+        },
+      },
+    } as never);
+
+    expect(context.units.map((unit) => unit.text)).toEqual(["Parent text.", "Child text."]);
+    expect(context.invalidChunkCount).toBe(1);
+  });
+
+  it("checks chunk identity per knowledge and chunk id", async () => {
+    const markdown = "Alpha.";
+    const getChunk = vi
+      .fn()
+      .mockResolvedValueOnce({ id: "shared-chunk", knowledge_id: "knowledge-1" })
+      .mockResolvedValueOnce({ id: "shared-chunk", knowledge_id: "knowledge-2" });
+    const result = (knowledgeId: string) =>
+      retrieveResult({
+        id: `result-${knowledgeId}`,
+        knowledge_id: knowledgeId,
+        content: "Alpha.",
+        parse_attempt: 3,
+        artifact_sha256: sha256(markdown),
+        artifact_available: true,
+        citations: [citation(markdown, "Alpha.", "shared-chunk", { knowledgeId })],
+      });
+
+    const context = await buildRetrievalContext(
+      [result("knowledge-1"), result("knowledge-2")],
+      new Set(["knowledge-1", "knowledge-2"]),
+      {
+        workspaceId: 1,
+        client: {
+          knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+          knowledge: {
+            get: async (id: string) => ({
+              id,
+              title: "Document",
+              tenant_id: 1,
+              knowledge_base_id: "kb-1",
+            }),
+            getArtifact: (id: string, type: string, params?: { attempt?: number }) =>
+              Promise.resolve({
+                knowledge_id: id,
+                content: type === "markdown" ? markdown : "{}",
+                parse_attempt: params?.attempt ?? 1,
+              }),
+            getChunk,
+          },
+        },
+      } as never,
+    );
+
+    expect(getChunk.mock.calls.map((call) => call[0])).toEqual(["shared-chunk", "shared-chunk"]);
+    expect(context.invalidChunkCount).toBe(0);
+  });
+
   it("rejects citations whose knowledge identity escapes the request scope", async () => {
     const markdown = "Alpha.";
     const result = retrieveResult({
