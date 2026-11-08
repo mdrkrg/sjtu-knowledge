@@ -332,6 +332,63 @@ describe("server domain", () => {
     expect(getArtifact).toHaveBeenCalledWith("knowledge-1", "image_manifest");
   });
 
+  it("rewrites v0.9.0 resource image handles and drops unsafe ones", async () => {
+    const getArtifact = vi.fn((_: string, type: string) =>
+      Promise.resolve(
+        type === "markdown"
+          ? {
+              knowledge_id: "knowledge-1",
+              content:
+                "Lead-in\n![handle](resource://3f8a1c2e)\n![ref](images/resource.png)\n![escape](resource://../escape.png)",
+            }
+          : {
+              knowledge_id: "knowledge-1",
+              content: JSON.stringify({
+                "resource://3f8a1c2e": {
+                  serving_url: "resource://3f8a1c2e",
+                  original_refs: ["images/resource.png"],
+                  mime_type: "image/webp",
+                  size: 1,
+                },
+                "resource://../escape.png": {
+                  serving_url: "resource://../escape.png",
+                  original_refs: [],
+                  mime_type: "image/png",
+                  size: 1,
+                },
+              }),
+            },
+      ),
+    );
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: vi.fn().mockResolvedValue([{ id: "kb-1", tenant_id: 1 }]) },
+        knowledge: {
+          get: vi.fn().mockResolvedValue({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact,
+        },
+      },
+    };
+
+    const document = await getDocument("knowledge-1", service as never);
+    const rewritten =
+      "/api/documents/knowledge-1/images?file_path=resource%3A%2F%2F3f8a1c2e&workspace_id=1";
+    expect(document.sections).toEqual([
+      {
+        id: "knowledge-1-0",
+        heading: "",
+        level: 0,
+        markdown: `Lead-in\n![handle](${rewritten})\n![ref](${rewritten})\n`,
+      },
+    ]);
+  });
+
   it("removes invalid, unmapped, conflicting, and unusable manifest images", async () => {
     const getArtifact = vi.fn((_: string, type: string) =>
       Promise.resolve(

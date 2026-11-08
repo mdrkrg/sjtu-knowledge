@@ -7,7 +7,8 @@ import { markdownCodeRanges, overlapsCode } from "./markdown-code";
 const headingPattern = /^(#{1,6})\s+(.+?)\s*$/gm;
 const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
 const exactImagePattern = new RegExp(`^(?:${imagePattern.source})$`);
-const storageSchemePattern = /^(?:local|minio|s3|tos|oss|ks3|obs|cos):\/\//;
+// `resource://` handles are WeKnora v0.9.0 artifact storage keys served by the same KB file route.
+const storageSchemePattern = /^(?:local|minio|s3|tos|oss|ks3|obs|cos|resource):\/\//;
 export const MAPPING_SCHEMA_VERSION = 4;
 const artifactCacheTtlMs = 60_000;
 const artifactCacheMaxEntries = 32;
