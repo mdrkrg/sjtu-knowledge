@@ -70,7 +70,7 @@
 
 | 文档 | 职责 |
 |---|---|
-| [`reference-highlight-spec.md`](web/retrieval/reference-highlight-spec.md) | Content Segments 引用解析与版本化高亮协议 |
+| [`reference-highlight-spec.md`](web/retrieval/reference-highlight-spec.md) | Retrieval Citations（v0.9.0）引用解析与版本化高亮协议 |
 | [`retrieval-image-rewrite-spec.md`](web/retrieval/retrieval-image-rewrite-spec.md) | 检索 Chunk 图片路径重写与可引用范围映射 |
 | [`file-pane-retrieval-selection-spec.md`](web/retrieval/file-pane-retrieval-selection-spec.md) | 文件面板多文档检索选择（部分条款被 [`unified-file-lifecycle-spec.md`](web/knowledge/unified-file-lifecycle-spec.md) 取代） |
 

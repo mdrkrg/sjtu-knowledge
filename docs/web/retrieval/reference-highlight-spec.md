@@ -1,11 +1,33 @@
-# Content Segments 引用解析与版本化高亮协议规格
+# Retrieval Citations 引用解析与版本化高亮协议规格
 
-- **状态：** Approved（2026-07-28 corrective amendment）
+- **状态：** Approved（2026-07-28 corrective amendment；2026-08-04 v0.9.0 citations amendment）
 - **作者：** Codex
-- **日期：** 2026-07-25；2026-07-28 修订
+- **日期：** 2026-07-25；2026-07-28 修订；2026-08-04 修订
 - **审阅者：** 项目维护者
 - **适用范围：** `apps/web`、`@sjtu-knowledge/weknora-sdk`
 - **相关规格：** [`retrieval-image-rewrite-spec.md`](./retrieval-image-rewrite-spec.md)、[`assistant-markdown-streaming-spec.md`](../conversation/assistant-markdown-streaming-spec.md)、[`file-pane-retrieval-selection-spec.md`](./file-pane-retrieval-selection-spec.md)、[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)
+
+> **2026-07-28 修订说明：** 远程 Raft 会话复现确认两项独立缺陷：语义投影会把普通比较运算符 `>` 当作 Markdown 删除；前端在证据覆盖行首列表标记时插入哨兵会改变 GFM AST，令合法 span 报 `rendering-failed`。本修订补充上下文感知投影、结构安全 DOM 定位、projection version 切换及对应验收要求；不改变网络、数据库或持久化 span 契约。
+
+> **2026-08-04 修订说明（v0.9.0 citations）：** WeKnora `/knowledge-retrieve` 升级到 `citations` + artifact 坐标模型，`content_segments` 已从响应和 SDK 中移除。本修订用 Citation 取代 Content Segment 作为引用权威，并重新定义 `result.content` 的生成上下文角色。正文其余条款（流式过滤、引用标签解析、持久化、前端高亮、历史兼容）继续有效；正文中残留的 "segment" 按 "citation" 读取。
+>
+> **N-1（wire 模型）：** `result.content` 是面向聊天的生成上下文，不是引用权威；`result.citations[]` 是唯一证据来源。每个 `Citation` 提供 `chunk_id`、`knowledge_id`、可选 `knowledge_base_id`、raw `text`、Go rune `[start_at, end_at)`、`content_revision`、`chunk_type`、`locatable` 和可选 `source_locators`。服务端 **MUST NOT** 恢复 `content_segments` alias，也 **MUST NOT** 要求 citations 是 `result.content` 的分区或与其拼接相等。
+>
+> **N-2（举证范围）：** 只有 `locatable = true` 且 `end_at > start_at` 的 citation 参与 Semantic Projection 与 artifact exact-slice。每个 citation 独立切分、校验和定位；禁止跨 citation 拼接自然句、合并文本或建立统一 offset。unit 的 raw snapshot 必须来自 citation 提供的 raw `text`。
+>
+> **N-3（不可引用降级）：** `locatable = false`、零范围、非法 rune 范围、`source_text_mismatch`、section/rendered 映射失败、artifact 加载失败、`artifact_available = false` 与 artifact revision 漂移都只把该 citation 的 raw `text` 放入 Uncitable Context；不得伪造 span、扩大证据范围或回退全文搜索。
+>
+> **N-4（artifact 版本固定）：** locator **MUST** 用 `result.parse_attempt` 请求 artifact，并在 `result.artifact_sha256` 存在时要求 `artifact.revision.markdownSha256` 相等。attempt 与 sha 参与 artifact 缓存键，同一 Knowledge 的同一 attempt 只加载一次；`artifact_available = false` 时 **MUST NOT** 加载 artifact。
+>
+> **N-5（生成上下文与 residue）：** `result.content` **MUST** 作为生成上下文保留。当 citation 无法覆盖其可见文本时，把完整 `result.content` 作为该 result 的单个 Uncitable Context 传入，每条 result 至多一次。覆盖判定：`content` 被单一 citation `text` 包含，或移除该 result 全部 citation `text` 后无可见字符。部分覆盖时保留整段 `content`，不得拼接片段。citations 已覆盖时不重复发送；因此"不得同时发送 unit 正文与完整 `result.content`"（原 FR-31）以及"同一 result 不共存 units 与 Uncitable Context"（§6.1 不变量）由 N-5 取代。
+>
+> **N-6（引用完整性）：** 非空 `results` 且零 citable unit 时，模型输出非空可见正文但没有有效引用标签 **MUST** 令 `missingCitationCount = 1`、消息 `citation_status = "degraded"`；不得把有结果的一轮标为 complete。零 results 的 no-scope 轮次仍为 complete。
+>
+> **N-7（诊断事件）：** `retrieval.content_segment_chunk_invalid` 改为 `retrieval.citation_chunk_invalid`；`retrieval.result_segments_missing` 改为 `retrieval.result_citations_missing`（无 citation 且 `content` 非空）。新增 `retrieval.citation_locator_failed`、`retrieval.result_artifact_unavailable` 与 `retrieval.result_content_residue`。事件只记录 result ID/rank、Knowledge ID、chunk ID、parse attempt、failure kind 与计数，不得包含正文。
+>
+> **N-8（parent expansion）：** 后端可额外返回 trusted `parent_text` citation。parent 与 child citation 各自独立成为 evidence units；不得假设 citations 只含 child chunk，也不得因 parent citation 文本未出现在 `result.content` 中而丢弃。
+>
+> 受影响条款：§1 不变量、§2 术语、FR-2–FR-9、FR-15、FR-17–FR-20、FR-25–FR-27、FR-29–FR-31、FR-43a、NFR-REL-1、NFR-PERF-1、NFR-PERF-3、NFR-TEST-1、§6.1 内部模型不变量、AC-1、AC-1A、AC-3、AC-5、AC-6、AC-13、EC-1–EC-5、EC-9 与 §11 验证矩阵相应行。
 
 ## 1. 目标、优先级与成功标准
 
@@ -19,7 +41,7 @@
 
 本规格确立以下最高优先级不变量：
 
-> `content_segments` 是可引用内容的唯一来源分割标准。每个 segment 独立切分、校验和定位；禁止跨 segment 合并文本或建立统一 offset。缺少 segments 的 `result.content` 可以完整辅助生成，但永远不可获得引用 ID。
+> `result.citations[]` 是可引用证据的唯一来源（见 N-1）。每个 citation 独立切分、校验和定位；禁止跨 citation 合并文本或建立统一 offset，也不要求 citations 分区或拼出 `result.content`。`result.content` 只作为生成上下文，在 citations 无法覆盖其文本时进入 Uncitable Context，永不获得引用 ID（见 N-5）。
 
 成功必须同时满足：
 
@@ -42,28 +64,28 @@
 - `retrieval-image-rewrite-spec.md` 中以 canonical Chunk 为引用定位权威、每个 result 必须依赖 `getChunk()` 定位、边界失败时把 `result.content` 作为 uncitable context，以及图片证据句的相关条款；
 - `assistant-markdown-streaming-spec.md` 中限制 `SourceReference`、生成内部模型或持久化引用契约变化的相关条款。
 
-`retrieval-image-rewrite-spec.md` 定义的 Source-to-Rendered Rewrite Edit 语义继续有效，但其输入范围改为 Citation Unit 的 segment-derived source range。未被本规格明确修订的 Workspace 隔离、Markdown 安全、图片代理、流式加载态、取消和超时要求继续有效。
+`retrieval-image-rewrite-spec.md` 定义的 Source-to-Rendered Rewrite Edit 语义继续有效，但其输入范围改为 Citation Unit 的 citation-derived source range。未被本规格明确修订的 Workspace 隔离、Markdown 安全、图片代理、流式加载态、取消和超时要求继续有效。
 
 ## 2. 术语
 
-- **Retrieval Result**：WeKnora enhanced retrieval 返回的一个有序结果，包含独立的聊天投影 `content`、可选的 `content_segments`、来源和排名元数据。
-- **Content Segment**：SDK 返回的一个连续、source-backed、未裁剪结果片段，包含 `text`、`chunk_id`、`knowledge_id`、`source_start`、`source_end` 和 `chunk_type`。它是后端引用解析不可跨越的来源分割；多个 segment 文本不要求与 `result.content` 相等。
-- **Uncitable Context**：仅在 `content_segments` 缺失或为空时，由完整 `result.content` 构造的生成背景；它没有 Model Citation ID，不能产生 SourceReference 或高亮。
+- **Retrieval Result**：WeKnora enhanced retrieval 返回的一个有序结果，包含独立的聊天投影 `content`、`citations[]`、`parse_attempt`、`artifact_sha256`、`artifact_available` 和来源/排名元数据。
+- **Citation**：SDK 返回的一条连续、source-backed 证据，包含 raw `text`、`chunk_id`、`knowledge_id`、可选 `knowledge_base_id`、`content_revision`、`chunk_type`、`locatable` 和 Go rune `[start_at, end_at)`；可选 `source_locators` 仅透传，不参与定位。它是引用解析不可跨越的范围单位；多条 citation 文本不要求与 `result.content` 相等，也不要求覆盖它。
+- **Uncitable Context**：无可信 artifact 范围的证据文本（`locatable = false`、零范围、定位失败、artifact 不可用或 revision 漂移）与未被 citations 覆盖的完整 `result.content`；它没有 Model Citation ID，不能产生 SourceReference 或高亮。
 - **Raw Retrieval Snapshot**：本次生成采用的 result 原始文本及最小来源元数据。它用于审计，不直接作为模型协议结构。
-- **Semantic Projection**：从单个 `segment.text` 确定性派生的模型可读文本；不得跨 segment 构造。
-- **Citation Unit**：单个 Content Segment 内模型可独立引用的最小语义单元。优先是自然语言句子；无法形成句子的内容使用结构块。
+- **Semantic Projection**：从单条 citation 的 raw `text` 确定性派生的模型可读文本；不得跨 citation 构造。
+- **Citation Unit**：单条 Citation 内模型可独立引用的最小语义单元。优先是自然语言句子；无法形成句子的内容使用结构块。
 - **Sentence Unit**：通过 sentence segmentation 得到的自然语言 Citation Unit。
 - **Structure Unit**：标题、无终止标点短语、列表项、代码行或表格行等非自然语言 Citation Unit；本版不包含图片 unit。
 - **Model Citation ID**：一次生成请求内从 `1` 连续分配的短整数，仅供模型输出引用标签。
 - **Citation Fingerprint**：服务端计算的稳定 SHA-256 身份，用于去重、持久化和诊断；模型不输出该值。
-- **Segment Locator**：以 segment 的来源身份和绝对 source range 为起点，把单元映射为 Source/Rendered ranges 的可选定位信息。
+- **Citation Locator**：以 citation 的来源身份、raw `text` 和 Go rune `[start_at, end_at)` 为起点，把单元映射为 Source/Rendered ranges 的可选定位信息。
 - **Citation Span**：一个连续 canonical range，同时保存 Source Markdown 坐标、Rendered Section Markdown 坐标、来源 artifact attempt 及生成时 revision。一个新 Citation Unit 至多产生一个 span。
 - **Composite Artifact Revision**：`markdown.sha256 + image_manifest.sha256-or-missing + mapping_schema_version` 的版本化组合。
 - **Evidence Snapshot**：Citation Unit 在生成时发送给模型的语义文本。引用无论是否可定位都必须保存该单元快照。
 - **Located**：引用存在 locator，且 `mapping_schema_version` 相同，并在 current 或记录的来源 attempt 的已知 section、已知 rendered offset 上通过 exact slice；SHA drift 不单独否定定位。
 - **Stale**：引用生成时存在 locator，但 mapping schema 不兼容，或 current 与可用来源 attempt 均无法在已知 section/offset 上通过 rendered exact slice。
 - **Snapshot Only**：引用生成时从未建立可信 locator，只能展示该引用单元的 Evidence Snapshot。
-- **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它只描述模型输出引用协议是否完整合法，包括存在可引用单元时引用完全缺失的情况，不描述 retrieval/locator 降级。
+- **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它描述模型输出引用协议是否完整合法，包括存在可引用单元时引用完全缺失，以及非空 results 却没有 citable unit 的情况（N-6）。
 - **Citation Point**：浏览器从一个 Claim 的 references 派生的临时展示与导航对象。一个 point 表示一个连续的可验证 rendered 范围组，可能聚合多个 Citation Units；它不是持久化实体。
 
 ## 3. 端到端流程
