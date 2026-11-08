@@ -243,6 +243,44 @@ console.log(retrieval.rewrite_query, retrieval.intent, retrieval.results);
 
 结果顺序由服务端确定：`score` 降序、`knowledge_id` 升序、`chunk_type` 升序、`chunk_index` 升序、`id` 升序。无可用 rerank 模型或 rerank API 调用失败时，服务端以未 rerank 结果继续并执行 Top K 兜底；指定的 `rerank_model_id` 无法匹配时返回 403，模型加载失败时返回 500。
 
+### 结果中的引用证据与 artifact 坐标
+
+`KnowledgeRetrieveResult.content` 只是面向聊天的投影，不是引用权威；引用证据在
+`citations[]` 中：
+
+- `citations[].text` 是 artifact 原始文本；`citations[].start_at`/`end_at` 是该 Markdown 中
+  Unicode code-point（Go rune）的左闭右开 `[start, end)` 偏移，可直接用于精确切片。
+- `citations[].locatable = false` 表示文本由查询扩展或生成产生，`start_at`/`end_at` 均为 `0`，
+  只能作为生成上下文，不得用于定位。
+- `citations[].chunk_id`、`knowledge_id`、可选 `knowledge_base_id`、`chunk_type` 标明证据来源。
+  后端 parent expansion 会额外返回 `chunk_type = "parent_text"` 的 citation。
+- `parse_attempt`、`artifact_sha256`、`artifact_available` 标明 citations 对应的 artifact 版本。
+  取 artifact 时传入 `attempt: parse_attempt`，并在 `artifact_sha256` 存在时把它与返回的
+  `sha256` 精确比对；`artifact_available = false` 时不要加载 artifact。
+- citations 不是 `content` 的分区，也不保证覆盖 `content`；调用方应把 citations 当作引用证据、
+  把 `content` 当作生成上下文。
+
+```ts
+for (const result of retrieval.results) {
+  for (const citation of result.citations) {
+    if (!citation.locatable) continue; // 仅可用于生成上下文，不能高亮
+    const artifact = await client.knowledge.getArtifact(result.knowledge_id, "markdown", {
+      ...(result.parse_attempt ? { attempt: result.parse_attempt } : {}),
+    });
+    if (result.artifact_sha256 && artifact.sha256 !== result.artifact_sha256) continue;
+    // start_at/end_at 是 rune 偏移，先转成 rune 视图再切片，避免非 BMP 字符错位。
+    const slice = Array.from(artifact.content)
+      .slice(citation.start_at, citation.end_at)
+      .join("");
+    if (slice !== citation.text) continue; // 版本或文本漂移，降级为不可引用
+    console.log(citation.chunk_id, citation.text);
+  }
+}
+```
+
+> **不兼容变更（WeKnora v0.9.0）：** `KnowledgeRetrieveResult` 不再返回 `content_segments`，
+> 请改用 `citations`；以 `content` 切分或拼接 segment 文本定位引用的实现需要重写。
+
 服务端完整管线的超时上限为 120 秒，而 SDK 默认请求超时为 30 秒。需要容纳慢模型或
 大范围检索时，应像上例一样只为该请求提供超过服务端上限的 `timeout`，无需延长其他
 SDK 请求的超时。
