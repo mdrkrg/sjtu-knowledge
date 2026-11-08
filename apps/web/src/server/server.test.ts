@@ -514,6 +514,46 @@ describe("server domain", () => {
     }
   });
 
+  it("reads an explicit attempt without pinning the image manifest when only text is needed", async () => {
+    const get = vi.fn().mockResolvedValue({
+      id: "knowledge-1",
+      title: "Document",
+      tenant_id: 1,
+      knowledge_base_id: "kb-1",
+    });
+    const getArtifact = vi.fn((_: string, type: string, options?: { attempt?: number }) =>
+      type === "markdown"
+        ? Promise.resolve({
+            knowledge_id: "knowledge-1",
+            content: "Text",
+            parse_attempt: options?.attempt ?? 1,
+          })
+        : Promise.reject(new Error("image manifest not found")),
+    );
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: { get, getArtifact },
+      },
+    };
+
+    await expect(
+      getDocumentArtifact("knowledge-1", service as never, undefined, 1, true),
+    ).rejects.toThrow("image manifest not found");
+    const artifact = await getDocumentArtifact(
+      "knowledge-1",
+      service as never,
+      undefined,
+      1,
+      false,
+    );
+
+    expect(artifact.markdown).toBe("Text");
+    expect(artifact.document.parseAttempt).toBe(1);
+    expect(artifact.revision.imageManifestSha256).toBeNull();
+  });
+
   it("reuses authorized artifact projections while reauthorizing every caller", async () => {
     const get = vi.fn().mockResolvedValue({
       id: "knowledge-1",
@@ -587,7 +627,9 @@ describe("server domain", () => {
     expect(current.document.parseAttempt).toBe(2);
     expect(current.markdown).toBe("Attempt 2");
     expect(previous.document.parseAttempt).toBe(1);
-    expect(getArtifact).toHaveBeenCalledTimes(4);
+    // The explicit previous-attempt read pins the image manifest, so it does not reuse the
+    // best-effort projection cached for the same attempt while it was current.
+    expect(getArtifact).toHaveBeenCalledTimes(6);
   });
 
   it("expires artifact projections after a non-sliding sixty-second TTL", async () => {

@@ -653,7 +653,8 @@ export async function buildRetrievalContext(
     const key = `${knowledgeId}:${attempt ?? "current"}`;
     let pending = artifactCache.get(key);
     if (!pending) {
-      pending = getDocumentArtifact(knowledgeId, service, signal, attempt);
+      // Citation spans need source coordinates only; a missing image manifest must not fail them.
+      pending = getDocumentArtifact(knowledgeId, service, signal, attempt, false);
       artifactCache.set(key, pending);
     }
     return pending;

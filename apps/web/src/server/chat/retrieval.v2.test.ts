@@ -692,6 +692,38 @@ describe("citation evidence adoption", () => {
     expect(context.uncitableContexts.map((item) => item.text)).toEqual(["Alpha.", "Beta."]);
   });
 
+  it("locates citations when the image manifest is unavailable", async () => {
+    const markdown = "Alpha. Beta.";
+    const getArtifact = vi.fn((_id: string, type: string, params?: { attempt?: number }) =>
+      type === "markdown"
+        ? Promise.resolve({
+            knowledge_id: "knowledge-1",
+            content: markdown,
+            parse_attempt: params?.attempt ?? 1,
+          })
+        : Promise.reject(new Error("image manifest not found")),
+    );
+    const result = retrieveResult({
+      id: "result-1",
+      content: "Alpha.",
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: true,
+      citations: [citation(markdown, "Alpha.", "chunk-a")],
+    });
+
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      artifactService(markdown, { getArtifact }) as never,
+    );
+
+    expect(context.units.map((unit) => unit.text)).toEqual(["Alpha."]);
+    expect(context.units[0]?.spans[0]?.source).toEqual({ start: 0, end: 6, text: "Alpha." });
+    expect(context.units[0]?.spans[0]?.revision.imageManifestSha256).toBeNull();
+    expect(context.uncitableContexts).toEqual([]);
+  });
+
   it("loads one artifact per knowledge and parse attempt", async () => {
     const markdown = "Alpha. Beta.";
     const getArtifact = vi.fn((_id: string, type: string, params?: { attempt?: number }) =>

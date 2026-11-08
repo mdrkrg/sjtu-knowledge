@@ -450,12 +450,20 @@ export async function getDocumentArtifact(
   service: WeKnoraService,
   signal?: AbortSignal,
   attempt?: number,
+  /**
+   * Explicit attempt reads pin the image manifest to that attempt by default, because a mixed
+   * manifest would serve images from another revision. Callers that only need source text
+   * coordinates (retrieval citations) pass `false` so a missing manifest cannot fail the read.
+   */
+  requireImageManifest = attempt !== undefined,
 ): Promise<DocumentArtifact> {
   const knowledge = await requireWorkspaceDocument(documentId, service);
   if (signal?.aborted)
     throw signal.reason ?? new DOMException("The operation was aborted", "AbortError");
   const resolvedAttempt = attempt ?? knowledge.current_attempt;
-  const key = `${service.workspaceId}:${documentId}:${resolvedAttempt ?? "current"}`;
+  const key = `${service.workspaceId}:${documentId}:${resolvedAttempt ?? "current"}:${
+    requireImageManifest ? "manifest" : "text"
+  }`;
   let projection = cachedArtifact(key, Date.now());
   if (!projection) {
     let pending = inFlightArtifacts.get(key);
@@ -465,7 +473,7 @@ export async function getDocumentArtifact(
         service.workspaceId,
         service,
         resolvedAttempt,
-        attempt !== undefined,
+        requireImageManifest,
       );
       inFlightArtifacts.set(key, pending);
       pending.then(
