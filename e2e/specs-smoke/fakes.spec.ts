@@ -2,6 +2,7 @@ import { createPublicKey, createVerify } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { startFakeCanvas } from "../fakes/canvas";
 import { startFakeWeknora } from "../fakes/weknora";
+import { WEB_FAKE_ACCOUNTS, WEB_FAKE_PASSWORD } from "../fakes/weknora-web";
 
 const PORT = 4390;
 const SECRET = "smoke-secret";
@@ -589,6 +590,72 @@ test("fake canvas LTI platform surface", async () => {
     ).toBe(true);
   } finally {
     await canvas.close();
+  }
+});
+
+test("fake web retrieval answers with the v2 citation wire shape", async () => {
+  const fake = await startFakeWeknora({
+    port: 0,
+    ltiSharedSecret: SECRET,
+    platformApiKey: API_KEY,
+    web: true,
+  });
+  try {
+    const login = await post(`${fake.url}/api/v1/auth/login`, {
+      email: WEB_FAKE_ACCOUNTS[0].email,
+      password: WEB_FAKE_PASSWORD,
+    });
+    expect(login.status).toBe(200);
+    const auth = {
+      Authorization: `Bearer ${login.body.token}`,
+      "X-Tenant-ID": String(login.body.active_tenant.id),
+    };
+
+    const retrieve = await post(
+      `${fake.url}/api/v1/knowledge-retrieve`,
+      { query: "调试流程" },
+      auth,
+    );
+    expect(retrieve.status).toBe(200);
+
+    const results = retrieve.body.data.results as Array<Record<string, unknown>>;
+    expect(results.length).toBeGreaterThan(0);
+    for (const result of results) {
+      // The consumer reads citations only; a lingering content_segments shape would hide that.
+      expect(result).not.toHaveProperty("content_segments");
+      expect(result.artifact_available).toBe(true);
+      expect(result.parse_attempt).toBe(1);
+      expect(typeof result.artifact_sha256).toBe("string");
+
+      const content = result.content as string;
+      const citations = result.citations as Array<Record<string, unknown>>;
+      expect(citations).toHaveLength(1);
+      const [citation] = citations;
+      expect(citation).toMatchObject({
+        text: content,
+        chunk_id: result.id,
+        knowledge_id: result.knowledge_id,
+        start_at: 0,
+        locatable: true,
+      });
+      expect(citation.end_at).toBe(Array.from(content).length);
+
+      const artifactResponse = await fetch(
+        `${fake.url}/api/v1/knowledge/${String(result.knowledge_id)}/artifact?type=markdown&attempt=1`,
+        { headers: auth },
+      );
+      expect(artifactResponse.status).toBe(200);
+      const artifact = (await artifactResponse.json()) as {
+        data: { content: string; sha256: string };
+      };
+      expect(artifact.data.sha256).toBe(result.artifact_sha256);
+      const runes = Array.from(artifact.data.content);
+      expect(runes.slice(citation.start_at as number, citation.end_at as number).join("")).toBe(
+        citation.text,
+      );
+    }
+  } finally {
+    await fake.close();
   }
 });
 
