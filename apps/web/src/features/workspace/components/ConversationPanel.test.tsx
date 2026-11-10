@@ -202,6 +202,42 @@ describe("ConversationPanel", () => {
     expect(screen.getByRole("status").textContent).toContain("未生成可验证引用");
   });
 
+  it("shows a neutral hint when no citation was locatable", () => {
+    const currentSession = session({
+      messages: [
+        {
+          id: "assistant-message",
+          role: "assistant",
+          deliveryState: "complete",
+          citationStatus: "complete",
+          citationDiagnostics: {
+            malformedTagCount: 0,
+            unknownIdCount: 0,
+            duplicateIdCount: 0,
+            unboundTagCount: 0,
+            missingCitationCount: 0,
+            noLocatableUnits: true,
+          },
+          content: [{ type: "text", text: "Answer without locatable sources." }],
+        },
+      ],
+    });
+    render(() => (
+      <ConversationPanel
+        controller={controller(
+          workspace({ sessions: [currentSession], activeSessionId: currentSession.id }),
+        )}
+        composerRef={vi.fn()}
+        claimRef={vi.fn()}
+        messageRef={vi.fn()}
+        onClaim={vi.fn()}
+        onCardCreated={vi.fn()}
+      />
+    ));
+
+    expect(screen.getByRole("status").textContent).toContain("本次回答未能定位原文引用");
+  });
+
   it("creates a session, exposes workspace errors, and disables unavailable commands", () => {
     const createSession = vi.fn(async () => "new-session");
     const currentSession = session({ draft: "   ", responseStatus: "responding" });

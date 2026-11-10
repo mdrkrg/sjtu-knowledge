@@ -254,6 +254,16 @@ export function ConversationPanel(props: ConversationPanelProps) {
                                     : "部分引用无法对应，已保留可验证的引用。"}
                                 </p>
                               </Show>
+                              <Show
+                                when={
+                                  message.citationStatus === "complete" &&
+                                  message.citationDiagnostics?.noLocatableUnits === true
+                                }
+                              >
+                                <p class="mt-2 text-xs text-slate-500" role="status">
+                                  本次回答未能定位原文引用。
+                                </p>
+                              </Show>
                             </Show>
                           </div>
                           <Show when={canFork()}>
