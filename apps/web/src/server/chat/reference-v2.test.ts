@@ -95,14 +95,15 @@ describe("reference v2 protocol", () => {
     expect(diagnostics.missingCitationCount).toBe(0);
   });
 
-  it("requires a citation when retrieval returned results without citable units", () => {
+  it("flags no-citable-units results as neutral noLocatableUnits, not a missing citation", () => {
     const diagnostics = {} as CitationParseDiagnostics;
 
     const parsed = new ChatService().parseAnswer("General answer.", [], diagnostics, 2);
 
     expect(parsed.references).toEqual([]);
     expect(parsed.parts).toEqual([{ type: "text", text: "General answer." }]);
-    expect(diagnostics.missingCitationCount).toBe(1);
+    expect(diagnostics.missingCitationCount).toBe(0);
+    expect(diagnostics.noLocatableUnits).toBe(true);
   });
 
   it("removes malformed protocol tags and marks them degraded", () => {

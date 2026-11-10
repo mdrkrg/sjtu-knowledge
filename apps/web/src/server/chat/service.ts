@@ -339,6 +339,15 @@ export class ChatService {
         missingCitationCount: diagnostics.missingCitationCount,
       };
       const degraded = Object.values(publicDiagnostics).some((count) => count > 0);
+      // Zero locatable units is a provider-side capability gap, not a citation
+      // omission; degraded stays reserved for protocol errors and evidence the
+      // model left uncited. The neutral flag still needs persisting, so it is
+      // attached whenever either condition holds, not only when degraded.
+      const noLocatableUnits = !degraded && diagnostics.noLocatableUnits === true;
+      const citationDiagnostics: CitationDiagnostics | undefined =
+        degraded || noLocatableUnits
+          ? { ...publicDiagnostics, ...(noLocatableUnits ? { noLocatableUnits: true } : {}) }
+          : undefined;
       const citationStatus = degraded ? "degraded" : "complete";
       logger[degraded ? "warn" : "info"](
         "citation.parsed",
@@ -351,7 +360,7 @@ export class ChatService {
         parts,
         references,
         citationStatus,
-        degraded ? publicDiagnostics : undefined,
+        citationDiagnostics,
         retrieval.snapshots,
       );
       if (!assistant) {
@@ -415,7 +424,7 @@ export class ChatService {
         parts,
         references,
         citation_status: citationStatus,
-        ...(degraded ? { citation_diagnostics: publicDiagnostics } : {}),
+        ...(citationDiagnostics ? { citation_diagnostics: citationDiagnostics } : {}),
       };
       logger.info("message.generation.completed", {
         workspace_id: String(workspaceId),
@@ -615,13 +624,21 @@ export class ChatService {
     if (!parts.length) appendText(sanitizedOutput);
     const hasCitationProtocolError =
       malformedTagCount > 0 || unknownIdCount > 0 || duplicateIdCount > 0 || unboundTagCount > 0;
+    // missingCitationCount fires only when evidence existed: with zero units the
+    // model has nothing to cite, so a counter (and degraded) would mislabel the
+    // provider's capability gap as a citation omission.
     const missingCitationCount =
-      (units.length > 0 || resultCount > 0) &&
+      units.length > 0 &&
       parts.some((part) => part.text.trim()) &&
       resolvedOccurrences === 0 &&
       !hasCitationProtocolError
         ? 1
         : 0;
+    const noLocatableUnits =
+      units.length === 0 &&
+      resultCount > 0 &&
+      parts.some((part) => part.text.trim()) &&
+      !hasCitationProtocolError;
     if (diagnostics)
       Object.assign(diagnostics, {
         malformedTagCount,
@@ -629,6 +646,7 @@ export class ChatService {
         duplicateIdCount,
         unboundTagCount,
         missingCitationCount,
+        noLocatableUnits,
         available_unit_count: units.length,
         observed_cite_tag_count: observedCandidates.length,
         syntactically_valid_tag_count: validTagCount,

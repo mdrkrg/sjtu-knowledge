@@ -164,6 +164,10 @@ export interface CitationDiagnostics {
   duplicateIdCount: number;
   unboundTagCount: number;
   missingCitationCount: number;
+  /** True when retrieval returned results but none produced a locatable unit, so
+   * the model had nothing to cite. The message stays `complete`: this is a
+   * provider-side capability gap, not a citation omission. */
+  noLocatableUnits?: boolean;
 }
 export type AnswerPart =
   | { type: "text"; text: string }

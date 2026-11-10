@@ -342,7 +342,7 @@ describe("ChatService durable turns", () => {
     );
   });
 
-  it("degrades an answer when retrieval returned results without any citable unit", async () => {
+  it("keeps a no-citable-units answer complete with a neutral hint", async () => {
     const sessionStore = sessions();
     const generator = {
       async *stream() {
@@ -354,19 +354,37 @@ describe("ChatService durable turns", () => {
       new ChatService(sessionStore as never, serviceWithUncitableResult() as never, generator),
     );
 
-    expect(events.map((event) => event.name)).toEqual(["start", "delta", "warning", "complete"]);
-    expect(events.at(-2)).toMatchObject({
-      name: "warning",
-      data: { code: "citation_degraded", missing_citation_count: 1 },
-    });
+    expect(events.map((event) => event.name)).toEqual(["start", "delta", "complete"]);
     expect(events.at(-1)).toMatchObject({
       name: "complete",
       data: {
-        citation_status: "degraded",
-        citation_diagnostics: { missingCitationCount: 1 },
+        citation_status: "complete",
+        citation_diagnostics: {
+          malformedTagCount: 0,
+          unknownIdCount: 0,
+          duplicateIdCount: 0,
+          unboundTagCount: 0,
+          missingCitationCount: 0,
+          noLocatableUnits: true,
+        },
         references: [],
       },
     });
+    expect(sessionStore.completeTurn).toHaveBeenCalledWith(
+      turnId,
+      expect.any(Array),
+      [],
+      "complete",
+      {
+        malformedTagCount: 0,
+        unknownIdCount: 0,
+        duplicateIdCount: 0,
+        unboundTagCount: 0,
+        missingCitationCount: 0,
+        noLocatableUnits: true,
+      },
+      expect.any(Array),
+    );
   });
 
   it("replays a completed turn from persistence without retrieval or generation", async () => {
