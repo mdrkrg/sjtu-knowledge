@@ -1,6 +1,6 @@
 # Retrieval Citations 引用解析与版本化高亮协议规格
 
-- **状态：** Approved（2026-07-28 corrective amendment；2026-08-04 v0.9.0 citations amendment）
+- **状态：** Approved（2026-07-28 corrective amendment；2026-08-04 v0.9.0 citations amendment；2026-08-05 citation-status split amendment）
 - **作者：** Codex
 - **日期：** 2026-07-25；2026-07-28 修订；2026-08-04 修订
 - **审阅者：** 项目维护者
@@ -21,13 +21,15 @@
 >
 > **N-5（生成上下文与 residue）：** `result.content` **MUST** 作为生成上下文保留。当 citation 无法覆盖其可见文本时，把完整 `result.content` 作为该 result 的单个 Uncitable Context 传入，每条 result 至多一次。覆盖判定：`content` 被单一 citation `text` 包含，或移除该 result 全部 citation `text` 后无可见字符。部分覆盖时保留整段 `content`，不得拼接片段。citations 已覆盖时不重复发送；因此"不得同时发送 unit 正文与完整 `result.content`"（原 FR-31）以及"同一 result 不共存 units 与 Uncitable Context"（§6.1 不变量）由 N-5 取代。
 >
-> **N-6（引用完整性）：** 非空 `results` 且零 citable unit 时，模型输出非空可见正文但没有有效引用标签 **MUST** 令 `missingCitationCount = 1`、消息 `citation_status = "degraded"`；不得把有结果的一轮标为 complete。零 results 的 no-scope 轮次仍为 complete。
+> **N-6（引用完整性）：** `degraded` 只表示模型侧引用缺陷：存在可引用证据（registry 非空）却零解析引用，或出现任何引用协议错误。非空 `results` 但零 citable unit 时模型无证据可引，消息**保持 `complete`** 并设置 `CitationDiagnostics.noLocatableUnits = true`，UI 显示中性提示而非 amber 警告（2026-08-05 修订）。零 results 的 no-scope 轮次仍为 complete。
 >
 > **N-7（诊断事件）：** `retrieval.content_segment_chunk_invalid` 改为 `retrieval.citation_chunk_invalid`；`retrieval.result_segments_missing` 改为 `retrieval.result_citations_missing`（无 citation 且 `content` 非空）。新增 `retrieval.citation_locator_failed`、`retrieval.result_artifact_unavailable`、`retrieval.result_content_residue` 与 `retrieval.citation_identity_missing`（identity 缺失的 citation 被丢弃）。完成日志新增 `empty_citation_count`（可定位但投影不出 unit 的 citation 数）。事件只记录 result ID/rank、Knowledge ID、chunk ID、parse attempt、failure kind 与计数，不得包含正文。
 >
 > **N-8（parent expansion）：** 后端可额外返回 trusted `parent_text` citation。parent 与 child citation 各自独立成为 evidence units；不得假设 citations 只含 child chunk，也不得因 parent citation 文本未出现在 `result.content` 中而丢弃。
 >
 > §1、§2、§3、§4、§5、§8、§9 与 §11 的条款已按上述 N-1–N-8 改写为 citation 语义；正文只在本修订说明与术语来源处保留 "segment" 一词。§6.1 内部的单一 result 互斥不变量由 N-5 取代。
+>
+> **2026-08-05（N-6 拆分与 FR-25 澄清）：** `degraded` 被限定为模型侧缺陷（证据存在但未引用，或协议错误）；非空 results 但零 citable unit 不再降级，改由 `CitationDiagnostics.noLocatableUnits` 中性披露（服务端可于生成时确定性判定）。FR-25 的"非阻断"指完整性检查不参与 locator 成败判定，而不是不产生计数；`parent_text` citation 的身份已由服务端 attach 逻辑与客户端身份校验锁定，且上游可能不按 ID 提供 parent chunk，因此被排除在检查之外。对应更新 N-6、FR-6、FR-25、FR-37、FR-43a、NFR-PERF-1 与 AC 验收条款。
 
 ## 1. 目标、优先级与成功标准
 
@@ -85,7 +87,7 @@
 - **Located**：引用存在 locator，且 `mapping_schema_version` 相同，并在 current 或可验证的上一 attempt 的已知 section、已知 rendered offset 上通过 exact slice；SHA drift 不单独否定定位。
 - **Stale**：引用生成时存在 locator，但 mapping schema 不兼容，或 current 与可用 previous attempt 均无法在已知 section/offset 上通过 rendered exact slice。
 - **Snapshot Only**：引用生成时从未建立可信 locator，只能展示该引用单元的 Evidence Snapshot。
-- **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它描述模型输出引用协议是否完整合法，包括存在可引用单元时引用完全缺失，以及非空 results 却没有 citable unit 的情况（N-6）。
+- **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它描述模型输出引用协议是否完整合法，包括存在可引用单元时引用完全缺失的情况。非空 results 但零 citable unit 属于资料能力边界，保持 `complete` 并以 `noLocatableUnits` 中性披露（N-6）。
 - **Citation Point**：浏览器从一个 Claim 的 references 派生的临时展示与导航对象。一个 point 表示一个连续的可验证 rendered 范围组，可能聚合多个 Citation Units；它不是持久化实体。
 
 ## 3. 端到端流程
@@ -96,7 +98,7 @@
 4. 对每条可定位 citation 独立构造 Semantic Projection，在 citation 内执行“句子优先、结构块兜底”的切分；图片表达式作为不可引用内容跳过。
 5. 服务端用 `result.parse_attempt` 加载对应文档 artifact，严格校验 citation 的绝对范围和 source exact slice，再把每个单元的 citation-relative range 映射到 Source Markdown 绝对范围和 Rendered Section Markdown 范围。
 6. 单条 citation 定位失败时，其 raw 文本进入 Uncitable Context；其他 citations 继续正常定位。
-7. 服务端对去重后的 `knowledge_id + chunk_id` 异步执行完整性检查；检查失败只记录警告，不参与 locator 成败判定。
+7. 服务端对去重后的 `knowledge_id + chunk_id` 执行旁路完整性检查（`parent_text` 除外）；检查失败只记录警告，不参与 locator 成败判定。
 8. 当 citations 无法覆盖 `result.content` 的可见文本（N-5）时，服务端把完整 `result.content` 作为该 result 的单条 Uncitable Context；不分配 citation ID。
 9. 服务端计算 stable fingerprint，按首次出现顺序分配短 Model Citation ID，并生成 unit registry、result groups 与不可引用上下文。
 10. LLM 流式回答，在 Claim 原位置输出 `<cite ids="1,2"/>`；Uncitable Context 不得被引用。
@@ -113,7 +115,7 @@
 - **FR-3：** 存在 citations 时，服务端 **MUST** 以 SDK 返回顺序逐条处理 `locatable = true` 且 `end_at > start_at` 的 citation。不得按 source offset 重排、跨 citation 拼接、合并、补分隔符或构造统一 offset base；不得要求 citation 文本拼接等于 `result.content`，也不得假设 citations 覆盖 `result.content`。
 - **FR-4：** 只有 citation 的 raw `text` 可以构造 Citation Units；`matched_content` **MUST NOT** 进入生成输入。`result.content` **MUST NOT** 与已被 citations 覆盖的文本重复发送，但按 N-5 判定存在未覆盖文本时 **MUST** 作为该 result 的单条 Uncitable Context 保留；它永不获得 citation ID。
 - **FR-5：** citations 缺失或为空但 `result.content` 非空时，服务端 **MUST** 将完整 `result.content` 原样作为一个 Uncitable Context 采用。它不得分配 citation ID、生成 SourceReference、加入任何 `unitIds` 或参与高亮；不得截断或回退为伪 Citation Unit。
-- **FR-6：** 缺少 citations 的 result **MUST** 记录 `retrieval.result_citations_missing` warning，字段至少包含 result ID、rank、Knowledge ID 和 `content_chars`，不得包含正文。非空 results 且零 citable unit 时按 N-6 处理：模型输出非空正文却没有任何有效引用标签即计一次 missing citation 并令消息 `degraded`。
+- **FR-6：** 缺少 citations 的 result **MUST** 记录 `retrieval.result_citations_missing` warning，字段至少包含 result ID、rank、Knowledge ID 和 `content_chars`，不得包含正文。非空 results 且零 citable unit 时按 N-6 处理：消息保持 `complete` 并设置 `noLocatableUnits`，不计 missing citation。
 - **FR-7：** citations 存在但经语义投影后没有受支持文本单元（例如只有图片）时，系统 **MUST** 记录 `retrieval.result_has_no_supported_units` 无正文 warning，并令该 result 的 `unitIds` 为空。`result.content` 仍按 N-5 的覆盖判定决定是否进入 Uncitable Context；不得把图片文本或 `result.content` 伪装为 Citation Unit。单条可定位 citation 投影不出 unit 时计入完成日志的 `empty_citation_count`。
 - **FR-8：** 每个 adopted result **MUST** 保存 Raw Retrieval Snapshot，至少包含 result ID、Knowledge ID、rank、score、match type、去重后的 sub-chunk IDs、原始 `content` 和最终 unit fingerprints；未被模型引用的 result 仍须进入审计 snapshot。
 
@@ -140,7 +142,7 @@
 - **FR-22：** Source-to-Rendered 映射 **MUST** 复用文档展示的同一有序 Rewrite Edit 集合。图片 URL 重写或删除引起的长度变化只能由 `SectionMapping.mapSourceRange()` 计算；unit 完全避开 rewrite edit 时必须计入其前方 edits 的累计长度差。若异常输入令 unit range 切入 rewrite edit 内部，则该 citation 必须以 `rendered_range_mapping_failed` 降级，不得扩大证据范围。
 - **FR-23：** Composite Artifact Revision **MUST** 包含 markdown artifact `sha256`、image manifest `sha256`（缺失使用明确 sentinel）和 `mapping_schema_version`；参与 rendered output 的映射规则变化必须提升 schema version，当前为 `4`。文档图片重写和章节划分使用与语义投影相同的代码范围；代码块中的标题不是章节边界。
 - **FR-24：** artifact 加载、范围、source exact slice、section mapping 或 rendered exact slice 失败时，只降级当前 citation：其 raw 文本进入 Uncitable Context，不得伪造 span 或分配 Model Citation ID；同 result 其他 citations 不受影响。`artifact_available = false` 或 `artifact.revision.markdownSha256` 与 `result.artifact_sha256` 不一致时整个 result 的 citations 按同样方式降级。持久化契约仍保留 `locatorFailure` 供历史引用读取。
-- **FR-25：** 服务端 **MUST** 按 `knowledge_id + chunk_id` 去重并执行非阻断 `getChunk()` 完整性检查。调用失败、返回 ID 不一致或返回 Knowledge ID 不一致时记录 `warn` 事件 `retrieval.citation_chunk_invalid`，不得改变已由 artifact 验证的 locator。`parent_text` citation 指向 parent chunk，上游是否按该 ID 提供 chunk 尚未确认，因此该检查对它们是纯 advisory。日志仅含 result ID/rank、citation index、chunk ID、Knowledge ID 和 failure kind；完成日志增加 `invalid_chunk_count`，所有日志不得包含正文。
+- **FR-25：** 服务端 **MUST** 按 `knowledge_id + chunk_id` 去重并执行 `getChunk()` 完整性检查。调用失败、返回 ID 不一致或返回 Knowledge ID 不一致时记录 `warn` 事件 `retrieval.citation_chunk_invalid`，不得改变已由 artifact 验证的 locator。`parent_text` citation 的身份已由服务端 attach 逻辑（parent 与 result 同 Knowledge）与身份校验锁定，且上游是否按该 ID 提供 parent chunk 尚未确认，因此**排除在检查之外**（纯 advisory 只增噪声）。"非阻断"指该检查不参与 locator 成败判定，而不是不产生计数：实现仍同步合并进完成日志的 `invalid_chunk_count` 以保证确定性。日志仅含 result ID/rank、citation index、chunk ID、Knowledge ID 和 failure kind；完成日志增加 `invalid_chunk_count`，所有日志不得包含正文。
 
 偏移契约已通过真实 parent-expanded enhanced retrieval 响应抽样校验：`result.content` 为 4,714 个 Unicode code points，而两条 citation 文本合计 5,813 个；每条 citation 的 rune range 均分别 exact-slice Source Markdown。应用必须在 artifact 入口确定性转换 rune→UTF-16，再执行 source/rendered exact-slice 硬门槛；不得依赖 `result.content` 与 citation 文本拼接相等。
 
@@ -176,7 +178,7 @@
 - **FR-34：** prompt **MUST** 告知模型：只有带正整数 ID 的 `<unit>` 是可引用 retrieval evidence；`<uncitable-contexts>` 只能辅助生成，不能支持带 citation ID 的事实主张，也不得为其发明 ID。
 - **FR-35：** 一个 Claim 使用一个或多个 units 时，模型 **MUST** 在 Claim 原位置末尾输出唯一规范形式 `<cite ids="1,2"/>`。ID 必须去重并按首次使用顺序排列，逗号间不得有空白。
 - **FR-36：** 不得继续生成 `<cite id="N"/>`、连续多个单 ID 标签、Markdown 脚注、`[N]` 或回答末尾统一参考列表作为结构化引用协议。
-- **FR-37：** 没有足够可引用 retrieval evidence 时，模型可以利用 Uncitable Context 生成无引用回答，但不得把该上下文表述为可追溯引用证据。其内容完整传入，不在本规格内新增截断策略。若本轮 registry 含 Citation Units，或本轮 retrieval 返回了非空 results 却没有任何 citable unit，服务端无法从自由文本可靠区分拒答与引用遗漏，必须按 FR-43a 与 N-6 保守降级；只有零 results 的 no-scope 轮次，合法无引用回答的 `citation_status` 才是 `complete`。
+- **FR-37：** 没有足够可引用 retrieval evidence 时，模型可以利用 Uncitable Context 生成无引用回答，但不得把该上下文表述为可追溯引用证据。其内容完整传入，不在本规格内新增截断策略。若本轮 registry 含 Citation Units，服务端无法从自由文本可靠区分拒答与引用遗漏，必须按 FR-43a 与 N-6 降级；非空 results 但零 citable unit 时，服务端只能确认本轮没有可引用证据，消息保持 `complete` 并以 `noLocatableUnits` 中性披露（N-6），不判 degraded。只有零 results 的 no-scope 轮次与零 citable unit 轮次的合法无引用回答才是 `complete`（后者另附中性提示）。
 
 ### 4.6 流式过滤、解析和降级
 
@@ -186,7 +188,7 @@
 - **FR-41：** 只有精确匹配 `<cite ids="[1-9][0-9]*(,[1-9][0-9]*)*"/>` 的标签具有结构意义。有效标签中的 ID 按出现顺序去重并绑定紧邻 Claim。
 - **FR-42：** 对语法合法但混有未知 ID 的标签，服务端必须保留存在于本次 registry 的 ID、丢弃未知 ID，并令消息 `citation_status = "degraded"`。标签中没有有效 ID 时不得创建 Claim 引用。
 - **FR-43：** 格式错误、重复 ID、旧协议标签、无法绑定 Claim 或其他保留 `<cite` 变体不得创建错误引用，并必须令消息 `degraded`。被过滤的协议文本不得出现在最终可见回答中。
-- **FR-43a：** 本轮 registry 含至少一个 Citation Unit，或本轮 retrieval 返回了非空 results 但零 citable unit（N-6），且模型产生非空可见回答、没有解析出任何引用、不存在 FR-42/FR-43 的其他协议错误时，服务端必须记录一次 missing citation 并令消息 `degraded`。零 results（no-scope）轮次不得因此降级。
+- **FR-43a：** 本轮 registry 含至少一个 Citation Unit，且模型产生非空可见回答、没有解析出任何引用、不存在 FR-42/FR-43 的其他协议错误时，服务端必须记录一次 missing citation 并令消息 `degraded`。零 results（no-scope）与零 citable unit（N-6）轮次不得因此降级；零 citable unit 轮次设置 `noLocatableUnits` 中性披露。
 - **FR-44：** 流式回答不因引用降级而撤回、重试或替换；服务端在终态解析后发送 `warning` 事件，再发送权威 `complete`。
 - **FR-45：** warning 只允许包含安全 code 和计数，不得包含模型原文、retrieval 文本、文档路径、URL 或 prompt。
 - **FR-46：** `complete` 必须携带持久化的 Citation Integrity Status；刷新或重放 completed turn 后，客户端必须恢复同一警告状态。
@@ -233,7 +235,7 @@
 - **NFR-REL-1：** 单条 citation 的 locator 失败不得令其正文从模型输入消失；该 citation 的 raw 文本进入 Uncitable Context，且不产生 span。身份越界按 FR-2 拒绝整个响应；identity 缺失按 FR-2 丢弃该 citation；citations 缺失或未覆盖的 `result.content` 按 FR-5 与 N-5 使用不可引用上下文。
 - **NFR-REL-2：** 引用协议解析降级不得静默发生；终态消息必须持久化并展示 degraded 状态。Locator 或 Uncitable Context 降级不改变 Citation Integrity Status。
 - **NFR-REL-3：** 在已知 section 与已知 offset 上执行严格 exact slice 不属于模糊搜索；不得通过全文搜索、heading 匹配、跨 section 搜索、编辑距离、embedding similarity、Unicode normalization 或 attempt 遍历恢复 stale/snapshot-only 引用。
-- **NFR-PERF-1：** 同一请求内每个唯一 `knowledge_id + chunk_id` 最多执行一次非阻断完整性检查；同一 Knowledge 的同一 `parse_attempt` 只加载一次 markdown artifact（retrieval 路径不要求 image manifest），rewrite plan 随该次加载生成一次。
+- **NFR-PERF-1：** 同一请求内每个唯一 `knowledge_id + chunk_id`（`parent_text` 除外）最多执行一次完整性检查；同一 Knowledge 的同一 `parse_attempt` 只加载一次 markdown artifact（retrieval 路径不要求 image manifest），rewrite plan 随该次加载生成一次。
 - **NFR-PERF-2：** citation 投影、切分、直接 range 映射、fingerprint 和输出解析应相对于输入字符数、citation 数和引用数线性处理；禁止 unit × chunk 文本搜索或 unit × document 全文扫描。
 - **NFR-PERF-3：** 跨 result 去重必须避免正文复制；result membership 只存 ID 引用。Uncitable Context 保存降级 citation 的 raw 文本，且每条 result 至多保存一份未覆盖的完整 `result.content`。
 - **NFR-PERF-4：** 前端 Citation Point 派生在每个 Claim 内至多排序一次，复杂度应为 $O(s \log s)$、额外空间为 $O(s)$；合并判断只读取相邻 ranges 之间的 section slice。
@@ -546,7 +548,7 @@ interface LegacySourceReference {
 **And** 对应 result group 的 `unitIds` 为空
 **And** 不创建 Citation Unit、SourceReference 或高亮
 **And** 记录 `retrieval.result_citations_missing` warning
-**And** 模型输出非空正文却没有有效引用标签时按 N-6 判 `degraded`（非空 results 且零 citable unit）。
+**And** 模型在存在可引用单元时输出无引用正文才按 N-6 判 `degraded`；非空 results 且零 citable unit 时保持 `complete` 并设置 `noLocatableUnits` 中性提示。
 
 ### AC-6：Chunk 检查失败不阻断精确高亮
 
@@ -753,7 +755,7 @@ interface LegacySourceReference {
 | --- | --- |
 | FR-1–FR-8 | retrieval 行为测试：citation identity/白名单拒绝与 identity 缺失丢弃、SDK 顺序、缺失 citations 的完整 Uncitable Context、纯图片不伪造成 unit、content residue、snapshot 审计 |
 | FR-9–FR-16b | citation 内投影测试及解析器兼容性测试：中英句子、标题、列表、代码、表格、链接、比较符/箭头保留、blockquote marker 区分、跨 citation 强制切分、图片跳过、version 6 fingerprint 与确定性、原文坐标与前端渲染边界 |
-| FR-17–FR-25 | locator 测试：rune 绝对范围、exact slice、citation 级失败隔离、manifest 缺失仍可定位、revision 漂移降级、非阻断 Chunk warning、无文本搜索 |
+| FR-17–FR-25 | locator 测试：rune 绝对范围、exact slice、citation 级失败隔离、manifest 缺失仍可定位、revision 漂移降级、advisory 旁路 Chunk warning、无文本搜索 |
 | FR-26–FR-30 | fingerprint/分组测试：重叠 citations、同文异址、空 `unitIds`、稳定 ID 顺序 |
 | FR-31–FR-37 | 生成输入测试：unit/result/uncitable 三层结构、完整 uncitable 正文、XML escaping、禁止引用 prompt、已覆盖 content 不重复发送 |
 | FR-38–FR-47 | 流式与解析测试：任意 delta 边界、有效数组、多 ID、未知/重复/畸形/未绑定标签、warning 顺序、重放 |
