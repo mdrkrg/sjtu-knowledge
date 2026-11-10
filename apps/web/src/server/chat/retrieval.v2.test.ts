@@ -801,7 +801,7 @@ describe("citation evidence adoption", () => {
     expect(context.emptyCitationCount).toBe(1);
   });
 
-  it("keeps located citations when a parent chunk cannot be re-read", async () => {
+  it("keeps a parent_text citation located without probing its parent chunk", async () => {
     const markdown = "Parent text. Child text.";
     const result = retrieveResult({
       id: "result-parent",
@@ -843,7 +843,9 @@ describe("citation evidence adoption", () => {
     } as never);
 
     expect(context.units.map((unit) => unit.text)).toEqual(["Parent text.", "Child text."]);
-    expect(context.invalidChunkCount).toBe(1);
+    expect(getChunk).toHaveBeenCalledTimes(1);
+    expect(getChunk.mock.calls[0][0]).toBe("chunk-child");
+    expect(context.invalidChunkCount).toBe(0);
   });
 
   it("checks chunk identity per knowledge and chunk id", async () => {
@@ -891,6 +893,50 @@ describe("citation evidence adoption", () => {
 
     expect(getChunk.mock.calls.map((call) => call[0])).toEqual(["shared-chunk", "shared-chunk"]);
     expect(context.invalidChunkCount).toBe(0);
+  });
+
+  it("excludes parent_text citations from the chunk identity probe", async () => {
+    const markdown = "Alpha.";
+    // Parent chunk identity is locked by the server's attach logic and the
+    // identity check; upstream may not serve parent chunks by id, so the probe
+    // must not touch them (FR-25 advisory). An unroutable getChunk proves that.
+    const getChunk = vi.fn(async () => {
+      throw new Error("parent chunks are not served by id");
+    });
+    const result = retrieveResult({
+      id: "result-1",
+      content: "Alpha.",
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: true,
+      citations: [citation(markdown, "Alpha.", "parent-chunk", { chunkType: "parent_text" })],
+    });
+
+    const context = await buildRetrievalContext([result], new Set(["knowledge-1"]), {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: {
+          get: async (id: string) => ({
+            id,
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact: (id: string, type: string, params?: { attempt?: number }) =>
+            Promise.resolve({
+              knowledge_id: id,
+              content: type === "markdown" ? markdown : "{}",
+              parse_attempt: params?.attempt ?? 1,
+            }),
+          getChunk,
+        },
+      },
+    } as never);
+
+    expect(getChunk).not.toHaveBeenCalled();
+    expect(context.invalidChunkCount).toBe(0);
+    expect(context.units.length).toBeGreaterThan(0);
   });
 
   it("rejects citations whose knowledge identity escapes the request scope", async () => {

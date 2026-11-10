@@ -463,6 +463,11 @@ const checkChunks = async (
 ): Promise<number> => {
   const unique = new Map<string, CitationProjection>();
   for (const projection of projections) {
+    // parent_text citations are excluded: their identity is already locked by
+    // the server's attach logic (parent.KnowledgeID == result.KnowledgeID) and
+    // the client identity check, and upstream may not serve parent chunks by ID,
+    // which would only inflate invalid_chunk_count with noise (FR-25 advisory).
+    if (projection.citation.chunk_type === "parent_text") continue;
     const key = `${projection.citation.knowledge_id}:${projection.citation.chunk_id}`;
     if (!unique.has(key)) unique.set(key, projection);
   }
@@ -845,12 +850,16 @@ export async function retrieve(
       });
 
     const context = await buildRetrievalContext(response.results, selected, service, signal);
+    const zeroUnitResultCount = context.results.filter(
+      (result) => result.unitIds.length === 0,
+    ).length;
     logger.info("retrieval.completed", {
       outcome: "citation_units_ready",
       query_chars: Array.from(query).length,
       attempt_count: attemptCount,
       result_count: context.results.length,
       citation_unit_count: context.units.length,
+      zero_unit_result_count: zeroUnitResultCount,
       uncitable_context_count: context.uncitableContexts.length,
       invalid_chunk_count: context.invalidChunkCount,
       empty_citation_count: context.emptyCitationCount,
