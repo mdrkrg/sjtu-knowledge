@@ -5,10 +5,19 @@ const containerName = `sjtu-knowledge-test-${randomUUID()}`;
 const password = randomUUID();
 let cleaned = false;
 
-function docker(args, options = {}) {
-  const result = spawnSync("docker", args, { encoding: "utf8", ...options });
+// The same container CLI works for both providers; pick whichever is installed.
+const provider = ["docker", "podman"].find((candidate) => {
+  const probe = spawnSync(candidate, ["version", "--format", "{{.Client.Version}}"], {
+    stdio: "ignore",
+  });
+  return probe.status === 0;
+});
+if (!provider) throw new Error("no container runtime found; install docker or podman");
+
+function container(args, options = {}) {
+  const result = spawnSync(provider, args, { encoding: "utf8", ...options });
   if (result.status !== 0) {
-    throw new Error(result.stderr.trim() || `docker ${args[0]} failed`);
+    throw new Error(result.stderr.trim() || `${provider} ${args[0]} failed`);
   }
   return result.stdout.trim();
 }
@@ -16,7 +25,7 @@ function docker(args, options = {}) {
 function cleanup() {
   if (cleaned) return;
   cleaned = true;
-  spawnSync("docker", ["rm", "--force", containerName], { stdio: "ignore" });
+  spawnSync(provider, ["rm", "--force", containerName], { stdio: "ignore" });
 }
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
@@ -29,7 +38,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
 process.on("exit", cleanup);
 
 try {
-  docker([
+  container([
     "run",
     "--detach",
     "--rm",
@@ -47,7 +56,7 @@ try {
   let consecutiveReadyChecks = 0;
   for (let attempt = 0; attempt < 60 && consecutiveReadyChecks < 2; attempt += 1) {
     const result = spawnSync(
-      "docker",
+      provider,
       ["exec", containerName, "pg_isready", "-U", "postgres", "-d", "sjtu_knowledge_test"],
       { stdio: "ignore" },
     );
@@ -57,7 +66,7 @@ try {
   if (consecutiveReadyChecks < 2)
     throw new Error("Temporary PostgreSQL did not become ready within 30 seconds");
 
-  const mapping = docker(["port", containerName, "5432/tcp"]);
+  const mapping = container(["port", containerName, "5432/tcp"]);
   const port = mapping.slice(mapping.lastIndexOf(":") + 1);
   if (!/^\d+$/.test(port)) throw new Error(`Unexpected PostgreSQL port mapping: ${mapping}`);
   const databaseUrl = `postgresql://postgres:${password}@127.0.0.1:${port}/sjtu_knowledge_test`;
