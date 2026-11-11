@@ -348,7 +348,13 @@ Given：大量已过期、已消费和有效 transaction。When：执行清理�
 2. 先部署 migration 与服务端 config/start/callback，再部署 AuthGate OAuth 入口；config 为 disabled 时入口自然隐藏。
 3. WeKnora 的 OIDC provider redirect URI MUST 配置为 `${APP_PUBLIC_ORIGIN}${APP_BASE_PATH}api/auth/oauth/callback`（使用 `/web/` 子路径时即 `https://<站点域名>/web/api/auth/oauth/callback`），并与应用传入 SDK 的值逐字一致。
 4. 发布前 MUST 确认 `APP_PUBLIC_ORIGIN` 与 `WEKNORA_BASE_URL` 均为规范化绝对 Origin，生产使用 HTTPS，`APP_SESSION_ENCRYPTION_KEY` 已配置。
-5. 回滚应用时 MAY 隐藏 OAuth 入口并移除 OAuth routes；过期 transaction 可保留至清理或删除。不得删除/转换由 OAuth 已建立的 `app_auth_sessions`，因为其结构与密码登录会话相同。
+5. WeKnora 侧的 `FRONTEND_BASE_URL` MUST 显式设置为与 `WEKNORA_BASE_URL` 完全相同的公开前缀（含子路径，例如 `https://<站点域名>/weknora`）；MUST NOT 留空，也 MUST NOT 只写 origin。WeKnora 用该值拼装回跳地址并做全等校验：
+   - OIDC 回调 Location：`FRONTEND_BASE_URL` + `/`
+   - Canvas OAuth 回调：`FRONTEND_BASE_URL` + `/api/v1/datasource/oauth/callback`
+   - 邀请注册链接：`FRONTEND_BASE_URL` + `/register?token=...`
+   - 留空或丢失前缀时 OIDC 仍可成功（Location 退化为 `/`，仍满足 FR-18 的同源判定），但 Canvas 授权与邀请链接会因路径不匹配静默失败；FR-18 只比较 Origin，发现不了这类前缀错误
+   - 该变量属于 WeKnora 部署配置，应用无法在运行时校验，因此只能作为发布前置检查项
+6. 回滚应用时 MAY 隐藏 OAuth 入口并移除 OAuth routes；过期 transaction 可保留至清理或删除。不得删除/转换由 OAuth 已建立的 `app_auth_sessions`，因为其结构与密码登录会话相同。
 
 ## Out of Scope — 非目标
 
