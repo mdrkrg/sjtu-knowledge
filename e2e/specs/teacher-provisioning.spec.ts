@@ -1,7 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
 import { portalPath, portalUrl, resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
-import { runDaemonOnce } from "../harness/daemon";
+import {
+  E2E_KB_EMBEDDING_MODEL_ID,
+  E2E_KB_SUMMARY_MODEL_ID,
+  runDaemonOnce,
+} from "../harness/daemon";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, seedCanvas } from "../harness/fake-control";
 import {
@@ -201,6 +205,18 @@ test.describe
             (entry.body as { email?: string; role?: string }).role === "admin",
         ),
       ).toBe(true);
+
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          method: "POST",
+          path: "/api/v1/knowledge-bases",
+          body: expect.objectContaining({
+            name: `course-${courseB.id}`,
+            embedding_model_id: E2E_KB_EMBEDDING_MODEL_ID,
+            summary_model_id: E2E_KB_SUMMARY_MODEL_ID,
+          }),
+        }),
+      );
 
       const courseTeacher = await readCourseTeacher(config, courseB.id, teacher.email);
       expect(courseTeacher?.status).toBe("active");

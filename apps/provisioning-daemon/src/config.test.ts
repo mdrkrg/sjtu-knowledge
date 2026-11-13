@@ -9,6 +9,8 @@ function requiredEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     CANVAS_CLIENT_SECRET: "client-secret",
     WEKNORA_BASE_URL: "https://weknora.test",
     WEKNORA_PLATFORM_API_KEY: "platform-key",
+    WEKNORA_KB_EMBEDDING_MODEL_ID: "emb-1",
+    WEKNORA_KB_SUMMARY_MODEL_ID: "sum-1",
     OPS_SESSION_ENCRYPTION_KEY: "ops-key",
     ...overrides,
   };
@@ -84,6 +86,32 @@ describe("loadConfig", () => {
         new ConfigError(`missing required environment variable: ${name}`),
       );
     }
+  });
+
+  it("trims model IDs", () => {
+    const config = loadConfig(
+      requiredEnv({
+        WEKNORA_KB_EMBEDDING_MODEL_ID: " emb-1 ",
+        WEKNORA_KB_SUMMARY_MODEL_ID: " sum-1 ",
+      }),
+    );
+    expect(config).toMatchObject({
+      weknoraKbEmbeddingModelId: "emb-1",
+      weknoraKbSummaryModelId: "sum-1",
+    });
+  });
+
+  it.each([undefined, "", "  "])("allows startup with missing or blank model IDs: %j", (value) => {
+    const config = loadConfig(
+      requiredEnv({
+        WEKNORA_KB_EMBEDDING_MODEL_ID: value,
+        WEKNORA_KB_SUMMARY_MODEL_ID: value,
+      }),
+    );
+    expect(config).toMatchObject({
+      weknoraKbEmbeddingModelId: "",
+      weknoraKbSummaryModelId: "",
+    });
   });
 
   it("rejects an interval that is not a positive integer", () => {

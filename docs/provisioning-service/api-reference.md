@@ -82,7 +82,7 @@ WHERE id = ...;
 
 ### 3.2 知识库与数据源
 
-- `POST /api/v1/knowledge-bases`：建知识库（名称参数）
+- `POST /api/v1/knowledge-bases`：建知识库，body `{name: "course-<id>", embedding_model_id, summary_model_id}`（模型 ID 来自 daemon 配置）
 - `GET /api/v1/knowledge-bases`：租户内知识库全量列表（需 `retrieve` 能力）；供给用于按确定性名称 find-or-create
 - `DELETE /api/v1/knowledge-bases/:id`：删知识库；WeKnora 同步停止其下数据源（移除 cron 计划、取消 in-flight 同步、软删数据源）并异步清理向量/文件；对不存在的知识库返回错误（daemon 网关将 404 归一为成功以支持删除重试）
 - `DELETE /api/v1/workspaces/:id`：删租户；**仅删除租户行与成员表，不级联知识库/数据源/凭据**（源码 `tenantRepository.DeleteTenant` 证实）
@@ -131,6 +131,7 @@ WHERE id = ...;
 | `CANVAS_BASE_URL` / `CANVAS_CLIENT_ID` / `CANVAS_CLIENT_SECRET` | Canvas dev key（测试 / 生产独立配置） |
 | `CANVAS_OAUTH_SCOPES` | 授权链接请求的 scope，逗号分隔（Portal 与 daemon 共用；可选覆盖，默认读取三方消费者的并集：`url:GET\|/api/v1/users/:user_id/profile`、`url:GET\|/api/v1/users/:id`、`url:GET\|/api/v1/courses`、`url:GET\|/api/v1/courses/:id`、`url:GET\|/api/v1/courses/:course_id/enrollments`、`url:GET\|/api/v1/courses/:course_id/folders/:id`、`url:GET\|/api/v1/folders/:id`、`url:GET\|/api/v1/folders/:id/folders`、`url:GET\|/api/v1/folders/:id/files`、`url:GET\|/api/v1/files/:id`；dev key 的 scope 列表必须包含每个请求项） |
 | `WEKNORA_BASE_URL` / `WEKNORA_PLATFORM_API_KEY` | WeKnora 控制面凭证 |
+| `WEKNORA_KB_EMBEDDING_MODEL_ID` / `WEKNORA_KB_SUMMARY_MODEL_ID` | 新建课程 KB 时必填，不阻止 daemon 启动；缺失或为空时 `create_knowledge_base` 失败入 DLQ，补齐配置并重启后重放（已 park 须人工处置）；部署验收时确认模型存在、类型正确且可用，不修改已有 KB |
 | `OPS_EMAIL_WHITELIST` | 管理端 Canvas profile email 白名单，逗号分隔 |
 | `PROVISION_POLL_INTERVAL_MS` | 开通任务轮询间隔（默认 30s） |
 | `ROSTER_SWEEP_INTERVAL_HOURS` | 名单刷新周期（默认 6） |

@@ -23,13 +23,24 @@ function exactNameMatch<T extends { name: string }>(items: readonly T[], name: s
   return items.find((item) => item.name === name) ?? null;
 }
 
+interface HttpWeKnoraGatewayConfig {
+  baseUrl: string;
+  settings: {
+    platformApiKey: string;
+    embeddingModelId: string;
+    summaryModelId: string;
+  };
+}
+
 export class HttpWeKnoraGateway implements WeKnoraGateway {
   private readonly client: WeKnoraClient;
+  private readonly settings: HttpWeKnoraGatewayConfig["settings"];
 
-  constructor(config: { baseUrl: string; platformApiKey: string }) {
+  constructor(config: HttpWeKnoraGatewayConfig) {
+    this.settings = config.settings;
     this.client = new WeKnoraClient({
       baseUrl: config.baseUrl,
-      apiKey: config.platformApiKey,
+      apiKey: config.settings.platformApiKey,
     });
   }
 
@@ -103,15 +114,32 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
   }
 
   async createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }> {
+    const embeddingModelId = this.settings.embeddingModelId.trim();
+    const summaryModelId = this.settings.summaryModelId.trim();
+    if (!embeddingModelId) {
+      throw new Error("WEKNORA_KB_EMBEDDING_MODEL_ID is required to create a knowledge base");
+    }
+    if (!summaryModelId) {
+      throw new Error("WEKNORA_KB_SUMMARY_MODEL_ID is required to create a knowledge base");
+    }
     // The tenant-scoped client carries the X-Tenant-ID header the platform
     // key requires on every non-system request.
-    const kb = await this.client.withWorkspace(Number(tenantId)).knowledgeBases.create({ name });
+    const kb = await this.client.withWorkspace(Number(tenantId)).knowledgeBases.create({
+      name,
+      embedding_model_id: embeddingModelId,
+      summary_model_id: summaryModelId,
+    });
     return { id: kb.id };
   }
 
   async findKnowledgeBaseByName(tenantId: string, name: string): Promise<{ id: string } | null> {
     const knowledgeBases = await this.client.withWorkspace(Number(tenantId)).knowledgeBases.list();
     const match = exactNameMatch(knowledgeBases, name);
+    if (match !== null && (!match.embedding_model_id?.trim() || !match.summary_model_id?.trim())) {
+      throw new Error(
+        `Cannot adopt knowledge base ${match.id}: set its embedding_model_id and summary_model_id in WeKnora before retrying provisioning`,
+      );
+    }
     return match === null ? null : { id: match.id };
   }
 

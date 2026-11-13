@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { runDlqReplay } from "../dlq/replay.ts";
+import { runProvisionPending } from "../pipeline/provision.ts";
+import { makeDeps, makeGrant, makeToken } from "../test/fakes.ts";
 import { HttpWeKnoraGateway } from "./weknora-http.ts";
 
 const BASE = "https://weknora.test";
@@ -35,8 +38,18 @@ function capturedBody(): unknown {
   return JSON.parse(bodies[0] ?? "null");
 }
 
-function makeGateway(): HttpWeKnoraGateway {
-  return new HttpWeKnoraGateway({ baseUrl: BASE, platformApiKey: "platform-key" });
+function makeGateway(
+  models: Partial<{ embeddingModelId: string; summaryModelId: string }> = {},
+): HttpWeKnoraGateway {
+  return new HttpWeKnoraGateway({
+    baseUrl: BASE,
+    settings: {
+      platformApiKey: "platform-key",
+      embeddingModelId: "emb-1",
+      summaryModelId: "sum-1",
+      ...models,
+    },
+  });
 }
 
 describe("HttpWeKnoraGateway", () => {
@@ -44,9 +57,11 @@ describe("HttpWeKnoraGateway", () => {
     vi.unstubAllGlobals();
   });
 
-  it("creates a tenant without a tenant header", async () => {
+  it("creates a tenant without a tenant header or KB model configuration", async () => {
     mockFetch({ success: true, data: { id: 9, name: "course-101" } });
-    const tenant = await makeGateway().createTenant("course-101");
+    const tenant = await makeGateway({ embeddingModelId: "", summaryModelId: "" }).createTenant(
+      "course-101",
+    );
     expect(tenant).toEqual({ id: "9" });
     const request = capturedRequest();
     expect(request.method).toBe("POST");
@@ -141,10 +156,19 @@ describe("HttpWeKnoraGateway", () => {
       success: true,
       data: [
         { id: "kb-1", name: "course-100", tenant_id: 9 },
-        { id: "kb-2", name: "course-101", tenant_id: 9 },
+        {
+          id: "kb-2",
+          name: "course-101",
+          tenant_id: 9,
+          embedding_model_id: "other-emb",
+          summary_model_id: "other-sum",
+        },
       ],
     });
-    const kb = await makeGateway().findKnowledgeBaseByName("9", "course-101");
+    const kb = await makeGateway({
+      embeddingModelId: "",
+      summaryModelId: "",
+    }).findKnowledgeBaseByName("9", "course-101");
     expect(kb).toEqual({ id: "kb-2" });
     const request = capturedRequest();
     expect(request.method).toBe("GET");
@@ -243,13 +267,100 @@ describe("HttpWeKnoraGateway", () => {
 
   it("creates a knowledge base scoped to the tenant", async () => {
     mockFetch({ success: true, data: { id: "kb-1", name: "course-101" } });
-    const kb = await makeGateway().createKnowledgeBase("9", "course-101");
+    const kb = await makeGateway({
+      embeddingModelId: " emb-1 ",
+      summaryModelId: " sum-1 ",
+    }).createKnowledgeBase("9", "course-101");
     expect(kb).toEqual({ id: "kb-1" });
     const request = capturedRequest();
     expect(request.method).toBe("POST");
     expect(request.url).toBe(`${BASE}/api/v1/knowledge-bases`);
     expect(request.headers.get("X-Tenant-ID")).toBe("9");
-    expect(capturedBody()).toEqual({ name: "course-101" });
+    expect(capturedBody()).toEqual({
+      name: "course-101",
+      embedding_model_id: "emb-1",
+      summary_model_id: "sum-1",
+    });
+  });
+
+  it.each([
+    ["embeddingModelId", "WEKNORA_KB_EMBEDDING_MODEL_ID"],
+    ["summaryModelId", "WEKNORA_KB_SUMMARY_MODEL_ID"],
+  ] as const)("records missing %s in the course DLQ and recovers after configuration", async (key, envName) => {
+    mockFetch({ success: true, data: { id: "kb-1" } });
+    const deps = makeDeps();
+    deps.grants.grants = [
+      makeGrant({ tenantId: "9" }),
+      makeGrant({ courseId: 102, tenantId: "10", kbId: "existing-kb" }),
+    ];
+    deps.tokens.tokens.set("teacher@sjtu.edu.cn", makeToken());
+    for (const id of [101, 102]) deps.canvas.courses.set(id, { id, workflowState: "available" });
+    const missing = makeGateway({ [key]: "  " });
+    const create = vi
+      .spyOn(deps.weknora, "createKnowledgeBase")
+      .mockImplementation(missing.createKnowledgeBase.bind(missing));
+
+    await expect(runProvisionPending(deps)).resolves.toBeUndefined();
+
+    expect(captured).toHaveLength(0);
+    expect(deps.grants.grants[0]).toMatchObject({
+      status: "error",
+      tenantId: "9",
+      kbId: null,
+      lastSyncError: expect.stringContaining(envName),
+    });
+    expect(deps.dlq.entries).toEqual([
+      expect.objectContaining({
+        courseId: 101,
+        operation: "create_knowledge_base",
+        error: expect.stringContaining(envName),
+      }),
+    ]);
+    expect(deps.grants.grants[1].status).toBe("active");
+
+    // Simulate restart with corrected configuration; keep persisted progress and DLQ.
+    const configured = makeGateway();
+    create.mockImplementation(configured.createKnowledgeBase.bind(configured));
+    await runDlqReplay(deps, { baseBackoffMs: 60_000, maxRetries: 3 });
+
+    expect(deps.grants.grants[0]).toMatchObject({
+      status: "active",
+      tenantId: "9",
+      kbId: "kb-1",
+      lastSyncError: null,
+    });
+    expect(deps.dlq.entries).toEqual([]);
+    expect(captured).toHaveLength(1);
+    expect(capturedBody()).toEqual({
+      name: "course-101",
+      embedding_model_id: "emb-1",
+      summary_model_id: "sum-1",
+    });
+  });
+
+  it.each(["", "  "])("rejects blank model IDs before making a request: %j", async (value) => {
+    mockFetch({ success: true, data: { id: "kb-1" } });
+    for (const [key, envName] of [
+      ["embeddingModelId", "WEKNORA_KB_EMBEDDING_MODEL_ID"],
+      ["summaryModelId", "WEKNORA_KB_SUMMARY_MODEL_ID"],
+    ] as const) {
+      await expect(
+        makeGateway({ [key]: value }).createKnowledgeBase("9", "course-101"),
+      ).rejects.toThrow(envName);
+    }
+    expect(captured).toHaveLength(0);
+  });
+
+  it("rejects an incomplete orphan", async () => {
+    const gateway = makeGateway();
+    mockFetch({
+      success: true,
+      data: [{ id: "kb-1", name: "course-101", embedding_model_id: "emb", summary_model_id: "  " }],
+    });
+    await expect(gateway.findKnowledgeBaseByName("9", "course-101")).rejects.toThrow(
+      "set its embedding_model_id and summary_model_id",
+    );
+    expect(captured).toHaveLength(1);
   });
 
   it("deletes a knowledge base scoped to the tenant", async () => {

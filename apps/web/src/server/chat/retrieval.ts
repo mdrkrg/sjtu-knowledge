@@ -122,7 +122,7 @@ export class InvalidKnowledgeScopeError extends Error {
 }
 
 export class RetrievalConfigurationError extends Error {
-  constructor(message = "Selected knowledge bases must share one configured summary model") {
+  constructor(message = "Invalid retrieval configuration") {
     super(message);
   }
 }
@@ -754,13 +754,6 @@ export async function retrieve(
       : availableIds;
     if (!selectedIds.length) return withoutRetrieval(query);
     const selected = new Set(selectedIds);
-    const modelBaseIds = [
-      ...new Set(files.filter((file) => selected.has(file.id)).map((file) => file.knowledgeBaseId)),
-    ];
-    const modelIds = new Set(
-      modelBaseIds.map((id) => bases.get(id)?.summary_model_id?.trim() || ""),
-    );
-    if (modelIds.size !== 1 || modelIds.has("")) throw new RetrievalConfigurationError();
     const timeoutMs = retrievalTimeoutMs();
     attemptCount = 1;
     const response = await service.client.search
@@ -773,7 +766,6 @@ export async function retrieve(
           ...(scope.tagIds ? { tag_ids: [...scope.tagIds] } : {}),
           ...(scope.mentionedItems ? { mentioned_items: [...scope.mentionedItems] } : {}),
           ...(!hasExplicitScope ? { knowledge_ids: availableIds } : {}),
-          chat_model_id: [...modelIds][0],
           ...(history?.length ? { history: [...history] } : {}),
         },
         { ...(signal ? { signal } : {}), timeout: timeoutMs },

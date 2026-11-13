@@ -101,7 +101,15 @@ export class FakeWeknoraState {
   readonly tickets = new Map<string, FakeWeknoraTicket>();
   readonly knowledgeBases = new Map<
     string,
-    { id: string; tenantId: number; name: string; description?: string; isPinned?: boolean }
+    {
+      id: string;
+      tenantId: number;
+      name: string;
+      description?: string;
+      isPinned?: boolean;
+      embeddingModelId?: string;
+      summaryModelId?: string;
+    }
   >();
   readonly datasources = new Map<
     string,
@@ -627,7 +635,13 @@ function handlePlatform(
     if (tenantId === null) return;
     const items = [...state.knowledgeBases.values()]
       .filter((kb) => kb.tenantId === tenantId)
-      .map((kb) => ({ id: kb.id, name: kb.name, tenant_id: kb.tenantId }));
+      .map((kb) => ({
+        id: kb.id,
+        name: kb.name,
+        tenant_id: kb.tenantId,
+        embedding_model_id: kb.embeddingModelId,
+        summary_model_id: kb.summaryModelId,
+      }));
     const result = envelope(items);
     json(response, result.status, result.body);
     return;
@@ -636,10 +650,26 @@ function handlePlatform(
   if (method === "POST" && pathname === "/api/v1/knowledge-bases") {
     const tenantId = tenantIdOr404();
     if (tenantId === null) return;
-    const input = (body ?? {}) as { name?: string };
+    const input = (body ?? {}) as {
+      name?: string;
+      embedding_model_id?: string;
+      summary_model_id?: string;
+    };
     const id = `fake-kb-${state.knowledgeBases.size + 1}`;
-    state.knowledgeBases.set(id, { id, tenantId, name: input.name ?? "kb" });
-    const result = envelope({ id, name: input.name ?? "kb", tenant_id: tenantId });
+    state.knowledgeBases.set(id, {
+      id,
+      tenantId,
+      name: input.name ?? "kb",
+      embeddingModelId: input.embedding_model_id,
+      summaryModelId: input.summary_model_id,
+    });
+    const result = envelope({
+      id,
+      name: input.name ?? "kb",
+      tenant_id: tenantId,
+      embedding_model_id: input.embedding_model_id,
+      summary_model_id: input.summary_model_id,
+    });
     json(response, result.status, result.body);
     return;
   }

@@ -143,10 +143,14 @@ test("fake weknora + canvas behave per contract", async () => {
     const tenantScoped = { "X-API-Key": API_KEY, "X-Tenant-ID": "1" };
     const kbCreated = await post(
       `http://127.0.0.1:${PORT}/api/v1/knowledge-bases`,
-      { name: "course-101" },
+      { name: "course-101", embedding_model_id: "embed-test", summary_model_id: "summary-test" },
       tenantScoped,
     );
     expect(kbCreated.status).toBe(200);
+    expect(kbCreated.body.data).toMatchObject({
+      embedding_model_id: "embed-test",
+      summary_model_id: "summary-test",
+    });
     const kbId = kbCreated.body.data.id as string;
 
     const kbList = await fetch(`http://127.0.0.1:${PORT}/api/v1/knowledge-bases`, {
@@ -156,7 +160,13 @@ test("fake weknora + canvas behave per contract", async () => {
       data: Array<{ id: string; name: string; tenant_id: number }>;
     };
     expect(kbList.status).toBe(200);
-    expect(kbListBody.data).toContainEqual({ id: kbId, name: "course-101", tenant_id: 1 });
+    expect(kbListBody.data).toContainEqual({
+      id: kbId,
+      name: "course-101",
+      tenant_id: 1,
+      embedding_model_id: "embed-test",
+      summary_model_id: "summary-test",
+    });
 
     const dsCreated = await post(
       `http://127.0.0.1:${PORT}/api/v1/datasource`,

@@ -808,7 +808,7 @@ describe("server domain", () => {
     expect(getArtifact).toHaveBeenCalledTimes(4);
   });
 
-  it("uses every ready knowledge across bases sharing one model", async () => {
+  it("uses every ready knowledge across bases", async () => {
     const retrieveMock = vi.fn().mockResolvedValue(retrieveEnvelope());
     const listKnowledgeCatalog = vi.fn().mockResolvedValue(
       readyCatalog([
@@ -827,7 +827,6 @@ describe("server domain", () => {
       {
         query: "question",
         knowledge_ids: ["knowledge-a", "knowledge-b"],
-        chat_model_id: "model-1",
       },
       { timeout: 130_000 },
     );
@@ -853,7 +852,6 @@ describe("server domain", () => {
       {
         query: "question",
         knowledge_ids: ["knowledge-b", "knowledge-a"],
-        chat_model_id: "model-1",
       },
       { timeout: 130_000 },
     );
@@ -919,7 +917,6 @@ describe("server domain", () => {
         query: "question",
         knowledge_base_ids: ["kb-a", "kb-b"],
         mentioned_items: mentionedItems,
-        chat_model_id: "model-1",
       },
       { timeout: 130_000 },
     );
@@ -960,8 +957,8 @@ describe("server domain", () => {
         { id: "kb-b", name: "B", summary_model_id: "model-2" },
       ],
     ],
-  ])("rejects %s summary models before enhanced retrieval", async (_, knowledgeBases) => {
-    const retrieveMock = vi.fn();
+  ])("uses the default query model with %s summary models", async (_, knowledgeBases) => {
+    const retrieveMock = vi.fn().mockResolvedValue({ results: [] });
     const catalog = readyCatalog(
       [
         { id: "knowledge-a", knowledgeBaseId: "kb-a" },
@@ -975,8 +972,9 @@ describe("server domain", () => {
         listKnowledgeCatalog: vi.fn().mockResolvedValue(catalog),
         client: { search: { retrieve: retrieveMock } },
       } as never),
-    ).rejects.toThrow("Selected knowledge bases must share one configured summary model");
-    expect(retrieveMock).not.toHaveBeenCalled();
+    ).resolves.toEqual({ units: [], results: [], uncitableContexts: [], snapshots: [] });
+    expect(retrieveMock).toHaveBeenCalledOnce();
+    expect(retrieveMock.mock.calls[0][0]).not.toHaveProperty("chat_model_id");
   });
 
   it("unwraps empty greeting responses without inventing evidence", async () => {
@@ -1007,7 +1005,7 @@ describe("server domain", () => {
     } as never);
 
     expect(retrieveMock).toHaveBeenCalledWith(
-      { query: "question", knowledge_ids: ["knowledge-1"], chat_model_id: "model-1" },
+      { query: "question", knowledge_ids: ["knowledge-1"] },
       { timeout: 150_000 },
     );
   });
@@ -1036,7 +1034,6 @@ describe("server domain", () => {
       {
         query: "How do I fix it?",
         knowledge_ids: ["knowledge-1"],
-        chat_model_id: "model-1",
         history,
       },
       { timeout: 130_000 },
@@ -1081,7 +1078,7 @@ describe("server domain", () => {
     );
 
     expect(retrieveMock).toHaveBeenCalledWith(
-      { query: "question", knowledge_ids: ["knowledge-1"], chat_model_id: "model-1" },
+      { query: "question", knowledge_ids: ["knowledge-1"] },
       { signal: controller.signal, timeout: 130_000 },
     );
   });

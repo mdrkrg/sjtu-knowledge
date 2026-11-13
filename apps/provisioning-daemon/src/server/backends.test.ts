@@ -24,6 +24,8 @@ function makeConfig(overrides: NodeJS.ProcessEnv = {}): DaemonConfig {
     CANVAS_CLIENT_SECRET: "client-secret",
     WEKNORA_BASE_URL: "https://weknora.test",
     WEKNORA_PLATFORM_API_KEY: "platform-key",
+    WEKNORA_KB_EMBEDDING_MODEL_ID: "emb-1",
+    WEKNORA_KB_SUMMARY_MODEL_ID: "sum-1",
     VAULT_ENCRYPTION_KEY: VAULT_KEY,
     ...overrides,
   });

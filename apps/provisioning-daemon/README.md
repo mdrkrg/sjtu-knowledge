@@ -111,3 +111,13 @@ WeKnora 平台 API Key `WEKNORA_PLATFORM_API_KEY` 需要以下能力：
 - `manage_members` 管理成员
 - `system_users_manage` 创建用户
 - `retrieve` 列表知识库
+
+### 知识库模型
+
+新建课程知识库须设置 `WEKNORA_KB_EMBEDDING_MODEL_ID` 和 `WEKNORA_KB_SUMMARY_MODEL_ID`。
+
+创建知识库前校验，失败将课程标记为 `error` 并以 `create_knowledge_base` 步骤进入 DLQ，不发送建库请求。补齐配置并重启 daemon 后由现有 DLQ 重放恢复；已达到重试上限的条目须按恢复手册人工处置。
+
+请在部署时确认这两个模型存在、类型正确且可供目标空间使用。daemon 不会自动检查。若按名称找到的知识库缺少模型配置，请先在 WeKnora 中补全，再重试开通。
+
+Web 查询理解由 WeKnora 按当前空间的默认 KnowledgeQA 模型配置选模，不使用上述 KB 模型配置。两者可以指向同一个模型，但需分别配置。

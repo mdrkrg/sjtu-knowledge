@@ -20,6 +20,8 @@ export interface DaemonConfig {
   canvasOauthScopes: string[];
   weknoraBaseUrl: string;
   weknoraPlatformApiKey: string;
+  weknoraKbEmbeddingModelId: string;
+  weknoraKbSummaryModelId: string;
   vaultEncryptionKey: string;
   provisionPollIntervalMs: number;
   rosterSweepIntervalHours: number;
@@ -128,6 +130,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): DaemonConfig {
     canvasOauthScopes: parseCanvasOauthScopes(env.CANVAS_OAUTH_SCOPES),
     weknoraBaseUrl: requireVar(env, "WEKNORA_BASE_URL"),
     weknoraPlatformApiKey: requireVar(env, "WEKNORA_PLATFORM_API_KEY"),
+    // Only creating a KB requires these; failures belong to the course's DLQ.
+    weknoraKbEmbeddingModelId: env.WEKNORA_KB_EMBEDDING_MODEL_ID?.trim() ?? "",
+    weknoraKbSummaryModelId: env.WEKNORA_KB_SUMMARY_MODEL_ID?.trim() ?? "",
     vaultEncryptionKey,
     provisionPollIntervalMs: positiveInt(
       env,

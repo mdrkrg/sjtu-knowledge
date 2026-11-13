@@ -16,6 +16,9 @@ import {
   waitForUrl,
 } from "./exec.ts";
 
+export const E2E_KB_EMBEDDING_MODEL_ID = "e2e-embedding-model";
+export const E2E_KB_SUMMARY_MODEL_ID = "e2e-summary-model";
+
 export type DaemonRunOnceSubcommand = "provision-pending" | "roster-sweep" | "retention-cleanup";
 
 function daemonDir(config: E2eConfig): string {
@@ -43,6 +46,8 @@ export function daemonAppEnv(
     CANVAS_CLIENT_SECRET: E2E_CANVAS_CLIENT_SECRET,
     WEKNORA_BASE_URL: config.weknoraBaseUrl,
     WEKNORA_PLATFORM_API_KEY: config.weknoraPlatformApiKey,
+    WEKNORA_KB_EMBEDDING_MODEL_ID: E2E_KB_EMBEDDING_MODEL_ID,
+    WEKNORA_KB_SUMMARY_MODEL_ID: E2E_KB_SUMMARY_MODEL_ID,
     VAULT_ENCRYPTION_KEY: E2E_VAULT_ENCRYPTION_KEY,
     LOG_LEVEL: "warn",
     // Pin the retention windows to the daemon defaults: the child env inherits

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/shared/contracts";
 import { AnswerGenerationTimeoutError } from "./generator";
-import { RetrievalTimeoutError } from "./retrieval";
+import { RetrievalConfigurationError, RetrievalTimeoutError } from "./retrieval";
 import { ChatService, type ChatTurnStateError } from "./service";
 
 const sessionId = "10000000-0000-4000-8000-000000000001";
@@ -503,7 +503,7 @@ describe("ChatService durable turns", () => {
     expect(sessionStore.terminateTurn).not.toHaveBeenCalled();
   });
 
-  it("persists retrieval model configuration failures as non-retryable terminals", async () => {
+  it("persists retrieval configuration failures as non-retryable terminals", async () => {
     const sessionStore = sessions();
     const upstream = service();
     upstream.listKnowledgeCatalog.mockResolvedValue({
@@ -517,6 +517,7 @@ describe("ChatService durable turns", () => {
         },
       ],
     });
+    upstream.client.search.retrieve.mockRejectedValue(new RetrievalConfigurationError());
     const generator = { stream: vi.fn() };
 
     const events = await collect(

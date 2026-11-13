@@ -33,7 +33,11 @@ export function buildDeps(
     vault: new AesGcmVault(config.vaultEncryptionKey),
     weknora: new HttpWeKnoraGateway({
       baseUrl: config.weknoraBaseUrl,
-      platformApiKey: config.weknoraPlatformApiKey,
+      settings: {
+        platformApiKey: config.weknoraPlatformApiKey,
+        embeddingModelId: config.weknoraKbEmbeddingModelId,
+        summaryModelId: config.weknoraKbSummaryModelId,
+      },
     }),
     canvas: new HttpCanvasClient(
       config.canvasBaseUrl,
