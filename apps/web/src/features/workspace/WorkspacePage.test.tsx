@@ -1341,6 +1341,7 @@ describe("WorkspacePage", () => {
                         documentId: "doc-1",
                         sectionId: "section",
                         chunkId: "chunk",
+                        parseAttempt: 1,
                         revision: {
                           markdownSha256: "markdown-v1",
                           imageManifestSha256: null,

@@ -59,11 +59,11 @@
 - **Model Citation ID**：一次生成请求内从 `1` 连续分配的短整数，仅供模型输出引用标签。
 - **Citation Fingerprint**：服务端计算的稳定 SHA-256 身份，用于去重、持久化和诊断；模型不输出该值。
 - **Segment Locator**：以 segment 的来源身份和绝对 source range 为起点，把单元映射为 Source/Rendered ranges 的可选定位信息。
-- **Citation Span**：一个连续 canonical range，同时保存 Source Markdown 坐标、Rendered Section Markdown 坐标及生成时 revision。一个新 Citation Unit 至多产生一个 span。
+- **Citation Span**：一个连续 canonical range，同时保存 Source Markdown 坐标、Rendered Section Markdown 坐标、来源 artifact attempt 及生成时 revision。一个新 Citation Unit 至多产生一个 span。
 - **Composite Artifact Revision**：`markdown.sha256 + image_manifest.sha256-or-missing + mapping_schema_version` 的版本化组合。
 - **Evidence Snapshot**：Citation Unit 在生成时发送给模型的语义文本。引用无论是否可定位都必须保存该单元快照。
-- **Located**：引用存在 locator，且 `mapping_schema_version` 相同，并在 current 或可验证的上一 attempt 的已知 section、已知 rendered offset 上通过 exact slice；SHA drift 不单独否定定位。
-- **Stale**：引用生成时存在 locator，但 mapping schema 不兼容，或 current 与可用 previous attempt 均无法在已知 section/offset 上通过 rendered exact slice。
+- **Located**：引用存在 locator，且 `mapping_schema_version` 相同，并在 current 或记录的来源 attempt 的已知 section、已知 rendered offset 上通过 exact slice；SHA drift 不单独否定定位。
+- **Stale**：引用生成时存在 locator，但 mapping schema 不兼容，或 current 与可用来源 attempt 均无法在已知 section/offset 上通过 rendered exact slice。
 - **Snapshot Only**：引用生成时从未建立可信 locator，只能展示该引用单元的 Evidence Snapshot。
 - **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它只描述模型输出引用协议是否完整合法，包括存在可引用单元时引用完全缺失的情况，不描述 retrieval/locator 降级。
 - **Citation Point**：浏览器从一个 Claim 的 references 派生的临时展示与导航对象。一个 point 表示一个连续的可验证 rendered 范围组，可能聚合多个 Citation Units；它不是持久化实体。
@@ -115,7 +115,7 @@
 - **FR-18：** provider 的 `source_start/source_end` 是 Source Markdown artifact 内 Unicode code-point（Go rune）的左闭右开 `[start, end)` 偏移。入口必须通过 artifact 的确定性 rune→UTF-16 boundary index 转换；负数、反向、非安全整数或超出 rune 长度的范围仅令该 segment 以 `invalid_source_range` 降级。
 - **FR-19：** 转换后必须满足 `artifact.markdown.slice(segmentCodeUnitStart, segmentCodeUnitEnd) === segment.text`；否则仅该 segment 以 `source_text_mismatch` 降级。禁止 byte offset 猜测、HTML 解码、Unicode 归一化、编辑距离或全文搜索 fallback。
 - **FR-20：** Citation Unit 的 segment-relative 边界来自 JavaScript regex 与 `Intl.Segmenter`，因此保持 UTF-16 code-unit 制式。绝对 Source range 必须由已转换的 `segmentCodeUnitStart + unit.relativeCodeUnitStart/relativeCodeUnitEnd` 计算并逐字 exact 校验。持久化的 Source 与 Rendered ranges 均保持 JavaScript consumer 使用的 UTF-16 code-unit 制式；不得跨 segment 搜索相同文本。
-- **FR-21：** 每个 span **MUST** 同时保存 Source Markdown 的绝对 `[start, end)` 和 exact text、Rendered Section Markdown 的 section-relative `[start, end)` 和 exact text、document/section identity、segment `chunk_id` 及 Composite Artifact Revision。
+- **FR-21：** 每个 span **MUST** 同时保存 Source Markdown 的绝对 `[start, end)` 和 exact text、Rendered Section Markdown 的 section-relative `[start, end)` 和 exact text、document/section identity、segment `chunk_id`、实际读取的 artifact `parseAttempt`（正整数）及 Composite Artifact Revision。
 - **FR-22：** Source-to-Rendered 映射 **MUST** 复用文档展示的同一有序 Rewrite Edit 集合。图片 URL 重写或删除引起的长度变化只能由 `SectionMapping.mapSourceRange()` 计算；unit 完全避开 rewrite edit 时必须计入其前方 edits 的累计长度差。若异常输入令 unit range 切入 rewrite edit 内部，则该 segment 必须以 `rendered_range_mapping_failed` 降级，不得扩大证据范围。
 - **FR-23：** Composite Artifact Revision **MUST** 包含 markdown artifact `sha256`、image manifest `sha256`（缺失使用明确 sentinel）和 `mapping_schema_version`；参与 rendered output 的映射规则变化必须提升 schema version。
 - **FR-24：** artifact 加载、范围、source exact slice、section mapping 或 rendered exact slice 失败时，只降级当前 segment。该 segment 内单元仍可获得 Model Citation ID，但 `spans = []`、只保留各自 unit snapshot 和安全 `locatorFailure`；同 result 其他 segments 不受影响。不得展示整个 segment 代替被引用单元快照。
@@ -185,10 +185,12 @@
 - **FR-54：** 客户端不得因 `document_id` 无法映射到当前 `FileAsset` 而删除 SourceReference。没有本地文件映射时仍必须显示引用按钮和 Evidence Snapshot。
 - **FR-55：** 点击引用后，前端必须先显示 Evidence Snapshot，再异步解析 current document 和 revision；快照不得依赖当前文档加载成功。
 - **FR-56：** 客户端必须分别校验每个候选 span：`mappingSchemaVersion` 相同、section 存在、range 合法且 known-offset rendered exact slice 相等时，该 span 才可参与 Located 连续范围分组。Markdown 或 image-manifest SHA 不一致不得在 exact slice 前短路；current slice 命中时必须返回 `revisionDrift` 并显示非警告状态“当前版本已精确验证”。
-- **FR-56a：** current document 已加载、mapping schema 相同但 exact slice 失败，且其 markdown artifact `parseAttempt > 1` 时，客户端必须 lazy 请求且只请求 `parseAttempt - 1`。mapping schema 不一致、current unavailable 或 `parseAttempt <= 1` 时不得触发历史请求。
-- **FR-56b：** previous attempt 仅在同一已知 section、已知 UTF-16 rendered offset 上 exact slice 成功时 Located，并标注“可验证的上一版本”；不得声称它是引用生成时版本，不得搜索更早 attempts、其他 section 或全文。
+- **FR-56a：** current document 已加载、mapping schema 相同但 exact slice 失败时，客户端仅可 lazy 请求 span 记录的来源 `parseAttempt`；该 attempt 必须为正整数且小于 current。mapping schema 不一致或 current unavailable 时不得触发历史请求。
+- **FR-56b：** 来源 attempt 仅在同一已知 section、已知 UTF-16 rendered offset 上 exact slice 成功时 Located；已清理或校验失败则回退快照，不得搜索其他 attempts、section 或全文。
 - **FR-56c：** 历史 markdown 和 image manifest 必须来自同一 requested attempt；历史图片代理也必须携带该 attempt。历史 manifest 缺失、失败或 attempt 不一致时整个历史文档不可用并回退 Evidence Snapshot；current manifest 继续使用现有 best-effort 语义。
-- **FR-57：** mapping schema 不一致，或 current 与可用 previous attempt 的 exact slice 均失败时，该 span 为 Stale。前端不得模糊搜索、heading 匹配、跨 section 搜索或版本遍历；必须保留独立 point、Evidence Snapshot 和明确 stale 提示。
+- **FR-57：** mapping schema 不一致，或 current 与可用来源 attempt 的 exact slice 均失败时，该 span 为 Stale。前端不得模糊搜索、heading 匹配、跨 section 搜索或版本遍历；必须保留独立 point、Evidence Snapshot 和明确 stale 提示。
+
+  **破坏性变更：**旧 V2 span 没有来源 attempt 且无法可靠回填，不提供历史引用迁移。旧版不得继续写入不带 attempt 的 span。
 - **FR-58：** 一个 Claim 同时含 current Located、historical Located、Stale 或 unavailable ranges 时，每组按自身状态独立展示。历史 Located 必须展示版本状态和“查看最新版本”入口；latest 视图不得伪造高亮，必须保留 stale 说明与 snapshot，并可返回可验证的上一版本。
 - **FR-59：** `spans.length === 0` 时，状态为 Snapshot Only；前端只显示被引用单元的快照及“仅有检索快照，无法定位原文”，不得展示整个 segment，也不得错误显示“原文已变更”。
 - **FR-60：** 文档暂时加载失败是独立 availability 状态；应显示快照和重试入口，不得在尚未取得 current revision 时断言 Stale 或请求 previous attempt。
@@ -252,6 +254,7 @@ interface CitationSpan {
   documentId: string;
   sectionId: string;
   chunkId: string;
+  parseAttempt: number;
   revision: ArtifactRevision;
   source: TextRange;
   rendered: TextRange;
@@ -604,7 +607,7 @@ interface LegacySourceReference {
 **Given** 被引用 unit 生成时有 span，current markdown 或 image manifest SHA 已变化但 mapping schema 相同
 **When** 用户点击 Citation Point
 **Then** current known section/offset exact slice 成功时继续高亮并显示“当前版本已精确验证”
-**And** current exact slice 失败时仅 lazy 尝试 previous attempt；成功则显示“可验证的上一版本”
+**And** current exact slice 失败时仅 lazy 尝试 span 记录的来源 attempt；成功则显示“可验证的上一版本”
 **And** 两者失败时显示 Evidence Snapshot 和 stale 提示
 **And** 全程不执行全文、跨 section、heading、相似度或更早版本搜索。
 

@@ -175,10 +175,31 @@ describe("server database domain", () => {
       unboundTagCount: 0,
       missingCitationCount: 0,
     };
+    const references = [
+      {
+        version: 2 as const,
+        id: "reference-1",
+        fingerprint: "fingerprint-1",
+        kind: "sentence" as const,
+        snapshot: { text: "evidence", raw: "evidence" },
+        memberships: [],
+        spans: [
+          {
+            documentId: "knowledge-1",
+            sectionId: "section-1",
+            chunkId: "chunk-1",
+            parseAttempt: 1,
+            revision: { markdownSha256: "sha", imageManifestSha256: null, mappingSchemaVersion: 2 },
+            source: { start: 0, end: 8, text: "evidence" },
+            rendered: { start: 0, end: 8, text: "evidence" },
+          },
+        ],
+      },
+    ];
     const assistant = await sessions.completeTurn(
       turn.turnId,
       [{ type: "text", text: "answer" }],
-      [],
+      references,
       "degraded",
       diagnostics,
       [
@@ -213,6 +234,7 @@ describe("server database domain", () => {
       id: assistant.id,
       citation_status: "degraded",
       citation_diagnostics: diagnostics,
+      references,
     });
 
     const { pool } = getDatabase();

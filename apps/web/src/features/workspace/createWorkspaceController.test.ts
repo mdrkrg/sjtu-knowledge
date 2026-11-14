@@ -642,6 +642,7 @@ describe("workspace controller", () => {
           documentId: "doc-A",
           sectionId: "section",
           chunkId: "chunk",
+          parseAttempt: 1,
           revision: {
             markdownSha256: "markdown",
             imageManifestSha256: null,
@@ -910,6 +911,7 @@ describe("workspace controller", () => {
               documentId: "doc-A",
               sectionId: "section",
               chunkId: "chunk-one",
+              parseAttempt: 1,
               revision: {
                 markdownSha256: "markdown",
                 imageManifestSha256: null,
@@ -932,6 +934,7 @@ describe("workspace controller", () => {
               documentId: "doc-A",
               sectionId: "section",
               chunkId: "chunk-two",
+              parseAttempt: 1,
               revision: {
                 markdownSha256: "markdown",
                 imageManifestSha256: null,
@@ -976,7 +979,7 @@ describe("workspace controller", () => {
                 key: JSON.stringify([
                   0,
                   ["reference-one"],
-                  ["doc-A", "section", JSON.stringify(["markdown", null, 2]), 0, 5],
+                  ["doc-A", "section", 1, JSON.stringify(["markdown", null, 2]), 0, 5],
                 ]),
                 ordinal: 1,
                 referenceIds: ["reference-one"],
@@ -986,6 +989,7 @@ describe("workspace controller", () => {
                     documentId: "doc-A",
                     sectionId: "section",
                     chunkId: "chunk-one",
+                    parseAttempt: 1,
                     revision: {
                       markdownSha256: "markdown",
                       imageManifestSha256: null,
@@ -1010,7 +1014,7 @@ describe("workspace controller", () => {
                 key: JSON.stringify([
                   1,
                   ["reference-two"],
-                  ["doc-A", "section", JSON.stringify(["markdown", null, 2]), 6, 12],
+                  ["doc-A", "section", 1, JSON.stringify(["markdown", null, 2]), 6, 12],
                 ]),
                 ordinal: 2,
                 referenceIds: ["reference-two"],
@@ -1020,6 +1024,7 @@ describe("workspace controller", () => {
                     documentId: "doc-A",
                     sectionId: "section",
                     chunkId: "chunk-two",
+                    parseAttempt: 1,
                     revision: {
                       markdownSha256: "markdown",
                       imageManifestSha256: null,
@@ -1047,6 +1052,7 @@ describe("workspace controller", () => {
                 documentId: "doc-A",
                 sectionId: "section",
                 chunkId: "chunk-one",
+                parseAttempt: 1,
                 revision: {
                   markdownSha256: "markdown",
                   imageManifestSha256: null,
@@ -1067,6 +1073,7 @@ describe("workspace controller", () => {
                 documentId: "doc-A",
                 sectionId: "section",
                 chunkId: "chunk-two",
+                parseAttempt: 1,
                 revision: {
                   markdownSha256: "markdown",
                   imageManifestSha256: null,
@@ -1107,6 +1114,7 @@ describe("workspace controller", () => {
           documentId: "doc-A",
           sectionId: "section",
           chunkId: `chunk-${id}`,
+          parseAttempt: 1,
           revision: {
             markdownSha256: "markdown",
             imageManifestSha256: null,
@@ -1225,11 +1233,11 @@ describe("workspace controller", () => {
       },
     });
   });
-  it("loads and caches only the previous attempt after current exact verification fails", async () => {
+  it("loads and caches the source attempt across a failed-attempt gap", async () => {
     const fetchDocument = vi.fn(async (_workspace: string, id: string, attempt?: number) => ({
       id,
       name: id,
-      parseAttempt: attempt ?? 2,
+      parseAttempt: attempt ?? 3,
       revision: {
         markdownSha256: attempt ? "markdown-v1" : "markdown-v2",
         imageManifestSha256: null,
@@ -1269,6 +1277,7 @@ describe("workspace controller", () => {
                     documentId: "doc-A",
                     sectionId: "section",
                     chunkId: "chunk",
+                    parseAttempt: 1,
                     revision: {
                       markdownSha256: "markdown-v1",
                       imageManifestSha256: null,
@@ -1292,6 +1301,7 @@ describe("workspace controller", () => {
       expect(controller.activeWorkspace()?.files[0]?.historicalDocuments?.[1]).toBeDefined(),
     );
     expect(fetchDocument.mock.calls.filter((call) => call[2] === 1)).toHaveLength(1);
+    expect(fetchDocument.mock.calls.filter((call) => call[2] === 2)).toHaveLength(0);
     expect(controller.state.activeReference?.documentView).toBe("historical");
     expect(
       controller.activateReference("assistant", controller.state.activeReference!.citation),

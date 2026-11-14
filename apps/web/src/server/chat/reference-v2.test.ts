@@ -12,9 +12,10 @@ const unit = (modelId: number): CitationUnit => ({
   memberships: [{ resultId: "result", rank: 1, score: 1 }],
   spans: [
     {
-      documentId: "document",
+      documentId: "knowledge",
       sectionId: "section",
       chunkId: `chunk-${modelId}`,
+      parseAttempt: 1,
       revision: {
         markdownSha256: "markdown",
         imageManifestSha256: null,

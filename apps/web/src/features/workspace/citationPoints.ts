@@ -27,6 +27,7 @@ const citationKey = (
       ? [
           span.documentId,
           span.sectionId,
+          span.parseAttempt,
           revisionKey(span.revision),
           span.rendered.start,
           span.rendered.end,
@@ -114,8 +115,10 @@ const locateSpan = (span: CitationSpan, files: readonly FileAsset[]): LocatedSpa
   if (!file?.document) return { status: "unavailable", schemaMismatch: false };
   const current = tryLocate(span, file.document, "current");
   if (current.status === "valid" || current.schemaMismatch) return current;
-  const previous = file.historicalDocuments?.[file.document.parseAttempt - 1];
-  return previous ? tryLocate(span, previous, "historical") : current;
+  const original = file.historicalDocuments?.[span.parseAttempt];
+  return original?.parseAttempt === span.parseAttempt
+    ? tryLocate(span, original, "historical")
+    : current;
 };
 
 const uniqueReferences = (candidates: readonly SpanCandidate[]): ChatReference[] => {
@@ -220,6 +223,7 @@ const deriveClaimPoints = (
       previousLocation?.status === "valid" &&
       previous.span.documentId === candidate.span.documentId &&
       previous.span.sectionId === candidate.span.sectionId &&
+      previous.span.parseAttempt === candidate.span.parseAttempt &&
       sameRevision(previous.span.revision, candidate.span.revision) &&
       previousLocation.target === location.target &&
       previousLocation.attempt === location.attempt &&

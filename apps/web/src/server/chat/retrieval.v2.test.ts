@@ -108,6 +108,7 @@ describe("citation unit projection", () => {
           getArtifact: async (_: string, type: string) => ({
             knowledge_id: "knowledge-1",
             content: type === "markdown" ? markdown : "{}",
+            parse_attempt: 3,
           }),
           getChunk: async (id: string) => ({ id, knowledge_id: "knowledge-1" }),
         },
@@ -125,6 +126,7 @@ describe("citation unit projection", () => {
       { start: 0, end: 6, text: "Alpha." },
       { start: 7, end: 12, text: "Beta." },
     ]);
+    expect(context.units.map((unit) => unit.spans[0]?.parseAttempt)).toEqual([3, 3]);
     expect(context.results[0]?.unitIds).toEqual([1, 2]);
     expect(context.uncitableContexts).toEqual([
       { resultId: "result-1", rank: 1, score: 1, text: "Gamma." },
@@ -229,6 +231,7 @@ describe("citation unit projection", () => {
           getArtifact: async (_: string, type: string) => ({
             knowledge_id: "knowledge-1",
             content: type === "markdown" ? markdown : "{}",
+            parse_attempt: 1,
           }),
           getChunk: async (id: string) => ({ id, knowledge_id: "knowledge-1" }),
         },
@@ -299,6 +302,7 @@ describe("citation unit projection", () => {
           getArtifact: async (_: string, type: string) => ({
             knowledge_id: "knowledge-unicode",
             content: type === "markdown" ? markdown : "{}",
+            parse_attempt: 1,
           }),
           getChunk: async () => ({ id: "chunk-unicode", knowledge_id: "knowledge-unicode" }),
         },

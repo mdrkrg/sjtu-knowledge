@@ -45,6 +45,7 @@ const span = (documentId: string, start: number, text: string): CitationSpan => 
   documentId,
   sectionId: "section",
   chunkId: `chunk-${start}`,
+  parseAttempt: 1,
   revision,
   source: { start, end: start + text.length, text },
   rendered: { start, end: start + text.length, text },
@@ -244,8 +245,9 @@ describe("versioned citation points", () => {
     });
   });
 
-  it("locates a failed current slice in the cached previous attempt", () => {
+  it("locates the source attempt across a failed-attempt gap", () => {
     const asset = file("document", "Changed text");
+    asset.document!.parseAttempt = 3;
     asset.historicalDocuments = {
       1: {
         parseAttempt: 1,
@@ -262,6 +264,25 @@ describe("versioned citation points", () => {
       invalid: [],
       resolved: [{ target: "historical", attempt: 1, revisionDrift: false }],
     });
+  });
+
+  it("does not locate a different cached attempt or an incorrect source slice", () => {
+    const asset = file("document", "Changed text");
+    asset.document!.parseAttempt = 3;
+    asset.historicalDocuments = {
+      1: {
+        parseAttempt: 2,
+        revision,
+        sections: [{ id: "section", heading: "Section", level: 1, markdown: "Original text" }],
+      },
+    };
+    const point = points(
+      deriveCitationPoints(message([span("document", 0, "Original")]), [asset]),
+    )[0]!;
+    expect(locateCitationSpans(point, [asset]).invalid).toHaveLength(1);
+    asset.historicalDocuments[1]!.parseAttempt = 1;
+    asset.historicalDocuments[1]!.sections[0]!.markdown = "Other text";
+    expect(locateCitationSpans(point, [asset]).invalid).toHaveLength(1);
   });
 
   it("does not merge spans resolved against current and previous attempts", () => {

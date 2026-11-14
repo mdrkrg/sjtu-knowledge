@@ -338,12 +338,18 @@ export function createWorkspaceController(
         candidate.backendDocumentId === span.documentId || candidate.id === span.documentId,
     );
     const current = file?.document;
-    if (!file?.backendDocumentId || !current || current.parseAttempt <= 1)
+    if (
+      !file?.backendDocumentId ||
+      !current ||
+      !Number.isSafeInteger(span.parseAttempt) ||
+      span.parseAttempt <= 0 ||
+      span.parseAttempt >= current.parseAttempt
+    )
       return Promise.resolve(false);
     const locations = locateCitationSpans({ ...citation, spans: [span] }, workspace.files);
     if (locations.invalid.length === 0 || locations.schemaMismatch.length > 0)
       return Promise.resolve(false);
-    const attempt = current.parseAttempt - 1;
+    const attempt = span.parseAttempt;
     if (file.historicalDocuments?.[attempt]) return Promise.resolve(true);
     const requestKey = `${workspaceId}:${file.id}:${attempt}`;
     const existing = historicalRequests.get(requestKey);
@@ -352,7 +358,12 @@ export function createWorkspaceController(
       .fetchDocument(workspaceId, file.backendDocumentId, attempt)
       .then(
         (document) => {
-          if (disposed || state.activeWorkspaceId !== workspaceId) return false;
+          if (
+            disposed ||
+            state.activeWorkspaceId !== workspaceId ||
+            document.parseAttempt !== attempt
+          )
+            return false;
           setState("workspaces", wi, "files", (items) =>
             items.map((item) =>
               item.id === file.id

@@ -325,6 +325,8 @@ const locateSegment = async (
     if (signal?.aborted) throw error;
     return { spans: [], failure: "artifact_load_failed" };
   }
+  if (!Number.isSafeInteger(artifact.document.parseAttempt) || artifact.document.parseAttempt <= 0)
+    return { spans: [], failure: "artifact_load_failed" };
   const segmentCodeUnitRange = artifact.sourceOffsetIndex.codeUnitRange(
     segment.source_start,
     segment.source_end,
@@ -356,6 +358,7 @@ const locateSegment = async (
       documentId: artifact.document.id,
       sectionId: mapping.sectionId,
       chunkId: segment.chunk_id,
+      parseAttempt: artifact.document.parseAttempt,
       revision: artifact.revision,
       source: { start: sourceStart, end: sourceEnd, text: unit.raw },
       rendered,

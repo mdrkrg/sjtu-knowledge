@@ -22,6 +22,8 @@ export interface CitationSpan {
   documentId: string;
   sectionId: string;
   chunkId: string;
+  /** The artifact attempt from which this span was created. */
+  parseAttempt: number;
   chunkContentHash?: string;
   revision: ArtifactRevision;
   source: TextRange;

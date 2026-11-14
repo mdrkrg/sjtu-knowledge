@@ -101,6 +101,7 @@ describe("retrieval and citation observability", () => {
             Promise.resolve({
               knowledge_id: "knowledge-1",
               content: type === "markdown" ? markdown : "{}",
+              parse_attempt: 1,
             }),
           ),
           getChunk: vi.fn((id: string) => {

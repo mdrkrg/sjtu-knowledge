@@ -15,6 +15,7 @@ const citation: CitationPoint = {
       documentId: "document",
       sectionId: "section",
       chunkId: "chunk",
+      parseAttempt: 1,
       revision: { markdownSha256: "markdown", imageManifestSha256: null, mappingSchemaVersion: 2 },
       source: { start: 0, end: 8, text: "Evidence" },
       rendered: { start: 0, end: 8, text: "Evidence" },
