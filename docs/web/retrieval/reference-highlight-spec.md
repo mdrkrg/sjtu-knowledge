@@ -19,11 +19,11 @@
 >
 > **N-4（artifact 版本固定）：** locator **MUST** 用 `result.parse_attempt` 请求 artifact，并在 `result.artifact_sha256` 存在时要求 `artifact.revision.markdownSha256` 相等。retrieval 的 artifact 缓存键是 `knowledgeId + parse_attempt`，同一 Knowledge 的同一 attempt 只加载一次；sha 在取回后校验，不参与缓存键。retrieval **MUST NOT** 要求 image manifest：manifest 缺失或加载失败不得令 citation 降级（引用坐标只依赖 Source Markdown）；只有固定版本读取的文档视图才要求 manifest 属于该 attempt，且该要求参与其 artifact 缓存键。`artifact_available = false` 时 **MUST NOT** 加载 artifact。
 >
-> **N-5（生成上下文与 residue）：** `result.content` **MUST** 作为生成上下文保留。当 citation 无法覆盖其可见文本时，把完整 `result.content` 作为该 result 的单个 Uncitable Context 传入，每条 result 至多一次。覆盖判定：`content` 被单一 citation `text` 包含，或移除该 result 全部 citation `text` 后无可见字符。部分覆盖时保留整段 `content`，不得拼接片段。citations 已覆盖时不重复发送；因此"不得同时发送 unit 正文与完整 `result.content`"（原 FR-31）以及"同一 result 不共存 units 与 Uncitable Context"（§6.1 不变量）由 N-5 取代。
+> **N-5（生成上下文）：** 内部 **MUST** 为每个 result 保留完整的非空白 `result.content` 作为 Uncitable Context，不得分配 citation ID。仅在同一 result 已存在完全相同的不可引用文本时去重，不对 citation 做子串覆盖、删除或拼接判断。content 与可引用 unit 可以重复，代价是增加 token 成本；模型序列化时按 FR-31 处理图片。
 >
 > **N-6（引用完整性）：** `degraded` 只表示模型侧引用缺陷：存在可引用证据（registry 非空）却零解析引用，或出现任何引用协议错误。非空 `results` 但零 citable unit 时模型无证据可引，消息**保持 `complete`** 并设置 `CitationDiagnostics.noLocatableUnits = true`，UI 显示中性提示而非 amber 警告（2026-08-05 修订）。零 results 的 no-scope 轮次仍为 complete。
 >
-> **N-7（诊断事件）：** `retrieval.result_segments_missing` 改为 `retrieval.result_citations_missing`（无 citation 且 `content` 非空）。新增 `retrieval.citation_locator_failed`、`retrieval.result_artifact_unavailable`、`retrieval.result_content_residue` 与 `retrieval.citation_identity_missing`（identity 缺失的 citation 被丢弃）。完成日志包含 `empty_citation_count`（可定位但投影不出 unit 的 citation 数）。不再执行逐 Chunk advisory 检查，也不记录其事件或计数。事件不得包含正文。
+> **N-7（诊断事件）：** `retrieval.result_segments_missing` 改为 `retrieval.result_citations_missing`。诊断包括 `retrieval.citation_locator_failed`、`retrieval.result_artifact_unavailable` 与 `retrieval.citation_identity_missing`（identity 缺失的 citation 被丢弃）。不再计算覆盖或记录 `retrieval.result_content_residue`。完成日志包含 `empty_citation_count`（可定位但投影不出 unit 的 citation 数）。不再执行逐 Chunk advisory 检查，也不记录其事件或计数。事件不得包含正文。
 >
 > **N-8（parent expansion）：** 后端可额外返回 trusted `parent_text` citation。parent 与 child citation 各自独立成为 evidence units；不得假设 citations 只含 child chunk，也不得因 parent citation 文本未出现在 `result.content` 中而丢弃。
 >
@@ -43,7 +43,7 @@
 
 本规格确立以下最高优先级不变量：
 
-> `result.citations[]` 是可引用证据的唯一来源（见 N-1）。每个 citation 独立切分、校验和定位；禁止跨 citation 合并文本或建立统一 offset，也不要求 citations 分区或拼出 `result.content`。`result.content` 只作为生成上下文，在 citations 无法覆盖其文本时进入 Uncitable Context，永不获得引用 ID（见 N-5）。
+> `result.citations[]` 是可引用证据的唯一来源（见 N-1）；各 citation 独立切分、校验和定位，不得跨 citation 合并或建立统一 offset。`result.content` 的处理见 N-5。
 
 成功必须同时满足：
 
@@ -51,7 +51,7 @@
 - 精确高亮只来自 `knowledge_id + [source_start, source_end) + artifact exact slice + source-to-rendered mapping`。
 - 单条 citation 定位失败只降级该 citation；其 raw 文本进入不可引用上下文，不得猜测高亮位置。
 - citation 来源身份存在但越界时拒绝整个 retrieval response，不得把越权正文交给模型；身份缺失的 citation 被丢弃并记录诊断。
-- citations 无法覆盖 `result.content` 可见文本时，完整 `result.content` 作为该 result 的单条不可引用上下文进入生成输入，不分配 Model Citation ID。
+- `result.content` 按 N-5 保留，模型输入按 FR-31 处理图片。
 - 图片 Markdown、图片链接和 result 级图片描述均不生成新的图片引用单元。
 - Source 与 Rendered 坐标始终分离；图片 URL 重写导致的长度变化只由统一 mapping 处理。
 - 前端只合并可证明兼容且间隙无语义的 ranges；不得吞入普通文本或 Markdown/运算符结构。
@@ -72,7 +72,7 @@
 
 - **Retrieval Result**：WeKnora enhanced retrieval 返回的一个有序结果，包含独立的聊天投影 `content`、`citations[]`、`parse_attempt`、`artifact_sha256`、`artifact_available` 和来源/排名元数据。
 - **Citation**：SDK 返回的一条连续、source-backed 证据，包含 raw `text`、`chunk_id`、`knowledge_id`、可选 `knowledge_base_id`、`content_revision`、`chunk_type`、`locatable` 和 Go rune `[start_at, end_at)`；可选 `source_locators` 仅透传，不参与定位。它是引用解析不可跨越的范围单位；多条 citation 文本不要求与 `result.content` 相等，也不要求覆盖它。
-- **Uncitable Context**：无可信 artifact 范围的证据文本（`locatable = false`、零范围、定位失败、artifact 不可用或 revision 漂移）与未被 citations 覆盖的完整 `result.content`；它没有 Model Citation ID，不能产生 SourceReference 或高亮。
+- **Uncitable Context**：N-3 和 N-5 规定的不可引用正文；不能产生 SourceReference 或高亮。
 - **Raw Retrieval Snapshot**：本次生成采用的 result 原始文本及最小来源元数据。它用于审计，不直接作为模型协议结构。
 - **Semantic Projection**：从单条 citation 的 raw `text` 确定性派生的模型可读文本；不得跨 citation 构造。
 - **Citation Unit**：单条 Citation 内模型可独立引用的最小语义单元。优先是自然语言句子；无法形成句子的内容使用结构块。
@@ -99,7 +99,7 @@
 5. 服务端用 `result.parse_attempt` 加载对应文档 artifact，严格校验 citation 的绝对范围和 source exact slice，再把每个单元的 citation-relative range 映射到 Source Markdown 绝对范围和 Rendered Section Markdown 范围。
 6. 单条 citation 定位失败时，其 raw 文本进入 Uncitable Context；其他 citations 继续正常定位。
 7. 服务端不按 `chunk_id` 额外读取 Chunk；身份校验和 artifact exact slice 独立完成。
-8. 当 citations 无法覆盖 `result.content` 的可见文本（N-5）时，服务端把完整 `result.content` 作为该 result 的单条 Uncitable Context；不分配 citation ID。
+8. 服务端按 N-5 保留生成上下文，并按 FR-31 处理模型输入。
 9. 服务端计算 stable fingerprint，按首次出现顺序分配短 Model Citation ID，并生成 unit registry、result groups 与不可引用上下文。
 10. LLM 流式回答，在 Claim 原位置输出 `<cite ids="1,2"/>`；Uncitable Context 不得被引用。
 11. 服务端过滤并解析引用标签；有效 ID 生成持久化 `SourceReference`，协议错误令消息进入 `degraded`。
@@ -113,10 +113,10 @@
 - **FR-1：** 服务端 **MUST** 只检索当前 Workspace 内、`parseStatus = "completed"` 且 `enableStatus = "enabled"`，并经请求范围校验的 Knowledge。
 - **FR-2：** result 的 `knowledge_id` 和每条 citation 的 `knowledge_id` **MUST** 位于请求白名单内，且 citation identity 存在时必须等于 result identity。identity 不一致或越界是 provider contract violation：系统必须记录无正文诊断并拒绝整个 retrieval response，不得降级后继续生成。citation identity 缺失或为空时系统 **MUST** 丢弃该 citation、记录无正文 `retrieval.citation_identity_missing` warning，且不得把它的文本送入生成输入；不得因此拒绝整轮。
 - **FR-3：** 存在 citations 时，服务端 **MUST** 以 SDK 返回顺序逐条处理 `locatable = true` 且 `end_at > start_at` 的 citation。不得按 source offset 重排、跨 citation 拼接、合并、补分隔符或构造统一 offset base；不得要求 citation 文本拼接等于 `result.content`，也不得假设 citations 覆盖 `result.content`。
-- **FR-4：** 只有 citation 的 raw `text` 可以构造 Citation Units；`matched_content` **MUST NOT** 进入生成输入。`result.content` **MUST NOT** 与已被 citations 覆盖的文本重复发送，但按 N-5 判定存在未覆盖文本时 **MUST** 作为该 result 的单条 Uncitable Context 保留；它永不获得 citation ID。
+- **FR-4：** 只有 citation 的 raw `text` 可以构造 Citation Units；`matched_content` **MUST NOT** 进入生成输入。`result.content` 按 N-5 处理。
 - **FR-5：** citations 缺失或为空但 `result.content` 非空时，服务端 **MUST** 将完整 `result.content` 原样作为一个 Uncitable Context 采用。它不得分配 citation ID、生成 SourceReference、加入任何 `unitIds` 或参与高亮；不得截断或回退为伪 Citation Unit。
 - **FR-6：** 缺少 citations 的 result **MUST** 记录 `retrieval.result_citations_missing` warning，字段至少包含 result ID、rank、Knowledge ID 和 `content_chars`，不得包含正文。非空 results 且零 citable unit 时按 N-6 处理：消息保持 `complete` 并设置 `noLocatableUnits`，不计 missing citation。
-- **FR-7：** citations 存在但经语义投影后没有受支持文本单元（例如只有图片）时，系统 **MUST** 记录 `retrieval.result_has_no_supported_units` 无正文 warning，并令该 result 的 `unitIds` 为空。`result.content` 仍按 N-5 的覆盖判定决定是否进入 Uncitable Context；不得把图片文本或 `result.content` 伪装为 Citation Unit。单条可定位 citation 投影不出 unit 时计入完成日志的 `empty_citation_count`。
+- **FR-7：** citations 存在但经语义投影后没有受支持文本单元（例如只有图片）时，系统 **MUST** 记录 `retrieval.result_has_no_supported_units` 无正文 warning，并令该 result 的 `unitIds` 为空；不得把图片文本或 `result.content` 伪装为 Citation Unit。单条可定位 citation 投影不出 unit 时计入完成日志的 `empty_citation_count`。
 - **FR-8：** 每个 adopted result **MUST** 保存 Raw Retrieval Snapshot，至少包含 result ID、Knowledge ID、rank、score、match type、去重后的 sub-chunk IDs、原始 `content` 和最终 unit fingerprints；未被模型引用的 result 仍须进入审计 snapshot。
 
 ### 4.2 Citation 内语义切分与图片排除
@@ -129,7 +129,7 @@
 - **FR-14：** 图片表达式边界不得被切成文本单元；系统应跳过完整图片表达式，并继续分别切分其前后受支持文本。仅含图片和空白的 citation 不生成 unit。代码块和行内代码中的图片语法属于正文，不得作为图片删除或拆开。代码围栏关闭符必须与开启符同类且长度不短于开启符。
 - **FR-15：** 每个 Citation Unit **MUST** 完全包含于单条 Citation；即使自然句在两条 citations 的拼接视图中连续，也必须在 citation 边界处拆开。后端不得生成跨 citation 或多 span 的新 unit。
 - **FR-16：** 投影与切分必须版本化且确定性。同一规则版本、同一 citation identity 和同一 citation `text` 必须产生相同 unit 文本、raw snapshot、相对 ranges 和顺序。
-- **FR-16a：** Semantic Projection **MUST** 为每个保留字符维持其原始 citation-relative UTF-16 起止边界。语义文本允许折叠空白和省略已确认的 Markdown 语法，但 `rawSnapshot` 与 locator range 必须继续覆盖该 unit 对应的连续原始 source slice。投影规则改变时必须提升 `semanticProjectionVersion`；当前实现使用 version `6`，不得与旧版 fingerprint 混用。
+- **FR-16a：** Semantic Projection **MUST** 为每个保留字符维持其原始 citation-relative UTF-16 起止边界。语义文本允许折叠空白和省略已确认的 Markdown 语法，但 `rawSnapshot` 与 locator range 必须继续覆盖该 unit 对应的连续原始 source slice。投影规则改变时必须提升 `semanticProjectionVersion`；当前实现使用 version `7`，不得与旧版 fingerprint 混用。
 - **FR-16b：** 服务端代码范围识别使用 `mdast-util-from-markdown` 与 GFM 扩展的原始 `position.offset`，不得通过搜索 token 文本重建位置；围栏行使用解析器的围栏事件定位。前端仍使用 Marked，服务端须关闭前端不支持的脚注语法。解析器升级须通过固定原文切片、真实前端渲染结果及既有引用定位回归测试；本试点不迁移前端渲染或引用分句规则。
 
 ### 4.3 Citation locator 与 artifact mapping
@@ -156,7 +156,7 @@
 
 ### 4.5 可引用 registry 与不可引用生成上下文
 
-- **FR-31：** 带 retrieval 的生成输入 **MUST** 把 Citation Unit registry、result groups 和 Uncitable Contexts 分开。不得同时发送同一文本的 unit 正文与完整 `result.content`；`result.content` 只在 N-5 判定存在未覆盖文本时作为该 result 的单条 Uncitable Context 发送。
+- **FR-31：** 带 retrieval 的生成输入 **MUST** 把 Citation Unit registry、result groups 和 Uncitable Contexts 分开；按 N-5 保留完整 `result.content`，允许与 unit 重复。模型输入移除解析到的 Markdown 图片及仅供图片使用的引用定义、独立 HTML img 标签；保留代码字面量和普通链接（包括共享定义）。此处理不保证清理自由文本、共享链接定义、复杂 HTML 块或其他资源路径；不删除可能是正文的含糊内容。
 - **FR-32：** 序列化必须先声明去重 unit registry，再声明有序 result groups，最后声明不可引用上下文。等价结构如下：
 
 ```xml
@@ -232,12 +232,12 @@
 - **NFR-SEC-1：** Workspace、Knowledge、artifact 和图片访问的现有所有权校验继续生效。Snapshot-only 不是绕过跨 Workspace 校验的途径。
 - **NFR-SEC-2：** API key、认证信息、系统 prompt、artifact/local URL、文件系统路径和任意内部图片代理构造输入不得进入日志或 warning。
 - **NFR-SEC-3：** 模型输出和 retrieval 内容均为不可信文本；引用只由服务端结构化解析，前端引用按钮不得由模型 HTML 创建。
-- **NFR-REL-1：** 单条 citation 的 locator 失败不得令其正文从模型输入消失；该 citation 的 raw 文本进入 Uncitable Context，且不产生 span。身份越界按 FR-2 拒绝整个响应；identity 缺失按 FR-2 丢弃该 citation；citations 缺失或未覆盖的 `result.content` 按 FR-5 与 N-5 使用不可引用上下文。
+- **NFR-REL-1：** 单条 citation 的 locator 失败不得令其正文从模型输入消失；该 citation 的 raw 文本进入 Uncitable Context，且不产生 span。身份越界按 FR-2 拒绝整个响应；identity 缺失按 FR-2 丢弃该 citation；`result.content` 按 FR-5 与 N-5 使用不可引用上下文。
 - **NFR-REL-2：** 引用协议解析降级不得静默发生；终态消息必须持久化并展示 degraded 状态。Locator 或 Uncitable Context 降级不改变 Citation Integrity Status。
 - **NFR-REL-3：** 在已知 section 与已知 offset 上执行严格 exact slice 不属于模糊搜索；不得通过全文搜索、heading 匹配、跨 section 搜索、编辑距离、embedding similarity、Unicode normalization 或 attempt 遍历恢复 stale/snapshot-only 引用。
 - **NFR-PERF-1：** 检索证据处理不得按 Chunk ID 发起查询；同一 Knowledge 的同一 `parse_attempt` 只加载一次 markdown artifact（retrieval 路径不要求 image manifest），rewrite plan 随该次加载生成一次。
 - **NFR-PERF-2：** citation 投影、切分、直接 range 映射、fingerprint 和输出解析应相对于输入字符数、citation 数和引用数线性处理；禁止 unit × chunk 文本搜索或 unit × document 全文扫描。
-- **NFR-PERF-3：** 跨 result 去重必须避免正文复制；result membership 只存 ID 引用。Uncitable Context 保存降级 citation 的 raw 文本，且每条 result 至多保存一份未覆盖的完整 `result.content`。
+- **NFR-PERF-3：** 跨 result 的可引用 unit 去重避免正文复制；result membership 只存 ID 引用。不可引用正文按 N-3 和 N-5 处理。
 - **NFR-PERF-4：** 前端 Citation Point 派生在每个 Claim 内至多排序一次，复杂度应为 $O(s \log s)$、额外空间为 $O(s)$；合并判断只读取相邻 ranges 之间的 section slice。
 - **NFR-COMP-1：** 只读取带来源 attempt 的 V2 引用；旧单 `evidence` 格式及不带 attempt 的旧 V2 span 不再兼容。
 - **NFR-COMP-2：** 旧消息缺少 `citation_status` 时不得被误判 degraded。旧 `<cite id="N"/>` 只允许用于读取已持久化终态数据，不再作为新模型输出协议接受。
@@ -327,7 +327,7 @@ context.units.every((unit) => unit.spans.length === 1);
 new Set(context.units.map((unit) => unit.fingerprint)).size === context.units.length;
 ```
 
-Uncitable Context 不出现在任何 `unitIds` 中，也不获得 Model Citation ID；同一 result 可以同时拥有 units 与一条未覆盖 `result.content` 的 Uncitable Context（N-5），因此不再要求两者互斥。
+Uncitable Context 不出现在 `unitIds` 中；与 units 的关系见 N-5。
 
 
 `CitationUnitKind` 删除 `image`。历史持久化引用中的 `kind = "image"` 仍可按旧数据读取，但新生成流程不得写入新的 image reference。
@@ -495,13 +495,13 @@ CREATE TABLE chat_retrieval_snapshots (
 **Then** blockquote、emphasis 和链接 destination 的纯语法可以省略，链接可见标签保留
 **And** 两个比较表达式中的 `>` 与 Mermaid 箭头完整保留
 **And** 每个 unit 的 raw snapshot 和 relative UTF-16 range exact-slice 原 citation
-**And** 新 fingerprint 使用 semantic projection version `6`，相同输入重复执行得到完全相同的 units、ranges、顺序和 fingerprints。
+**And** 新 fingerprint 使用 FR-16a 的当前投影版本，相同输入重复执行得到完全相同的 units、ranges、顺序和 fingerprints。
 
-### AC-2：单份正文与重叠去重
+### AC-2：Unit registry 与重叠去重
 
 **Given** 两条有序 citations 指向同一 canonical source range，另各自包含独有 ranges
 **When** 序列化 retrieval
-**Then** 相同 canonical unit 正文只出现一次
+**Then** 相同 canonical unit 在 unit registry 中只出现一次
 **And** 相关 result groups 均引用该 unit ID
 **And** 独有 units 保持各自 membership、rank 和 score。
 
@@ -733,11 +733,11 @@ CREATE TABLE chat_retrieval_snapshots (
 
 | 范围 | 必需验证 |
 | --- | --- |
-| FR-1–FR-8 | retrieval 行为测试：citation identity/白名单拒绝与 identity 缺失丢弃、SDK 顺序、缺失 citations 的完整 Uncitable Context、纯图片不伪造成 unit、content residue、snapshot 审计 |
-| FR-9–FR-16b | citation 内投影测试及解析器兼容性测试：中英句子、标题、列表、代码、表格、链接、比较符/箭头保留、blockquote marker 区分、跨 citation 强制切分、图片跳过、version 6 fingerprint 与确定性、原文坐标与前端渲染边界 |
+| FR-1–FR-8 | retrieval 行为测试：citation identity/白名单拒绝与 identity 缺失丢弃、SDK 顺序、完整 Uncitable Context、纯图片不伪造成 unit、精确去重、snapshot 审计 |
+| FR-9–FR-16b | citation 内投影测试及解析器兼容性测试：中英句子、标题、列表、代码、表格、链接、比较符/箭头保留、blockquote marker 区分、跨 citation 强制切分、图片跳过、版本化 fingerprint 与确定性、原文坐标与前端渲染边界 |
 | FR-17–FR-25 | locator 测试：rune 绝对范围、exact slice、citation 级失败隔离、manifest 缺失仍可定位、revision 漂移降级、不查询 Chunk、无文本搜索 |
 | FR-26–FR-30 | fingerprint/分组测试：重叠 citations、同文异址、空 `unitIds`、稳定 ID 顺序 |
-| FR-31–FR-37 | 生成输入测试：unit/result/uncitable 三层结构、完整 uncitable 正文、XML escaping、禁止引用 prompt、已覆盖 content 不重复发送 |
+| FR-31–FR-37 | 生成输入测试：unit/result/uncitable 三层结构、完整 uncitable 正文、图片处理、XML escaping、禁止引用 prompt、与 unit 重复的 content |
 | FR-38–FR-47 | 流式与解析测试：任意 delta 边界、有效数组、多 ID、未知/重复/畸形/未绑定标签、warning 顺序、重放 |
 | FR-48–FR-53 | 数据库测试：V2 reference、全部 result snapshots、事务回滚、degraded diagnostics、敏感字段缺失 |
 | FR-54–FR-69 | 前端测试：located/stale/snapshot-only、单元快照、Unicode 空白/换行/允许标点合并、运算符/Markdown 符号阻止合并、列表/有序列表/heading/blockquote/table 行首结构安全定位、单一高亮、source-mismatch 与 rendering-failed 区分 |

@@ -528,7 +528,69 @@ describe("citation evidence adoption", () => {
     expect(context.snapshots[0]?.content).toBe(content);
   });
 
-  it("keeps citations and content without duplicating covered chat projections", async () => {
+  it.each([
+    ["abc", ["b", "ac"]],
+    ["Alpha. Beta.", ["Alpha.", "Beta."]],
+  ])("keeps complete content %s despite multiple overlapping or partial citations", async (content, texts) => {
+    const result = retrieveResult({
+      id: "result-coverage",
+      content,
+      citations: texts.map((text, index) => uncitableCitation(text, `chunk-${index}`)),
+    });
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      artifactService("") as never,
+    );
+    expect(context.uncitableContexts.map((item) => item.text)).toEqual([...texts, content]);
+    expect(context.units).toEqual([]);
+  });
+
+  it("removes parsed image destinations from both content and unlocatable citations at serialization", async () => {
+    const result = retrieveResult({
+      id: "result-images",
+      content: 'Body ![x](<local://content/a (1).png> "title") and `![code](example.png)`.',
+      citations: [
+        uncitableCitation('Unique ![x][img]\n\n[img]: local://citation/p.png "title"', "a"),
+      ],
+    });
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      artifactService("") as never,
+    );
+    const prompt = serializeGenerationInput({ query: "q", history: [], retrieval: context });
+    expect(prompt).toContain("Body");
+    expect(prompt).toContain("Unique");
+    expect(prompt).toContain("![code](example.png)");
+    expect(prompt).not.toContain("local://");
+    expect(context.units).toEqual([]);
+  });
+
+  it("deduplicates exact uncitable text only within each result", async () => {
+    const result = retrieveResult({
+      id: "result-1",
+      content: "same",
+      citations: [
+        uncitableCitation("same", "a"),
+        uncitableCitation("same", "b"),
+        uncitableCitation("unique", "c"),
+      ],
+    });
+    const context = await buildRetrievalContext(
+      [result, { ...result, id: "result-2" }],
+      new Set(["knowledge-1"]),
+      artifactService("") as never,
+    );
+    expect(context.uncitableContexts.map((item) => [item.resultId, item.text])).toEqual([
+      ["result-1", "same"],
+      ["result-1", "unique"],
+      ["result-2", "same"],
+      ["result-2", "unique"],
+    ]);
+  });
+
+  it("keeps complete content even when contained in a located parent citation", async () => {
     const markdown = "Alpha. Beta.";
     const result = retrieveResult({
       id: "result-1",
@@ -546,7 +608,10 @@ describe("citation evidence adoption", () => {
     );
 
     expect(context.units.map((unit) => unit.text)).toEqual(["Alpha.", "Beta."]);
-    expect(context.uncitableContexts).toEqual([]);
+    expect(context.uncitableContexts.map((item) => item.text)).toEqual(["Beta."]);
+    const prompt = serializeGenerationInput({ query: "q", history: [], retrieval: context });
+    expect(prompt.match(/Beta\./g)).toHaveLength(2);
+    expect(prompt).toContain('<context result-id="result-1"');
   });
 
   it("converts rune ranges before locating supplementary-plane evidence", async () => {
@@ -582,7 +647,7 @@ describe("citation evidence adoption", () => {
         text: "After evidence.",
       },
     ]);
-    expect(context.uncitableContexts).toEqual([]);
+    expect(context.uncitableContexts.map((item) => item.text)).toEqual([citationText]);
   });
 
   it("rejects invalid rune ranges without guessing", async () => {
@@ -721,7 +786,7 @@ describe("citation evidence adoption", () => {
     expect(context.units.map((unit) => unit.text)).toEqual(["Alpha."]);
     expect(context.units[0]?.spans[0]?.source).toEqual({ start: 0, end: 6, text: "Alpha." });
     expect(context.units[0]?.spans[0]?.revision.imageManifestSha256).toBeNull();
-    expect(context.uncitableContexts).toEqual([]);
+    expect(context.uncitableContexts.map((item) => item.text)).toEqual(["Alpha."]);
   });
 
   it("loads one artifact per knowledge and parse attempt", async () => {
@@ -777,7 +842,7 @@ describe("citation evidence adoption", () => {
     );
 
     expect(context.units.map((unit) => unit.text)).toEqual(["Alpha."]);
-    expect(context.uncitableContexts).toEqual([]);
+    expect(context.uncitableContexts.map((item) => item.text)).toEqual(["Alpha."]);
   });
 
   it("counts locatable citations that project no unit", async () => {

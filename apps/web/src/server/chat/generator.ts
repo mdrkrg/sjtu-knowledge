@@ -1,6 +1,7 @@
 import type { KnowledgeRetrieveHistoryMessage } from "@sjtu-knowledge/weknora-sdk";
 import { CITATION_SYSTEM_PROMPT, TITLE_SYSTEM_PROMPT } from "./prompts";
 import type { RetrievalContext } from "./retrieval";
+import { withoutRetrievalImages } from "./retrieval-images";
 
 export interface AnswerGenerationInput {
   query: string;
@@ -155,7 +156,7 @@ export function serializeGenerationInput(input: AnswerGenerationInput): string {
   const uncitableContexts = input.retrieval.uncitableContexts
     .map(
       (context) =>
-        `<context result-id="${escapeXml(context.resultId)}" rank="${context.rank}" score="${context.score}">${escapeXml(context.text)}</context>`,
+        `<context result-id="${escapeXml(context.resultId)}" rank="${context.rank}" score="${context.score}">${escapeXml(withoutRetrievalImages(context.text))}</context>`,
     )
     .join("\n");
   return `<query>${escapeXml(input.query)}</query>\n<history>${history}</history>\n<retrieval><units>${units}</units><results>${results}</results><uncitable-contexts>${uncitableContexts}</uncitable-contexts></retrieval>`;

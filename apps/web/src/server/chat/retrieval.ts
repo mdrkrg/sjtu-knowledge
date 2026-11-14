@@ -21,6 +21,7 @@ import {
 } from "../documents/markdown-code";
 import { errorFields, logger } from "../logging";
 import type { WeKnoraService } from "../weknora/client";
+import { retrievalImageRanges } from "./retrieval-images";
 
 export type LocatorFailure = NonNullable<SourceReferenceV2["locatorFailure"]>;
 
@@ -111,8 +112,7 @@ interface AdoptedResult {
   emptyCitationCount: number;
 }
 
-const semanticProjectionVersion = 6;
-const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
+const semanticProjectionVersion = 7;
 const sentenceTerminalPattern = /[.!?。！？]["'”’）)\]】》」』]*\s*$/u;
 const structureLinePattern = /^(?:#{1,6}\s+|[-+*]\s+|\d+[.)]\s+|```|~~~|>\s*|\|)/u;
 
@@ -335,12 +335,10 @@ export function projectCitationUnits(content: string): ProjectedUnit[] {
   };
 
   let cursor = 0;
-  for (const match of content.matchAll(imagePattern)) {
-    const start = match.index ?? 0;
-    // Code examples containing image syntax are evidence, not embedded images.
-    if (overlapsCode(code.code, start, start + 1)) continue;
-    projectText(content.slice(cursor, start), cursor);
-    cursor = start + match[0].length;
+  for (const range of retrievalImageRanges(content)) {
+    if (range.end <= cursor) continue;
+    projectText(content.slice(cursor, range.start), cursor);
+    cursor = range.end;
   }
   projectText(content.slice(cursor), cursor);
   return units;
@@ -445,27 +443,6 @@ const validateResultIdentities = (
   }
 };
 
-/**
- * Whether `content` carries visible text that no citation of the same result accounts for.
- *
- * Citations never partition `content`. Content is covered when it is contained in one citation
- * text or when removing every citation text from it leaves nothing visible; partial coverage
- * keeps the whole `content` as one uncitable context instead of reconstructing a fragment.
- */
-const hasUncoveredContent = (content: string, citationTexts: readonly string[]): boolean => {
-  const visible = content.trim();
-  if (!visible) return false;
-  if (citationTexts.some((text) => text.includes(visible))) return false;
-  let remaining = content;
-  for (const text of citationTexts) {
-    if (!text) continue;
-    const index = remaining.indexOf(text);
-    if (index < 0) continue;
-    remaining = remaining.slice(0, index) + remaining.slice(index + text.length);
-  }
-  return Boolean(remaining.trim());
-};
-
 const loadResultArtifact = async (
   result: KnowledgeRetrieveResult,
   loadArtifact: (knowledgeId: string, attempt: number | undefined) => Promise<DocumentArtifact>,
@@ -487,8 +464,7 @@ const loadResultArtifact = async (
 
 /**
  * Adopt one retrieval result: citable citations become evidence projections, every other
- * citation text becomes uncitable context, and `content` is kept whenever no citation of the
- * result accounts for it.
+ * citation text becomes uncitable context, and `content` is kept in full without citation IDs.
  */
 const adoptResult = async (
   result: KnowledgeRetrieveResult,
@@ -499,7 +475,8 @@ const adoptResult = async (
   const citations = Array.isArray(result.citations) ? result.citations : [];
   const uncitable: UncitableContext[] = [];
   const addUncitable = (text: string) => {
-    if (text) uncitable.push({ resultId: result.id, rank, score: result.score, text });
+    if (text.trim() && !uncitable.some((context) => context.text === text))
+      uncitable.push({ resultId: result.id, rank, score: result.score, text });
   };
   const projections: CitationProjection[] = [];
   const usable: Citation[] = [];
@@ -575,21 +552,7 @@ const adoptResult = async (
         content_chars: content.length,
       },
     );
-  if (
-    hasUncoveredContent(
-      content,
-      usable.map((item) => item.text),
-    )
-  ) {
-    addUncitable(content);
-    if (hasCitations)
-      logger.warn("retrieval.result_content_residue", {
-        result_id: result.id,
-        rank,
-        knowledge_id: result.knowledge_id,
-        content_chars: content.length,
-      });
-  }
+  addUncitable(content);
   return { located, uncitable, emptyCitationCount };
 };
 
