@@ -174,15 +174,7 @@ const fallbackPoint = (
   referenceIds: [reference.id],
   snapshot: reference.snapshot,
   spans: span ? [span] : [],
-  ...(reference.legacyLocation ? { legacyLocation: reference.legacyLocation } : {}),
-  ...(span
-    ? { sectionId: span.sectionId, evidence: span.rendered }
-    : reference.legacyLocation
-      ? {
-          sectionId: reference.legacyLocation.sectionId,
-          evidence: reference.legacyLocation.rendered,
-        }
-      : {}),
+  ...(span ? { sectionId: span.sectionId, evidence: span.rendered } : {}),
 });
 
 const deriveClaimPoints = (
@@ -243,8 +235,7 @@ const deriveClaimPoints = (
       : [];
   });
   const fallbackPoints = references.flatMap((reference) => {
-    if (reference.legacyLocation || reference.spans.length === 0)
-      return [fallbackPoint(claimIndex, reference)];
+    if (reference.spans.length === 0) return [fallbackPoint(claimIndex, reference)];
     return reference.spans.flatMap((span) =>
       locations.get(span)?.status === "valid" ? [] : [fallbackPoint(claimIndex, reference, span)],
     );
@@ -269,7 +260,6 @@ export const citationDocumentIds = (message: ChatMessage): string[] => {
       const reference = referencesById.get(id);
       if (!reference) continue;
       for (const span of reference.spans) documentIds.add(span.documentId);
-      if (reference.legacyLocation) documentIds.add(reference.legacyLocation.documentId);
     }
   }
   return [...documentIds];
@@ -311,7 +301,7 @@ export const deriveCitationPoints = (
     const citations = deriveClaimPoints(claimIndex, part.referenceIds, referencesById, files).map(
       (point) => {
         const ordinal = nextOrdinal++;
-        const documentId = point.spans[0]?.documentId ?? point.legacyLocation?.documentId;
+        const documentId = point.spans[0]?.documentId;
         const file = documentId ? fileForDocument(files, documentId) : undefined;
         return { ...point, ordinal, ...(file ? { fileId: file.id } : {}) };
       },

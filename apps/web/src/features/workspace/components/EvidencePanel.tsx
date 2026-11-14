@@ -87,27 +87,10 @@ export function EvidencePanel(props: EvidencePanelProps) {
     const index = indexes[position];
     if (index !== undefined) void props.controller.selectReferenceSpan(index);
   };
-  const legacyLocationStatus = createMemo(() => {
-    const location = activeCitation()?.legacyLocation;
-    if (!location) return undefined;
-    const file = workspaceFiles().find(
-      (candidate) =>
-        candidate.backendDocumentId === location.documentId || candidate.id === location.documentId,
-    );
-    if (!file?.document) return "unavailable" as const;
-    const section = file.document.sections.find((candidate) => candidate.id === location.sectionId);
-    const range = location.rendered;
-    return section && section.markdown.slice(range.start, range.end) === range.text
-      ? ("valid" as const)
-      : ("invalid" as const);
-  });
   const citationFiles = createMemo(() => {
     const citation = activeCitation();
     if (!citation) return [];
-    const documentIds = new Set([
-      ...citation.spans.map((span) => span.documentId),
-      ...(citation.legacyLocation ? [citation.legacyLocation.documentId] : []),
-    ]);
+    const documentIds = new Set(citation.spans.map((span) => span.documentId));
     return workspaceFiles().filter(
       (file) =>
         documentIds.has(file.id) ||
@@ -128,17 +111,11 @@ export function EvidencePanel(props: EvidencePanelProps) {
     if (!citation || citationLoading()) return undefined;
     if (evidenceStatus() === "rendering-failed") return "当前内容格式暂无法安全高亮";
     if (evidenceStatus() === "source-mismatch") return "原文或渲染版本已变化，无法精确定位";
-    if (citation.spans.length === 0 && !citation.legacyLocation)
-      return "仅有检索时的引用内容，无法定位到原文";
+    if (citation.spans.length === 0) return "仅有检索时的引用内容，无法定位到原文";
     if (activeResolved()?.target === "historical" && !showingHistorical())
       return "当前版本无法精确定位此引用";
     if (locations().invalid.length > 0) return "原文或渲染版本已变化，无法精确定位";
-    if (legacyLocationStatus() === "invalid") return "历史引用版本无法验证";
-    if (
-      locations().unavailable.length > 0 ||
-      legacyLocationStatus() === "unavailable" ||
-      citationFiles().length === 0
-    )
+    if (locations().unavailable.length > 0 || citationFiles().length === 0)
       return "引用原文暂不可用";
     return undefined;
   });
@@ -343,8 +320,7 @@ export function EvidencePanel(props: EvidencePanelProps) {
                             (item) => item.fileId === file().id && item.sectionId === section.id,
                           );
                       const sectionRanges = () => {
-                        const citation = activeCitation();
-                        if (!citation) return [];
+                        if (!activeCitation()) return [];
                         const target = showingHistorical() ? "historical" : "current";
                         const valid = locations()
                           .resolved.filter(
@@ -355,14 +331,6 @@ export function EvidencePanel(props: EvidencePanelProps) {
                               location.span.sectionId === section.id,
                           )
                           .map((location) => location.span.rendered);
-                        if (
-                          citation.legacyLocation &&
-                          legacyLocationStatus() === "valid" &&
-                          (file().backendDocumentId === citation.legacyLocation.documentId ||
-                            file().id === citation.legacyLocation.documentId) &&
-                          citation.legacyLocation.sectionId === section.id
-                        )
-                          valid.push(citation.legacyLocation.rendered);
                         return valid;
                       };
                       const highlighted = () => sectionRanges().length > 0;

@@ -194,7 +194,7 @@
 - **FR-58：** 一个 Claim 同时含 current Located、historical Located、Stale 或 unavailable ranges 时，每组按自身状态独立展示。历史 Located 必须展示版本状态和“查看最新版本”入口；latest 视图不得伪造高亮，必须保留 stale 说明与 snapshot，并可返回可验证的上一版本。
 - **FR-59：** `spans.length === 0` 时，状态为 Snapshot Only；前端只显示被引用单元的快照及“仅有检索快照，无法定位原文”，不得展示整个 segment，也不得错误显示“原文已变更”。
 - **FR-60：** 文档暂时加载失败是独立 availability 状态；应显示快照和重试入口，不得在尚未取得 current revision 时断言 Stale 或请求 previous attempt。
-- **FR-61：** 客户端必须先在每个 Claim 内展开每个 `CitationSpan`，解析其实际 target 后，再依 `documentId`、`sectionId`、持久化 Composite Artifact Revision、实际 target/attempt 和 `rendered.start` 分组。Snapshot Only、legacy 和无法证明兼容的 range 必须独立。
+- **FR-61：** 客户端必须先在每个 Claim 内展开每个 `CitationSpan`，解析其实际 target 后，再依 `documentId`、`sectionId`、持久化 Composite Artifact Revision、实际 target/attempt 和 `rendered.start` 分组。Snapshot Only 和无法证明兼容的 range 必须独立。
 - **FR-62：** 两个 spans 仅在 document、section、持久化 revision、实际 target 和 attempt 全部相同，且 ranges 重叠、严格相邻，或同一 resolved section 的间隙只含允许空白/纯标点时合并。普通文字、数字、运算符或 Markdown 结构符号必须阻止合并。
 - **FR-63：** 合并后的 `rendered.text` 必须来自该组唯一 resolved target 的 section exact slice；current 与 previous spans 永不得形成同一 merged span。
 - **FR-64：** 每个连续范围组派生一个 Citation Point。point 继续只保存引用协议数据；target、attempt、revision drift 和 resolved document 属于 view-time 定位结果，不得持久化进 Citation Point 或 SourceReference。
@@ -218,7 +218,7 @@
 - **NFR-PERF-2：** segment 投影、切分、直接 range 映射、fingerprint 和输出解析应相对于输入字符数、segment 数和引用数线性处理；禁止 unit × chunk 文本搜索或 unit × document 全文扫描。
 - **NFR-PERF-3：** 跨 result 去重必须避免正文复制；result membership 只存 ID 引用，Uncitable Context 只保存缺失 segments 的完整 `result.content` 一份。
 - **NFR-PERF-4：** 前端 Citation Point 派生在每个 Claim 内至多排序一次，复杂度应为 $O(s \log s)$、额外空间为 $O(s)$；合并判断只读取相邻 ranges 之间的 section slice。
-- **NFR-COMP-1：** 旧消息的单 `evidence` SourceReference 必须通过 legacy normalization 继续显示。能 exact-match 当前 rendered section 时可高亮；否则显示旧证据快照和“历史引用版本无法验证”。
+- **NFR-COMP-1：** 仅支持 V2 SourceReference；旧单 `evidence` 格式不再读取。
 - **NFR-COMP-2：** 旧消息缺少 `citation_status` 时不得被误判 degraded。旧 `<cite id="N"/>` 只允许用于读取已持久化终态数据，不再作为新模型输出协议接受。
 - **NFR-A11Y-1：** Citation Point、多个 span 导航、快照和状态提示必须支持键盘操作及 screen reader 可理解名称。
 - **NFR-TEST-1：** 测试不得依赖真实 WeKnora、OpenAI、网络图片或非确定性分句环境；应使用固定 artifact、manifest、content segments、Chunk identity-check responses 和流 delta。
@@ -365,7 +365,7 @@ interface CitationPoint {
 }
 ```
 
-对 Located 连续范围 point，`spans` 必须恰好包含一个按 FR-63 合并后的 span；其 `rendered.text`、`snapshot.text` 与当前 section 的同一 `[start, end)` slice 相等。Stale 或 unavailable point 可保留生成时 span 以支持状态展示和后续重新定位，但 `snapshot` 必须按 FR-67 回退。Snapshot Only 和 legacy point 保留现有单 reference 语义，且不得与其他 point 合并。
+对 Located 连续范围 point，`spans` 必须恰好包含一个按 FR-63 合并后的 span；其 `rendered.text`、`snapshot.text` 与当前 section 的同一 `[start, end)` slice 相等。Stale 或 unavailable point 可保留生成时 span 以支持状态展示和后续重新定位，但 `snapshot` 必须按 FR-67 回退。Snapshot Only point 保留单 reference 语义，且不得与其他 point 合并。
 
 ### 6.4 Document revision
 
@@ -444,28 +444,9 @@ CREATE TABLE chat_retrieval_snapshots (
 - 不存储任意 metadata、认证数据、内部 URL 衍生字段或完整 prompt。
 - 表与助手消息同事务写入，消息删除时级联删除。
 
-### 7.3 历史引用读取
+### 7.3 引用格式
 
-旧引用：
-
-```ts
-interface LegacySourceReference {
-  id: string;
-  ordinal?: number;
-  document_id: string;
-  section_id: string;
-  evidence: TextRange;
-}
-```
-
-读取时必须转换为内存兼容视图：
-
-- `snapshot.text = evidence.text`
-- `snapshot.raw = evidence.text`
-- legacy rendered range 作为无 revision locator
-- 能 exact-match 当前 section 时允许高亮
-- 不匹配时展示 snapshot 和“历史引用版本无法验证”
-- 不回写或迁移历史 JSON
+只读取带来源 attempt 的 V2 引用。旧单 `evidence` 格式及不带 attempt 的旧 V2 span 不再兼容。
 
 ## 8. 验收标准
 
@@ -644,14 +625,13 @@ interface LegacySourceReference {
 **Then** 浏览器任何时刻均看不到完整或部分协议标签
 **And** 标签前后的普通文本按原顺序恰好显示一次。
 
-### AC-18：审计与历史兼容
+### AC-18：审计与引用持久化
 
-**Given** 一次回答采用多个 results，其中包括 Uncitable Context，且历史消息含 legacy reference
+**Given** 一次回答采用多个 results，其中包括 Uncitable Context
 **When** 新消息持久化并重新加载会话
 **Then** 每个 adopted result 均有连续 rank 的 retrieval snapshot
 **And** 新 SourceReferences 只包含实际被引用 units
-**And** message、references、snapshots 和 citation status 原子提交
-**And** legacy reference 继续按 exact slice 高亮或显示历史快照，且不出现错误 degraded 警告。
+**And** message、references、snapshots 和 citation status 原子提交。
 
 ### AC-19：远程失败形态的最小离线回归
 
@@ -742,7 +722,7 @@ interface LegacySourceReference {
 | FR-48–FR-53 | 数据库测试：V2 reference、全部 result snapshots、事务回滚、degraded diagnostics、敏感字段缺失 |
 | FR-54–FR-69 | 前端测试：located/stale/snapshot-only、单元快照、Unicode 空白/换行/允许标点合并、运算符/Markdown 符号阻止合并、列表/有序列表/heading/blockquote/table 行首结构安全定位、单一高亮、source-mismatch 与 rendering-failed 区分 |
 | NFR-SEC-* | 安全测试：Workspace 隔离、segment identity 越界拒绝、标签伪造、正文/内部 URL/路径不进入日志和 warning |
-| NFR-COMP-* | legacy fixture、API schema、迁移、历史 image reference 读取及旧引用回归测试 |
+| NFR-COMP-* | API schema 及历史 image reference 读取测试 |
 | 全部 TypeScript 变更 | `pnpm typecheck`、相关 Vitest、`just fix`、`just verify` |
 
 本规格已完成决策追问并批准。实现不得恢复基于合并 `result.content` 与 canonical Chunk 文本搜索的 locator，不得跨 segment 建立统一 offset，不得生成无来源图片引用，也不得把 Uncitable Context 分配为可引用 unit。

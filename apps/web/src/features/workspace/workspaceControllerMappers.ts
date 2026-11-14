@@ -59,27 +59,13 @@ export const initialWorkspaceState = (): WorkspaceState => ({
 
 const normalizeReference = (
   reference: SourceReference,
-): NonNullable<ChatMessage["references"]>[number] =>
-  "version" in reference
-    ? {
-        id: reference.id,
-        version: 2,
-        snapshot: reference.snapshot,
-        kind: reference.kind,
-        spans: reference.spans,
-      }
-    : {
-        id: reference.id,
-        version: "legacy",
-        snapshot: { text: reference.evidence.text, raw: reference.evidence.text },
-        kind: "legacy",
-        spans: [],
-        legacyLocation: {
-          documentId: reference.document_id,
-          sectionId: reference.section_id,
-          rendered: reference.evidence,
-        },
-      };
+): NonNullable<ChatMessage["references"]>[number] => ({
+  id: reference.id,
+  version: 2,
+  snapshot: reference.snapshot,
+  kind: reference.kind,
+  spans: reference.spans,
+});
 
 export const mapSessionMessage = (
   _files: readonly FileAsset[],

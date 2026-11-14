@@ -70,6 +70,30 @@ const json = (data: unknown) =>
   new Response(JSON.stringify({ success: true, data }), {
     headers: { "Content-Type": "application/json" },
   });
+const citationRevision = {
+  markdownSha256: "markdown",
+  imageManifestSha256: null,
+  mappingSchemaVersion: 2,
+};
+const citationReference = (id: string, sectionId: string, start: number, text: string) => ({
+  version: 2,
+  id,
+  fingerprint: id,
+  kind: "sentence",
+  snapshot: { text, raw: text },
+  memberships: [],
+  spans: [
+    {
+      documentId: "doc-1",
+      sectionId,
+      chunkId: id,
+      parseAttempt: 1,
+      revision: citationRevision,
+      source: { start, end: start + text.length, text },
+      rendered: { start, end: start + text.length, text },
+    },
+  ],
+});
 const catalog = (id: string) => ({
   knowledgeBases: [{ id: `kb-${id}`, name: `KB ${id}` }],
   files: [
@@ -1181,20 +1205,8 @@ describe("WorkspacePage", () => {
                   { type: "claim", text: "Later claim.", reference_ids: ["later-reference"] },
                 ],
                 references: [
-                  {
-                    id: "reference",
-                    ordinal: 1,
-                    document_id: "doc-1",
-                    section_id: "section-1",
-                    evidence: { start: 0, end: 15, text: "Exact evidence." },
-                  },
-                  {
-                    id: "later-reference",
-                    ordinal: 2,
-                    document_id: "doc-1",
-                    section_id: "section-2",
-                    evidence: { start: 0, end: 15, text: "Later evidence." },
-                  },
+                  citationReference("reference", "section-1", 0, "Exact evidence."),
+                  citationReference("later-reference", "section-2", 0, "Later evidence."),
                 ],
                 created_at: "",
                 turn_id: null,
@@ -1210,6 +1222,8 @@ describe("WorkspacePage", () => {
         return json({
           id: "doc-1",
           name: "Evidence",
+          parseAttempt: 1,
+          revision: citationRevision,
           sections: [
             {
               id: "section-1",
@@ -1417,8 +1431,9 @@ describe("WorkspacePage", () => {
     });
   });
 
-  it("renders one citation point per unit and highlights each legacy source range", async () => {
-    const markdown = "First **evidence**.\n\nSecond [evidence](https://example.test).";
+  it("renders separate citation points and highlights their source ranges", async () => {
+    const markdown =
+      "First **evidence**.\n\nUnrelated text.\n\nSecond [evidence](https://example.test).";
     const first = "First **evidence**.";
     const second = "Second [evidence](https://example.test).";
     const secondStart = markdown.indexOf(second);
@@ -1461,24 +1476,8 @@ describe("WorkspacePage", () => {
                   { type: "claim", text: "Merged claim.", reference_ids: ["second", "first"] },
                 ],
                 references: [
-                  {
-                    id: "first",
-                    ordinal: 9,
-                    document_id: "doc-1",
-                    section_id: "section-1",
-                    evidence: { start: 0, end: first.length, text: first },
-                  },
-                  {
-                    id: "second",
-                    ordinal: 9,
-                    document_id: "doc-1",
-                    section_id: "section-1",
-                    evidence: {
-                      start: secondStart,
-                      end: secondStart + second.length,
-                      text: second,
-                    },
-                  },
+                  citationReference("first", "section-1", 0, first),
+                  citationReference("second", "section-1", secondStart, second),
                 ],
                 created_at: "",
                 turn_id: null,
@@ -1494,6 +1493,8 @@ describe("WorkspacePage", () => {
         return json({
           id: "doc-1",
           name: "Evidence",
+          parseAttempt: 1,
+          revision: citationRevision,
           sections: [{ id: "section-1", heading: "Section", markdown }],
         });
       if (url.pathname.includes("/cards")) return json([]);
@@ -1510,22 +1511,24 @@ describe("WorkspacePage", () => {
     const firstButton = await screen.findByRole("button", {
       name: "查看引用 1：Merged claim.",
     });
-    const secondButton = screen.getByRole("button", {
-      name: "查看引用 2：Merged claim.",
-    });
+    expect(screen.getByRole("button", { name: "查看引用 2：Merged claim." })).toBeTruthy();
     expect(screen.queryByText("9")).toBeNull();
     firstButton.click();
     await waitFor(() => {
       expect(firstButton.getAttribute("aria-pressed")).toBe("true");
       expect(document.querySelector("mark.workspace-evidence-highlight")?.textContent).toBe(
-        "Second evidence.",
+        "First evidence.",
       );
     });
-    secondButton.click();
+    screen.getByRole("button", { name: "查看引用 2：Merged claim." }).click();
     await waitFor(() => {
-      expect(secondButton.getAttribute("aria-pressed")).toBe("true");
+      expect(
+        screen
+          .getByRole("button", { name: "查看引用 2：Merged claim." })
+          .getAttribute("aria-pressed"),
+      ).toBe("true");
       expect(document.querySelector("mark.workspace-evidence-highlight")?.textContent).toBe(
-        "First evidence.",
+        "Second evidence.",
       );
     });
   });

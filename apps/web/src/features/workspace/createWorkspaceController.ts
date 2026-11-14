@@ -1517,7 +1517,7 @@ export function createWorkspaceController(
       if (!workspace || !session || !current) return false;
       if (current.fileId) setState("previewFileId", current.fileId);
       else {
-        const firstDocumentId = current.spans[0]?.documentId ?? current.legacyLocation?.documentId;
+        const firstDocumentId = current.spans[0]?.documentId;
         const file = workspace.files.find(
           (candidate) =>
             candidate.backendDocumentId === firstDocumentId || candidate.id === firstDocumentId,

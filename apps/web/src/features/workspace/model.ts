@@ -28,11 +28,10 @@ export interface EvidenceSpan {
 }
 export interface ChatReference {
   id: ReferenceId;
-  version: 2 | "legacy";
+  version: 2;
   snapshot: { text: string; raw: string };
-  kind: CitationUnitKind | "image" | "legacy";
+  kind: CitationUnitKind | "image";
   spans: CitationSpan[];
-  legacyLocation?: { documentId: string; sectionId: string; rendered: EvidenceSpan };
 }
 export interface CitationPoint {
   key: string;
@@ -40,7 +39,6 @@ export interface CitationPoint {
   referenceIds: ReferenceId[];
   snapshot: { text: string; raw: string };
   spans: CitationSpan[];
-  legacyLocation?: ChatReference["legacyLocation"];
   fileId?: FileId;
   sectionId?: string;
   evidence?: EvidenceSpan;

@@ -1309,7 +1309,7 @@ describe("workspace controller", () => {
     expect(fetchDocument.mock.calls.filter((call) => call[2] === 1)).toHaveLength(1);
   });
 
-  it("opens legacy referenced files for preview without changing retrieval selection", async () => {
+  it("opens referenced files for preview without changing retrieval selection", async () => {
     const controller = await loadedController({
       fetchSession: async () =>
         sessionDetail([
@@ -1323,11 +1323,27 @@ describe("workspace controller", () => {
             parts: [{ type: "claim", text: "Claim", reference_ids: ["reference"] }],
             references: [
               {
+                version: 2,
                 id: "reference",
-                ordinal: 1,
-                document_id: "doc-A",
-                section_id: "section",
-                evidence: { start: 0, end: 5, text: "Claim" },
+                fingerprint: "reference",
+                kind: "sentence",
+                snapshot: { text: "Claim", raw: "Claim" },
+                memberships: [],
+                spans: [
+                  {
+                    documentId: "doc-A",
+                    sectionId: "section",
+                    chunkId: "chunk",
+                    parseAttempt: 1,
+                    revision: {
+                      markdownSha256: "markdown",
+                      imageManifestSha256: null,
+                      mappingSchemaVersion: 2,
+                    },
+                    source: { start: 0, end: 5, text: "Claim" },
+                    rendered: { start: 0, end: 5, text: "Claim" },
+                  },
+                ],
               },
             ],
             citation_status: "complete",

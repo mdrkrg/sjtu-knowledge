@@ -156,14 +156,7 @@ export interface SourceReferenceV2 {
     | "rendered_range_mapping_failed"
     | "rendered_text_mismatch";
 }
-export interface LegacySourceReference {
-  id: string;
-  ordinal?: number;
-  document_id: string;
-  section_id: string;
-  evidence: TextRange;
-}
-export type SourceReference = SourceReferenceV2 | LegacySourceReference;
+export type SourceReference = SourceReferenceV2;
 export type CitationIntegrityStatus = "complete" | "degraded";
 export interface CitationDiagnostics {
   malformedTagCount: number;

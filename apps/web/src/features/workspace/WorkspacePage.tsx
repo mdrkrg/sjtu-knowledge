@@ -91,11 +91,7 @@ export function WorkspacePage(
     if (!active) return;
     controller.setRightPaneView("evidence");
     const workspace = controller.activeWorkspace();
-    const documentIds = new Set(
-      active.citation.spans
-        .map((span) => span.documentId)
-        .concat(active.citation.legacyLocation ? [active.citation.legacyLocation.documentId] : []),
-    );
+    const documentIds = new Set(active.citation.spans.map((span) => span.documentId));
     const files = workspace?.files.filter(
       (file) =>
         documentIds.has(file.id) ||

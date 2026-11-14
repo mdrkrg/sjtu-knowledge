@@ -575,11 +575,23 @@ describe("server database domain", () => {
       missingCitationCount: 0,
     };
     const reference = {
+      version: 2 as const,
       id: "reference-1",
-      ordinal: 1,
-      document_id: "document-1",
-      section_id: "section-1",
-      evidence: { start: 0, end: 8, text: "Evidence" },
+      fingerprint: "fingerprint-1",
+      kind: "sentence" as const,
+      snapshot: { text: "Evidence", raw: "Evidence" },
+      memberships: [],
+      spans: [
+        {
+          documentId: "document-1",
+          sectionId: "section-1",
+          chunkId: "chunk-1",
+          parseAttempt: 1,
+          revision: { markdownSha256: "sha", imageManifestSha256: null, mappingSchemaVersion: 2 },
+          source: { start: 0, end: 8, text: "Evidence" },
+          rendered: { start: 0, end: 8, text: "Evidence" },
+        },
+      ],
     };
     const firstAnswer = await sessions.completeTurn(
       first.turnId,
