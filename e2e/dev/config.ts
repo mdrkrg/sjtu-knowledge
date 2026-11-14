@@ -48,6 +48,8 @@ export function resolveDevWebConfig(env: NodeJS.ProcessEnv = process.env) {
       LTI_HANDOFF_SHARED_SECRET: "",
       PROVISIONING_DATABASE_URL: "",
       WEKNORA_BASE_URL: weknoraUrl,
+      WEKNORA_KB_EMBEDDING_MODEL_ID: "dev-embedding-model",
+      WEKNORA_KB_SUMMARY_MODEL_ID: "dev-summary-model",
       WEKNORA_DATASOURCE_URL: weknoraUrl,
       WEKNORA_RETRIEVAL_TIMEOUT_MS: "130000",
       OPENAI_BASE_URL: `${openaiUrl}/v1`,

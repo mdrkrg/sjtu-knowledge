@@ -13,6 +13,8 @@ export const E2E_VAULT_ENCRYPTION_KEY = "wXZDl3NyYqr9dLx25j2OqQud+vs9pxTtbd6YDWU
 /** Fixed Canvas OAuth client credentials accepted by the fake. */
 export const E2E_CANVAS_CLIENT_ID = "e2e-portal-client";
 export const E2E_CANVAS_CLIENT_SECRET = "e2e-portal-client-secret";
+export const E2E_KB_EMBEDDING_MODEL_ID = "e2e-embedding-model";
+export const E2E_KB_SUMMARY_MODEL_ID = "e2e-summary-model";
 /** The portal's LTI 1.3 developer key as registered on the fake Canvas. */
 export const E2E_PORTAL_LTI_CLIENT_ID = "e2e-portal-lti-client";
 /** Fixed LTI OIDC state secret (32 bytes, base64). */
@@ -79,6 +81,8 @@ export function webAppEnv(
     LTI_HANDOFF_SHARED_SECRET: config.ltiSharedSecret,
     PROVISIONING_DATABASE_URL: config.provisioningDbUrl,
     WEKNORA_BASE_URL: config.weknoraBaseUrl,
+    WEKNORA_KB_EMBEDDING_MODEL_ID: E2E_KB_EMBEDDING_MODEL_ID,
+    WEKNORA_KB_SUMMARY_MODEL_ID: E2E_KB_SUMMARY_MODEL_ID,
     // Pin the dev cookie so a local apps/web/.env cannot force SameSite=None
     // over http (the harness runs the app on 127.0.0.1 without TLS).
     SESSION_COOKIE_SAMESITE: "Lax",

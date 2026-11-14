@@ -103,6 +103,13 @@ const baseUrl = (): string => {
   if (!value) throw new Error(configurationError);
   return value;
 };
+
+function requiredKnowledgeBaseModelId(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`${name} must be configured`);
+  return value;
+}
+
 export function toKnowledgeFileStatus(knowledge: Knowledge): KnowledgeFileStatus {
   return {
     id: knowledge.id,
@@ -247,7 +254,11 @@ export function createService(
     },
     async createKnowledgeBase(input) {
       await requireWorkspaceRole({ authMe, workspaceId }, ["owner", "admin", "contributor"]);
-      const base = await client.knowledgeBases.create({ ...input });
+      const base = await client.knowledgeBases.create({
+        ...input,
+        embedding_model_id: requiredKnowledgeBaseModelId("WEKNORA_KB_EMBEDDING_MODEL_ID"),
+        summary_model_id: requiredKnowledgeBaseModelId("WEKNORA_KB_SUMMARY_MODEL_ID"),
+      });
       if (base.tenant_id !== workspaceId)
         throw new Error("Invalid WeKnora knowledge base ownership response");
       return toKnowledgeBaseDetail(base);

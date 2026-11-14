@@ -39,6 +39,7 @@ const json = (data: unknown, init?: ResponseInit): Response =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.resetModules();
   delete process.env.WEKNORA_BASE_URL;
 });
@@ -364,6 +365,8 @@ describe("knowledge-file upload authorization", () => {
   });
 
   it("lists only owned knowledge bases and validates workspace IDs", async () => {
+    vi.stubEnv("WEKNORA_KB_EMBEDDING_MODEL_ID", undefined);
+    vi.stubEnv("WEKNORA_KB_SUMMARY_MODEL_ID", undefined);
     expect(() => createService({} as never, 0, async () => ({}) as never)).toThrow(
       "workspaceId must be a positive safe integer",
     );
@@ -385,6 +388,8 @@ describe("knowledge-file upload authorization", () => {
   });
 
   it("creates, updates, pins, and deletes owned knowledge bases", async () => {
+    vi.stubEnv("WEKNORA_KB_EMBEDDING_MODEL_ID", " emb-1 ");
+    vi.stubEnv("WEKNORA_KB_SUMMARY_MODEL_ID", " sum-1 ");
     const knowledgeBases = {
       get: vi.fn(async () => ({ id: "kb-a", name: "A", tenant_id: 1 })),
       create: vi.fn(async () => ({ id: "kb-new", name: "New", tenant_id: 1 })),
@@ -401,6 +406,19 @@ describe("knowledge-file upload authorization", () => {
     await expect(service.createKnowledgeBase({ name: "New" })).resolves.toMatchObject({
       id: "kb-new",
     });
+    expect(knowledgeBases.create).toHaveBeenCalledWith({
+      name: "New",
+      embedding_model_id: "emb-1",
+      summary_model_id: "sum-1",
+    });
+    await service.createKnowledgeBase({ name: "FAQ", type: "faq", description: "Help" });
+    expect(knowledgeBases.create).toHaveBeenLastCalledWith({
+      name: "FAQ",
+      type: "faq",
+      description: "Help",
+      embedding_model_id: "emb-1",
+      summary_model_id: "sum-1",
+    });
     await expect(service.updateKnowledgeBase("kb-a", { name: "Updated" })).resolves.toMatchObject({
       name: "Updated",
     });
@@ -412,6 +430,8 @@ describe("knowledge-file upload authorization", () => {
   });
 
   it("rejects foreign knowledge-base ownership responses", async () => {
+    vi.stubEnv("WEKNORA_KB_EMBEDDING_MODEL_ID", "emb-1");
+    vi.stubEnv("WEKNORA_KB_SUMMARY_MODEL_ID", "sum-1");
     const service = createService(
       {
         knowledgeBases: {
@@ -426,6 +446,26 @@ describe("knowledge-file upload authorization", () => {
     await expect(service.createKnowledgeBase({ name: "Foreign" })).rejects.toThrow(
       "Invalid WeKnora knowledge base ownership response",
     );
+  });
+
+  it("fails before creating a knowledge base when either model ID is missing or blank", async () => {
+    const create = vi.fn();
+    const service = createService(
+      { knowledgeBases: { create } } as never,
+      1,
+      async () => ({ memberships: [{ tenant_id: 1, role: "owner" }] }) as never,
+    );
+    for (const name of ["WEKNORA_KB_EMBEDDING_MODEL_ID", "WEKNORA_KB_SUMMARY_MODEL_ID"]) {
+      for (const value of [undefined, "", "  "]) {
+        vi.stubEnv("WEKNORA_KB_EMBEDDING_MODEL_ID", "emb-1");
+        vi.stubEnv("WEKNORA_KB_SUMMARY_MODEL_ID", "sum-1");
+        vi.stubEnv(name, value);
+        await expect(service.createKnowledgeBase({ name: "New" })).rejects.toThrow(
+          `${name} must be configured`,
+        );
+      }
+    }
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("rejects invalid mutation ownership responses", async () => {

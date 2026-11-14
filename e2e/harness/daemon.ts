@@ -3,6 +3,8 @@ import {
   cleanEnv,
   E2E_CANVAS_CLIENT_ID,
   E2E_CANVAS_CLIENT_SECRET,
+  E2E_KB_EMBEDDING_MODEL_ID,
+  E2E_KB_SUMMARY_MODEL_ID,
   E2E_VAULT_ENCRYPTION_KEY,
 } from "./apps.ts";
 import type { E2eConfig } from "./config";
@@ -16,8 +18,7 @@ import {
   waitForUrl,
 } from "./exec.ts";
 
-export const E2E_KB_EMBEDDING_MODEL_ID = "e2e-embedding-model";
-export const E2E_KB_SUMMARY_MODEL_ID = "e2e-summary-model";
+export { E2E_KB_EMBEDDING_MODEL_ID, E2E_KB_SUMMARY_MODEL_ID } from "./apps.ts";
 
 export type DaemonRunOnceSubcommand = "provision-pending" | "roster-sweep" | "retention-cleanup";
 

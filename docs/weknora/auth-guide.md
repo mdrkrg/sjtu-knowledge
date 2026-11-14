@@ -297,7 +297,10 @@ const session = createRequestWeKnoraSession(principal); // tokenStore 绑定该�
 await session.client.knowledgeBases.list();
 ```
 
-因此 `.env` 只需 `WEKNORA_BASE_URL`（及数据源/检索相关变量），不需要 `WEKNORA_EMAIL` / `WEKNORA_PASSWORD`。进程不再共享单一 `WeKnoraSession`；文档、聊天与图片请求各自使用请求级 session，token 刷新仍由 `WeKnoraSession` 单飞处理。
+- 认证只需 `WEKNORA_BASE_URL`，不需要 `WEKNORA_EMAIL` / `WEKNORA_PASSWORD`
+- 创建知识库还需配置 `WEKNORA_KB_EMBEDDING_MODEL_ID` 和 `WEKNORA_KB_SUMMARY_MODEL_ID`；数据源和检索另有相关变量
+
+进程不再共享单一 `WeKnoraSession`；文档、聊天与图片请求各自使用请求级 session，token 刷新仍由 `WeKnoraSession` 单飞处理。
 
 ## 10. API Key 客户端共存
 
