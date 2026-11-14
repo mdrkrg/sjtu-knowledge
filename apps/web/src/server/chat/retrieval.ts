@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type {
-  Chunk,
   Citation,
   KnowledgeRetrieveHistoryMessage,
   KnowledgeRetrieveResult,
@@ -69,7 +68,6 @@ export interface RetrievalContext {
 }
 
 interface BuiltRetrievalContext extends RetrievalContext {
-  invalidChunkCount: number;
   emptyCitationCount: number;
 }
 
@@ -107,9 +105,6 @@ interface LocatedCitation {
 }
 
 interface AdoptedResult {
-  result: KnowledgeRetrieveResult;
-  rank: number;
-  projections: CitationProjection[];
   located: { projection: CitationProjection; spans: CitationSpan[] }[];
   uncitable: UncitableContext[];
   /** Locatable citations whose text projects no supported unit (for example image-only text). */
@@ -451,58 +446,6 @@ const validateResultIdentities = (
 };
 
 /**
- * Advisory chunk identity check. It never changes a located span; failures only surface as
- * `invalid_chunk_count`. `parent_text` citations reference parent chunks, and whether the
- * upstream `/chunks/by-id` route serves parent chunk ids is not established, so a lookup failure
- * stays a warning rather than evidence of a bad citation.
- */
-const checkChunks = async (
-  projections: readonly CitationProjection[],
-  service: WeKnoraService,
-  signal?: AbortSignal,
-): Promise<number> => {
-  const unique = new Map<string, CitationProjection>();
-  for (const projection of projections) {
-    // parent_text citations are excluded: their identity is already locked by
-    // the server's attach logic (parent.KnowledgeID == result.KnowledgeID) and
-    // the client identity check, and upstream may not serve parent chunks by ID,
-    // which would only inflate invalid_chunk_count with noise (FR-25 advisory).
-    if (projection.citation.chunk_type === "parent_text") continue;
-    const key = `${projection.citation.knowledge_id}:${projection.citation.chunk_id}`;
-    if (!unique.has(key)) unique.set(key, projection);
-  }
-  let invalidChunkCount = 0;
-  await Promise.all(
-    [...unique.values()].map(async (projection) => {
-      const { citation, result, rank, citationIndex } = projection;
-      let failureKind: "load_failed" | "chunk_id_mismatch" | "knowledge_id_mismatch" | undefined;
-      try {
-        const chunk: Chunk = await (signal
-          ? service.client.knowledge.getChunk(citation.chunk_id, { signal })
-          : service.client.knowledge.getChunk(citation.chunk_id));
-        if (chunk.id !== citation.chunk_id) failureKind = "chunk_id_mismatch";
-        else if (chunk.knowledge_id !== citation.knowledge_id)
-          failureKind = "knowledge_id_mismatch";
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        failureKind = "load_failed";
-      }
-      if (!failureKind) return;
-      invalidChunkCount += 1;
-      logger.warn("retrieval.citation_chunk_invalid", {
-        result_id: result.id,
-        rank,
-        citation_index: citationIndex,
-        chunk_id: citation.chunk_id,
-        knowledge_id: citation.knowledge_id,
-        failure_kind: failureKind,
-      });
-    }),
-  );
-  return invalidChunkCount;
-};
-
-/**
  * Whether `content` carries visible text that no citation of the same result accounts for.
  *
  * Citations never partition `content`. Content is covered when it is contained in one citation
@@ -647,7 +590,7 @@ const adoptResult = async (
         content_chars: content.length,
       });
   }
-  return { result, rank, projections, located, uncitable, emptyCitationCount };
+  return { located, uncitable, emptyCitationCount };
 };
 
 export function withoutRetrieval(query: string): RetrievalContext {
@@ -681,11 +624,6 @@ export async function buildRetrievalContext(
 
   const adopted = await Promise.all(
     resultsInput.map((result, index) => adoptResult(result, index + 1, loadArtifact, signal)),
-  );
-  const invalidChunkCount = await checkChunks(
-    adopted.flatMap((item) => item.projections),
-    service,
-    signal,
   );
   const emptyCitationCount = adopted.reduce((count, item) => count + item.emptyCitationCount, 0);
   const uncitableContexts = adopted.flatMap((item) => item.uncitable);
@@ -751,7 +689,6 @@ export async function buildRetrievalContext(
     results,
     uncitableContexts,
     snapshots,
-    invalidChunkCount,
     emptyCitationCount,
   };
 }
@@ -861,7 +798,6 @@ export async function retrieve(
       citation_unit_count: context.units.length,
       zero_unit_result_count: zeroUnitResultCount,
       uncitable_context_count: context.uncitableContexts.length,
-      invalid_chunk_count: context.invalidChunkCount,
       empty_citation_count: context.emptyCitationCount,
       duration_ms: performance.now() - startedAt,
     });

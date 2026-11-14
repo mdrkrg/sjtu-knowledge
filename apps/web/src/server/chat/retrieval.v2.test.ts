@@ -801,7 +801,7 @@ describe("citation evidence adoption", () => {
     expect(context.emptyCitationCount).toBe(1);
   });
 
-  it("keeps a parent_text citation located without probing its parent chunk", async () => {
+  it("locates parent and child citations without looking up either chunk", async () => {
     const markdown = "Parent text. Child text.";
     const result = retrieveResult({
       id: "result-parent",
@@ -814,11 +814,9 @@ describe("citation evidence adoption", () => {
         citation(markdown, "Child text.", "chunk-child"),
       ],
     });
-    const getChunk = vi.fn((id: string) =>
-      id === "chunk-parent"
-        ? Promise.reject(new Error("chunk not found"))
-        : Promise.resolve({ id, knowledge_id: "knowledge-1" }),
-    );
+    const getChunk = vi.fn(() => {
+      throw new Error("chunk lookup must not be called");
+    });
 
     const context = await buildRetrievalContext([result], new Set(["knowledge-1"]), {
       workspaceId: 1,
@@ -843,17 +841,18 @@ describe("citation evidence adoption", () => {
     } as never);
 
     expect(context.units.map((unit) => unit.text)).toEqual(["Parent text.", "Child text."]);
-    expect(getChunk).toHaveBeenCalledTimes(1);
-    expect(getChunk.mock.calls[0][0]).toBe("chunk-child");
-    expect(context.invalidChunkCount).toBe(0);
+    expect(getChunk).not.toHaveBeenCalled();
+    expect(context.units.map((unit) => unit.spans[0]?.chunkId)).toEqual([
+      "chunk-parent",
+      "chunk-child",
+    ]);
   });
 
-  it("checks chunk identity per knowledge and chunk id", async () => {
+  it("keeps evidence for different knowledge documents separate without chunk lookups", async () => {
     const markdown = "Alpha.";
-    const getChunk = vi
-      .fn()
-      .mockResolvedValueOnce({ id: "shared-chunk", knowledge_id: "knowledge-1" })
-      .mockResolvedValueOnce({ id: "shared-chunk", knowledge_id: "knowledge-2" });
+    const getChunk = vi.fn(() => {
+      throw new Error("chunk lookup must not be called");
+    });
     const result = (knowledgeId: string) =>
       retrieveResult({
         id: `result-${knowledgeId}`,
@@ -891,15 +890,15 @@ describe("citation evidence adoption", () => {
       } as never,
     );
 
-    expect(getChunk.mock.calls.map((call) => call[0])).toEqual(["shared-chunk", "shared-chunk"]);
-    expect(context.invalidChunkCount).toBe(0);
+    expect(getChunk).not.toHaveBeenCalled();
+    expect(context.units.map((unit) => unit.spans[0]?.documentId)).toEqual([
+      "knowledge-1",
+      "knowledge-2",
+    ]);
   });
 
-  it("excludes parent_text citations from the chunk identity probe", async () => {
+  it("locates parent text even when chunk lookup is unavailable", async () => {
     const markdown = "Alpha.";
-    // Parent chunk identity is locked by the server's attach logic and the
-    // identity check; upstream may not serve parent chunks by id, so the probe
-    // must not touch them (FR-25 advisory). An unroutable getChunk proves that.
     const getChunk = vi.fn(async () => {
       throw new Error("parent chunks are not served by id");
     });
@@ -935,7 +934,6 @@ describe("citation evidence adoption", () => {
     } as never);
 
     expect(getChunk).not.toHaveBeenCalled();
-    expect(context.invalidChunkCount).toBe(0);
     expect(context.units.length).toBeGreaterThan(0);
   });
 

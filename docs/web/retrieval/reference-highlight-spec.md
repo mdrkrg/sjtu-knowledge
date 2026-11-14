@@ -9,7 +9,7 @@
 
 > **2026-07-28 修订说明：** 远程 Raft 会话复现确认两项独立缺陷：语义投影会把普通比较运算符 `>` 当作 Markdown 删除；前端在证据覆盖行首列表标记时插入哨兵会改变 GFM AST，令合法 span 报 `rendering-failed`。本修订补充上下文感知投影、结构安全 DOM 定位、projection version 切换及对应验收要求；不改变网络、数据库或持久化 span 契约。
 
-> **2026-08-04 修订说明（v0.9.0 citations）：** WeKnora `/knowledge-retrieve` 升级到 `citations` + artifact 坐标模型，`content_segments` 已从响应和 SDK 中移除。本修订用 Citation 取代 Content Segment 作为引用权威，并重新定义 `result.content` 的生成上下文角色。本修订同时把正文的采用、投影、定位、诊断与验收条款改写为 citation 语义（流式过滤、引用标签解析、持久化、前端高亮、历史兼容条款的语义不变）。
+> **2026-08-04 修订说明（v0.9.0 citations）：** WeKnora `/knowledge-retrieve` 升级到 `citations` + artifact 坐标模型，`content_segments` 已从响应和 SDK 中移除。本修订用 Citation 取代 Content Segment 作为引用权威，并重新定义 `result.content` 的生成上下文角色。引用读取还要求带来源 attempt 的 V2 结构；旧引用不再兼容。
 >
 > **N-1（wire 模型）：** `result.content` 是面向聊天的生成上下文，不是引用权威；`result.citations[]` 是唯一证据来源。每个 `Citation` 提供 `chunk_id`、`knowledge_id`、可选 `knowledge_base_id`、raw `text`、Go rune `[start_at, end_at)`、`content_revision`、`chunk_type`、`locatable` 和可选 `source_locators`。服务端 **MUST NOT** 恢复 `content_segments` alias，也 **MUST NOT** 要求 citations 是 `result.content` 的分区或与其拼接相等。
 >
@@ -23,13 +23,13 @@
 >
 > **N-6（引用完整性）：** `degraded` 只表示模型侧引用缺陷：存在可引用证据（registry 非空）却零解析引用，或出现任何引用协议错误。非空 `results` 但零 citable unit 时模型无证据可引，消息**保持 `complete`** 并设置 `CitationDiagnostics.noLocatableUnits = true`，UI 显示中性提示而非 amber 警告（2026-08-05 修订）。零 results 的 no-scope 轮次仍为 complete。
 >
-> **N-7（诊断事件）：** `retrieval.content_segment_chunk_invalid` 改为 `retrieval.citation_chunk_invalid`；`retrieval.result_segments_missing` 改为 `retrieval.result_citations_missing`（无 citation 且 `content` 非空）。新增 `retrieval.citation_locator_failed`、`retrieval.result_artifact_unavailable`、`retrieval.result_content_residue` 与 `retrieval.citation_identity_missing`（identity 缺失的 citation 被丢弃）。完成日志新增 `empty_citation_count`（可定位但投影不出 unit 的 citation 数）。事件只记录 result ID/rank、Knowledge ID、chunk ID、parse attempt、failure kind 与计数，不得包含正文。
+> **N-7（诊断事件）：** `retrieval.result_segments_missing` 改为 `retrieval.result_citations_missing`（无 citation 且 `content` 非空）。新增 `retrieval.citation_locator_failed`、`retrieval.result_artifact_unavailable`、`retrieval.result_content_residue` 与 `retrieval.citation_identity_missing`（identity 缺失的 citation 被丢弃）。完成日志包含 `empty_citation_count`（可定位但投影不出 unit 的 citation 数）。不再执行逐 Chunk advisory 检查，也不记录其事件或计数。事件不得包含正文。
 >
 > **N-8（parent expansion）：** 后端可额外返回 trusted `parent_text` citation。parent 与 child citation 各自独立成为 evidence units；不得假设 citations 只含 child chunk，也不得因 parent citation 文本未出现在 `result.content` 中而丢弃。
 >
 > §1、§2、§3、§4、§5、§8、§9 与 §11 的条款已按上述 N-1–N-8 改写为 citation 语义；正文只在本修订说明与术语来源处保留 "segment" 一词。§6.1 内部的单一 result 互斥不变量由 N-5 取代。
 >
-> **2026-08-05（N-6 拆分与 FR-25 澄清）：** `degraded` 被限定为模型侧缺陷（证据存在但未引用，或协议错误）；非空 results 但零 citable unit 不再降级，改由 `CitationDiagnostics.noLocatableUnits` 中性披露（服务端可于生成时确定性判定）。FR-25 的"非阻断"指完整性检查不参与 locator 成败判定，而不是不产生计数；`parent_text` citation 的身份已由服务端 attach 逻辑与客户端身份校验锁定，且上游可能不按 ID 提供 parent chunk，因此被排除在检查之外。对应更新 N-6、FR-6、FR-25、FR-37、FR-43a、NFR-PERF-1 与 AC 验收条款。
+> **引用状态与 Chunk 检查：** `degraded` 仅表示模型侧引用缺陷；非空 results 但零 citable unit 由 `CitationDiagnostics.noLocatableUnits` 中性披露。检索路径不再按 Chunk ID 发起旁路请求；来源 scope 和 artifact 精确校验仍是必需的。
 
 ## 1. 目标、优先级与成功标准
 
@@ -55,7 +55,7 @@
 - 图片 Markdown、图片链接和 result 级图片描述均不生成新的图片引用单元。
 - Source 与 Rendered 坐标始终分离；图片 URL 重写导致的长度变化只由统一 mapping 处理。
 - 前端只合并可证明兼容且间隙无语义的 ranges；不得吞入普通文本或 Markdown/运算符结构。
-- 实时流式回答、引用完整性状态、快照持久化和历史引用兼容继续有效。
+- 实时流式回答、引用完整性状态及快照持久化继续有效。
 - Citation Unit 的模型文本必须保留比较符、箭头、代码符号等有语义的标点；Markdown 格式字符只有在其当前位置被证明承担语法作用时才可省略。
 - exact-valid 的 rendered span 即使覆盖列表、标题、引用块或表格等行首 Markdown 结构，也必须在不改变原始 GFM 解析结果的前提下定位其可见内容。
 
@@ -81,11 +81,11 @@
 - **Model Citation ID**：一次生成请求内从 `1` 连续分配的短整数，仅供模型输出引用标签。
 - **Citation Fingerprint**：服务端计算的稳定 SHA-256 身份，用于去重、持久化和诊断；模型不输出该值。
 - **Citation Locator**：以 citation 的来源身份、raw `text` 和 Go rune `[start_at, end_at)` 为起点，把单元映射为 Source/Rendered ranges 的可选定位信息。
-- **Citation Span**：一个连续 canonical range，同时保存 Source Markdown 坐标、Rendered Section Markdown 坐标及生成时 revision。一个新 Citation Unit 至多产生一个 span。
+- **Citation Span**：一个连续 canonical range，同时保存 Source Markdown 坐标、Rendered Section Markdown 坐标、来源 artifact attempt 及生成时 revision。一个新 Citation Unit 至多产生一个 span。
 - **Composite Artifact Revision**：`markdown.sha256 + image_manifest.sha256-or-missing + mapping_schema_version` 的版本化组合。
 - **Evidence Snapshot**：Citation Unit 在生成时发送给模型的语义文本。引用无论是否可定位都必须保存该单元快照。
-- **Located**：引用存在 locator，且 `mapping_schema_version` 相同，并在 current 或可验证的上一 attempt 的已知 section、已知 rendered offset 上通过 exact slice；SHA drift 不单独否定定位。
-- **Stale**：引用生成时存在 locator，但 mapping schema 不兼容，或 current 与可用 previous attempt 均无法在已知 section/offset 上通过 rendered exact slice。
+- **Located**：引用存在 locator，且 `mapping_schema_version` 相同，并在 current 或记录的来源 attempt 的已知 section、已知 rendered offset 上通过 exact slice；SHA drift 不单独否定定位。
+- **Stale**：引用生成时存在 locator，但 mapping schema 不兼容，或 current 与可用来源 attempt 均无法在已知 section/offset 上通过 rendered exact slice。
 - **Snapshot Only**：引用生成时从未建立可信 locator，只能展示该引用单元的 Evidence Snapshot。
 - **Citation Integrity Status**：助手消息级状态，取 `complete` 或 `degraded`；它描述模型输出引用协议是否完整合法，包括存在可引用单元时引用完全缺失的情况。非空 results 但零 citable unit 属于资料能力边界，保持 `complete` 并以 `noLocatableUnits` 中性披露（N-6）。
 - **Citation Point**：浏览器从一个 Claim 的 references 派生的临时展示与导航对象。一个 point 表示一个连续的可验证 rendered 范围组，可能聚合多个 Citation Units；它不是持久化实体。
@@ -98,7 +98,7 @@
 4. 对每条可定位 citation 独立构造 Semantic Projection，在 citation 内执行“句子优先、结构块兜底”的切分；图片表达式作为不可引用内容跳过。
 5. 服务端用 `result.parse_attempt` 加载对应文档 artifact，严格校验 citation 的绝对范围和 source exact slice，再把每个单元的 citation-relative range 映射到 Source Markdown 绝对范围和 Rendered Section Markdown 范围。
 6. 单条 citation 定位失败时，其 raw 文本进入 Uncitable Context；其他 citations 继续正常定位。
-7. 服务端对去重后的 `knowledge_id + chunk_id` 执行旁路完整性检查（`parent_text` 除外）；检查失败只记录警告，不参与 locator 成败判定。
+7. 服务端不按 `chunk_id` 额外读取 Chunk；身份校验和 artifact exact slice 独立完成。
 8. 当 citations 无法覆盖 `result.content` 的可见文本（N-5）时，服务端把完整 `result.content` 作为该 result 的单条 Uncitable Context；不分配 citation ID。
 9. 服务端计算 stable fingerprint，按首次出现顺序分配短 Model Citation ID，并生成 unit registry、result groups 与不可引用上下文。
 10. LLM 流式回答，在 Claim 原位置输出 `<cite ids="1,2"/>`；Uncitable Context 不得被引用。
@@ -132,17 +132,17 @@
 - **FR-16a：** Semantic Projection **MUST** 为每个保留字符维持其原始 citation-relative UTF-16 起止边界。语义文本允许折叠空白和省略已确认的 Markdown 语法，但 `rawSnapshot` 与 locator range 必须继续覆盖该 unit 对应的连续原始 source slice。投影规则改变时必须提升 `semanticProjectionVersion`；当前实现使用 version `6`，不得与旧版 fingerprint 混用。
 - **FR-16b：** 服务端代码范围识别使用 `mdast-util-from-markdown` 与 GFM 扩展的原始 `position.offset`，不得通过搜索 token 文本重建位置；围栏行使用解析器的围栏事件定位。前端仍使用 Marked，服务端须关闭前端不支持的脚注语法。解析器升级须通过固定原文切片、真实前端渲染结果及既有引用定位回归测试；本试点不迁移前端渲染或引用分句规则。
 
-### 4.3 Citation locator、artifact mapping 与 Chunk 完整性检查
+### 4.3 Citation locator 与 artifact mapping
 
 - **FR-17：** locator 的权威输入 **MUST** 是 `citation.knowledge_id`、citation 的 raw `text`、`citation.start_at/end_at`（配合 `result.parse_attempt` 与 `result.artifact_sha256`）和对应 Source Markdown artifact；`result.id`、`result.start_at/end_at`、`sub_chunk_id` 及 `getChunk()` 返回范围不得参与定位计算。
 - **FR-18：** provider 的 `start_at/end_at` 是 Source Markdown artifact 内 Unicode code-point（Go rune）的左闭右开 `[start, end)` 偏移。入口必须通过 artifact 的确定性 rune→UTF-16 boundary index 转换；负数、反向、非安全整数或超出 rune 长度的范围仅令该 citation 以 `invalid_source_range` 降级。
 - **FR-19：** 转换后必须满足 `artifact.markdown.slice(citationCodeUnitStart, citationCodeUnitEnd) === citation.text`；否则仅该 citation 以 `source_text_mismatch` 降级。禁止 byte offset 猜测、HTML 解码、Unicode 归一化、编辑距离或全文搜索 fallback。
 - **FR-20：** Citation Unit 的 citation-relative 边界来自 JavaScript regex 与 `Intl.Segmenter`，因此保持 UTF-16 code-unit 制式。绝对 Source range 必须由已转换的 `citationCodeUnitStart + unit.relativeCodeUnitStart/relativeCodeUnitEnd` 计算并逐字 exact 校验。持久化的 Source 与 Rendered ranges 均保持 JavaScript consumer 使用的 UTF-16 code-unit 制式；不得跨 citation 搜索相同文本。
-- **FR-21：** 每个 span **MUST** 同时保存 Source Markdown 的绝对 `[start, end)` 和 exact text、Rendered Section Markdown 的 section-relative `[start, end)` 和 exact text、document/section identity、citation `chunk_id` 及 Composite Artifact Revision。
+- **FR-21：** 每个 span **MUST** 同时保存 Source Markdown 的绝对 `[start, end)` 和 exact text、Rendered Section Markdown 的 section-relative `[start, end)` 和 exact text、document/section identity、citation `chunk_id`、实际读取的 artifact `parseAttempt`（正整数）及 Composite Artifact Revision。
 - **FR-22：** Source-to-Rendered 映射 **MUST** 复用文档展示的同一有序 Rewrite Edit 集合。图片 URL 重写或删除引起的长度变化只能由 `SectionMapping.mapSourceRange()` 计算；unit 完全避开 rewrite edit 时必须计入其前方 edits 的累计长度差。若异常输入令 unit range 切入 rewrite edit 内部，则该 citation 必须以 `rendered_range_mapping_failed` 降级，不得扩大证据范围。
 - **FR-23：** Composite Artifact Revision **MUST** 包含 markdown artifact `sha256`、image manifest `sha256`（缺失使用明确 sentinel）和 `mapping_schema_version`；参与 rendered output 的映射规则变化必须提升 schema version，当前为 `4`。文档图片重写和章节划分使用与语义投影相同的代码范围；代码块中的标题不是章节边界。
 - **FR-24：** artifact 加载、范围、source exact slice、section mapping 或 rendered exact slice 失败时，只降级当前 citation：其 raw 文本进入 Uncitable Context，不得伪造 span 或分配 Model Citation ID；同 result 其他 citations 不受影响。`artifact_available = false` 或 `artifact.revision.markdownSha256` 与 `result.artifact_sha256` 不一致时整个 result 的 citations 按同样方式降级。持久化契约仍保留 `locatorFailure` 供历史引用读取。
-- **FR-25：** 服务端 **MUST** 按 `knowledge_id + chunk_id` 去重并执行 `getChunk()` 完整性检查。调用失败、返回 ID 不一致或返回 Knowledge ID 不一致时记录 `warn` 事件 `retrieval.citation_chunk_invalid`，不得改变已由 artifact 验证的 locator。`parent_text` citation 的身份已由服务端 attach 逻辑（parent 与 result 同 Knowledge）与身份校验锁定，且上游是否按该 ID 提供 parent chunk 尚未确认，因此**排除在检查之外**（纯 advisory 只增噪声）。"非阻断"指该检查不参与 locator 成败判定，而不是不产生计数：实现仍同步合并进完成日志的 `invalid_chunk_count` 以保证确定性。日志仅含 result ID/rank、citation index、chunk ID、Knowledge ID 和 failure kind；完成日志增加 `invalid_chunk_count`，所有日志不得包含正文。
+- **FR-25：** 检索证据处理 **MUST NOT** 为 citation 发起逐 Chunk 查询；parent 和 child 一律遵守相同的 scope 与 artifact 校验。
 
 偏移契约已通过真实 parent-expanded enhanced retrieval 响应抽样校验：`result.content` 为 4,714 个 Unicode code points，而两条 citation 文本合计 5,813 个；每条 citation 的 rune range 均分别 exact-slice Source Markdown。应用必须在 artifact 入口确定性转换 rune→UTF-16，再执行 source/rendered exact-slice 硬门槛；不得依赖 `result.content` 与 citation 文本拼接相等。
 
@@ -208,17 +208,17 @@
 - **FR-54：** 客户端不得因 `document_id` 无法映射到当前 `FileAsset` 而删除 SourceReference。没有本地文件映射时仍必须显示引用按钮和 Evidence Snapshot。
 - **FR-55：** 点击引用后，前端必须先显示 Evidence Snapshot，再异步解析 current document 和 revision；快照不得依赖当前文档加载成功。
 - **FR-56：** 客户端必须分别校验每个候选 span：`mappingSchemaVersion` 相同、section 存在、range 合法且 known-offset rendered exact slice 相等时，该 span 才可参与 Located 连续范围分组。Markdown 或 image-manifest SHA 不一致不得在 exact slice 前短路；current slice 命中时必须返回 `revisionDrift` 并显示非警告状态“当前版本已精确验证”。
-- **FR-56a：** current document 已加载、mapping schema 相同但 exact slice 失败，且其 markdown artifact `parseAttempt > 1` 时，客户端必须 lazy 请求且只请求 `parseAttempt - 1`。mapping schema 不一致、current unavailable 或 `parseAttempt <= 1` 时不得触发历史请求。
-- **FR-56b：** previous attempt 仅在同一已知 section、已知 UTF-16 rendered offset 上 exact slice 成功时 Located，并标注“可验证的上一版本”；不得声称它是引用生成时版本，不得搜索更早 attempts、其他 section 或全文。
+- **FR-56a：** current document 已加载、mapping schema 相同但 exact slice 失败时，客户端仅可 lazy 请求 span 记录的来源 `parseAttempt`；该 attempt 必须为正整数且小于 current。mapping schema 不一致或 current unavailable 时不得触发历史请求。
+- **FR-56b：** 来源 attempt 仅在同一已知 section、已知 UTF-16 rendered offset 上 exact slice 成功时 Located；已清理或校验失败则回退快照，不得搜索其他 attempts、section 或全文。
 - **FR-56c：** 历史 markdown 和 image manifest 必须来自同一 requested attempt；历史图片代理也必须携带该 attempt。历史 manifest 缺失、失败或 attempt 不一致时整个历史文档不可用并回退 Evidence Snapshot；current manifest 继续使用现有 best-effort 语义。
-- **FR-57：** mapping schema 不一致，或 current 与可用 previous attempt 的 exact slice 均失败时，该 span 为 Stale。前端不得模糊搜索、heading 匹配、跨 section 搜索或版本遍历；必须保留独立 point、Evidence Snapshot 和明确 stale 提示。
+- **FR-57：** mapping schema 不一致，或 current 与可用来源 attempt 的 exact slice 均失败时，该 span 为 Stale。前端不得模糊搜索、heading 匹配、跨 section 搜索或版本遍历；必须保留独立 point、Evidence Snapshot 和明确 stale 提示。旧 V2 span 没有来源 attempt 且无法可靠回填，不提供历史引用迁移。
 - **FR-58：** 一个 Claim 同时含 current Located、historical Located、Stale 或 unavailable ranges 时，每组按自身状态独立展示。历史 Located 必须展示版本状态和“查看最新版本”入口；latest 视图不得伪造高亮，必须保留 stale 说明与 snapshot，并可返回可验证的上一版本。
 - **FR-59：** `spans.length === 0` 时，状态为 Snapshot Only；前端只显示被引用单元的快照及“仅有检索快照，无法定位原文”，不得展示整条 citation 或 document，也不得错误显示“原文已变更”。
-- **FR-60：** 文档暂时加载失败是独立 availability 状态；应显示快照和重试入口，不得在尚未取得 current revision 时断言 Stale 或请求 previous attempt。
-- **FR-61：** 客户端必须先在每个 Claim 内展开每个 `CitationSpan`，解析其实际 target 后，再依 `documentId`、`sectionId`、持久化 Composite Artifact Revision、实际 target/attempt 和 `rendered.start` 分组。Snapshot Only、legacy 和无法证明兼容的 range 必须独立。
+- **FR-60：** 文档暂时加载失败是独立 availability 状态；应显示快照和重试入口，不得在尚未取得 current revision 时断言 Stale 或请求来源 attempt。
+- **FR-61：** 客户端必须先在每个 Claim 内展开每个 `CitationSpan`，解析其实际 target 后，再依 `documentId`、`sectionId`、持久化 Composite Artifact Revision、实际 target/attempt 和 `rendered.start` 分组。Snapshot Only 和无法证明兼容的 range 必须独立。
 - **FR-62：** 两个 spans 仅在 document、section、持久化 revision、实际 target 和 attempt 全部相同，且 ranges 重叠、严格相邻，或同一 resolved section 的间隙只含允许空白/纯标点时合并。普通文字、数字、运算符或 Markdown 结构符号必须阻止合并。
 - **FR-63：** 合并后的 `rendered.text` 必须来自该组唯一 resolved target 的 section exact slice；current 与 previous spans 永不得形成同一 merged span。
-- **FR-64：** 每个连续范围组派生一个 Citation Point。point 继续只保存引用协议数据；target、attempt、revision drift 和 resolved document 属于 view-time 定位结果，不得持久化进 Citation Point 或 SourceReference。
+- **FR-64：** 每个连续范围组派生一个 Citation Point。span 持久化来源 attempt；实际 target、resolved attempt、revision drift 和 resolved document 属于 view-time 定位结果，不得持久化进 SourceReference。
 - **FR-65：** Citation Point 显示序号继续按最终 points 的首次出现顺序连续派生。
 - **FR-66：** 点击连续范围 point 时，Evidence Panel 必须将 merged range 的可见内容作为一个完整高亮显示；多个独立范围仍独立导航。高亮实现必须先对持久化 `rendered` range 执行原始 Markdown exact-slice 校验，再派生仅供 DOM 定位的结构安全范围；不得修改或回写持久化 span。
 - **FR-66a：** DOM 定位使用影子 Markdown 或哨兵时，插入位置 **MUST NOT** 改变实际文档的 GFM block/inline 结构。证据从行首开始并覆盖非可见结构前缀时，定位范围必须只越过已确认的 ATX heading、unordered/ordered list、blockquote 或等价纯语法前缀，再在首个可见 source 字符处放置 start marker；不得越过普通文字、数字、比较符、代码符号或链接可见标签。表格继续按 token/row 语义定位，不得把 delimiter row 当作证据正文。
@@ -235,14 +235,14 @@
 - **NFR-REL-1：** 单条 citation 的 locator 失败不得令其正文从模型输入消失；该 citation 的 raw 文本进入 Uncitable Context，且不产生 span。身份越界按 FR-2 拒绝整个响应；identity 缺失按 FR-2 丢弃该 citation；citations 缺失或未覆盖的 `result.content` 按 FR-5 与 N-5 使用不可引用上下文。
 - **NFR-REL-2：** 引用协议解析降级不得静默发生；终态消息必须持久化并展示 degraded 状态。Locator 或 Uncitable Context 降级不改变 Citation Integrity Status。
 - **NFR-REL-3：** 在已知 section 与已知 offset 上执行严格 exact slice 不属于模糊搜索；不得通过全文搜索、heading 匹配、跨 section 搜索、编辑距离、embedding similarity、Unicode normalization 或 attempt 遍历恢复 stale/snapshot-only 引用。
-- **NFR-PERF-1：** 同一请求内每个唯一 `knowledge_id + chunk_id`（`parent_text` 除外）最多执行一次完整性检查；同一 Knowledge 的同一 `parse_attempt` 只加载一次 markdown artifact（retrieval 路径不要求 image manifest），rewrite plan 随该次加载生成一次。
+- **NFR-PERF-1：** 检索证据处理不得按 Chunk ID 发起查询；同一 Knowledge 的同一 `parse_attempt` 只加载一次 markdown artifact（retrieval 路径不要求 image manifest），rewrite plan 随该次加载生成一次。
 - **NFR-PERF-2：** citation 投影、切分、直接 range 映射、fingerprint 和输出解析应相对于输入字符数、citation 数和引用数线性处理；禁止 unit × chunk 文本搜索或 unit × document 全文扫描。
 - **NFR-PERF-3：** 跨 result 去重必须避免正文复制；result membership 只存 ID 引用。Uncitable Context 保存降级 citation 的 raw 文本，且每条 result 至多保存一份未覆盖的完整 `result.content`。
 - **NFR-PERF-4：** 前端 Citation Point 派生在每个 Claim 内至多排序一次，复杂度应为 $O(s \log s)$、额外空间为 $O(s)$；合并判断只读取相邻 ranges 之间的 section slice。
-- **NFR-COMP-1：** 旧消息的单 `evidence` SourceReference 必须通过 legacy normalization 继续显示。能 exact-match 当前 rendered section 时可高亮；否则显示旧证据快照和“历史引用版本无法验证”。
+- **NFR-COMP-1：** 只读取带来源 attempt 的 V2 引用；旧单 `evidence` 格式及不带 attempt 的旧 V2 span 不再兼容。
 - **NFR-COMP-2：** 旧消息缺少 `citation_status` 时不得被误判 degraded。旧 `<cite id="N"/>` 只允许用于读取已持久化终态数据，不再作为新模型输出协议接受。
 - **NFR-A11Y-1：** Citation Point、多个 span 导航、快照和状态提示必须支持键盘操作及 screen reader 可理解名称。
-- **NFR-TEST-1：** 测试不得依赖真实 WeKnora、OpenAI、网络图片或非确定性分句环境；应使用固定 artifact、manifest、citations（含 `locatable` 与 `parse_attempt`）、Chunk identity-check responses 和流 delta。
+- **NFR-TEST-1：** 测试不得依赖真实 WeKnora、OpenAI、网络图片或非确定性分句环境；应使用固定 artifact、manifest、citations（含 `locatable` 与 `parse_attempt`）和流 delta。
 - **NFR-REL-4：** source exact slice 成功但 DOM 定位失败必须保持可观察的 `rendering-failed`，不得误报 `source-mismatch`。单个 point 的渲染失败不得阻止同一 section 或同一消息的其他 points 高亮。
 - **NFR-TEST-2：** 高亮和投影回归测试必须使用固定、离线 Markdown/citation fixtures；不得依赖真实 WeKnora、远程数据库、认证 token 或网络。fixture 应最小化为已确认的失败形态，不保存生产会话或凭据。
 
@@ -275,6 +275,7 @@ interface CitationSpan {
   documentId: string;
   sectionId: string;
   chunkId: string;
+  parseAttempt: number;
   revision: ArtifactRevision;
   source: TextRange;
   rendered: TextRange;
@@ -333,7 +334,7 @@ Uncitable Context 不出现在任何 `unitIds` 中，也不获得 Model Citation
 
 ### 6.2 持久化和网络引用模型
 
-新写入引用使用 V2 结构；旧结构通过读取时 normalization 兼容，不得继续写入。
+新写入引用使用带来源 attempt 的 V2 结构；旧结构不再兼容。
 
 ```ts
 interface SourceReferenceV2 {
@@ -385,7 +386,7 @@ interface CitationPoint {
 }
 ```
 
-对 Located 连续范围 point，`spans` 必须恰好包含一个按 FR-63 合并后的 span；其 `rendered.text`、`snapshot.text` 与当前 section 的同一 `[start, end)` slice 相等。Stale 或 unavailable point 可保留生成时 span 以支持状态展示和后续重新定位，但 `snapshot` 必须按 FR-67 回退。Snapshot Only 和 legacy point 保留现有单 reference 语义，且不得与其他 point 合并。
+对 Located 连续范围 point，`spans` 必须恰好包含一个按 FR-63 合并后的 span；其 `rendered.text`、`snapshot.text` 与当前 section 的同一 `[start, end)` slice 相等。Stale 或 unavailable point 可保留生成时 span 以支持状态展示和后续重新定位，但 `snapshot` 必须按 FR-67 回退。Snapshot Only point 保留单 reference 语义，且不得与其他 point 合并。
 
 ### 6.4 Document revision
 
@@ -466,26 +467,7 @@ CREATE TABLE chat_retrieval_snapshots (
 
 ### 7.3 历史引用读取
 
-旧引用：
-
-```ts
-interface LegacySourceReference {
-  id: string;
-  ordinal?: number;
-  document_id: string;
-  section_id: string;
-  evidence: TextRange;
-}
-```
-
-读取时必须转换为内存兼容视图：
-
-- `snapshot.text = evidence.text`
-- `snapshot.raw = evidence.text`
-- legacy rendered range 作为无 revision locator
-- 能 exact-match 当前 section 时允许高亮
-- 不匹配时展示 snapshot 和“历史引用版本无法验证”
-- 不回写或迁移历史 JSON
+只读取带来源 attempt 的 V2 引用。旧单 `evidence` 格式及不带 attempt 的旧 V2 span 不再兼容，也不回填。
 
 ## 8. 验收标准
 
@@ -550,13 +532,12 @@ interface LegacySourceReference {
 **And** 记录 `retrieval.result_citations_missing` warning
 **And** 模型在存在可引用单元时输出无引用正文才按 N-6 判 `degraded`；非空 results 且零 citable unit 时保持 `complete` 并设置 `noLocatableUnits` 中性提示。
 
-### AC-6：Chunk 检查失败不阻断精确高亮
+### AC-6：引用定位不依赖 Chunk 查询
 
-**Given** citation 的 range 和 artifact exact slice 均有效，但 `getChunk(chunk_id)` 失败或返回 identity 不一致
+**Given** parent 和 child citation 的 range 和 artifact exact slice 均有效，且 `getChunk` 不可用
 **When** 服务端处理该 citation
 **Then** Citation Span 仍按 artifact 校验结果建立
-**And** 记录 `warn` 事件 `retrieval.citation_chunk_invalid`
-**And** 日志和完成统计只包含安全标识、failure kind 与 `invalid_chunk_count`，不包含正文。
+**And** 不调用 `getChunk`，scope 和 artifact 失配仍不得建立 span。
 
 ### AC-7：图片重写保持 Source/Rendered 坐标分离
 
@@ -616,7 +597,7 @@ interface LegacySourceReference {
 
 ### AC-13：Snapshot Only 只展示被引用单元快照
 
-**Given** 一条定位失败的 citation，其 raw 文本只作为 Uncitable Context
+**Given** 一条已有的 snapshot-only 引用
 **When** 用户点击该 Citation Point
 **Then** Evidence Panel 只显示该 unit 的 `snapshot.text`
 **And** 显示“仅有检索快照，无法定位原文”
@@ -627,7 +608,7 @@ interface LegacySourceReference {
 **Given** 被引用 unit 生成时有 span，current markdown 或 image manifest SHA 已变化但 mapping schema 相同
 **When** 用户点击 Citation Point
 **Then** current known section/offset exact slice 成功时继续高亮并显示“当前版本已精确验证”
-**And** current exact slice 失败时仅 lazy 尝试 previous attempt；成功则显示“可验证的上一版本”
+**And** current exact slice 失败时仅 lazy 尝试 span 记录的来源 attempt；成功则显示“可验证的上一版本”
 **And** 两者失败时显示 Evidence Snapshot 和 stale 提示
 **And** 全程不执行全文、跨 section、heading、相似度或更早版本搜索。
 
@@ -664,14 +645,13 @@ interface LegacySourceReference {
 **Then** 浏览器任何时刻均看不到完整或部分协议标签
 **And** 标签前后的普通文本按原顺序恰好显示一次。
 
-### AC-18：审计与历史兼容
+### AC-18：审计与引用持久化
 
-**Given** 一次回答采用多个 results，其中包括 Uncitable Context，且历史消息含 legacy reference
+**Given** 一次回答采用多个 results，其中包括 Uncitable Context
 **When** 新消息持久化并重新加载会话
 **Then** 每个 adopted result 均有连续 rank 的 retrieval snapshot
 **And** 新 SourceReferences 只包含实际被引用 units
-**And** message、references、snapshots 和 citation status 原子提交
-**And** legacy reference 继续按 exact slice 高亮或显示历史快照，且不出现错误 degraded 警告。
+**And** message、references、snapshots 和 citation status 原子提交。
 
 ### AC-19：远程失败形态的最小离线回归
 
@@ -725,12 +705,12 @@ interface LegacySourceReference {
 - **EC-7：** mapping schema version 改变即使 Markdown 未变，也必须令旧 rendered locator stale。
 - **EC-8：** emoji 或 supplementary-plane CJK 位于 citation 前或 citation 内时，provider rune range 必须先确定性转换为 UTF-16；非法 rune range 安全降级，不得尝试 byte offset 或全文搜索。
 - **EC-8a：** 行首 `>` 后跟空白时可作为 blockquote marker 省略；自然语言/代码中的 `a > b`、`>=`、`-->` 和 HTML/Mermaid 内容中的 `>` 不得仅因字符值相同被删除。无法证明是 Markdown 语法时必须保留。
-- **EC-9：** Chunk 完整性检查超时、404 或 identity mismatch（含 `parent_text` 指向的 parent chunk）均只影响 `invalid_chunk_count`，不得清空或修改 Citation Span。
+- **EC-9：** Chunk 查询不可用不影响引用处理；检索路径不发起该查询。
 - **EC-10：** `<cite ids="1,1"/>` 保留 ID `1` 一次并令消息 degraded。
 - **EC-11：** `<cite ids="1, 2"/>`、单引号属性、额外属性、非自闭合标签和旧 `<cite id="1"/>` 均不是规范标签，必须降级且不得泄漏协议文本。
 - **EC-12：** provider 流在保留标签中间异常结束时，临时助手消息按现有失败语义清除，不持久化半成品或 snapshots。
 - **EC-13：** current document 加载失败时先显示 unit snapshot 和加载失败提示；重试成功后再计算 Located/Stale。
-- **EC-13a：** current exact slice 失败但 schema 相同且 `parseAttempt > 1` 时只请求 previous 一次；历史请求失败不缓存，成功按文件与 attempt 缓存，并发同 key 请求去重。
+- **EC-13a：** current exact slice 失败但 schema 相同时只请求 span 记录的有效来源 attempt；历史请求失败不缓存，成功按文件与 attempt 缓存，并发同 key 请求去重。
 - **EC-13b：** 历史请求完成时若 active workspace/message/point/span 已改变，或用户已选 latest，只写成功缓存，不得改变当前视图。
 - **EC-13c：** historical markdown/manifest attempt 不一致或 manifest 不可用时不得构造混合版本；历史图片 URL 必须携带相同 attempt。
 - **EC-14：** 同一 Reference 的多个历史 spans 若跨 document、section 或 revision，或其间存在禁止间隙，必须形成独立 Citation Points。
@@ -746,7 +726,7 @@ interface LegacySourceReference {
 - **OS-4：** 不修改 WeKnora 的 chunking、embedding、rerank、summary 或 retrieval 排名算法。
 - **OS-5：** 不为 context overflow 自动减少 retrieval result 数量、截断 Uncitable Context 或实现多批次生成/汇总。
 - **OS-6：** 不改变用户选择 Knowledge 的产品语义；该范围继续由文件面板检索选择规格定义。
-- **OS-7：** 不重写历史引用 JSON；只做读取时兼容。
+- **OS-7：** 不重写或兼容无来源 attempt 的历史引用 JSON。
 - **OS-8：** 上游 Go rune offset 只通过 artifact seam 的已定义 boundary index 一次转换为 consumer UTF-16 offset；内部、持久化及浏览器 Source/Rendered ranges 继续使用 UTF-16，exact source slice 仍是 locator 硬门槛，不得猜测 byte/offset 制式。
 
 ## 11. 验证矩阵
@@ -755,14 +735,14 @@ interface LegacySourceReference {
 | --- | --- |
 | FR-1–FR-8 | retrieval 行为测试：citation identity/白名单拒绝与 identity 缺失丢弃、SDK 顺序、缺失 citations 的完整 Uncitable Context、纯图片不伪造成 unit、content residue、snapshot 审计 |
 | FR-9–FR-16b | citation 内投影测试及解析器兼容性测试：中英句子、标题、列表、代码、表格、链接、比较符/箭头保留、blockquote marker 区分、跨 citation 强制切分、图片跳过、version 6 fingerprint 与确定性、原文坐标与前端渲染边界 |
-| FR-17–FR-25 | locator 测试：rune 绝对范围、exact slice、citation 级失败隔离、manifest 缺失仍可定位、revision 漂移降级、advisory 旁路 Chunk warning、无文本搜索 |
+| FR-17–FR-25 | locator 测试：rune 绝对范围、exact slice、citation 级失败隔离、manifest 缺失仍可定位、revision 漂移降级、不查询 Chunk、无文本搜索 |
 | FR-26–FR-30 | fingerprint/分组测试：重叠 citations、同文异址、空 `unitIds`、稳定 ID 顺序 |
 | FR-31–FR-37 | 生成输入测试：unit/result/uncitable 三层结构、完整 uncitable 正文、XML escaping、禁止引用 prompt、已覆盖 content 不重复发送 |
 | FR-38–FR-47 | 流式与解析测试：任意 delta 边界、有效数组、多 ID、未知/重复/畸形/未绑定标签、warning 顺序、重放 |
 | FR-48–FR-53 | 数据库测试：V2 reference、全部 result snapshots、事务回滚、degraded diagnostics、敏感字段缺失 |
 | FR-54–FR-69 | 前端测试：located/stale/snapshot-only、单元快照、Unicode 空白/换行/允许标点合并、运算符/Markdown 符号阻止合并、列表/有序列表/heading/blockquote/table 行首结构安全定位、单一高亮、source-mismatch 与 rendering-failed 区分 |
 | NFR-SEC-* | 安全测试：Workspace 隔离、citation identity 越界拒绝与缺失丢弃、标签伪造、正文/内部 URL/路径不进入日志和 warning |
-| NFR-COMP-* | legacy fixture、API schema、迁移、历史 image reference 读取及旧引用回归测试 |
+| NFR-COMP-* | API schema 及历史 image reference 读取测试 |
 | 全部 TypeScript 变更 | `pnpm typecheck`、相关 Vitest、`just fix`、`just verify` |
 
 本规格已完成决策追问并批准。实现不得恢复基于合并 `result.content` 与 canonical Chunk 文本搜索的 locator，不得跨 citation 建立统一 offset，不得生成无来源图片引用，也不得把 Uncitable Context 分配为可引用 unit。
