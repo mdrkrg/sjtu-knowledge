@@ -94,7 +94,7 @@ interface SegmentProjection {
   units: ProjectedUnit[];
 }
 
-const semanticProjectionVersion = 5;
+const semanticProjectionVersion = 6;
 const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
 const sentenceTerminalPattern = /[.!?。！？]["'”’）)\]】》」』]*\s*$/u;
 const structureLinePattern = /^(?:#{1,6}\s+|[-+*]\s+|\d+[.)]\s+|```|~~~|>\s*|\|)/u;

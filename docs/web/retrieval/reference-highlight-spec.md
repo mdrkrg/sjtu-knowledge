@@ -105,7 +105,8 @@
 - **FR-14：** 图片表达式边界不得被切成文本单元；系统应跳过完整图片表达式，并继续分别切分其前后受支持文本。仅含图片和空白的 segment 不生成 unit。代码块和行内代码中的图片语法属于正文，不得作为图片删除或拆开。代码围栏关闭符必须与开启符同类且长度不短于开启符。
 - **FR-15：** 每个 Citation Unit **MUST** 完全包含于单个 Content Segment；即使自然句在两个 segments 的拼接视图中连续，也必须在 segment 边界处拆开。后端不得生成跨 segment 或多 span 的新 unit。
 - **FR-16：** 投影与切分必须版本化且确定性。同一规则版本、同一 segment identity 和同一 `segment.text` 必须产生相同 unit 文本、raw snapshot、相对 ranges 和顺序。
-- **FR-16a：** Semantic Projection **MUST** 为每个保留字符维持其原始 segment-relative UTF-16 起止边界。语义文本允许折叠空白和省略已确认的 Markdown 语法，但 `rawSnapshot` 与 locator range 必须继续覆盖该 unit 对应的连续原始 source slice。投影规则改变时必须提升 `semanticProjectionVersion`；当前实现使用 version `5`，不得与旧版 fingerprint 混用。
+- **FR-16a：** Semantic Projection **MUST** 为每个保留字符维持其原始 segment-relative UTF-16 起止边界。语义文本允许折叠空白和省略已确认的 Markdown 语法，但 `rawSnapshot` 与 locator range 必须继续覆盖该 unit 对应的连续原始 source slice。投影规则改变时必须提升 `semanticProjectionVersion`；当前实现使用 version `6`，不得与旧版 fingerprint 混用。
+- **FR-16b：** 服务端代码范围识别使用 `mdast-util-from-markdown` 与 GFM 扩展的原始 `position.offset`，不得通过搜索 token 文本重建位置；围栏行使用解析器的围栏事件定位。前端仍使用 Marked，服务端须关闭前端不支持的脚注语法。解析器升级须通过固定原文切片、真实前端渲染结果及既有引用定位回归测试；本试点不迁移前端渲染或引用分句规则。
 
 ### 4.3 Segment locator、artifact mapping 与 Chunk 完整性检查
 
@@ -115,7 +116,7 @@
 - **FR-20：** Citation Unit 的 segment-relative 边界来自 JavaScript regex 与 `Intl.Segmenter`，因此保持 UTF-16 code-unit 制式。绝对 Source range 必须由已转换的 `segmentCodeUnitStart + unit.relativeCodeUnitStart/relativeCodeUnitEnd` 计算并逐字 exact 校验。持久化的 Source 与 Rendered ranges 均保持 JavaScript consumer 使用的 UTF-16 code-unit 制式；不得跨 segment 搜索相同文本。
 - **FR-21：** 每个 span **MUST** 同时保存 Source Markdown 的绝对 `[start, end)` 和 exact text、Rendered Section Markdown 的 section-relative `[start, end)` 和 exact text、document/section identity、segment `chunk_id`、实际读取的 artifact `parseAttempt`（正整数）及 Composite Artifact Revision。
 - **FR-22：** Source-to-Rendered 映射 **MUST** 复用文档展示的同一有序 Rewrite Edit 集合。图片 URL 重写或删除引起的长度变化只能由 `SectionMapping.mapSourceRange()` 计算；unit 完全避开 rewrite edit 时必须计入其前方 edits 的累计长度差。若异常输入令 unit range 切入 rewrite edit 内部，则该 segment 必须以 `rendered_range_mapping_failed` 降级，不得扩大证据范围。
-- **FR-23：** Composite Artifact Revision **MUST** 包含 markdown artifact `sha256`、image manifest `sha256`（缺失使用明确 sentinel）和 `mapping_schema_version`；参与 rendered output 的映射规则变化必须提升 schema version，当前为 `3`。文档图片重写和章节划分使用与语义投影相同的代码范围；代码块中的标题不是章节边界。
+- **FR-23：** Composite Artifact Revision **MUST** 包含 markdown artifact `sha256`、image manifest `sha256`（缺失使用明确 sentinel）和 `mapping_schema_version`；参与 rendered output 的映射规则变化必须提升 schema version，当前为 `4`。文档图片重写和章节划分使用与语义投影相同的代码范围；代码块中的标题不是章节边界。
 - **FR-24：** artifact 加载、范围、source exact slice、section mapping 或 rendered exact slice 失败时，只降级当前 segment。该 segment 内单元仍可获得 Model Citation ID，但 `spans = []`、只保留各自 unit snapshot 和安全 `locatorFailure`；同 result 其他 segments 不受影响。不得展示整个 segment 代替被引用单元快照。
 - **FR-25：** 服务端 **MUST** 按 `chunk_id` 去重并执行非阻断 `getChunk()` 完整性检查。调用失败、返回 ID 不一致或返回 Knowledge ID 不一致时记录 `warn` 事件 `retrieval.content_segment_chunk_invalid`，不得改变已由 artifact 验证的 locator。日志仅含 result ID/rank、segment index、chunk ID、Knowledge ID 和 failure kind；完成日志增加 `invalid_chunk_count`，所有日志不得包含正文。
 
@@ -472,7 +473,7 @@ CREATE TABLE chat_retrieval_snapshots (
 **Then** blockquote、emphasis 和链接 destination 的纯语法可以省略，链接可见标签保留
 **And** 两个比较表达式中的 `>` 与 Mermaid 箭头完整保留
 **And** 每个 unit 的 raw snapshot 和 relative UTF-16 range exact-slice 原 segment
-**And** 新 fingerprint 使用 semantic projection version `5`，相同输入重复执行得到完全相同的 units、ranges、顺序和 fingerprints。
+**And** 新 fingerprint 使用 semantic projection version `6`，相同输入重复执行得到完全相同的 units、ranges、顺序和 fingerprints。
 
 ### AC-2：单份正文与重叠去重
 
@@ -679,7 +680,7 @@ CREATE TABLE chat_retrieval_snapshots (
 | 范围 | 必需验证 |
 | --- | --- |
 | FR-1–FR-8 | retrieval 行为测试：segment identity/白名单拒绝、SDK 顺序、缺失 segments 的完整 Uncitable Context、纯图片无 fallback、snapshot 审计 |
-| FR-9–FR-16a | segment 内投影测试：中英句子、标题、列表、代码、表格、链接、比较符/箭头保留、blockquote marker 区分、跨 segment 强制切分、图片跳过、version 4 fingerprint 与确定性 |
+| FR-9–FR-16b | segment 内投影测试及解析器兼容性测试：中英句子、标题、列表、代码、表格、链接、比较符/箭头保留、blockquote marker 区分、跨 segment 强制切分、图片跳过、version 6 fingerprint 与确定性、原文坐标与前端渲染边界 |
 | FR-17–FR-25 | locator 测试：绝对 source range、exact slice、segment 级失败隔离、图片 rewrite、revision、非阻断 Chunk warning、无文本搜索 |
 | FR-26–FR-30 | fingerprint/分组测试：重叠 segments、同文异址、snapshot-only 同文异源、空 `unitIds`、稳定 ID 顺序 |
 | FR-31–FR-37 | 生成输入测试：unit/result/uncitable 三层结构、完整 uncitable 正文、XML escaping、禁止引用 prompt、无重复正文 |

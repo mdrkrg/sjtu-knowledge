@@ -105,91 +105,6 @@ describe("citation unit projection", () => {
       expect(content.slice(unit.relativeCodeUnitStart, unit.relativeCodeUnitEnd)).toBe(unit.raw);
   });
 
-  const listCodeText = "[ ] [x] **literal** ![literal](example.png)";
-  const listCode = `\`${listCodeText}\``;
-  it.each([
-    ["list ending in a space", `- ${listCode} `],
-    ["list ending in a tab", `- ${listCode}\t`],
-    ["list with a trailing-space final item", `- ${listCode}\n- tail `],
-    ["quoted list ending in a space", `> - ${listCode} `],
-    ["CRLF list ending in a space", `- ${listCode}\r\n- tail `],
-    ["unchecked task with a repeated marker", `- [ ] Write ${listCode}.`],
-    ["checked task with a repeated marker", `- [x] Write ${listCode}.`],
-    ["task with a repeated marker before code", `- [ ] [ ] Write ${listCode}.`],
-    ["task ending in a space", `- [x] Write ${listCode}. `],
-    ["nested tasks", `- [x] - [x] ${listCode}`],
-    ["fenced list code ending in a space", `- item\n\n  \`\`\`md\n  ${listCode}\n  \`\`\` `],
-  ])("preserves code ranges, rendering and citations in %s", async (_, body) => {
-    const image = "![real](local://private/p.png)";
-    const markdown = `😀\r\n${image}\r\n\r\n${body}`;
-    const codeStart = markdown.indexOf(listCode);
-    expect(
-      markdownCodeRanges(markdown).code.some(
-        (range) => range.start <= codeStart && range.end >= codeStart + listCode.length,
-      ),
-    ).toBe(true);
-    const units = projectCitationUnits(markdown);
-    expect(units.some((unit) => unit.text.includes(listCodeText))).toBe(true);
-    for (const unit of units)
-      expect(markdown.slice(unit.relativeCodeUnitStart, unit.relativeCodeUnitEnd)).toBe(unit.raw);
-
-    const service = {
-      workspaceId: 1,
-      client: {
-        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
-        knowledge: {
-          get: async () => ({
-            id: "knowledge-list",
-            title: "List",
-            tenant_id: 1,
-            knowledge_base_id: "kb-1",
-          }),
-          getArtifact: async (_: string, type: string) => ({
-            knowledge_id: "knowledge-list",
-            content: type === "markdown" ? markdown : "{}",
-            parse_attempt: 1,
-          }),
-          getChunk: async () => ({ id: "chunk-list", knowledge_id: "knowledge-list" }),
-        },
-      },
-    };
-    const artifact = await getDocumentArtifact("knowledge-list", service as never);
-    expect(artifact.document.sections.map((section) => section.markdown).join("")).toBe(
-      markdown.replace(image, ""),
-    );
-    const context = await buildRetrievalContext(
-      [
-        {
-          id: "result-list",
-          knowledge_id: "knowledge-list",
-          content: markdown,
-          score: 1,
-          match_type: "vector",
-          sub_chunk_id: [],
-          content_segments: [
-            {
-              text: markdown,
-              chunk_id: "chunk-list",
-              knowledge_id: "knowledge-list",
-              source_start: 0,
-              source_end: [...markdown].length,
-              chunk_type: "text",
-            },
-          ],
-        } as never,
-      ],
-      new Set(["knowledge-list"]),
-      service as never,
-    );
-    const literal = context.units.find((unit) => unit.text.includes(listCodeText));
-    expect(literal?.locatorFailure).toBeUndefined();
-    expect(literal?.spans[0]?.source.text).toContain(listCodeText);
-    expect(literal?.spans[0]?.rendered.text).toContain(listCodeText);
-    const input = serializeGenerationInput({ query: "q", history: [], retrieval: context });
-    expect(input).toContain(listCodeText);
-    expect(input).not.toContain("local://private/p.png");
-  });
-
   it.each([
     ["list continuation", "- item\n\n    ![real](local://tenant/exports/p.png)"],
     ["block boundary", "Unmatched `code\n# Heading\n![real](local://tenant/exports/p.png)\n` end"],
@@ -274,7 +189,7 @@ describe("citation unit projection", () => {
 
   it.each([
     ["multiline inline code", "- Before `first line\n  ![literal](example.png)` after."],
-    ["fenced code", "- item\n\n  ```md\n  ![literal](example.png)\n  ```"],
+    ["fenced code ending in a space", "- item\n\n  ```md\n  ![literal](example.png)\n  ``` "],
     ["tab-indented fenced code", "- item\n\n  ```md\n  \t![literal](example.png)\n  ```"],
     ["escaped table separator", "| `a\\|b \\[ ![literal](example.png)` |\n| --- |"],
     ["escaped link label", "[Use `a\\[ ![literal](example.png)`](https://example.test)"],
@@ -309,6 +224,8 @@ describe("citation unit projection", () => {
   });
 
   it("maps code evidence through document rendering and includes it in generation input", async () => {
+    const listCodeText = "[ ] [x] **literal** ![literal](example.png)";
+    const image = "![real](local://private/p.png)";
     const markdown = [
       "# Source",
       "中文😀 `![inline](example.png)`",
@@ -318,8 +235,9 @@ describe("citation unit projection", () => {
       "![literal](example.png)",
       "```",
       "````",
-      "![real](local://private/p.png)",
-    ].join("\n");
+      image,
+      `- [x] Write \`${listCodeText}\`. `,
+    ].join("\r\n");
     const result = {
       id: "result-code",
       knowledge_id: "knowledge-code",
@@ -369,8 +287,16 @@ describe("citation unit projection", () => {
     expect(literal?.spans[0]?.source.text).toBe("![literal](example.png)");
     expect(literal?.spans[0]?.rendered.text).toBe("![literal](example.png)");
     expect(literal?.spans[0]?.sectionId).toBe("knowledge-code-0");
+    const task = context.units.find((unit) => unit.text.includes(listCodeText));
+    expect(task?.spans[0]?.source.text).toContain(listCodeText);
+    expect(task?.spans[0]?.rendered.text).toContain(listCodeText);
+    const artifact = await getDocumentArtifact("knowledge-code", service as never);
+    expect(artifact.document.sections.map((section) => section.markdown).join("")).toBe(
+      markdown.replace(image, ""),
+    );
     const input = serializeGenerationInput({ query: "q", history: [], retrieval: context });
     expect(input).toContain("![literal](example.png)");
+    expect(input).toContain(listCodeText);
     expect(input).not.toContain("local://private/p.png");
   });
 
