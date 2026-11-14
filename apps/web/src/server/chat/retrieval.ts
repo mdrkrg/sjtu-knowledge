@@ -665,13 +665,19 @@ export async function retrieve(
         ...(scope.knowledgeBaseId ? [scope.knowledgeBaseId] : []),
         ...(scope.knowledgeBaseIds ?? []),
         ...(scope.mentionedItems ?? []).map((item) => item.kb_id),
+      ]),
+    ];
+    // Validate inferred parent KBs without expanding a document selection to its siblings.
+    const referencedBaseIds = [
+      ...new Set([
+        ...requestedBaseIds,
         ...files
           .filter((file) => requestedKnowledgeIds.includes(file.id))
           .map((file) => file.knowledgeBaseId),
       ]),
     ];
     const bases = new Map(catalog.knowledgeBases.map((base) => [base.id, base]));
-    if (requestedBaseIds.some((id) => !bases.has(id))) throw new InvalidKnowledgeScopeError();
+    if (referencedBaseIds.some((id) => !bases.has(id))) throw new InvalidKnowledgeScopeError();
     const hasExplicitScope =
       scope.knowledgeBaseId !== undefined ||
       scope.knowledgeBaseIds !== undefined ||
