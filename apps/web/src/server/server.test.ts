@@ -315,7 +315,7 @@ describe("server domain", () => {
       id: "knowledge-1",
       name: "Document",
       parseAttempt: undefined,
-      revision: expect.objectContaining({ mappingSchemaVersion: 2 }),
+      revision: expect.objectContaining({ mappingSchemaVersion: 3 }),
       sections: [
         {
           id: "knowledge-1-0",

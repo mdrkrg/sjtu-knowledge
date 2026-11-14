@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { resetDocumentArtifactCacheForTests } from "../documents/catalog";
+import { getDocumentArtifact, resetDocumentArtifactCacheForTests } from "../documents/catalog";
+import { markdownCodeRanges, overlapsCode } from "../documents/markdown-code";
+import { serializeGenerationInput } from "./generator";
 import { buildRetrievalContext, projectCitationUnits } from "./retrieval";
 
 afterEach(resetDocumentArtifactCacheForTests);
@@ -64,6 +66,312 @@ describe("citation unit projection", () => {
     expect(units.map((unit) => unit.text)).toEqual(["Before.", "After."]);
     expect(units.some((unit) => unit.text.includes("local://"))).toBe(false);
     expect(projectCitationUnits("![Architecture](local://private/report.png)")).toEqual([]);
+  });
+
+  it("preserves image syntax inside inline and fenced code while skipping real images", () => {
+    const content = [
+      "中文😀 `![inline](example.png)` and ![real](local://private/p.png) after.",
+      "````md",
+      "```",
+      "# literal heading",
+      "![literal](example.png)",
+      "```",
+      "````",
+      "After fence.",
+    ].join("\n");
+    const units = projectCitationUnits(content);
+    expect(units.map((unit) => unit.text)).toEqual([
+      "中文😀 ![inline](example.png) and",
+      "after.",
+      "```",
+      "# literal heading",
+      "![literal](example.png)",
+      "```",
+      "After fence.",
+    ]);
+    for (const unit of units)
+      expect(content.slice(unit.relativeCodeUnitStart, unit.relativeCodeUnitEnd)).toBe(unit.raw);
+    expect(units.some((unit) => unit.text.includes("local://private/p.png"))).toBe(false);
+  });
+
+  it("preserves image syntax in multiline inline code", () => {
+    const content = "Before `first line\n![literal](example.png)` after.";
+    const units = projectCitationUnits(content);
+    expect(units.map((unit) => unit.text)).toEqual([
+      "Before first line",
+      "![literal](example.png) after.",
+    ]);
+    for (const unit of units)
+      expect(content.slice(unit.relativeCodeUnitStart, unit.relativeCodeUnitEnd)).toBe(unit.raw);
+  });
+
+  const listCodeText = "[ ] [x] **literal** ![literal](example.png)";
+  const listCode = `\`${listCodeText}\``;
+  it.each([
+    ["list ending in a space", `- ${listCode} `],
+    ["list ending in a tab", `- ${listCode}\t`],
+    ["list with a trailing-space final item", `- ${listCode}\n- tail `],
+    ["quoted list ending in a space", `> - ${listCode} `],
+    ["CRLF list ending in a space", `- ${listCode}\r\n- tail `],
+    ["unchecked task with a repeated marker", `- [ ] Write ${listCode}.`],
+    ["checked task with a repeated marker", `- [x] Write ${listCode}.`],
+    ["task with a repeated marker before code", `- [ ] [ ] Write ${listCode}.`],
+    ["task ending in a space", `- [x] Write ${listCode}. `],
+    ["nested tasks", `- [x] - [x] ${listCode}`],
+    ["fenced list code ending in a space", `- item\n\n  \`\`\`md\n  ${listCode}\n  \`\`\` `],
+  ])("preserves code ranges, rendering and citations in %s", async (_, body) => {
+    const image = "![real](local://private/p.png)";
+    const markdown = `😀\r\n${image}\r\n\r\n${body}`;
+    const codeStart = markdown.indexOf(listCode);
+    expect(
+      markdownCodeRanges(markdown).code.some(
+        (range) => range.start <= codeStart && range.end >= codeStart + listCode.length,
+      ),
+    ).toBe(true);
+    const units = projectCitationUnits(markdown);
+    expect(units.some((unit) => unit.text.includes(listCodeText))).toBe(true);
+    for (const unit of units)
+      expect(markdown.slice(unit.relativeCodeUnitStart, unit.relativeCodeUnitEnd)).toBe(unit.raw);
+
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: {
+          get: async () => ({
+            id: "knowledge-list",
+            title: "List",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact: async (_: string, type: string) => ({
+            knowledge_id: "knowledge-list",
+            content: type === "markdown" ? markdown : "{}",
+            parse_attempt: 1,
+          }),
+          getChunk: async () => ({ id: "chunk-list", knowledge_id: "knowledge-list" }),
+        },
+      },
+    };
+    const artifact = await getDocumentArtifact("knowledge-list", service as never);
+    expect(artifact.document.sections.map((section) => section.markdown).join("")).toBe(
+      markdown.replace(image, ""),
+    );
+    const context = await buildRetrievalContext(
+      [
+        {
+          id: "result-list",
+          knowledge_id: "knowledge-list",
+          content: markdown,
+          score: 1,
+          match_type: "vector",
+          sub_chunk_id: [],
+          content_segments: [
+            {
+              text: markdown,
+              chunk_id: "chunk-list",
+              knowledge_id: "knowledge-list",
+              source_start: 0,
+              source_end: [...markdown].length,
+              chunk_type: "text",
+            },
+          ],
+        } as never,
+      ],
+      new Set(["knowledge-list"]),
+      service as never,
+    );
+    const literal = context.units.find((unit) => unit.text.includes(listCodeText));
+    expect(literal?.locatorFailure).toBeUndefined();
+    expect(literal?.spans[0]?.source.text).toContain(listCodeText);
+    expect(literal?.spans[0]?.rendered.text).toContain(listCodeText);
+    const input = serializeGenerationInput({ query: "q", history: [], retrieval: context });
+    expect(input).toContain(listCodeText);
+    expect(input).not.toContain("local://private/p.png");
+  });
+
+  it.each([
+    ["list continuation", "- item\n\n    ![real](local://tenant/exports/p.png)"],
+    ["block boundary", "Unmatched `code\n# Heading\n![real](local://tenant/exports/p.png)\n` end"],
+    [
+      "nested block boundary",
+      "- text `open\n\n  # Heading\n  ![real](local://tenant/exports/p.png)\n  ` end",
+    ],
+    ["code in alt text", "Before ![`code`](local://tenant/exports/p.png) after."],
+    ["table cells", "| ` | ![real](local://tenant/exports/p.png) ` |\n| --- | --- |"],
+    [
+      "duplicate definitions",
+      `[r]: /one\n[r]: /${"x".repeat(80)}\n\n![real](local://tenant/exports/p.png)\n\`${"z".repeat(120)}\``,
+    ],
+  ])("rewrites and excludes real images in %s", async (_, markdown) => {
+    const path = "local://tenant/exports/p.png";
+    const result = {
+      id: "result-1",
+      knowledge_id: "knowledge-1",
+      content: markdown,
+      score: 1,
+      match_type: "vector",
+      sub_chunk_id: [],
+      content_segments: [
+        {
+          text: markdown,
+          chunk_id: "chunk-1",
+          knowledge_id: "knowledge-1",
+          source_start: 0,
+          source_end: [...markdown].length,
+          chunk_type: "text",
+        },
+      ],
+    };
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: {
+          get: async () => ({
+            id: "knowledge-1",
+            title: "Document",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact: async (_: string, type: string) => ({
+            knowledge_id: "knowledge-1",
+            content:
+              type === "markdown"
+                ? markdown
+                : JSON.stringify({
+                    [path]: { serving_url: path, mime_type: "image/png", size: 100 },
+                  }),
+            parse_attempt: 1,
+          }),
+          getChunk: async () => ({ id: "chunk-1", knowledge_id: "knowledge-1" }),
+        },
+      },
+    };
+    const artifact = await getDocumentArtifact("knowledge-1", service as never);
+    const rendered = artifact.document.sections.map((section) => section.markdown).join("");
+    expect(rendered).toContain("/api/documents/knowledge-1/images?");
+    expect(rendered).not.toContain(path);
+    const context = await buildRetrievalContext(
+      [result as never],
+      new Set(["knowledge-1"]),
+      service as never,
+    );
+    expect(serializeGenerationInput({ query: "q", history: [], retrieval: context })).not.toContain(
+      path,
+    );
+  });
+
+  it("preserves original UTF-16 offsets for code in CRLF documents", () => {
+    const content = "😀\r\n```md\r\n![literal](example.png)\r\n```";
+    const literal = projectCitationUnits(content).find(
+      (unit) => unit.text === "![literal](example.png)",
+    );
+    expect(
+      literal && content.slice(literal.relativeCodeUnitStart, literal.relativeCodeUnitEnd),
+    ).toBe("![literal](example.png)");
+  });
+
+  it.each([
+    ["multiline inline code", "- Before `first line\n  ![literal](example.png)` after."],
+    ["fenced code", "- item\n\n  ```md\n  ![literal](example.png)\n  ```"],
+    ["tab-indented fenced code", "- item\n\n  ```md\n  \t![literal](example.png)\n  ```"],
+    ["escaped table separator", "| `a\\|b \\[ ![literal](example.png)` |\n| --- |"],
+    ["escaped link label", "[Use `a\\[ ![literal](example.png)`](https://example.test)"],
+  ])("preserves %s", (_, content) => {
+    const unit = projectCitationUnits(content).find((item) => item.text.includes("![literal]"));
+    expect(unit?.raw).toContain("![literal](example.png)");
+    expect(unit && content.slice(unit.relativeCodeUnitStart, unit.relativeCodeUnitEnd)).toBe(
+      unit?.raw,
+    );
+  });
+
+  it("does not project code fence delimiters from CR-only documents", () => {
+    const content = "😀\r```md\r![literal](example.png)\r```";
+    expect(projectCitationUnits(content).map((unit) => unit.text)).toEqual([
+      "😀",
+      "![literal](example.png)",
+    ]);
+  });
+
+  it("maps escaped table code to its own cell rather than a matching later image", () => {
+    const image = "![real](local://tenant/exports/p.png)";
+    const content = `| \`x\\|${image}\` | \`x|${image}\` |\n| --- | --- | --- |`;
+    const first = content.indexOf(image);
+    const second = content.indexOf(image, first + image.length);
+    const code = markdownCodeRanges(content).code;
+    expect(overlapsCode(code, first, first + 1)).toBe(true);
+    expect(overlapsCode(code, second, second + 1)).toBe(false);
+    const units = projectCitationUnits(content).filter((unit) => unit.text.includes(image));
+    expect(units).toHaveLength(1);
+    expect(units[0].relativeCodeUnitStart).toBeLessThanOrEqual(first);
+    expect(units[0].relativeCodeUnitEnd).toBeLessThan(second);
+  });
+
+  it("maps code evidence through document rendering and includes it in generation input", async () => {
+    const markdown = [
+      "# Source",
+      "中文😀 `![inline](example.png)`",
+      "````md",
+      "```",
+      "# literal heading",
+      "![literal](example.png)",
+      "```",
+      "````",
+      "![real](local://private/p.png)",
+    ].join("\n");
+    const result = {
+      id: "result-code",
+      knowledge_id: "knowledge-code",
+      content: markdown,
+      score: 1,
+      match_type: "vector",
+      sub_chunk_id: [],
+      content_segments: [
+        {
+          text: markdown,
+          chunk_id: "chunk-code",
+          knowledge_id: "knowledge-code",
+          source_start: 0,
+          source_end: [...markdown].length,
+          chunk_type: "text",
+        },
+      ],
+    };
+    const service = {
+      workspaceId: 1,
+      client: {
+        knowledgeBases: { list: async () => [{ id: "kb-1", tenant_id: 1 }] },
+        knowledge: {
+          get: async () => ({
+            id: "knowledge-code",
+            title: "Code",
+            tenant_id: 1,
+            knowledge_base_id: "kb-1",
+          }),
+          getArtifact: async (_: string, type: string) => ({
+            knowledge_id: "knowledge-code",
+            content: type === "markdown" ? markdown : "{}",
+            parse_attempt: 1,
+          }),
+          getChunk: async () => ({ id: "chunk-code", knowledge_id: "knowledge-code" }),
+        },
+      },
+    };
+    const context = await buildRetrievalContext(
+      [result as never],
+      new Set(["knowledge-code"]),
+      service as never,
+    );
+    expect(context.units.map((unit) => unit.text)).toContain("![literal](example.png)");
+    expect(context.units.map((unit) => unit.text)).toContain("# literal heading");
+    const literal = context.units.find((unit) => unit.text === "![literal](example.png)");
+    expect(literal?.spans[0]?.source.text).toBe("![literal](example.png)");
+    expect(literal?.spans[0]?.rendered.text).toBe("![literal](example.png)");
+    expect(literal?.spans[0]?.sectionId).toBe("knowledge-code-0");
+    const input = serializeGenerationInput({ query: "q", history: [], retrieval: context });
+    expect(input).toContain("![literal](example.png)");
+    expect(input).not.toContain("local://private/p.png");
   });
 
   it("never joins semantic text across segment boundaries", () => {

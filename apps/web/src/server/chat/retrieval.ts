@@ -14,6 +14,12 @@ import type {
   SourceReferenceV2,
 } from "@/shared/contracts";
 import { type DocumentArtifact, getDocumentArtifact } from "../documents/catalog";
+import {
+  firstCodeRange,
+  insideCode,
+  markdownCodeRanges,
+  overlapsCode,
+} from "../documents/markdown-code";
 import { errorFields, logger } from "../logging";
 import type { WeKnoraService } from "../weknora/client";
 
@@ -88,7 +94,7 @@ interface SegmentProjection {
   units: ProjectedUnit[];
 }
 
-const semanticProjectionVersion = 4;
+const semanticProjectionVersion = 5;
 const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
 const sentenceTerminalPattern = /[.!?。！？]["'”’）)\]】》」』]*\s*$/u;
 const structureLinePattern = /^(?:#{1,6}\s+|[-+*]\s+|\d+[.)]\s+|```|~~~|>\s*|\|)/u;
@@ -142,7 +148,12 @@ const trimProjected = (chars: readonly ProjectedChar[]): ProjectedChar[] => {
   return chars.slice(start, end);
 };
 
-const visibleMarkdownChars = (raw: string, offset = 0): ProjectedChar[] => {
+const visibleMarkdownChars = (
+  raw: string,
+  offset: number,
+  content: string,
+  inlineCode: ReturnType<typeof markdownCodeRanges>["inline"],
+): ProjectedChar[] => {
   const excluded = new Set<number>();
   const codeText = new Set<number>();
   const exclude = (start: number, end: number) => {
@@ -158,14 +169,23 @@ const visibleMarkdownChars = (raw: string, offset = 0): ProjectedChar[] => {
   const prefix = /^(?: {0,3})(?:#{1,6}(?=\s)|[-+*](?=\s)|\d+[.)](?=\s)|>(?=\s|$))/u.exec(raw);
   if (prefix) exclude(prefix.index, prefix.index + prefix[0].length);
 
-  for (const match of raw.matchAll(/(`+)([^`\n]*?)\1/g)) {
-    const start = match.index ?? 0;
-    const delimiterLength = match[1]?.length ?? 0;
-    exclude(start, start + delimiterLength);
-    exclude(start + match[0].length - delimiterLength, start + match[0].length);
+  // A code span can cross lines: remove its delimiters but retain original offsets.
+  for (let index = firstCodeRange(inlineCode, offset); index < inlineCode.length; index += 1) {
+    const range = inlineCode[index];
+    if (range.start >= offset + raw.length) break;
+    let delimiterLength = 0;
+    while (content[range.start + delimiterLength] === "`") delimiterLength += 1;
+    exclude(
+      Math.max(0, range.start - offset),
+      Math.min(raw.length, range.start + delimiterLength - offset),
+    );
+    exclude(
+      Math.max(0, range.end - delimiterLength - offset),
+      Math.min(raw.length, range.end - offset),
+    );
     for (
-      let index = start + delimiterLength;
-      index < start + match[0].length - delimiterLength;
+      let index = Math.max(0, range.start + delimiterLength - offset);
+      index < Math.min(raw.length, range.end - delimiterLength - offset);
       index += 1
     ) {
       codeText.add(index);
@@ -206,7 +226,7 @@ const visibleMarkdownChars = (raw: string, offset = 0): ProjectedChar[] => {
 
   if (/^\s*\|.*\|\s*$/u.test(raw)) {
     for (let index = 0; index < raw.length; index += 1) {
-      if (raw[index] === "|") excluded.add(index);
+      if (raw[index] === "|" && !codeText.has(index)) excluded.add(index);
     }
   }
 
@@ -249,25 +269,19 @@ const unitFromChars = (
 export function projectCitationUnits(content: string): ProjectedUnit[] {
   const units: ProjectedUnit[] = [];
   const segmenter = new Intl.Segmenter(["zh-CN", "en"], { granularity: "sentence" });
-  let codeFence: "`" | "~" | undefined;
+  const code = markdownCodeRanges(content);
   const projectText = (raw: string, offset: number) => {
     for (const lineMatch of raw.matchAll(/[^\r\n]+/g)) {
       const line = lineMatch[0];
-      const fence = /^(?: {0,3})(`{3,}|~{3,})/u.exec(line)?.[1];
-      if (fence) {
-        const marker = fence[0] as "`" | "~";
-        if (!codeFence) codeFence = marker;
-        else if (codeFence === marker) codeFence = undefined;
-        continue;
-      }
       const lineOffset = offset + (lineMatch.index ?? 0);
-      const chars = codeFence
+      if (code.fenceLines.has(lineOffset)) continue;
+      const chars = overlapsCode(code.fences, lineOffset, lineOffset + line.length)
         ? line.split("").map((value, index) => ({
             value,
             relativeCodeUnitStart: lineOffset + index,
             relativeCodeUnitEnd: lineOffset + index + 1,
           }))
-        : visibleMarkdownChars(line, lineOffset);
+        : visibleMarkdownChars(line, lineOffset, content, code.inline);
       const visible = chars.map((char) => char.value).join("");
       if (!visible.trim()) continue;
       const sentences = [...segmenter.segment(visible)];
@@ -279,9 +293,11 @@ export function projectCitationUnits(content: string): ProjectedUnit[] {
           continue;
         }
         let endIndex = first.index + first.segment.length;
+        // Segmenter may split at punctuation inside code, such as the `!` in `![x](y)`.
         while (
-          /\b(?:Mr|Mrs|Ms|Dr|Prof)\.\s*$/u.test(visible.slice(first.index, endIndex)) &&
-          sentences[sentenceIndex + 1]
+          sentences[sentenceIndex + 1] &&
+          (/\b(?:Mr|Mrs|Ms|Dr|Prof)\.\s*$/u.test(visible.slice(first.index, endIndex)) ||
+            insideCode(code.code, chars[endIndex]?.relativeCodeUnitStart ?? -1))
         ) {
           sentenceIndex += 1;
           const next = sentences[sentenceIndex];
@@ -304,6 +320,8 @@ export function projectCitationUnits(content: string): ProjectedUnit[] {
   let cursor = 0;
   for (const match of content.matchAll(imagePattern)) {
     const start = match.index ?? 0;
+    // Code examples containing image syntax are evidence, not embedded images.
+    if (overlapsCode(code.code, start, start + 1)) continue;
     projectText(content.slice(cursor, start), cursor);
     cursor = start + match[0].length;
   }

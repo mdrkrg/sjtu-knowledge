@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import { appPath } from "@/lib/app-path";
 import type { ArtifactRevision, DocumentResponse, DocumentSection } from "@/shared/contracts";
 import type { WeKnoraService } from "../weknora/client";
+import { markdownCodeRanges, overlapsCode } from "./markdown-code";
 
 const headingPattern = /^(#{1,6})\s+(.+?)\s*$/gm;
 const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
 const exactImagePattern = new RegExp(`^(?:${imagePattern.source})$`);
 const storageSchemePattern = /^(?:local|minio|s3|tos|oss|ks3|obs|cos):\/\//;
-export const MAPPING_SCHEMA_VERSION = 2;
+export const MAPPING_SCHEMA_VERSION = 3;
 const artifactCacheTtlMs = 60_000;
 const artifactCacheMaxEntries = 32;
 const artifactCacheMaxBytes = 64 * 1024 * 1024;
@@ -214,7 +215,9 @@ export function resolveArtifactImages(
     }
   }
   const resolved = new Map<string, string>();
+  const code = markdownCodeRanges(markdown);
   for (const match of markdown.matchAll(imagePattern)) {
+    if (overlapsCode(code.code, match.index, match.index + 1)) continue;
     const destination = match[2];
     const alias = normalizeImageAlias(destination);
     const path = alias ? images.get(alias) : undefined;
@@ -255,7 +258,9 @@ const rewriteSection = (
   attempt?: number,
 ): RewrittenSection => {
   const edits: RewriteEdit[] = [];
+  const code = markdownCodeRanges(source);
   for (const match of source.matchAll(imagePattern)) {
+    if (overlapsCode(code.code, match.index, match.index + 1)) continue;
     const path = images.get(match[2]);
     const query = path ? new URLSearchParams({ file_path: path }) : undefined;
     if (query && workspaceId > 0) query.set("workspace_id", String(workspaceId));
@@ -341,7 +346,11 @@ function sectionsFromArtifact(
     mappings.push(rewritten.mapping);
     residentBytes += rewritten.residentBytes;
   };
-  const headings = [...markdown.matchAll(headingPattern)];
+  // Section boundaries and image rewrites must agree with citation projection.
+  const code = markdownCodeRanges(markdown);
+  const headings = [...markdown.matchAll(headingPattern)].filter(
+    (match) => !overlapsCode(code.fences, match.index, match.index + match[0].length),
+  );
   if (!headings.length) {
     if (markdown) append("", 0, 0, markdown.length);
     return { sections, mappings, residentBytes };

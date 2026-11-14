@@ -7,8 +7,6 @@
 - **适用范围：** `apps/web`、`@sjtu-knowledge/weknora-sdk`
 - **相关规格：** [`retrieval-image-rewrite-spec.md`](./retrieval-image-rewrite-spec.md)、[`assistant-markdown-streaming-spec.md`](../conversation/assistant-markdown-streaming-spec.md)、[`file-pane-retrieval-selection-spec.md`](./file-pane-retrieval-selection-spec.md)、[`workspace-isolation-boundaries.md`](../workspace-isolation-boundaries.md)
 
-> **2026-07-28 修订说明：** 远程 Raft 会话复现确认两项独立缺陷：语义投影会把普通比较运算符 `>` 当作 Markdown 删除；前端在证据覆盖行首列表标记时插入哨兵会改变 GFM AST，令合法 span 报 `rendering-failed`。本修订补充上下文感知投影、结构安全 DOM 定位、projection version 切换及对应验收要求；不改变网络、数据库或持久化 span 契约。
-
 ## 1. 目标、优先级与成功标准
 
 本规格重构 enhanced retrieval、模型引用和前端高亮之间的协议，解决以下已确认问题：
@@ -104,10 +102,10 @@
 - **FR-11：** 分句后未覆盖的非空、受支持语义内容 **MUST** 以最小合理 Structure Unit 兜底。标题、无句号短语、列表项、代码行和表格行不得因为“不像句子”而被跳过。
 - **FR-12：** Markdown 语法可以投影，但投影必须保守且上下文感知：普通文本、代码文本、表格值、链接可见标签、比较运算符和图形/代码箭头不得丢失。只有在当前位置被确定识别为 Markdown 语法的 emphasis delimiter、ATX heading marker、list marker、blockquote marker、code fence、table delimiter、链接 destination 等纯格式内容才可以不发送给模型；不得使用全局字符黑名单删除 `#`、`*`、`_`、`~`、反引号、`>` 或 `|`。
 - **FR-13：** 后端 **MUST NOT** 生成新的 `kind = "image"` Citation Unit。Markdown 图片表达式、图片 destination、result 级 `image_info` 以及由 alt/title/filename/description 合成的图片表述均不是本版可引用内容。
-- **FR-14：** 图片表达式边界不得被切成文本单元；系统应跳过完整图片表达式，并继续分别切分其前后受支持文本。仅含图片和空白的 segment 不生成 unit。
+- **FR-14：** 图片表达式边界不得被切成文本单元；系统应跳过完整图片表达式，并继续分别切分其前后受支持文本。仅含图片和空白的 segment 不生成 unit。代码块和行内代码中的图片语法属于正文，不得作为图片删除或拆开。代码围栏关闭符必须与开启符同类且长度不短于开启符。
 - **FR-15：** 每个 Citation Unit **MUST** 完全包含于单个 Content Segment；即使自然句在两个 segments 的拼接视图中连续，也必须在 segment 边界处拆开。后端不得生成跨 segment 或多 span 的新 unit。
 - **FR-16：** 投影与切分必须版本化且确定性。同一规则版本、同一 segment identity 和同一 `segment.text` 必须产生相同 unit 文本、raw snapshot、相对 ranges 和顺序。
-- **FR-16a：** Semantic Projection **MUST** 为每个保留字符维持其原始 segment-relative UTF-16 起止边界。语义文本允许折叠空白和省略已确认的 Markdown 语法，但 `rawSnapshot` 与 locator range 必须继续覆盖该 unit 对应的连续原始 source slice。投影规则改变时必须提升 `semanticProjectionVersion`；修复本修订缺陷的新实现使用 version `4`，不得与 version `3` fingerprint 混用。
+- **FR-16a：** Semantic Projection **MUST** 为每个保留字符维持其原始 segment-relative UTF-16 起止边界。语义文本允许折叠空白和省略已确认的 Markdown 语法，但 `rawSnapshot` 与 locator range 必须继续覆盖该 unit 对应的连续原始 source slice。投影规则改变时必须提升 `semanticProjectionVersion`；当前实现使用 version `5`，不得与旧版 fingerprint 混用。
 
 ### 4.3 Segment locator、artifact mapping 与 Chunk 完整性检查
 
@@ -117,7 +115,7 @@
 - **FR-20：** Citation Unit 的 segment-relative 边界来自 JavaScript regex 与 `Intl.Segmenter`，因此保持 UTF-16 code-unit 制式。绝对 Source range 必须由已转换的 `segmentCodeUnitStart + unit.relativeCodeUnitStart/relativeCodeUnitEnd` 计算并逐字 exact 校验。持久化的 Source 与 Rendered ranges 均保持 JavaScript consumer 使用的 UTF-16 code-unit 制式；不得跨 segment 搜索相同文本。
 - **FR-21：** 每个 span **MUST** 同时保存 Source Markdown 的绝对 `[start, end)` 和 exact text、Rendered Section Markdown 的 section-relative `[start, end)` 和 exact text、document/section identity、segment `chunk_id`、实际读取的 artifact `parseAttempt`（正整数）及 Composite Artifact Revision。
 - **FR-22：** Source-to-Rendered 映射 **MUST** 复用文档展示的同一有序 Rewrite Edit 集合。图片 URL 重写或删除引起的长度变化只能由 `SectionMapping.mapSourceRange()` 计算；unit 完全避开 rewrite edit 时必须计入其前方 edits 的累计长度差。若异常输入令 unit range 切入 rewrite edit 内部，则该 segment 必须以 `rendered_range_mapping_failed` 降级，不得扩大证据范围。
-- **FR-23：** Composite Artifact Revision **MUST** 包含 markdown artifact `sha256`、image manifest `sha256`（缺失使用明确 sentinel）和 `mapping_schema_version`；参与 rendered output 的映射规则变化必须提升 schema version。
+- **FR-23：** Composite Artifact Revision **MUST** 包含 markdown artifact `sha256`、image manifest `sha256`（缺失使用明确 sentinel）和 `mapping_schema_version`；参与 rendered output 的映射规则变化必须提升 schema version，当前为 `3`。文档图片重写和章节划分使用与语义投影相同的代码范围；代码块中的标题不是章节边界。
 - **FR-24：** artifact 加载、范围、source exact slice、section mapping 或 rendered exact slice 失败时，只降级当前 segment。该 segment 内单元仍可获得 Model Citation ID，但 `spans = []`、只保留各自 unit snapshot 和安全 `locatorFailure`；同 result 其他 segments 不受影响。不得展示整个 segment 代替被引用单元快照。
 - **FR-25：** 服务端 **MUST** 按 `chunk_id` 去重并执行非阻断 `getChunk()` 完整性检查。调用失败、返回 ID 不一致或返回 Knowledge ID 不一致时记录 `warn` 事件 `retrieval.content_segment_chunk_invalid`，不得改变已由 artifact 验证的 locator。日志仅含 result ID/rank、segment index、chunk ID、Knowledge ID 和 failure kind；完成日志增加 `invalid_chunk_count`，所有日志不得包含正文。
 
@@ -474,7 +472,7 @@ CREATE TABLE chat_retrieval_snapshots (
 **Then** blockquote、emphasis 和链接 destination 的纯语法可以省略，链接可见标签保留
 **And** 两个比较表达式中的 `>` 与 Mermaid 箭头完整保留
 **And** 每个 unit 的 raw snapshot 和 relative UTF-16 range exact-slice 原 segment
-**And** 新 fingerprint 使用 semantic projection version `4`，相同输入重复执行得到完全相同的 units、ranges、顺序和 fingerprints。
+**And** 新 fingerprint 使用 semantic projection version `5`，相同输入重复执行得到完全相同的 units、ranges、顺序和 fingerprints。
 
 ### AC-2：单份正文与重叠去重
 
@@ -640,39 +638,6 @@ CREATE TABLE chat_retrieval_snapshots (
 **Then** 所有 fixture 均稳定报告 `highlighted`
 **And** 测试不读取远程数据库、不解密会话、不访问网络
 **And** 删除任一结构安全范围规则时至少一个 fixture 重新稳定报告 `rendering-failed`。
-
-## 8.1 修复实施计划（2026-07-28）
-
-### 阶段 A：建立离线红色反馈环
-
-1. 在 `apps/web/src/features/workspace/components/MarkdownView.test.tsx` 增加 AC-12A/AC-19 的最小 fixtures，先证明覆盖行首列表 marker 的合法 span 稳定得到 `rendering-failed`。
-2. 在 `apps/web/src/server/chat/retrieval.v2.test.ts` 增加 AC-1B，先证明 version 3 投影会删除比较符和箭头。
-3. fixtures 只保留公开 Markdown 片段和期望范围；不得复制数据库、token、用户标识或网络 harness。
-
-### 阶段 B：修复 Semantic Projection
-
-1. 在 `apps/web/src/server/chat/retrieval.ts` 用带原始 UTF-16 边界的上下文感知 scanner 取代全局字符黑名单。默认保留字符；只有已证明承担 Markdown 语法作用的 delimiter/prefix/destination 才省略。
-2. 保持 `projectCitationUnits(content)` interface、segment-local 顺序、图片排除、`Intl.Segmenter`、连续 raw range 和 locator exact checks 不变。
-3. 将 `semanticProjectionVersion` 从 `3` 提升到 `4`。不迁移或重写历史 references；新生成 fingerprint 自然与旧投影隔离。
-
-### 阶段 C：修复结构安全高亮
-
-1. 在 `MarkdownView.tsx` 内部建立一个纯函数 seam：输入 Markdown 与 exact-valid `EvidenceSpan`，输出原 span 内的结构安全 marker range 或明确失败。
-2. 该实现只跳过已确认、非可见的行首 Markdown 结构前缀；不通过 `trim`、全文搜索或可见文本匹配猜测位置。表格保留现有 token/row scope，普通 inline Markdown 继续使用等价 shadow scope。
-3. marker 插入前后必须证明 shadow 与 actual scope 等价，再把 offsets 映射到 DOM Range；失败保持现有 snapshot fallback，不修改 `EvidenceSpan`、`CitationPoint` 或公开 component props。
-
-### 阶段 D：回归与端到端验证
-
-1. 运行两个新增红色用例，确认修复后转绿；重跑现有 Markdown table、inline、blockquote、source-mismatch、citation merge 与 retrieval Unicode/rune tests。
-2. 运行 `pnpm typecheck`、`just fix` 和 `just verify`。
-3. 以不含凭据的本地 fixture smoke test 点击列表引用，确认 UI 滚动到实际高亮；远程数据库只用于人工对照，不进入自动化测试。
-
-### 契约与迁移决策
-
-- 不修改 `projectCitationUnits` 的调用 interface、`MarkdownView` props、`CitationSpan`、`SourceReferenceV2`、SSE 或数据库 schema。
-- 不提升 `mappingSchemaVersion`：Source-to-Rendered mapping、section IDs 和 persisted rendered coordinates 未改变。
-- 必须提升 `semanticProjectionVersion`：模型可见 unit text 与 fingerprint 语义发生改变。
-- 不回填历史 `snapshot.text` 或 fingerprint；历史 `raw`/span 继续按现有 exact validation 和结构安全 DOM 定位读取。
 
 ## 9. 边界与错误场景
 
