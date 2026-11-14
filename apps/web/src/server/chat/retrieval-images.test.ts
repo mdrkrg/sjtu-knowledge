@@ -13,6 +13,11 @@ describe("retrieval image removal", () => {
     expect(withoutRetrievalImages(source)).toBe(" [link][ref]\n\n[ref]: local://shared/path");
   });
 
+  it("removes duplicate image-only definitions as well as the first", () => {
+    const source = "![photo][r]\n\n[r]: local://first\n[r]: local://second";
+    expect(withoutRetrievalImages(source)).toBe("\n\n\n");
+  });
+
   it("removes standalone HTML image tags but not comment, script, pre or code literals", () => {
     const source = [
       '<img src="local://remove" title="a > b">',

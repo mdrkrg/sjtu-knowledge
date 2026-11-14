@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { appPath } from "@/lib/app-path";
 import type { ArtifactRevision, DocumentResponse, DocumentSection } from "@/shared/contracts";
 import type { WeKnoraService } from "../weknora/client";
-import { markdownCodeRanges, overlapsCode } from "./markdown-code";
+import {
+  firstCodeRange,
+  type MarkdownCodeRanges,
+  markdownCodeRanges,
+  overlapsCode,
+} from "./markdown-code";
 
 const headingPattern = /^(#{1,6})\s+(.+?)\s*$/gm;
-const imagePattern = /!\[([^\]]*)\]\(([^\s)]+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
-const exactImagePattern = new RegExp(`^(?:${imagePattern.source})$`);
 // `resource://` handles are WeKnora v0.9.0 artifact storage keys served by the same KB file route.
 const storageSchemePattern = /^(?:local|minio|s3|tos|oss|ks3|obs|cos|resource):\/\//;
 export const MAPPING_SCHEMA_VERSION = 4;
@@ -57,6 +60,7 @@ const buildSourceOffsetIndex = (source: string): SourceOffsetIndex => {
 
 interface ArtifactProjection {
   markdown: string;
+  retrievalImages: MarkdownCodeRanges["retrievalImages"];
   sections: DocumentSection[];
   sectionMappings: SectionMapping[];
   revision: ArtifactRevision;
@@ -175,6 +179,7 @@ const normalizeImageAlias = (value: unknown) => {
 export function resolveArtifactImages(
   markdown: string,
   manifestContent: string,
+  parsed: MarkdownCodeRanges = markdownCodeRanges(markdown),
 ): Map<string, string> {
   const images = new Map<string, string>();
   const conflicts = new Set<string>();
@@ -216,10 +221,8 @@ export function resolveArtifactImages(
     }
   }
   const resolved = new Map<string, string>();
-  const code = markdownCodeRanges(markdown);
-  for (const match of markdown.matchAll(imagePattern)) {
-    if (overlapsCode(code.code, match.index, match.index + 1)) continue;
-    const destination = match[2];
+  for (const image of parsed.images) {
+    const destination = image.url;
     const alias = normalizeImageAlias(destination);
     const path = alias ? images.get(alias) : undefined;
     if (path) resolved.set(destination, path);
@@ -248,7 +251,12 @@ export interface SectionMapping {
   mapSourceRange(start: number, end: number): MappedSourceRange | undefined;
 }
 
-export const isExactMarkdownImage = (value: string): boolean => exactImagePattern.test(value);
+const escapeImageText = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[\r\n]+/g, " ");
 
 const rewriteSection = (
   documentId: string,
@@ -256,21 +264,27 @@ const rewriteSection = (
   source: string,
   sourceStart: number,
   images: Map<string, string>,
+  parsedImages: MarkdownCodeRanges["images"],
   attempt?: number,
 ): RewrittenSection => {
   const edits: RewriteEdit[] = [];
-  const code = markdownCodeRanges(source);
-  for (const match of source.matchAll(imagePattern)) {
-    if (overlapsCode(code.code, match.index, match.index + 1)) continue;
-    const path = images.get(match[2]);
+  for (
+    let index = firstCodeRange(parsedImages, sourceStart);
+    index < parsedImages.length;
+    index++
+  ) {
+    const image = parsedImages[index];
+    if (image.start >= sourceStart + source.length) break;
+    if (image.start < sourceStart || image.end > sourceStart + source.length) continue;
+    const path = images.get(image.url);
     const query = path ? new URLSearchParams({ file_path: path }) : undefined;
     if (query && workspaceId > 0) query.set("workspace_id", String(workspaceId));
     if (query && attempt !== undefined) query.set("attempt", String(attempt));
     edits.push({
-      sourceStart: sourceStart + (match.index ?? 0),
-      sourceEnd: sourceStart + (match.index ?? 0) + match[0].length,
+      sourceStart: image.start,
+      sourceEnd: image.end,
       replacement: query
-        ? `![${match[1]}](${appPath(`/api/documents/${encodeURIComponent(documentId)}/images?${query}`)}${match[3] ?? ""})`
+        ? `![${escapeImageText(image.alt).replace(/[\\[\]]/g, "\\$&")}](${appPath(`/api/documents/${encodeURIComponent(documentId)}/images?${query}`)}${image.title === null ? "" : ` "${escapeImageText(image.title).replace(/[\\"]/g, "\\$&")}"`})`
         : "",
     });
   }
@@ -327,6 +341,7 @@ function sectionsFromArtifact(
   workspaceId: number,
   markdown: string,
   images: Map<string, string>,
+  parsed: MarkdownCodeRanges,
   attempt?: number,
 ): { sections: DocumentSection[]; mappings: SectionMapping[]; residentBytes: number } {
   const sections: DocumentSection[] = [];
@@ -340,6 +355,7 @@ function sectionsFromArtifact(
       markdown.slice(start, end),
       start,
       images,
+      parsed.images,
       attempt,
     );
     rewritten.mapping.sectionId = id;
@@ -348,9 +364,10 @@ function sectionsFromArtifact(
     residentBytes += rewritten.residentBytes;
   };
   // Section boundaries and image rewrites must agree with citation projection.
-  const code = markdownCodeRanges(markdown);
   const headings = [...markdown.matchAll(headingPattern)].filter(
-    (match) => !overlapsCode(code.fences, match.index, match.index + match[0].length),
+    (match) =>
+      !overlapsCode(parsed.fences, match.index, match.index + match[0].length) &&
+      !overlapsCode(parsed.images, match.index, match.index + match[0].length),
   );
   if (!headings.length) {
     if (markdown) append("", 0, 0, markdown.length);
@@ -369,6 +386,7 @@ function sectionsFromArtifact(
 export interface DocumentArtifact {
   document: DocumentResponse;
   markdown: string;
+  retrievalImages: readonly { start: number; end: number }[];
   sectionMappings: readonly SectionMapping[];
   revision: ArtifactRevision;
   sourceOffsetIndex: SourceOffsetIndex;
@@ -413,11 +431,19 @@ const buildArtifactProjection = async (
       typeof imageManifest.content !== "string")
   )
     throw new Error("Invalid image manifest artifact attempt");
+  const parsed = markdownCodeRanges(artifact.content);
   const images =
     imageManifest?.knowledge_id === documentId && typeof imageManifest.content === "string"
-      ? resolveArtifactImages(artifact.content, imageManifest.content)
+      ? resolveArtifactImages(artifact.content, imageManifest.content, parsed)
       : new Map<string, string>();
-  const built = sectionsFromArtifact(documentId, workspaceId, artifact.content, images, attempt);
+  const built = sectionsFromArtifact(
+    documentId,
+    workspaceId,
+    artifact.content,
+    images,
+    parsed,
+    attempt,
+  );
   const revision: ArtifactRevision = {
     markdownSha256: artifact.sha256 || createHash("sha256").update(artifact.content).digest("hex"),
     imageManifestSha256:
@@ -431,6 +457,7 @@ const buildArtifactProjection = async (
     (revision.markdownSha256.length + (revision.imageManifestSha256?.length ?? 0)) * 2;
   return {
     markdown: artifact.content,
+    retrievalImages: parsed.retrievalImages,
     sections: built.sections,
     sectionMappings: built.mappings,
     revision,
@@ -440,6 +467,7 @@ const buildArtifactProjection = async (
       residentBytesOverrideForTests ??
       artifact.content.length * 2 +
         built.residentBytes +
+        parsed.retrievalImages.length * 32 +
         sourceOffsetIndex.byteLength +
         revisionBytes,
   };
@@ -490,6 +518,7 @@ export async function getDocumentArtifact(
   }
   return {
     markdown: projection.markdown,
+    retrievalImages: projection.retrievalImages,
     sectionMappings: projection.sectionMappings,
     revision: projection.revision,
     sourceOffsetIndex: projection.sourceOffsetIndex,

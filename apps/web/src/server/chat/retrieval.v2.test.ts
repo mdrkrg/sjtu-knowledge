@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Citation, KnowledgeRetrieveResult } from "@sjtu-knowledge/weknora-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getDocumentArtifact, resetDocumentArtifactCacheForTests } from "../documents/catalog";
+import { getDocumentImage } from "../documents/image-proxy";
 import { markdownCodeRanges, overlapsCode } from "../documents/markdown-code";
 import { serializeGenerationInput } from "./generator";
 import { buildRetrievalContext, projectCitationUnits } from "./retrieval";
@@ -161,6 +162,98 @@ describe("citation unit projection", () => {
     expect(units.map((unit) => unit.text)).toEqual(["Before.", "After."]);
     expect(units.some((unit) => unit.text.includes("local://"))).toBe(false);
     expect(projectCitationUnits("![Architecture](local://private/report.png)")).toEqual([]);
+  });
+
+  it("keeps escaped image syntax citable through document projection", async () => {
+    const markdown = "Before \\![literal](local://tenant/exports/p.png) after.";
+    const result = retrieveResult({
+      id: "escaped",
+      content: markdown,
+      parse_attempt: 1,
+      artifact_available: true,
+      citations: [citation(markdown, markdown, "chunk")],
+    });
+    const service = artifactService(markdown);
+    const artifact = await getDocumentArtifact("knowledge-1", service as never, undefined, 1);
+    expect(artifact.document.sections[0].markdown).toBe(markdown);
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      service as never,
+    );
+    expect(context.units.length).toBeGreaterThan(0);
+    expect(context.units.every((unit) => unit.spans.length > 0)).toBe(true);
+    for (const unit of context.units) {
+      const span = unit.spans[0];
+      expect(
+        artifact.document.sections[0].markdown.slice(span.rendered.start, span.rendered.end),
+      ).toBe(span.rendered.text);
+    }
+  });
+
+  it.each([
+    ["reference", "![photo][R]", '\n\n[r]: <local://tenant/exports/a (1).png> "caption"'],
+    ["angle destination", '![photo](<local://tenant/exports/a (1).png> "caption")', ""],
+  ])("proxies %s images and maps surrounding citations", async (_, image, definition) => {
+    const path = "local://tenant/exports/a (1).png";
+    const markdown = `😀 Before. ${image} After.${definition}`;
+    const manifest = JSON.stringify({
+      [path]: { serving_url: path, mime_type: "image/png", size: 1 },
+    });
+    const service = artifactService(markdown, {
+      getArtifact: async (_id, type, params) => ({
+        knowledge_id: "knowledge-1",
+        content: type === "markdown" ? markdown : manifest,
+        parse_attempt: params?.attempt ?? 1,
+      }),
+    });
+    const downloadFile = vi.fn(
+      async () => new Response("image", { headers: { "Content-Type": "image/png" } }),
+    );
+    Object.assign(service.client.knowledgeBases, { downloadFile });
+    const artifact = await getDocumentArtifact("knowledge-1", service as never, undefined, 1);
+    const rendered = artifact.document.sections[0].markdown;
+    expect(rendered).toContain("![photo](/api/documents/knowledge-1/images?");
+    expect(rendered).toContain(' "caption")');
+    expect(rendered).not.toContain(image);
+    expect((await getDocumentImage("knowledge-1", path, service as never)).status).toBe(200);
+    expect(downloadFile).toHaveBeenCalledWith("kb-1", path);
+    const result = retrieveResult({
+      id: "image",
+      content: markdown,
+      parse_attempt: 1,
+      artifact_available: true,
+      citations: [citation(markdown, `😀 Before. ${image} After.`, "chunk")],
+    });
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      service as never,
+    );
+    expect(context.units.map((unit) => unit.text)).toEqual(["😀 Before.", "After."]);
+    expect(context.units.every((unit) => unit.spans.length === 1)).toBe(true);
+    for (const unit of context.units) {
+      const span = unit.spans[0];
+      expect(rendered.slice(span.rendered.start, span.rendered.end)).toBe(span.rendered.text);
+    }
+  });
+
+  it("rewrites references whose definitions are in a later section", async () => {
+    const path = "local://tenant/exports/allowed.png";
+    const markdown = `# First\n![allowed][shared] [ordinary link][shared]\n# Second\n\n[shared]: ${path}`;
+    const manifest = JSON.stringify({
+      [path]: { serving_url: path, mime_type: "image/png", size: 1 },
+    });
+    const service = artifactService(markdown, {
+      getArtifact: async (_id, type, params) => ({
+        knowledge_id: "knowledge-1",
+        content: type === "markdown" ? markdown : manifest,
+        parse_attempt: params?.attempt ?? 1,
+      }),
+    });
+    const artifact = await getDocumentArtifact("knowledge-1", service as never);
+    expect(artifact.document.sections[0].markdown).toContain("![allowed](/api/documents/");
+    expect(artifact.document.sections[0].markdown).toContain("[ordinary link][shared]");
   });
 
   it("preserves image syntax inside inline and fenced code while skipping real images", () => {

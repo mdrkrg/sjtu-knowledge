@@ -21,7 +21,6 @@ import {
 } from "../documents/markdown-code";
 import { errorFields, logger } from "../logging";
 import type { WeKnoraService } from "../weknora/client";
-import { retrievalImageRanges } from "./retrieval-images";
 
 export type LocatorFailure = NonNullable<SourceReferenceV2["locatorFailure"]>;
 
@@ -283,7 +282,10 @@ const unitFromChars = (
   };
 };
 
-export function projectCitationUnits(content: string): ProjectedUnit[] {
+export function projectCitationUnits(
+  content: string,
+  imageRanges?: readonly { start: number; end: number }[],
+): ProjectedUnit[] {
   const units: ProjectedUnit[] = [];
   const segmenter = new Intl.Segmenter(["zh-CN", "en"], { granularity: "sentence" });
   const code = markdownCodeRanges(content);
@@ -335,7 +337,7 @@ export function projectCitationUnits(content: string): ProjectedUnit[] {
   };
 
   let cursor = 0;
-  for (const range of retrievalImageRanges(content)) {
+  for (const range of imageRanges ?? code.retrievalImages) {
     if (range.end <= cursor) continue;
     projectText(content.slice(cursor, range.start), cursor);
     cursor = range.end;
@@ -501,16 +503,41 @@ const adoptResult = async (
       rank,
       citation,
       citationIndex,
-      units: projectCitationUnits(citation.text),
+      units: [],
     });
   }
-  const emptyCitationCount = projections.filter((projection) => !projection.units.length).length;
-
   const located: AdoptedResult["located"] = [];
   if (projections.length) {
     const loaded = await loadResultArtifact(result, loadArtifact, signal);
     if ("artifact" in loaded) {
       for (const projection of projections) {
+        const sourceRange = loaded.artifact.sourceOffsetIndex.codeUnitRange(
+          projection.citation.start_at,
+          projection.citation.end_at,
+        );
+        if (
+          sourceRange &&
+          loaded.artifact.markdown.slice(sourceRange.start, sourceRange.end) ===
+            projection.citation.text
+        ) {
+          const ranges: { start: number; end: number }[] = [];
+          const images = loaded.artifact.retrievalImages;
+          for (
+            let index = firstCodeRange(images, sourceRange.start);
+            index < images.length;
+            index++
+          ) {
+            const range = images[index];
+            if (range.start >= sourceRange.end) break;
+            const start = Math.max(range.start, sourceRange.start);
+            const end = Math.min(range.end, sourceRange.end);
+            if (start < end)
+              ranges.push({ start: start - sourceRange.start, end: end - sourceRange.start });
+          }
+          projection.units = projectCitationUnits(projection.citation.text, ranges);
+        } else {
+          projection.units = projectCitationUnits(projection.citation.text);
+        }
         const location = locateCitation(projection, loaded.artifact);
         if (!location.failure) {
           if (location.spans.length) located.push({ projection, spans: location.spans });
@@ -534,7 +561,10 @@ const adoptResult = async (
         parse_attempt: parseAttemptOf(result),
         failure_kind: loaded.failure,
       });
-      for (const projection of projections) addUncitable(projection.citation.text);
+      for (const projection of projections) {
+        projection.units = projectCitationUnits(projection.citation.text);
+        addUncitable(projection.citation.text);
+      }
     }
   }
 
@@ -553,7 +583,11 @@ const adoptResult = async (
       },
     );
   addUncitable(content);
-  return { located, uncitable, emptyCitationCount };
+  return {
+    located,
+    uncitable,
+    emptyCitationCount: projections.filter((projection) => !projection.units.length).length,
+  };
 };
 
 export function withoutRetrieval(query: string): RetrievalContext {
