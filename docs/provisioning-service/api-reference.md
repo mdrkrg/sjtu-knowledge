@@ -60,11 +60,57 @@ Provisioning Portal 的登录唯一来自 Portal 自建 LTI 1.3 launch（`/api/l
 
 ## 2. WeKnora（控制面）
 
-- 平台 API Key 调用，能力集：`system_tenants_manage`、`system_users_manage`、`manage_kbs`、`manage_datasources`、`manage_members`，以及 `retrieve`（`GET /knowledge-bases` 列表策略只认该能力；平台 key 无更新端点，需删除重建并同步部署配置）。
-- 租户定位靠 `X-Tenant-ID` 头（平台 key 必带，缺省 409；例外：`POST /api/v1/tenants` 与 `/system/admin/*` 不需携带）。
-- 平台成员角色有 `owner` / `admin` / `contributor` / `viewer` 四种，本方案只赋 `admin` / `viewer`（API key 赋 `owner` 会被拒 403）。
+- 控制面调用一律用平台 API Key；能力集、创建与轮换见下节
+- 租户定位靠 `X-Tenant-ID` 头（平台 Key 必带，缺省 409；例外：`POST /api/v1/tenants` 与 `/system/admin/*` 不需携带）
+- 平台成员角色有 `owner` / `admin` / `contributor` / `viewer` 四种，本方案只赋 `admin` / `viewer`（API Key 赋 `owner` 会被拒 403）
 
-平台 key 能力缺失时（如 `GET /knowledge-bases` 返回 403 `Forbidden: API key scope does not allow this operation`），应急可由运维直接补齐，之后仍应重建 key 并同步部署配置以消除漂移：
+### 平台 API Key 创建与轮换
+
+`WEKNORA_PLATFORM_API_KEY` 是 **daemon 服务端控制面凭证**，它提供供给阶段预建账号与配置数据源等能力。
+
+| capability | 用途 |
+|---|---|
+| `system_tenants_manage` | 跨空间查找、创建和删除课程工作空间 |
+| `system_users_manage` | 调用系统用户创建接口，预建教师与学生账号 |
+| `manage_members` | 查询、添加和移除课程成员 |
+| `manage_kbs` | 创建和删除课程知识库 |
+| `manage_datasources` | 管理数据源、凭证、暂停 / 恢复、同步及日志 |
+| `retrieve` | 列出知识库以执行幂等 find-or-create；`manage_kbs` 不替代该读取权限 |
+
+创建入口只有两个：**WeKnora 系统管理员用户**在**平台 API Key**页面勾选上述六项，或以该管理员的 JWT 调用下列接口：
+
+```sh
+curl "${WEKNORA_BASE_URL%/}/api/v1/system/admin/api-keys" \
+  -H "Authorization: Bearer $SYSTEM_ADMIN_JWT" \
+  -H "Content-Type: application/json" \
+  --data '{
+    "name": "sjtu-knowledge-provisioning",
+    "capabilities": [
+      "system_tenants_manage",
+      "system_users_manage",
+      "manage_members",
+      "manage_kbs",
+      "manage_datasources",
+      "retrieve"
+    ]
+  }'
+```
+
+创建契约与保存：
+
+- `name` 必须非空，`capabilities` 列出 API key 所需的能力
+- 密钥由 WeKnora 后端生成（`sk-` 开头），成功返回 201，完整密钥只在 **`data.token`** 出现一次
+- 可选 `expires_at_unix` 为未来的 Unix 秒时间戳，省略则不设有效期。设置后须在到期前轮换
+- 保存到 `apps/provisioning-daemon/.env` 的 `WEKNORA_PLATFORM_API_KEY`，部署时注入 daemon 服务端环境变量。SDK 用 `X-API-Key` 发送，工作空间作用域调用另带 `X-Tenant-ID`
+
+平台 Key 没有权限更新接口，补权限和轮换步骤相同：
+
+1. 建新 Key
+2. 更新部署配置并重建 / 重启所有使用它的服务
+3. 验证供给成功
+4. 用系统管理员 JWT 调用 `DELETE /api/v1/system/admin/api-keys/:key_id` 撤销旧 Key
+
+`GET /knowledge-bases` 返回 403 `Forbidden: API key scope does not allow this operation` 时，应急可由运维直接补齐：
 
 ```sql
 UPDATE tenant_api_keys

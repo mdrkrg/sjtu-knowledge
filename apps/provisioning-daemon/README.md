@@ -103,14 +103,16 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon run db:migrate
 
 ### WeKnora 平台 API Key
 
-WeKnora 平台 API Key `WEKNORA_PLATFORM_API_KEY` 需要以下能力：
+`WEKNORA_PLATFORM_API_KEY` 是 daemon 服务端控制面凭证，须具备六项能力：
 
 - `system_tenants_manage` 管理空间（平台控制面）
+- `system_users_manage` 创建用户
+- `manage_members` 管理成员
 - `manage_kbs` 管理知识库
 - `manage_datasources` 管理数据源
-- `manage_members` 管理成员
-- `system_users_manage` 创建用户
-- `retrieve` 列表知识库
+- `retrieve` 列表知识库（`manage_kbs` 不含读取，缺失时 find-or-create 403）
+
+创建、保存与轮换流程见 [api-reference](/docs/provisioning-service/api-reference.md#平台-api-key-创建与轮换)。
 
 ### 知识库模型
 
