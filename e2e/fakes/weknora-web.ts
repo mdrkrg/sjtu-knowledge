@@ -275,7 +275,7 @@ export function createWebWeknora(state: FakeWeknoraState) {
                 knowledge_base_id: doc.kbId,
                 start_at: 0,
                 end_at: runeLength,
-                content_revision: doc.attempt,
+                content_revision: 0,
                 chunk_type: "text",
                 locatable: runeLength > 0,
               },

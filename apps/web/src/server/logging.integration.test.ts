@@ -59,7 +59,7 @@ describe("retrieval and citation observability", () => {
             knowledge_id: "knowledge-1",
             start_at: evidenceStart,
             end_at: markdown.length,
-            content_revision: 1,
+            content_revision: 0,
             chunk_type: "child",
             locatable: true,
           },

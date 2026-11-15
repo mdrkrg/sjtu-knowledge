@@ -29,7 +29,7 @@ const citation = (
   text,
   chunk_id: chunkId,
   knowledge_id: options.knowledgeId ?? "knowledge-1",
-  content_revision: 3,
+  content_revision: 0,
   chunk_type: options.chunkType ?? "child",
   locatable: true,
 });
@@ -44,7 +44,7 @@ const uncitableCitation = (
   knowledge_id: knowledgeId,
   start_at: 0,
   end_at: 0,
-  content_revision: 3,
+  content_revision: 0,
   chunk_type: "summary",
   locatable: false,
 });
@@ -569,6 +569,40 @@ describe("citation evidence adoption", () => {
     ]);
   });
 
+  it("keeps edited chunks uncitable despite a non-empty source range", async () => {
+    const markdown = "Original evidence.";
+    const text = "Edited evidence.";
+    const result = retrieveResult({
+      id: "result-edited",
+      content: text,
+      parse_attempt: 3,
+      artifact_sha256: sha256(markdown),
+      artifact_available: true,
+      citations: [
+        {
+          ...citation(markdown, markdown, "chunk-edited"),
+          text,
+          content_revision: 1,
+          locatable: false,
+        },
+      ],
+    });
+    const getArtifact = vi.fn(() => Promise.reject(new Error("artifact must not load")));
+
+    const context = await buildRetrievalContext(
+      [result],
+      new Set(["knowledge-1"]),
+      artifactService(markdown, { getArtifact }) as never,
+    );
+
+    expect(getArtifact).not.toHaveBeenCalled();
+    expect(context.units).toEqual([]);
+    expect(context.results[0]?.unitIds).toEqual([]);
+    expect(context.uncitableContexts).toEqual([
+      { resultId: "result-edited", rank: 1, score: 1, text },
+    ]);
+  });
+
   it("adopts child and parent citations and keeps uncovered content as residue", async () => {
     const childText = [
       "瀑布模型要求按顺序完成软件生命周期的各个阶段。",
@@ -764,7 +798,7 @@ describe("citation evidence adoption", () => {
             knowledge_id: "knowledge-1",
             start_at,
             end_at,
-            content_revision: 3,
+            content_revision: 0,
             chunk_type: "child",
             locatable: true,
           },

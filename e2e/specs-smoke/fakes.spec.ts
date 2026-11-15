@@ -646,6 +646,7 @@ test("fake web retrieval answers with the v2 citation wire shape", async () => {
         chunk_id: result.id,
         knowledge_id: result.knowledge_id,
         start_at: 0,
+        content_revision: 0,
         locatable: true,
       });
       expect(citation.end_at).toBe(Array.from(content).length);
@@ -664,6 +665,22 @@ test("fake web retrieval answers with the v2 citation wire shape", async () => {
         citation.text,
       );
     }
+
+    const knowledgeId = String(results[0].knowledge_id);
+    const reparse = await post(`${fake.url}/api/v1/knowledge/${knowledgeId}/reparse`, {}, auth);
+    expect(reparse.status).toBe(200);
+    const reparsed = await post(
+      `${fake.url}/api/v1/knowledge-retrieve`,
+      { query: "调试流程", knowledge_ids: [knowledgeId] },
+      auth,
+    );
+    expect(reparsed.status).toBe(200);
+    expect(reparsed.body.data.results).toEqual([
+      expect.objectContaining({
+        parse_attempt: 2,
+        citations: [expect.objectContaining({ content_revision: 0, locatable: true })],
+      }),
+    ]);
   } finally {
     await fake.close();
   }

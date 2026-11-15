@@ -98,7 +98,7 @@ const serviceWithCitationUnit = () => {
         knowledge_id: "knowledge-1",
         start_at: 0,
         end_at: [...markdown].length,
-        content_revision: 1,
+        content_revision: 0,
         chunk_type: "child",
         locatable: true,
       },
