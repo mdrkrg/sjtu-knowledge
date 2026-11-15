@@ -15,13 +15,13 @@ import { PipelineStep, PROVISION_COURSE_OPERATION, PROVISION_OPERATIONS } from "
  * monopolising the shared maintenance pool for the whole drain window; a
  * stable per-course slot keeps the six-hour cadence while spreading the
  * fleet across the grid. The hour list is explicit so the schedule does not
- * depend on step-syntax parsing.
+ * depend on step-syntax parsing. WeKnora requires six fields, starting with seconds.
  */
 export function syncScheduleForCourse(courseId: number): string {
   const minute = courseId % 60;
   const hourOffset = Math.floor(courseId / 60) % 6;
   const hours = [0, 6, 12, 18].map((hour) => hour + hourOffset);
-  return `${minute} ${hours.join(",")} * * *`;
+  return `0 ${minute} ${hours.join(",")} * * *`;
 }
 
 /** A pipeline step failure carrying the step name and step context for the dlq. */

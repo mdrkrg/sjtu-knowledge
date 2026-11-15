@@ -244,7 +244,7 @@ describe("provisionGrant", () => {
       name: "course-101",
       knowledgeBaseId: grant.kbId,
       resourceIds: ["course:101"],
-      syncSchedule: "41 1,7,13,19 * * *",
+      syncSchedule: "0 41 1,7,13,19 * * *",
       syncMode: "incremental",
       syncDeletions: true,
     });
@@ -646,13 +646,17 @@ describe("provisionGrant", () => {
 
 describe("syncScheduleForCourse", () => {
   it("gives a course a stable slot on the six-hour grid", () => {
-    expect(syncScheduleForCourse(101)).toBe("41 1,7,13,19 * * *");
-    expect(syncScheduleForCourse(300)).toBe("0 5,11,17,23 * * *");
+    expect(syncScheduleForCourse(101)).toBe("0 41 1,7,13,19 * * *");
+    expect(syncScheduleForCourse(300)).toBe("0 0 5,11,17,23 * * *");
   });
 
-  it("keeps every generated schedule a valid, distinct four-run day", () => {
+  it("uses WeKnora's six-field cron format with a distinct four-run day", () => {
     for (const courseId of [0, 59, 60, 101, 359, 360, 999_999]) {
-      const [minuteField, hourField] = syncScheduleForCourse(courseId).split(" ");
+      const fields = syncScheduleForCourse(courseId).split(" ");
+      expect(fields).toHaveLength(6);
+      const [secondField, minuteField, hourField, ...dayFields] = fields;
+      expect(secondField).toBe("0");
+      expect(dayFields).toEqual(["*", "*", "*"]);
       const minute = Number(minuteField);
       const hours = (hourField ?? "").split(",").map(Number);
       expect(minute).toBeGreaterThanOrEqual(0);

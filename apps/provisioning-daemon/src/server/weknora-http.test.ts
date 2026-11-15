@@ -392,7 +392,7 @@ describe("HttpWeKnoraGateway", () => {
       name: "course-101",
       knowledgeBaseId: "kb-1",
       resourceIds: ["course:101"],
-      syncSchedule: "0 */6 * * *",
+      syncSchedule: "0 0 */6 * * *",
       syncMode: "incremental",
       syncDeletions: true,
     });
@@ -406,7 +406,7 @@ describe("HttpWeKnoraGateway", () => {
       knowledge_base_id: "kb-1",
       config: { resource_ids: ["course:101"] },
       sync_mode: "incremental",
-      sync_schedule: "0 */6 * * *",
+      sync_schedule: "0 0 */6 * * *",
       sync_deletions: true,
     });
   });
