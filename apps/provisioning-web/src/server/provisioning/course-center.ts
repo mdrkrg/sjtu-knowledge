@@ -20,7 +20,8 @@ export async function buildTeacherCourseCenter(
   let canvasConnection: TeacherCourseCenterResponse["canvasConnection"] = "none";
   if (candidates.durable || candidates.temporary) {
     try {
-      canvasCourses = (await selectCanvasCredential(candidates, loadCanvasCourses)).value;
+      const selection = await selectCanvasCredential(candidates, teacherEmail, loadCanvasCourses);
+      canvasCourses = selection.value;
       canvasConnection = "available";
     } catch (error) {
       if (isCanvasCredentialRejected(error)) {

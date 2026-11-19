@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  exchangeCanvasCode,
   getCanvasTeacherProfile,
   isCanvasCredentialRejected,
   listCanvasTeacherCourses,
+  refreshCanvasCredential,
 } from "./client.ts";
 
 const BASE = "https://canvas.test";
@@ -213,5 +215,72 @@ describe("listCanvasTeacherCourses", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(20);
     expect(courses).toHaveLength(20);
+  });
+});
+
+describe("Canvas token grants", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  function stubOAuthEnv(): void {
+    vi.stubEnv("CANVAS_BASE_URL", BASE);
+    vi.stubEnv("CANVAS_CLIENT_ID", "client-id");
+    vi.stubEnv("CANVAS_CLIENT_SECRET", "client-secret");
+  }
+
+  it("refreshes with the client credentials and reports the new lifetime", async () => {
+    stubOAuthEnv();
+    const fetchMock = mockFetchSequence([
+      { body: { access_token: "fresh-access", expires_in: 3600, token_type: "Bearer" } },
+    ]);
+
+    await expect(refreshCanvasCredential("stored-refresh")).resolves.toEqual({
+      accessToken: "fresh-access",
+      // Confidential clients never rotate the refresh token.
+      refreshToken: "stored-refresh",
+      expiresAt: expect.any(Date),
+    });
+    const request = fetchMock.mock.calls[0];
+    expect(String(request?.[0])).toBe(`${BASE}/login/oauth2/token`);
+    expect(request?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    const body = new URLSearchParams(String(request?.[1]?.body ?? ""));
+    expect(body.get("grant_type")).toBe("refresh_token");
+    expect(body.get("refresh_token")).toBe("stored-refresh");
+    expect(body.get("client_id")).toBe("client-id");
+    expect(body.get("client_secret")).toBe("client-secret");
+  });
+
+  it("keeps a rotated refresh token when Canvas returns one", async () => {
+    stubOAuthEnv();
+    mockFetchSequence([
+      { body: { access_token: "fresh-access", refresh_token: "rotated-refresh" } },
+    ]);
+
+    await expect(refreshCanvasCredential("stored-refresh")).resolves.toEqual({
+      accessToken: "fresh-access",
+      refreshToken: "rotated-refresh",
+      expiresAt: null,
+    });
+  });
+
+  it("records the expiry of a code exchange", async () => {
+    stubOAuthEnv();
+    mockFetchSequence([
+      {
+        body: {
+          access_token: "code-access",
+          refresh_token: "code-refresh",
+          expires_in: 3600,
+          token_type: "Bearer",
+        },
+      },
+    ]);
+
+    const token = await exchangeCanvasCode("code", `${BASE}/callback`);
+    expect(token.accessToken).toBe("code-access");
+    expect(token.refreshToken).toBe("code-refresh");
+    expect(token.expiresAt?.getTime()).toBeGreaterThan(Date.now() + 3_500_000);
   });
 });

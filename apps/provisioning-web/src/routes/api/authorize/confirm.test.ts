@@ -162,8 +162,11 @@ describe("Authorize confirm route", () => {
     expect(lastLog("warn")?.event).toBe("authorize.credential_selection_failed");
   });
 
-  it("does not ask for OAuth or record consent when the Canvas read fails temporarily", async () => {
-    fixture.selectCanvasCredential.mockRejectedValue(new CanvasApiError("Forbidden", 403));
+  it.each([
+    new CanvasApiError("Forbidden", 403),
+    new CanvasApiError("refresh rejected with 401", 401, "invalid_client"),
+  ])("does not ask for OAuth or record consent on $message", async (error) => {
+    fixture.selectCanvasCredential.mockRejectedValue(error);
 
     const response = await POST(confirmRequest());
 

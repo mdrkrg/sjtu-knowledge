@@ -1,10 +1,10 @@
 import { CanvasApiError } from "@sjtu-knowledge/provisioning-core";
 import { and, desc, eq, gt, isNotNull, isNull, lt, or } from "drizzle-orm";
-import { isCanvasCredentialRejected } from "@/server/canvas/client";
+import { isCanvasCredentialRejected, refreshCanvasCredential } from "@/server/canvas/client";
 import { logger } from "@/server/logger";
 import { getDatabase } from "../db/client";
 import { portalOauthTransactions, tokens } from "../db/schema";
-import { decryptCredential } from "./credential-vault";
+import { decryptCredential, encryptCredential } from "./credential-vault";
 import type { PortalIdentity } from "./session";
 
 export interface CredentialCandidate {
@@ -14,8 +14,15 @@ export interface CredentialCandidate {
   expiresAt: Date | null;
   transactionId: string | null;
 }
+
+interface DurableCredentialCandidate extends CredentialCandidate {
+  source: "durable";
+  /** Each credential write generates new ciphertext; use it as the row version. */
+  encryptedAccessToken: string;
+}
+
 export interface CredentialCandidates {
-  durable: CredentialCandidate | null;
+  durable: DurableCredentialCandidate | null;
   temporary: CredentialCandidate | null;
   authorizationTransactionId: string | null;
 }
@@ -31,6 +38,26 @@ export function usableTemporaryCredential(now: Date) {
       gt(portalOauthTransactions.accessTokenExpiresAt, now),
     ),
   );
+}
+
+async function loadDurableCredential(
+  teacherEmail: string,
+): Promise<DurableCredentialCandidate | null> {
+  const [row] = await getDatabase()
+    .select()
+    .from(tokens)
+    .where(eq(tokens.teacherEmail, teacherEmail))
+    .limit(1);
+  return row
+    ? {
+        source: "durable",
+        encryptedAccessToken: row.encryptedAccessToken,
+        accessToken: decryptCredential(row.encryptedAccessToken),
+        refreshToken: decryptCredential(row.encryptedRefreshToken),
+        expiresAt: row.expiresAt,
+        transactionId: null,
+      }
+    : null;
 }
 
 /**
@@ -58,11 +85,7 @@ export async function loadCredentialCandidates(
   if (wiped.length > 0) {
     logger.info({ cleared: wiped.length }, "oauth.expired_transactions_cleared");
   }
-  const durableRows = await db
-    .select()
-    .from(tokens)
-    .where(eq(tokens.teacherEmail, identity.email))
-    .limit(1);
+  const durable = await loadDurableCredential(identity.email);
   const temporaryRows = await db
     .select()
     .from(portalOauthTransactions)
@@ -75,18 +98,9 @@ export async function loadCredentialCandidates(
     )
     .orderBy(desc(portalOauthTransactions.authorizedAt))
     .limit(1);
-  const durable = durableRows[0];
   const temporary = temporaryRows[0];
   const candidates: CredentialCandidates = {
-    durable: durable
-      ? {
-          source: "durable",
-          accessToken: decryptCredential(durable.encryptedAccessToken),
-          refreshToken: decryptCredential(durable.encryptedRefreshToken),
-          expiresAt: durable.expiresAt,
-          transactionId: null,
-        }
-      : null,
+    durable,
     temporary:
       temporary?.encryptedAccessToken && temporary.encryptedRefreshToken
         ? {
@@ -107,24 +121,71 @@ export async function loadCredentialCandidates(
 }
 
 export async function selectCanvasCredential<T>(
-  candidates: { durable: CredentialCandidate | null; temporary: CredentialCandidate | null },
+  { durable, temporary }: Pick<CredentialCandidates, "durable" | "temporary">,
+  teacherEmail: string,
   use: (accessToken: string) => Promise<T>,
 ): Promise<{ candidate: CredentialCandidate; value: T }> {
-  if (candidates.durable) {
+  let canRefresh = true;
+  while (durable) {
     try {
-      return {
-        candidate: candidates.durable,
-        value: await use(candidates.durable.accessToken),
-      };
+      return { candidate: durable, value: await use(durable.accessToken) };
     } catch (error) {
-      if (!isCanvasCredentialRejected(error) || !candidates.temporary) throw error;
+      if (!isCanvasCredentialRejected(error)) throw error;
+      // Refresh can renew an expired token, but cannot fix missing scopes.
+      if (canRefresh && error instanceof CanvasApiError && error.status === 401) {
+        canRefresh = false;
+        durable = await refreshDurableCredential(teacherEmail, durable);
+        if (durable) continue;
+      }
+      if (!temporary) throw error;
+      break;
     }
   }
-  if (!candidates.temporary) {
-    throw new CanvasApiError("Canvas request failed with 401", 401);
-  }
-  return {
-    candidate: candidates.temporary,
-    value: await use(candidates.temporary.accessToken),
-  };
+  if (!temporary) throw new CanvasApiError("No Canvas credential available", 401);
+  return { candidate: temporary, value: await use(temporary.accessToken) };
+}
+
+async function refreshDurableCredential(
+  teacherEmail: string,
+  candidate: DurableCredentialCandidate,
+): Promise<DurableCredentialCandidate | null> {
+  const refreshed = await refreshCanvasCredential(candidate.refreshToken).catch(
+    (error: unknown) => {
+      if (
+        !(error instanceof CanvasApiError) ||
+        error.status !== 400 ||
+        error.oauthCode !== "invalid_grant"
+      ) {
+        throw error;
+      }
+      logger.warn({ err: error }, "oauth.credential_refresh_failed");
+      return null;
+    },
+  );
+  if (!refreshed) return null;
+
+  // Do not overwrite a newer authorization or recreate a row removed by retention.
+  const encryptedAccessToken = encryptCredential(refreshed.accessToken);
+  const [updated] = await getDatabase()
+    .update(tokens)
+    .set({
+      encryptedAccessToken,
+      encryptedRefreshToken: encryptCredential(refreshed.refreshToken),
+      expiresAt: refreshed.expiresAt,
+      lastRefreshedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(tokens.teacherEmail, teacherEmail),
+        eq(tokens.encryptedAccessToken, candidate.encryptedAccessToken),
+      ),
+    )
+    .returning({ teacherEmail: tokens.teacherEmail });
+  if (!updated) return loadDurableCredential(teacherEmail);
+
+  logger.info(
+    { expiresAt: refreshed.expiresAt?.toISOString() ?? null },
+    "oauth.credential_refreshed",
+  );
+  return { ...candidate, ...refreshed, encryptedAccessToken };
 }

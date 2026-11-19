@@ -13,3 +13,5 @@ The browser-facing Provisioning Portal is a separate SSR application and process
 The Portal and daemon require compatible migrations and shared database deployment coordination. Later course-management and unified-course-center specifications add teacher revocation, pause/resume, Active Sync Teacher replacement, merged teacher course state, and read-only DLQ diagnostics without changing the independent process boundary. Provisioning execution, roster convergence, token refresh, and manual DLQ recovery remain daemon-owned; the Portal never schedules or executes DLQ work.
 
 Superseded in part by 0007 (`0007-daemon-owned-dlq-replay.md`).
+
+The daemon-only token refresh decision is superseded by [ADR 0012](0012-shared-canvas-authorization.md).

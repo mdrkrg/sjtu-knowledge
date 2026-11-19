@@ -57,7 +57,7 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 | `expires_at` | timestamptz | access token 到期（仅供参考，刷新策略以 401 为准） |
 | `last_refreshed_at` | timestamptz | 最近一次刷新时间 |
 
-约束：凭证只由门户写入（授权回调），daemon 为唯一刷新者，每次刷新后回写 WeKnora `PUT /datasource/:id/credentials`。
+约束：Portal 在授权确认时写入持久凭证；Portal 和 daemon 均可刷新并回写此表。Portal 刷新时仅更新读取时的凭证版本，不插入新行。共用授权的取舍见 [ADR 0012](../adr/0012-shared-canvas-authorization.md)。
 
 保留策略：教师名下全部课程归档且最后一次课程事件（grants/course_teachers 的 `updated_at`）距今超过 `TOKEN_RETENTION_DAYS`（默认 90）后，由 daemon `retention-cleanup` 删除该教师凭证；任一非 archived/purged 课程或近期课程事件都保留。
 

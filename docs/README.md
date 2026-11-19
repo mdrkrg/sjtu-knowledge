@@ -22,6 +22,7 @@
 | [`0009-oauth-credential-collection-only.md`](adr/0009-oauth-credential-collection-only.md) | OAuth 收敛为凭证采集，登录唯一来自 LTI，仅无 cookie 时保留顶层逃逸 |
 | [`0010-provisioning-resource-external-id.md`](adr/0010-provisioning-resource-external-id.md) | 供给资源身份采用 WeKnora 通用 `external_id`，名称 / SIS / description / owner 退出身份判定 |
 | [`0011-native-course-entry.md`](adr/0011-native-course-entry.md) | Canvas 学生课程入口选型 |
+| [`0012-shared-canvas-authorization.md`](adr/0012-shared-canvas-authorization.md) | Portal、daemon 与 WeKnora 共用一份 Canvas 教师授权并按需刷新 |
 
 ## platform/ — 全库构建与 CI（跨应用）
 

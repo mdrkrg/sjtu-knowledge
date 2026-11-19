@@ -35,6 +35,7 @@ park 的处置窗口：
 |---|---|---|
 | **scope 不足** | `Insufficient scopes on access token.`（Canvas 403，三个入口见 [scope 不足](#3-scope-不足现象与修复前置条件)） | 按 [scope 不足](#3-scope-不足现象与修复前置条件) 补齐 dev key scope，再由教师重新授权；`refresh` 不扩权 |
 | **凭证过期 / 刷新失败** | `Expired access token.`、`token refresh failed` | 自动：管线与 sweep 遇 401 会刷新并重试；刷新令牌失效时标记 `reauthorize`，教师重新授权即可 |
+| **Portal 的 OAuth 客户端配置错误** | Canvas token 端点返回 `invalid_client`，Portal 显示 Canvas 暂不可用 | 检查 Portal 的 Canvas Developer Key 配置，不要求教师重新授权 |
 | **配置类失败** | `Insufficient scopes`、权限不足 | 与 scope 同类；需管理员先修配置，教师再授权 |
 | **WeKnora 平台 key 能力缺失** | `find_knowledge_base` 等步骤 403 `Forbidden: API key scope does not allow this operation` | 按 [api-reference §2](./api-reference.md) 补齐平台 key 能力，DLQ 自动重放收敛 |
 | **基础设施失败** | `canvas down`、`db unavailable`、WeKnora 5xx | 自动重放（watch tick）处理；达上限 park 后按 §4 人工重跑 |

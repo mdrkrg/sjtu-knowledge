@@ -1,6 +1,7 @@
 import {
   CanvasApiError,
   exchangeCanvasCode as requestCanvasCode,
+  refreshCanvasToken as requestCanvasTokenRefresh,
 } from "@sjtu-knowledge/provisioning-core";
 import { z } from "zod";
 import { logger } from "@/server/logger";
@@ -30,6 +31,7 @@ const courseSchema = z.object({
 export interface CanvasTokenPair {
   accessToken: string;
   refreshToken: string;
+  /** Null when Canvas reports no lifetime (developer key without auto-expiry). */
   expiresAt: Date | null;
 }
 
@@ -52,7 +54,7 @@ export interface CanvasTeacherCourse {
   termName: string | null;
 }
 
-/** Canvas JSON calls must not hang an SSR request when Canvas is unresponsive. */
+/** Canvas course reads and token refresh must not hang an SSR request. */
 const CANVAS_REQUEST_TIMEOUT_MS = 15_000;
 const INSUFFICIENT_SCOPES = "Insufficient scopes on access token.";
 const canvasErrorsSchema = z.object({ errors: z.array(z.object({ message: z.string() })) });
@@ -60,6 +62,7 @@ const canvasErrorsSchema = z.object({ errors: z.array(z.object({ message: z.stri
 export function isCanvasCredentialRejected(error: unknown): boolean {
   return (
     error instanceof CanvasApiError &&
+    error.oauthCode === undefined &&
     (error.status === 401 || (error.status === 403 && error.message === INSUFFICIENT_SCOPES))
   );
 }
@@ -103,17 +106,29 @@ async function canvasJson(url: URL, accessToken: string): Promise<unknown> {
   return (await canvasJsonResponse(url, accessToken)).json();
 }
 
-export async function exchangeCanvasCode(
-  code: string,
-  redirectUri: string,
-): Promise<CanvasTokenPair> {
+function canvasOAuthConfig() {
   const clientId = process.env.CANVAS_CLIENT_ID;
   const clientSecret = process.env.CANVAS_CLIENT_SECRET;
   const baseUrl = process.env.CANVAS_BASE_URL;
   if (!clientId || !clientSecret || !baseUrl) {
     throw new Error("Canvas OAuth configuration is incomplete");
   }
-  const token = await requestCanvasCode({ baseUrl, clientId, clientSecret, code, redirectUri });
+  return { baseUrl, clientId, clientSecret };
+}
+
+/**
+ * Canvas states the lifetime only for developer keys that expire tokens; a
+ * missing `expires_in` means the token has no lifetime the portal can track.
+ */
+function tokenExpiry(expiresInSeconds: number | undefined): Date | null {
+  return expiresInSeconds === undefined ? null : new Date(Date.now() + expiresInSeconds * 1000);
+}
+
+export async function exchangeCanvasCode(
+  code: string,
+  redirectUri: string,
+): Promise<CanvasTokenPair> {
+  const token = await requestCanvasCode({ ...canvasOAuthConfig(), code, redirectUri });
   // An authorization_code grant always carries a refresh token; a missing one
   // would leave the portal unable to renew the credential.
   if (token.refreshToken === undefined) {
@@ -122,10 +137,25 @@ export async function exchangeCanvasCode(
   return {
     accessToken: token.accessToken,
     refreshToken: token.refreshToken,
-    expiresAt:
-      token.expiresInSeconds !== undefined
-        ? new Date(Date.now() + token.expiresInSeconds * 1000)
-        : null,
+    expiresAt: tokenExpiry(token.expiresInSeconds),
+  };
+}
+
+/**
+ * Renew an access token with the stored refresh token. Confidential clients
+ * never rotate the refresh token, so a response that omits it leaves the
+ * stored one valid.
+ */
+export async function refreshCanvasCredential(refreshToken: string): Promise<CanvasTokenPair> {
+  const token = await requestCanvasTokenRefresh({
+    ...canvasOAuthConfig(),
+    refreshToken,
+    signal: AbortSignal.timeout(CANVAS_REQUEST_TIMEOUT_MS),
+  });
+  return {
+    accessToken: token.accessToken,
+    refreshToken: token.refreshToken ?? refreshToken,
+    expiresAt: tokenExpiry(token.expiresInSeconds),
   };
 }
 

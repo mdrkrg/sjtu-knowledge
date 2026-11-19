@@ -2,7 +2,12 @@
 export class CanvasApiError extends Error {
   readonly status: number;
 
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    /** Undefined for API calls; null for an unrecognized token endpoint error. */
+    readonly oauthCode?: "invalid_grant" | "invalid_client" | null,
+  ) {
     super(message);
     this.name = "CanvasApiError";
     this.status = status;
@@ -49,7 +54,13 @@ async function requestCanvasToken(request: CanvasTokenRequest): Promise<CanvasTo
     body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, ...grant }),
   });
   if (!response.ok) {
-    throw new CanvasApiError(`${failureMessage} ${response.status}`, response.status);
+    const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    const code = payload?.error;
+    throw new CanvasApiError(
+      `${failureMessage} ${response.status}`,
+      response.status,
+      code === "invalid_grant" || code === "invalid_client" ? code : null,
+    );
   }
   const payload = (await response.json()) as {
     access_token?: unknown;

@@ -50,7 +50,7 @@ async function authorizeRequest(request: Request): Promise<Response> {
         value: await listCanvasTeacherCourses(candidates.temporary.accessToken),
       };
     } else {
-      selection = await selectCanvasCredential(candidates, listCanvasTeacherCourses);
+      selection = await selectCanvasCredential(candidates, session.email, listCanvasTeacherCourses);
     }
   } catch (error) {
     logger.warn({ err: error }, "authorize.credential_selection_failed");

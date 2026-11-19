@@ -1,15 +1,23 @@
 import { CanvasApiError } from "@sjtu-knowledge/provisioning-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({ listTeacherCourses: vi.fn() }));
+const fixture = vi.hoisted(() => ({
+  listTeacherCourses: vi.fn(),
+  refreshCanvasCredential: vi.fn(),
+}));
 vi.mock("../db/portal-repositories", () => ({
   listTeacherCourses: fixture.listTeacherCourses,
+}));
+vi.mock(import("@/server/canvas/client"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  refreshCanvasCredential: fixture.refreshCanvasCredential,
 }));
 
 import { buildTeacherCourseCenter } from "./course-center";
 
 const durable = {
   source: "durable" as const,
+  encryptedAccessToken: "original-ciphertext",
   accessToken: "durable",
   refreshToken: "refresh",
   expiresAt: null,
@@ -24,6 +32,9 @@ const temporary = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixture.refreshCanvasCredential.mockRejectedValue(
+    new CanvasApiError("refresh rejected", 400, "invalid_grant"),
+  );
   fixture.listTeacherCourses.mockResolvedValue([
     {
       courseId: 3,
@@ -76,6 +87,27 @@ describe("Teacher Course Center", () => {
     expect(center.courses).toEqual([
       expect.objectContaining({ courseId: 3, canvasVisible: false }),
     ]);
+    expect(loadCanvasCourses).toHaveBeenCalledExactlyOnceWith(durable.accessToken);
+  });
+
+  it.each([
+    new CanvasApiError("refresh rejected with 401", 401, "invalid_client"),
+    new CanvasApiError("refresh rejected with 401", 401, null),
+    new CanvasApiError("refresh rejected with 400", 400, null),
+    new CanvasApiError("refresh rejected with 503", 503, null),
+  ])("reports unavailable without falling back when Canvas returns $message", async (error) => {
+    fixture.refreshCanvasCredential.mockRejectedValue(error);
+    const loadCanvasCourses = vi.fn().mockRejectedValue(new CanvasApiError("rejected", 401));
+    const center = await buildTeacherCourseCenter(
+      "teacher@example.edu",
+      { durable, temporary, authorizationTransactionId: temporary.transactionId },
+      loadCanvasCourses,
+    );
+    expect(center.canvasConnection).toBe("unavailable");
+    expect(center.courses).toEqual([
+      expect.objectContaining({ courseId: 3, canvasVisible: false }),
+    ]);
+    expect(fixture.refreshCanvasCredential).toHaveBeenCalledExactlyOnceWith(durable.refreshToken);
     expect(loadCanvasCourses).toHaveBeenCalledExactlyOnceWith(durable.accessToken);
   });
 

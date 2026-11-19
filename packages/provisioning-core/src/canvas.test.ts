@@ -92,8 +92,17 @@ describe("refreshCanvasToken", () => {
     expect(body.get("refresh_token")).toBe("stored-refresh");
   });
 
-  it("rejects a failed refresh with the response status", async () => {
-    mockFetch({ error: "invalid_grant" }, 400);
+  it.each([
+    { status: 400, body: { error: "invalid_grant" }, oauthCode: "invalid_grant" },
+    { status: 401, body: { error: "invalid_client" }, oauthCode: "invalid_client" },
+    { status: 400, body: { error: "unsupported_grant_type" }, oauthCode: null },
+    { status: 401, body: { error: "unexpected" }, oauthCode: null },
+  ])("reports the response status $status and recognized OAuth code $oauthCode", async ({
+    status,
+    body,
+    oauthCode,
+  }) => {
+    mockFetch({ ...body, error_description: "should not appear in errors" }, status);
     await expect(
       refreshCanvasToken({
         baseUrl: BASE,
@@ -101,7 +110,12 @@ describe("refreshCanvasToken", () => {
         clientSecret: "client-secret",
         refreshToken: "bad",
       }),
-    ).rejects.toMatchObject({ name: "CanvasApiError", status: 400 });
+    ).rejects.toMatchObject({
+      name: "CanvasApiError",
+      message: `token refresh rejected with ${status}`,
+      status,
+      oauthCode,
+    });
   });
 
   it("preserves a base-url path in the token endpoint", async () => {
