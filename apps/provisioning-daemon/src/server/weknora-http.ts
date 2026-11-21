@@ -3,6 +3,7 @@ import type {
   WeKnoraDataSourceInput,
   WeKnoraGateway,
   WeKnoraMember,
+  WeKnoraResourceInput,
   WeKnoraSyncLogEntry,
   WeKnoraTenantRole,
 } from "../weknora.ts";
@@ -13,14 +14,19 @@ import type {
  * creation and tenant creation are the documented exceptions.
  */
 
-/** Requested tenant search page size; the backend caps page_size at 100. */
-const TENANT_SEARCH_PAGE_SIZE = 100;
-/** Search pages to walk before giving up on a pathological result set. */
-const TENANT_SEARCH_MAX_PAGES = 10;
+async function orMissing<T>(request: Promise<T>): Promise<T | null> {
+  try {
+    return await request;
+  } catch (error) {
+    if (error instanceof WeKnoraApiError && error.status === 404) return null;
+    throw error;
+  }
+}
 
-/** The first item whose name matches exactly, or null when none does. */
-function exactNameMatch<T extends { name: string }>(items: readonly T[], name: string): T | null {
-  return items.find((item) => item.name === name) ?? null;
+function resourceId(resource: { id: string | number; external_id?: string }, expected: string) {
+  if (resource.external_id !== expected)
+    throw new Error("WeKnora returned a mismatched external_id");
+  return { id: String(resource.id) };
 }
 
 interface HttpWeKnoraGatewayConfig {
@@ -44,23 +50,20 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
     });
   }
 
-  async createTenant(name: string): Promise<{ id: string }> {
-    const tenant = await this.client.tenants.create(name);
-    return { id: String(tenant.id) };
+  async createTenant(input: WeKnoraResourceInput): Promise<{ id: string }> {
+    // POST /tenants binds name and description. The root client carries no
+    // X-Tenant-ID header, which the creation endpoint requires to be absent.
+    const tenant = await this.client.tenants.create({
+      external_id: input.externalId,
+      name: input.name,
+      description: input.description,
+    });
+    return resourceId(tenant, input.externalId);
   }
 
-  async findTenantByName(name: string): Promise<{ id: string } | null> {
-    for (let page = 1; page <= TENANT_SEARCH_MAX_PAGES; page++) {
-      const result = await this.client.tenants.search({
-        keyword: name,
-        page,
-        pageSize: TENANT_SEARCH_PAGE_SIZE,
-      });
-      const match = exactNameMatch(result.items, name);
-      if (match !== null) return { id: String(match.id) };
-      if (result.items.length === 0 || page * result.page_size >= result.total) return null;
-    }
-    return null;
+  async findTenantByExternalId(externalId: string): Promise<{ id: string } | null> {
+    const tenant = await orMissing(this.client.tenants.getByExternalId(externalId));
+    return tenant === null ? null : { id: String(tenant.id) };
   }
 
   async deleteTenant(tenantId: string): Promise<void> {
@@ -113,7 +116,10 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
     await this.client.tenants.removeMember(tenantId, userId);
   }
 
-  async createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }> {
+  async createKnowledgeBase(
+    tenantId: string,
+    input: WeKnoraResourceInput,
+  ): Promise<{ id: string }> {
     const embeddingModelId = this.settings.embeddingModelId.trim();
     const summaryModelId = this.settings.summaryModelId.trim();
     if (!embeddingModelId) {
@@ -125,47 +131,55 @@ export class HttpWeKnoraGateway implements WeKnoraGateway {
     // The tenant-scoped client carries the X-Tenant-ID header the platform
     // key requires on every non-system request.
     const kb = await this.client.withWorkspace(Number(tenantId)).knowledgeBases.create({
-      name,
+      name: input.name,
+      external_id: input.externalId,
+      description: input.description,
       embedding_model_id: embeddingModelId,
       summary_model_id: summaryModelId,
     });
-    return { id: kb.id };
+    return resourceId(kb, input.externalId);
   }
 
-  async findKnowledgeBaseByName(tenantId: string, name: string): Promise<{ id: string } | null> {
-    const knowledgeBases = await this.client.withWorkspace(Number(tenantId)).knowledgeBases.list();
-    const match = exactNameMatch(knowledgeBases, name);
+  async findKnowledgeBaseByExternalId(
+    tenantId: string,
+    externalId: string,
+  ): Promise<{ id: string } | null> {
+    const match = await orMissing(
+      this.client.withWorkspace(Number(tenantId)).knowledgeBases.getByExternalId(externalId),
+    );
     if (match !== null && (!match.embedding_model_id?.trim() || !match.summary_model_id?.trim())) {
       throw new Error(
         `Cannot adopt knowledge base ${match.id}: set its embedding_model_id and summary_model_id in WeKnora before retrying provisioning`,
       );
     }
-    return match === null ? null : { id: match.id };
+    return match === null ? null : resourceId(match, externalId);
   }
 
   async createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }> {
     const ds = await this.client.withWorkspace(Number(tenantId)).dataSources.create({
       type: input.type,
       name: input.name,
+      external_id: input.externalId,
       knowledge_base_id: input.knowledgeBaseId,
       config: { resource_ids: input.resourceIds },
       sync_mode: input.syncMode,
       sync_schedule: input.syncSchedule,
       sync_deletions: input.syncDeletions,
     });
-    return { id: ds.id };
+    return resourceId(ds, input.externalId);
   }
 
-  async findDataSourceByName(
+  async findDataSourceByExternalId(
     tenantId: string,
     knowledgeBaseId: string,
-    name: string,
+    externalId: string,
   ): Promise<{ id: string } | null> {
-    const dataSources = await this.client
-      .withWorkspace(Number(tenantId))
-      .dataSources.list(knowledgeBaseId);
-    const match = exactNameMatch(dataSources, name);
-    return match === null ? null : { id: match.id };
+    const match = await orMissing(
+      this.client
+        .withWorkspace(Number(tenantId))
+        .dataSources.getByExternalId(knowledgeBaseId, externalId),
+    );
+    return match === null ? null : resourceId(match, externalId);
   }
 
   async putCredentials(

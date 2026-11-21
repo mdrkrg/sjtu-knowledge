@@ -3,10 +3,12 @@ import {
   describeError,
   type Grant,
 } from "@sjtu-knowledge/provisioning-core";
+import { WeKnoraApiError } from "@sjtu-knowledge/weknora-sdk";
+import { backfillCanvasCourseRefs } from "../canvas-refs.ts";
 import type { DaemonDeps } from "../deps.ts";
-import { backfillLtiContextId } from "../lti.ts";
 import { ensureTeacherMember } from "../roster/sweep.ts";
 import { withTeacherTokenRetry } from "../tokens/refresh.ts";
+import { courseLabels } from "./course-labels.ts";
 import { PipelineStep, PROVISION_COURSE_OPERATION, PROVISION_OPERATIONS } from "./steps.ts";
 
 /**
@@ -50,7 +52,7 @@ async function runStep<T>(
 }
 
 /**
- * Run the find step and adopt the first exact match; otherwise run the
+ * Run the find step and adopt its exact match; otherwise run the
  * create step. Find and create failures keep their own step names in the
  * dlq, so replay converges both the same way.
  */
@@ -62,7 +64,17 @@ async function findOrCreate<T>(
 ): Promise<{ value: T; adopted: boolean }> {
   const found = await runStep(findStep, find);
   if (found !== null) return { value: found, adopted: true };
-  return { value: await runStep(createStep, create), adopted: false };
+  try {
+    return { value: await create(), adopted: false };
+  } catch (error) {
+    // Another writer may have created this key after our lookup. Adopt only
+    // a confirmed match; an unrelated conflict must retain the create step.
+    if (error instanceof WeKnoraApiError && error.status === 409) {
+      const winner = await runStep(findStep, find);
+      if (winner !== null) return { value: winner, adopted: true };
+    }
+    throw new ProvisionStepError(createStep, error);
+  }
 }
 
 /**
@@ -147,19 +159,26 @@ export async function provisionGrant(
   runStartedAt: Date,
 ): Promise<void> {
   let current = grant;
-  // Every WeKnora resource shares the deterministic course name so a crash
-  // between create and mapping is recovered by finding the orphan by name.
-  const courseName = `course-${current.courseId}`;
+  if ((!grant.tenantId && grant.kbId) || (!grant.kbId && grant.dsId)) {
+    throw new Error("Cannot reuse a mapped child without its parent mapping");
+  }
+  const labels = courseLabels(current);
+  const externalId = `canvas:${current.courseId}`;
+  const kbExternalId = `${externalId}:kb`;
+  const dsExternalId = `${externalId}:ds`;
 
   let tenantId = current.tenantId;
   if (tenantId === null) {
-    // Find first so a tenant created before a crash is adopted rather than
-    // recreated; the create step only runs when the name does not exist.
     const { value: tenant } = await findOrCreate(
       PipelineStep.findTenant,
-      () => deps.weknora.findTenantByName(courseName),
+      () => deps.weknora.findTenantByExternalId(externalId),
       PipelineStep.createTenant,
-      () => deps.weknora.createTenant(courseName),
+      () =>
+        deps.weknora.createTenant({
+          externalId,
+          name: labels.tenantName,
+          description: labels.description,
+        }),
     );
     tenantId = tenant.id;
     current = { ...current, tenantId, updatedAt: new Date() };
@@ -193,9 +212,14 @@ export async function provisionGrant(
   if (kbId === null) {
     const { value: kb } = await findOrCreate(
       PipelineStep.findKnowledgeBase,
-      () => deps.weknora.findKnowledgeBaseByName(tenantId, courseName),
+      () => deps.weknora.findKnowledgeBaseByExternalId(tenantId, kbExternalId),
       PipelineStep.createKnowledgeBase,
-      () => deps.weknora.createKnowledgeBase(tenantId, courseName),
+      () =>
+        deps.weknora.createKnowledgeBase(tenantId, {
+          externalId: kbExternalId,
+          name: labels.knowledgeBaseName,
+          description: labels.description,
+        }),
     );
     kbId = kb.id;
     current = { ...current, kbId, updatedAt: new Date() };
@@ -207,12 +231,13 @@ export async function provisionGrant(
   if (dsId === null) {
     const { value: ds, adopted } = await findOrCreate(
       PipelineStep.findDataSource,
-      () => deps.weknora.findDataSourceByName(tenantId, kbId, courseName),
+      () => deps.weknora.findDataSourceByExternalId(tenantId, kbId, dsExternalId),
       PipelineStep.createDataSource,
       () =>
         deps.weknora.createDataSource(tenantId, {
           type: "canvas",
-          name: courseName,
+          name: `course-${current.courseId}`,
+          externalId: dsExternalId,
           knowledgeBaseId: kbId,
           resourceIds: [`course:${current.courseId}`],
           syncSchedule: syncScheduleForCourse(current.courseId),
@@ -243,7 +268,7 @@ export async function provisionGrant(
     if (outcome.kind === "unavailable") {
       throw new Error(`canvas token unavailable: ${outcome.reason}`);
     }
-    current = (await backfillLtiContextId(deps, current, outcome.value)) ?? current;
+    current = await backfillCanvasCourseRefs(deps.grants, current, outcome.value);
   });
 
   // WeKnora syncs files with the plaintext tokens; the vault envelopes are
@@ -258,7 +283,7 @@ export async function provisionGrant(
     await deps.weknora.putCredentials(tenantId, dsId, credentials);
   });
 
-  // A datasource mapped before this run, or one adopted by name, must be
+  // A datasource mapped before this run, or one adopted by external ID, must be
   // resumed; only a freshly created one is already active.
   const hadDataSource = grant.dsId !== null || adoptedDataSource;
 

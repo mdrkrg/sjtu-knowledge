@@ -6,9 +6,16 @@ export interface WeKnoraMember {
   role: WeKnoraTenantRole;
 }
 
+export interface WeKnoraResourceInput {
+  externalId: string;
+  name: string;
+  description?: string;
+}
+
 export interface WeKnoraDataSourceInput {
+  externalId: string;
   type: "canvas";
-  /** Display name for the datasource; the daemon defaults it to course-<id>. */
+  /** Internal datasource name; the daemon keeps it at course-<id>. */
   name: string;
   knowledgeBaseId: string;
   resourceIds: string[];
@@ -41,12 +48,8 @@ export interface WeKnoraSyncLogEntry {
  * workspace context.
  */
 export interface WeKnoraGateway {
-  createTenant(name: string): Promise<{ id: string }>;
-  /**
-   * Find a tenant by its exact name, returning the first match or null.
-   * Used to adopt a resource created before a crash instead of recreating it.
-   */
-  findTenantByName(name: string): Promise<{ id: string } | null>;
+  createTenant(input: WeKnoraResourceInput): Promise<{ id: string }>;
+  findTenantByExternalId(externalId: string): Promise<{ id: string } | null>;
   /**
    * Deletes the tenant and resolves once it is gone, including when it was
    * already deleted (upstream 404), so deletion retries converge like the
@@ -60,12 +63,11 @@ export interface WeKnoraGateway {
   ): Promise<{ userId: string }>;
   listMembers(tenantId: string): Promise<WeKnoraMember[]>;
   removeMember(tenantId: string, userId: string): Promise<void>;
-  createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }>;
-  /**
-   * Find a knowledge base by its exact name inside the tenant, returning the
-   * first match or null. Used to adopt a resource created before a crash.
-   */
-  findKnowledgeBaseByName(tenantId: string, name: string): Promise<{ id: string } | null>;
+  createKnowledgeBase(tenantId: string, input: WeKnoraResourceInput): Promise<{ id: string }>;
+  findKnowledgeBaseByExternalId(
+    tenantId: string,
+    externalId: string,
+  ): Promise<{ id: string } | null>;
   /**
    * Deletes the knowledge base and resolves once it is gone, including when
    * it was already deleted (upstream 404), so deletion retries converge.
@@ -74,14 +76,10 @@ export interface WeKnoraGateway {
    */
   deleteKnowledgeBase(tenantId: string, kbId: string): Promise<void>;
   createDataSource(tenantId: string, input: WeKnoraDataSourceInput): Promise<{ id: string }>;
-  /**
-   * Find a datasource by its exact name inside the knowledge base, returning
-   * the first match or null. Used to adopt a resource created before a crash.
-   */
-  findDataSourceByName(
+  findDataSourceByExternalId(
     tenantId: string,
     knowledgeBaseId: string,
-    name: string,
+    externalId: string,
   ): Promise<{ id: string } | null>;
   putCredentials(
     tenantId: string,

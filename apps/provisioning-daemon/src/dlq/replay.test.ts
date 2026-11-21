@@ -180,14 +180,17 @@ describe("runDlqReplay", () => {
     expect(deps.dlq.entries[0].retries).toBe(BACKOFF.maxRetries);
   });
 
-  it("replays a persist_tenant entry by finding the tenant by name", async () => {
-    const tenant = await deps.weknora.createTenant("course-101");
+  it("replays a persist_tenant entry by finding the tenant by external ID", async () => {
+    const tenant = await deps.weknora.createTenant({
+      externalId: "canvas:101",
+      name: "Renamed",
+    });
     deps.weknora.calls = [];
     deps.grants.grants = [makeGrant({ status: "error", tenantId: null, kbId: null, dsId: null })];
     deps.dlq.entries = [
       makeDlqEntry({
         operation: "persist_tenant",
-        // No captured id: the mapping is recovered by deterministic name.
+        // No captured id: the mapping is recovered by external ID.
         payload: { courseId: 101 },
         nextRetryAt: NOW,
       }),
@@ -204,8 +207,11 @@ describe("runDlqReplay", () => {
     expect(deps.dlq.entries).toHaveLength(0);
   });
 
-  it("replays a persist_knowledge_base entry by finding the knowledge base by name", async () => {
-    const kb = await deps.weknora.createKnowledgeBase("t1", "course-101");
+  it("replays a persist_knowledge_base entry by finding the knowledge base by external ID", async () => {
+    const kb = await deps.weknora.createKnowledgeBase("t1", {
+      externalId: "canvas:101:kb",
+      name: "Edited",
+    });
     deps.weknora.calls = [];
     deps.grants.grants = [makeGrant({ status: "error", tenantId: "t1", kbId: null, dsId: null })];
     deps.dlq.entries = [
@@ -226,7 +232,7 @@ describe("runDlqReplay", () => {
     expect(deps.dlq.entries).toHaveLength(0);
   });
 
-  it("replays a persist_datasource entry by finding the datasource by name", async () => {
+  it("replays a persist_datasource entry by finding the datasource by external ID", async () => {
     const ds = await deps.weknora.createDataSource("t1", makeCanvasDataSourceInput(101, "kb1"));
     deps.weknora.calls = [];
     deps.grants.grants = [makeGrant({ status: "error", tenantId: "t1", kbId: "kb1", dsId: null })];

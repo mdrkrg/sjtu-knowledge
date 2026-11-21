@@ -43,6 +43,7 @@ import type {
   WeKnoraDataSourceInput,
   WeKnoraGateway,
   WeKnoraMember,
+  WeKnoraResourceInput,
   WeKnoraSyncLogEntry,
 } from "../weknora.ts";
 
@@ -140,6 +141,7 @@ export class InMemoryGrantsRepository implements GrantsRepository {
       termName: grant.termName,
       courseName: grant.courseName,
       courseCode: grant.courseCode,
+      sisCourseId: grant.sisCourseId ?? null,
       syncPausedAt: null,
       syncPauseAppliedAt: null,
       syncPausedBy: null,
@@ -671,11 +673,11 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
   private failNextOps = new Map<string, Error>();
   membersByTenant = new Map<string, WeKnoraMember[]>();
   syncLogs = new Map<string, WeKnoraSyncLogEntry[]>();
-  private tenants = new Map<string, { id: string; name: string }>();
-  private knowledgeBases = new Map<string, { id: string; tenantId: string; name: string }>();
+  private tenants = new Map<string, { id: string; externalId: string }>();
+  private knowledgeBases = new Map<string, { id: string; tenantId: string; externalId: string }>();
   private dataSources = new Map<
     string,
-    { id: string; tenantId: string; kbId: string; name: string }
+    { id: string; tenantId: string; kbId: string; externalId: string }
   >();
   private ensured = new Map<string, string>();
   private emailToUsername = new Map<string, string>();
@@ -712,18 +714,17 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
     return null;
   }
 
-  async createTenant(name: string): Promise<{ id: string }> {
+  async createTenant(input: WeKnoraResourceInput): Promise<{ id: string }> {
     this.maybeFail("createTenant");
-    this.record("createTenant", [name]);
+    this.record("createTenant", [input]);
     const id = `tenant-${this.nextTenantId++}`;
-    this.tenants.set(id, { id, name });
+    this.tenants.set(id, { id, externalId: input.externalId });
     return { id };
   }
-  async findTenantByName(name: string): Promise<{ id: string } | null> {
-    this.maybeFail("findTenantByName");
-    this.record("findTenantByName", [name]);
-    const match = this.firstMatch(this.tenants.values(), (tenant) => tenant.name === name);
-    return match === null ? null : { id: match.id };
+  async findTenantByExternalId(externalId: string): Promise<{ id: string } | null> {
+    this.maybeFail("findTenantByExternalId");
+    this.record("findTenantByExternalId", [externalId]);
+    return this.firstMatch(this.tenants.values(), (tenant) => tenant.externalId === externalId);
   }
   async deleteTenant(tenantId: string): Promise<void> {
     this.maybeFail("deleteTenant");
@@ -787,20 +788,30 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
     this.record("removeMember", [tenantId, userId]);
   }
 
-  async createKnowledgeBase(tenantId: string, name: string): Promise<{ id: string }> {
+  async createKnowledgeBase(
+    tenantId: string,
+    input: WeKnoraResourceInput,
+  ): Promise<{ id: string }> {
     this.maybeFail("createKnowledgeBase");
-    this.record("createKnowledgeBase", [tenantId, name]);
+    this.record("createKnowledgeBase", [tenantId, input]);
     const id = `kb-${this.nextKbId++}`;
-    this.knowledgeBases.set(id, { id, tenantId, name });
+    this.knowledgeBases.set(id, {
+      id,
+      tenantId,
+      externalId: input.externalId,
+    });
     return { id };
   }
 
-  async findKnowledgeBaseByName(tenantId: string, name: string): Promise<{ id: string } | null> {
-    this.maybeFail("findKnowledgeBaseByName");
-    this.record("findKnowledgeBaseByName", [tenantId, name]);
+  async findKnowledgeBaseByExternalId(
+    tenantId: string,
+    externalId: string,
+  ): Promise<{ id: string } | null> {
+    this.maybeFail("findKnowledgeBaseByExternalId");
+    this.record("findKnowledgeBaseByExternalId", [tenantId, externalId]);
     const match = this.firstMatch(
       this.knowledgeBases.values(),
-      (kb) => kb.tenantId === tenantId && kb.name === name,
+      (kb) => kb.tenantId === tenantId && kb.externalId === externalId,
     );
     return match === null ? null : { id: match.id };
   }
@@ -822,21 +833,22 @@ export class InMemoryWeKnoraGateway implements WeKnoraGateway {
       id,
       tenantId,
       kbId: input.knowledgeBaseId,
-      name: input.name,
+      externalId: input.externalId,
     });
     return { id };
   }
 
-  async findDataSourceByName(
+  async findDataSourceByExternalId(
     tenantId: string,
     knowledgeBaseId: string,
-    name: string,
+    externalId: string,
   ): Promise<{ id: string } | null> {
-    this.maybeFail("findDataSourceByName");
-    this.record("findDataSourceByName", [tenantId, knowledgeBaseId, name]);
+    this.maybeFail("findDataSourceByExternalId");
+    this.record("findDataSourceByExternalId", [tenantId, knowledgeBaseId, externalId]);
     const match = this.firstMatch(
       this.dataSources.values(),
-      (ds) => ds.tenantId === tenantId && ds.kbId === knowledgeBaseId && ds.name === name,
+      (ds) =>
+        ds.tenantId === tenantId && ds.kbId === knowledgeBaseId && ds.externalId === externalId,
     );
     return match === null ? null : { id: match.id };
   }

@@ -23,6 +23,11 @@ export interface CanvasCourse {
    * request carries include[]=lti_context_id and Canvas exposes the value.
    */
   ltiContextId?: string;
+  /**
+   * Canvas SIS course id (`sis_source_id`). A base course attribute, so no
+   * include is needed; absent when the caller cannot read SIS data.
+   */
+  sisCourseId?: string;
 }
 
 export interface CanvasEnrollment {

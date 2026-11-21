@@ -75,6 +75,7 @@ export function makeGrant(overrides: Partial<Grant> = {}): Grant {
     lastSyncError: null,
     courseName: "Course 101",
     courseCode: "CS101",
+    sisCourseId: null,
     termId: null,
     termName: null,
     syncPausedAt: null,
@@ -147,6 +148,7 @@ export function makeCanvasDataSourceInput(
 ): WeKnoraDataSourceInput {
   return {
     type: "canvas",
+    externalId: `canvas:${courseId}:ds`,
     name: `course-${courseId}`,
     knowledgeBaseId,
     resourceIds: [`course:${courseId}`],

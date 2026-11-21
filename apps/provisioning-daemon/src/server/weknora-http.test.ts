@@ -58,73 +58,28 @@ describe("HttpWeKnoraGateway", () => {
   });
 
   it("creates a tenant without a tenant header or KB model configuration", async () => {
-    mockFetch({ success: true, data: { id: 9, name: "course-101" } });
-    const tenant = await makeGateway({ embeddingModelId: "", summaryModelId: "" }).createTenant(
-      "course-101",
-    );
+    mockFetch({ success: true, data: { id: 9, external_id: "tenant-key" } });
+    const tenant = await makeGateway({ embeddingModelId: "", summaryModelId: "" }).createTenant({
+      externalId: "tenant-key",
+      name: "Course 101（Canvas #101）",
+      description: "Canvas 课程 #101 · 课程代码 CS101",
+    });
     expect(tenant).toEqual({ id: "9" });
     const request = capturedRequest();
     expect(request.method).toBe("POST");
     expect(request.url).toBe(`${BASE}/api/v1/tenants`);
     expect(request.headers.get("X-API-Key")).toBe("platform-key");
     expect(request.headers.has("X-Tenant-ID")).toBe(false);
-    expect(capturedBody()).toEqual({ name: "course-101" });
-  });
-
-  it("finds a tenant by exact name through the search endpoint", async () => {
-    mockFetch({
-      success: true,
-      data: {
-        items: [
-          { id: 8, name: "course-100" },
-          { id: 9, name: "course-101" },
-        ],
-        total: 2,
-        page: 1,
-        page_size: 100,
-      },
+    expect(capturedBody()).toEqual({
+      external_id: "tenant-key",
+      name: "Course 101（Canvas #101）",
+      description: "Canvas 课程 #101 · 课程代码 CS101",
     });
-    const tenant = await makeGateway().findTenantByName("course-101");
-    expect(tenant).toEqual({ id: "9" });
-    const request = capturedRequest();
-    expect(request.method).toBe("GET");
-    expect(request.url).toBe(
-      `${BASE}/api/v1/tenants/search?keyword=course-101&page=1&page_size=100`,
-    );
-    expect(request.headers.get("X-API-Key")).toBe("platform-key");
-    expect(request.headers.has("X-Tenant-ID")).toBe(false);
-  });
-
-  it("returns null when no tenant name matches exactly", async () => {
-    mockFetch({
-      success: true,
-      data: {
-        items: [{ id: 9, name: "course-101-other" }],
-        total: 1,
-        page: 1,
-        page_size: 100,
-      },
-    });
-    await expect(makeGateway().findTenantByName("course-101")).resolves.toBeNull();
-  });
-
-  it("pages tenant search until the exact name is found", async () => {
-    const pages = [
-      { items: [{ id: 8, name: "course-100" }], total: 2, page: 1, page_size: 1 },
-      { items: [{ id: 9, name: "course-101" }], total: 2, page: 2, page_size: 1 },
-    ];
-    mockFetch(pages.map((page) => ({ success: true, data: page })));
-
-    await expect(makeGateway().findTenantByName("course-101")).resolves.toEqual({ id: "9" });
-    expect(captured.map((request) => new URL(request.url).searchParams.get("page"))).toEqual([
-      "1",
-      "2",
-    ]);
   });
 
   it("propagates tenant search failures", async () => {
     mockFetch({ success: false, message: "forbidden" }, 403);
-    await expect(makeGateway().findTenantByName("course-101")).rejects.toMatchObject({
+    await expect(makeGateway().findTenantByExternalId("course-101")).rejects.toMatchObject({
       name: "WeKnoraApiError",
       status: 403,
     });
@@ -149,53 +104,6 @@ describe("HttpWeKnoraGateway", () => {
       name: "WeKnoraApiError",
       status: 500,
     });
-  });
-
-  it("finds a knowledge base by exact name inside the tenant", async () => {
-    mockFetch({
-      success: true,
-      data: [
-        { id: "kb-1", name: "course-100", tenant_id: 9 },
-        {
-          id: "kb-2",
-          name: "course-101",
-          tenant_id: 9,
-          embedding_model_id: "other-emb",
-          summary_model_id: "other-sum",
-        },
-      ],
-    });
-    const kb = await makeGateway({
-      embeddingModelId: "",
-      summaryModelId: "",
-    }).findKnowledgeBaseByName("9", "course-101");
-    expect(kb).toEqual({ id: "kb-2" });
-    const request = capturedRequest();
-    expect(request.method).toBe("GET");
-    expect(request.url).toBe(`${BASE}/api/v1/knowledge-bases`);
-    expect(request.headers.get("X-Tenant-ID")).toBe("9");
-
-    mockFetch({ success: true, data: [{ id: "kb-1", name: "course-100", tenant_id: 9 }] });
-    await expect(makeGateway().findKnowledgeBaseByName("9", "course-101")).resolves.toBeNull();
-  });
-
-  it("finds a datasource by exact name inside the knowledge base", async () => {
-    mockFetch({
-      success: true,
-      data: [
-        { id: "ds-1", name: "course-100", knowledge_base_id: "kb-1" },
-        { id: "ds-2", name: "course-101", knowledge_base_id: "kb-1" },
-      ],
-    });
-    const ds = await makeGateway().findDataSourceByName("9", "kb-1", "course-101");
-    expect(ds).toEqual({ id: "ds-2" });
-    const request = capturedRequest();
-    expect(request.method).toBe("GET");
-    expect(request.url).toBe(`${BASE}/api/v1/datasource?kb_id=kb-1`);
-    expect(request.headers.get("X-Tenant-ID")).toBe("9");
-
-    mockFetch({ success: true, data: [] });
-    await expect(makeGateway().findDataSourceByName("9", "kb-1", "course-101")).resolves.toBeNull();
   });
 
   it("pre-creates users through the system endpoint and resolves duplicates idempotently", async () => {
@@ -266,18 +174,24 @@ describe("HttpWeKnoraGateway", () => {
   });
 
   it("creates a knowledge base scoped to the tenant", async () => {
-    mockFetch({ success: true, data: { id: "kb-1", name: "course-101" } });
+    mockFetch({ success: true, data: { id: "kb-1", external_id: "canvas:101:kb" } });
     const kb = await makeGateway({
       embeddingModelId: " emb-1 ",
       summaryModelId: " sum-1 ",
-    }).createKnowledgeBase("9", "course-101");
+    }).createKnowledgeBase("9", {
+      externalId: "canvas:101:kb",
+      name: "Course 101",
+      description: "Canvas 课程 #101 · 课程代码 CS101",
+    });
     expect(kb).toEqual({ id: "kb-1" });
     const request = capturedRequest();
     expect(request.method).toBe("POST");
     expect(request.url).toBe(`${BASE}/api/v1/knowledge-bases`);
     expect(request.headers.get("X-Tenant-ID")).toBe("9");
     expect(capturedBody()).toEqual({
-      name: "course-101",
+      external_id: "canvas:101:kb",
+      name: "Course 101",
+      description: "Canvas 课程 #101 · 课程代码 CS101",
       embedding_model_id: "emb-1",
       summary_model_id: "sum-1",
     });
@@ -287,7 +201,7 @@ describe("HttpWeKnoraGateway", () => {
     ["embeddingModelId", "WEKNORA_KB_EMBEDDING_MODEL_ID"],
     ["summaryModelId", "WEKNORA_KB_SUMMARY_MODEL_ID"],
   ] as const)("records missing %s in the course DLQ and recovers after configuration", async (key, envName) => {
-    mockFetch({ success: true, data: { id: "kb-1" } });
+    mockFetch({ success: true, data: { id: "kb-1", external_id: "canvas:101:kb" } });
     const deps = makeDeps();
     deps.grants.grants = [
       makeGrant({ tenantId: "9" }),
@@ -332,20 +246,25 @@ describe("HttpWeKnoraGateway", () => {
     expect(deps.dlq.entries).toEqual([]);
     expect(captured).toHaveLength(1);
     expect(capturedBody()).toEqual({
-      name: "course-101",
+      external_id: "canvas:101:kb",
+      name: "Course 101",
+      description: "Canvas 课程 #101 · 课程代码 CS101",
       embedding_model_id: "emb-1",
       summary_model_id: "sum-1",
     });
   });
 
   it.each(["", "  "])("rejects blank model IDs before making a request: %j", async (value) => {
-    mockFetch({ success: true, data: { id: "kb-1" } });
+    mockFetch({ success: true, data: { id: "kb-1", external_id: "canvas:101:kb" } });
     for (const [key, envName] of [
       ["embeddingModelId", "WEKNORA_KB_EMBEDDING_MODEL_ID"],
       ["summaryModelId", "WEKNORA_KB_SUMMARY_MODEL_ID"],
     ] as const) {
       await expect(
-        makeGateway({ [key]: value }).createKnowledgeBase("9", "course-101"),
+        makeGateway({ [key]: value }).createKnowledgeBase("9", {
+          externalId: "canvas:101:kb",
+          name: "Course 101",
+        }),
       ).rejects.toThrow(envName);
     }
     expect(captured).toHaveLength(0);
@@ -355,9 +274,14 @@ describe("HttpWeKnoraGateway", () => {
     const gateway = makeGateway();
     mockFetch({
       success: true,
-      data: [{ id: "kb-1", name: "course-101", embedding_model_id: "emb", summary_model_id: "  " }],
+      data: {
+        id: "kb-1",
+        external_id: "course-101",
+        embedding_model_id: "emb",
+        summary_model_id: "  ",
+      },
     });
-    await expect(gateway.findKnowledgeBaseByName("9", "course-101")).rejects.toThrow(
+    await expect(gateway.findKnowledgeBaseByExternalId("9", "course-101")).rejects.toThrow(
       "set its embedding_model_id and summary_model_id",
     );
     expect(captured).toHaveLength(1);
@@ -386,8 +310,9 @@ describe("HttpWeKnoraGateway", () => {
   });
 
   it("creates a canvas datasource with the documented body", async () => {
-    mockFetch({ success: true, data: { id: "ds-1", name: "course-101" } });
+    mockFetch({ success: true, data: { id: "ds-1", external_id: "ds-key" } });
     const ds = await makeGateway().createDataSource("9", {
+      externalId: "ds-key",
       type: "canvas",
       name: "course-101",
       knowledgeBaseId: "kb-1",
@@ -401,6 +326,7 @@ describe("HttpWeKnoraGateway", () => {
     expect(request.url).toBe(`${BASE}/api/v1/datasource`);
     expect(request.headers.get("X-Tenant-ID")).toBe("9");
     expect(capturedBody()).toEqual({
+      external_id: "ds-key",
       type: "canvas",
       name: "course-101",
       knowledge_base_id: "kb-1",

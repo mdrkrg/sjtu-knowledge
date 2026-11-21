@@ -1,4 +1,5 @@
 import type { Grant } from "@sjtu-knowledge/provisioning-core";
+import { WeKnoraApiError } from "@sjtu-knowledge/weknora-sdk";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CanvasApiError } from "../canvas.ts";
 import {
@@ -200,17 +201,32 @@ describe("provisionGrant", () => {
     // The full sequence is find-or-create for tenant, teacher membership,
     // knowledge base, datasource, then credentials and the first sync.
     expect(deps.weknora.calls.map((call) => call.op)).toEqual([
-      "findTenantByName",
+      "findTenantByExternalId",
       "createTenant",
       "ensureUser",
       "addMember",
-      "findKnowledgeBaseByName",
+      "findKnowledgeBaseByExternalId",
       "createKnowledgeBase",
-      "findDataSourceByName",
+      "findDataSourceByExternalId",
       "createDataSource",
       "putCredentials",
       "triggerSync",
     ]);
+
+    // The workspace and knowledge base carry the Canvas teaching-class name
+    // and its metadata; the datasource keeps the stable internal name.
+    const createTenant = deps.weknora.calls.find((call) => call.op === "createTenant");
+    expect(createTenant?.args[0]).toEqual({
+      externalId: "canvas:101",
+      name: "Course 101（Canvas #101）",
+      description: "Canvas 课程 #101 · 课程代码 CS101 · 学期 2026 Spring",
+    });
+    const createKb = deps.weknora.calls.find((call) => call.op === "createKnowledgeBase");
+    expect(createKb?.args[1]).toEqual({
+      externalId: "canvas:101:kb",
+      name: "Course 101",
+      description: "Canvas 课程 #101 · 课程代码 CS101 · 学期 2026 Spring",
+    });
 
     const grant = deps.grants.grants[0];
     expect(grant.status).toBe("active");
@@ -232,15 +248,12 @@ describe("provisionGrant", () => {
     ]);
     expect(memberCalls.every((call) => call.args[0] === grant.tenantId)).toBe(true);
 
-    // Any other pending teacher row is not consumable without a Canvas
-    // token; the first authenticated sweep converges it.
-    expect(deps.courseTeachers.rows[1]?.status).toBe("pending");
-
     // The datasource covers the whole course and syncs every six hours.
     const dsCall = deps.weknora.calls.find((call) => call.op === "createDataSource");
     expect(dsCall?.args[0]).toBe(grant.tenantId);
     expect(dsCall?.args[1]).toEqual({
       type: "canvas",
+      externalId: "canvas:101:ds",
       name: "course-101",
       knowledgeBaseId: grant.kbId,
       resourceIds: ["course:101"],
@@ -342,9 +355,17 @@ describe("provisionGrant", () => {
     expect(deps.weknora.calls.some((call) => call.op === "triggerSync")).toBe(false);
   });
 
-  it("adopts an orphaned tenant, knowledge base, and datasource by name", async () => {
-    const tenant = await deps.weknora.createTenant("course-101");
-    const kb = await deps.weknora.createKnowledgeBase(tenant.id, "course-101");
+  it("adopts renamed resources by external ID", async () => {
+    const tenant = await deps.weknora.createTenant({
+      externalId: "canvas:101",
+      name: "User-edited tenant",
+      description: "Edited",
+    });
+    const kb = await deps.weknora.createKnowledgeBase(tenant.id, {
+      externalId: "canvas:101:kb",
+      name: "Edited knowledge base",
+      description: "Edited",
+    });
     const ds = await deps.weknora.createDataSource(
       tenant.id,
       makeCanvasDataSourceInput(101, kb.id),
@@ -372,25 +393,32 @@ describe("provisionGrant", () => {
     expect(deps.dlq.entries).toEqual([]);
   });
 
-  it("adopts the tenant left by a crash and creates the missing resources", async () => {
-    const tenant = await deps.weknora.createTenant("course-101");
-    deps.weknora.calls = [];
-    deps.courseTeachers.rows = [makeCourseTeacher({ teacherEmail: "teacher@sjtu.edu.cn" })];
-
+  it("fails before creating a parent for a stale child mapping", async () => {
+    deps.grants.grants = [makeGrant({ kbId: "orphan" })];
     await runProvisionPending(deps);
+    expect(deps.grants.grants[0].status).toBe("error");
+    expect(deps.weknora.calls).toHaveLength(0);
+  });
 
-    const grant = deps.grants.grants[0];
-    expect(grant.status).toBe("active");
-    expect(grant.tenantId).toBe(tenant.id);
-    expect(grant.kbId).toMatch(/^kb-\d+$/);
-    expect(grant.dsId).toMatch(/^ds-\d+$/);
-    expect(deps.weknora.calls.some((call) => call.op === "createTenant")).toBe(false);
-    expect(deps.weknora.calls.some((call) => call.op === "createKnowledgeBase")).toBe(true);
-    expect(deps.weknora.calls.some((call) => call.op === "createDataSource")).toBe(true);
+  it("recovers the winner after a create conflict", async () => {
+    const key = "canvas:101";
+    const winner = await deps.weknora.createTenant({ name: "Renamed winner", externalId: key });
+    vi.spyOn(deps.weknora, "findTenantByExternalId").mockResolvedValueOnce(null);
+    deps.weknora.failNext("createTenant", new WeKnoraApiError("conflict", 409));
+    await runProvisionPending(deps);
+    expect(deps.grants.grants[0]).toMatchObject({ status: "active", tenantId: winner.id });
+  });
+
+  it("does not adopt a tenant with the same name when the conflicting key cannot be found", async () => {
+    await deps.weknora.createTenant({ name: "Course 101（Canvas #101）", externalId: "other" });
+    deps.weknora.failNext("createTenant", new WeKnoraApiError("conflict", 409));
+    await runProvisionPending(deps);
+    expect(deps.grants.grants[0]).toMatchObject({ status: "error", tenantId: null });
+    expect(deps.dlq.entries[0]?.operation).toBe("create_tenant");
   });
 
   it("enqueues a failed find as its own step", async () => {
-    deps.weknora.failures.set("findTenantByName", new Error("weknora down"));
+    deps.weknora.failures.set("findTenantByExternalId", new Error("weknora down"));
 
     await runProvisionPending(deps);
 
@@ -548,7 +576,7 @@ describe("provisionGrant", () => {
     await runProvisionPending(deps);
 
     // The tenant exists in WeKnora but the mapping could not be persisted;
-    // replay recovers it by finding the tenant by its deterministic name.
+    // replay recovers it by external ID.
     expect(deps.weknora.calls.some((call) => call.op === "createTenant")).toBe(true);
     const grant = deps.grants.grants[0];
     expect(grant.status).toBe("error");

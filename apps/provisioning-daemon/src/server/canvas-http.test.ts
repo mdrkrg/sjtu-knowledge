@@ -110,6 +110,30 @@ describe("HttpCanvasClient", () => {
     });
   });
 
+  it("captures the SIS course id when the caller can read SIS data", async () => {
+    mockFetch({ id: 101, workflow_state: "available", sis_course_id: " SIS-2026-101 " });
+    const course = await makeClient().getCourse(101, TOKEN);
+    expect(course).toEqual({
+      id: 101,
+      workflowState: "available",
+      sisCourseId: "SIS-2026-101",
+    });
+  });
+
+  it("omits a null or blank SIS course id", async () => {
+    mockFetch({ id: 101, workflow_state: "available", sis_course_id: null });
+    await expect(makeClient().getCourse(101, TOKEN)).resolves.toEqual({
+      id: 101,
+      workflowState: "available",
+    });
+
+    mockFetch({ id: 101, workflow_state: "available", sis_course_id: "  " });
+    await expect(makeClient().getCourse(101, TOKEN)).resolves.toEqual({
+      id: 101,
+      workflowState: "available",
+    });
+  });
+
   it("maps a missing course to a CanvasApiError with status 404", async () => {
     mockFetch({ errors: [{ message: "not found" }] }, 404);
     await expect(makeClient().getCourse(101, TOKEN)).rejects.toMatchObject({

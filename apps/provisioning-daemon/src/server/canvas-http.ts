@@ -100,11 +100,15 @@ export class HttpCanvasClient implements CanvasClient {
       id: number;
       workflow_state: string;
       lti_context_id?: string;
+      sis_course_id?: string | null;
     };
     return {
       id: course.id,
       workflowState: course.workflow_state as CanvasCourse["workflowState"],
       ...(course.lti_context_id != null ? { ltiContextId: course.lti_context_id } : {}),
+      ...(typeof course.sis_course_id === "string" && course.sis_course_id.trim() !== ""
+        ? { sisCourseId: course.sis_course_id.trim() }
+        : {}),
     };
   }
 

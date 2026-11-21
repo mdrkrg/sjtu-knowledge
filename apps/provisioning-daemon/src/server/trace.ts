@@ -332,12 +332,12 @@ function tracedWeKnora(
   return traced(target, sink, reportOnly, {
     createTenant: {
       level: "info",
-      format: (args) => `weknora.createTenant(${arg<string>(args, 0)})`,
+      format: (args) => `weknora.createTenant(${arg<{ name: string }>(args, 0).name})`,
       synthetic: () => ({ id: `tenant-${nextTenantId++}` }),
     },
-    findTenantByName: {
+    findTenantByExternalId: {
       level: "debug",
-      format: (args) => `weknora.findTenantByName(${arg<string>(args, 0)})`,
+      format: (args) => `weknora.findTenantByExternalId(${arg<string>(args, 0)})`,
     },
     ensureUser: {
       level: "info",
@@ -359,13 +359,13 @@ function tracedWeKnora(
     createKnowledgeBase: {
       level: "info",
       format: (args) =>
-        `weknora.createKnowledgeBase(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
+        `weknora.createKnowledgeBase(${arg<string>(args, 0)}, ${arg<{ name: string }>(args, 1).name})`,
       synthetic: () => ({ id: `kb-${nextKbId++}` }),
     },
-    findKnowledgeBaseByName: {
+    findKnowledgeBaseByExternalId: {
       level: "debug",
       format: (args) =>
-        `weknora.findKnowledgeBaseByName(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
+        `weknora.findKnowledgeBaseByExternalId(${arg<string>(args, 0)}, ${arg<string>(args, 1)})`,
     },
     createDataSource: {
       level: "info",
@@ -375,10 +375,10 @@ function tracedWeKnora(
       },
       synthetic: () => ({ id: `ds-${nextDsId++}` }),
     },
-    findDataSourceByName: {
+    findDataSourceByExternalId: {
       level: "debug",
       format: (args) =>
-        `weknora.findDataSourceByName(${arg<string>(args, 0)}, ${arg<string>(args, 1)}, ${arg<string>(args, 2)})`,
+        `weknora.findDataSourceByExternalId(${arg<string>(args, 0)}, ${arg<string>(args, 1)}, ${arg<string>(args, 2)})`,
     },
     putCredentials: {
       level: "info",

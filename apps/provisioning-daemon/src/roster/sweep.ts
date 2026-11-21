@@ -5,8 +5,8 @@ import {
   collectEnrollmentPages,
   isForbidden,
 } from "../canvas.ts";
+import { backfillCanvasCourseRefs } from "../canvas-refs.ts";
 import type { DaemonDeps } from "../deps.ts";
-import { backfillLtiContextId } from "../lti.ts";
 import {
   ADD_MEMBER_OPERATION,
   MEMBERSHIP_OPERATIONS,
@@ -137,8 +137,8 @@ async function checkCourse(
   const course = outcome.value;
   if (course === null) return { proceed: false, refreshed: outcome.refreshed };
   // Keep the local grant in sync so a following archiveCourse write cannot
-  // clobber the just-captured context id with a stale copy.
-  grant = (await backfillLtiContextId(deps, grant, course)) ?? grant;
+  // clobber the just-captured context id or SIS course id with a stale copy.
+  grant = await backfillCanvasCourseRefs(deps.grants, grant, course);
   // Unpublished is a transient pre-live state: provisioning, syncs, and the
   // roster stay active so nothing is needed when the course is published.
   if (ARCHIVED_COURSE_STATES.has(course.workflowState)) {
