@@ -1,5 +1,8 @@
 # 供给 create 幂等采用按名 find-or-create
 
+> **已被 [ADR 0010](0010-provisioning-resource-external-id.md) 取代。** 本文保留为历史决策记录；
+> 现行资源身份以通用 `external_id` 为准，名称 / SIS / description / owner 不再参与身份判定。
+
 ## 背景
 
 - daemon 供给不是「创建外部资源 + 写回本地映射」的原子操作：

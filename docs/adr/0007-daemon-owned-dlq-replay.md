@@ -23,7 +23,7 @@
 ## Consequences
 
 - 基础设施类失败由 watch 周期重放自动收敛，达重试上限后 park；自动恢复闭环不再依赖人工触发。
-- `persist_*` 重放不再重复创建外部资源：管线按确定性名称 find-or-create（ADR 0006），补写映射并续跑。
+- `persist_*` 重放不再重复创建外部资源：管线按通用 `external_id` 精确 find-or-create（ADR 0010），补写映射并续跑。
 - 升级前入队、现已无重放 handler 的管理操作条目（`pause_datasource` / `delete_workspace` / `remove_teacher_member`）会 park 为 `unreplayable:`；实际状态由实体收敛循环接管，处置语义见 recovery-playbook。
 - park 条目仍是人工终态：watch 只把它们移出重试窗口，不提供自动清理。
-- ADR 0002 中「初始失败仅人工恢复」与「watch 行为不变」的表述就此被部分取代，本文与 ADR 0006 共同构成现行语义。
+- ADR 0002 中「初始失败仅人工恢复」与「watch 行为不变」的表述就此被部分取代，本文与 ADR 0010 共同构成现行语义。

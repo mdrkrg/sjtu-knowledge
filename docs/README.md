@@ -16,10 +16,11 @@
 | [`0003-lti-sis-identity-key.md`](adr/0003-lti-sis-identity-key.md) | LTI 身份键采用 `sis_user_id` |
 | [`0004-portal-own-lti-launch.md`](adr/0004-portal-own-lti-launch.md) | Portal 自建 LTI 1.3 launch |
 | [`0005-provisioning-entity-retries.md`](adr/0005-provisioning-entity-retries.md) | 课程管理副作用重试归属实体行 |
-| [`0006-provisioning-create-idempotency.md`](adr/0006-provisioning-create-idempotency.md) | 供给 create 采用按名 find-or-create |
+| [`0006-provisioning-create-idempotency.md`](adr/0006-provisioning-create-idempotency.md) | 供给 create 采用按名 find-or-create（已被 0010 取代） |
 | [`0007-daemon-owned-dlq-replay.md`](adr/0007-daemon-owned-dlq-replay.md) | DLQ 重放归属 daemon watch（Portal 只读） |
 | [`0008-hermetic-merge-gate.md`](adr/0008-hermetic-merge-gate.md) | 以 Hermetic/Database 受控测试作为合并门禁 |
 | [`0009-oauth-credential-collection-only.md`](adr/0009-oauth-credential-collection-only.md) | OAuth 收敛为凭证采集，登录唯一来自 LTI，仅无 cookie 时保留顶层逃逸 |
+| [`0010-provisioning-resource-external-id.md`](adr/0010-provisioning-resource-external-id.md) | 供给资源身份采用 WeKnora 通用 `external_id`，名称 / SIS / description / owner 退出身份判定 |
 
 ## platform/ — 全库构建与 CI（跨应用）
 
