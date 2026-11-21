@@ -53,10 +53,17 @@ test.describe
     const synthetic = (sisUserId: string) => `${sisUserId}@users.lti.invalid`;
 
     let portal: ProcessHandle | undefined;
-    let courseA: { id: number; name: string; ltiContextId: string | null };
-    let courseB: { id: number; name: string; ltiContextId: string | null };
-    let courseNoSis: { id: number; name: string; ltiContextId: string | null };
-    let courseCollision: { id: number; name: string; ltiContextId: string | null };
+    type SeededCourse = {
+      id: number;
+      name: string;
+      code: string;
+      sisCourseId: string | null;
+      ltiContextId: string | null;
+    };
+    let courseA: SeededCourse;
+    let courseB: SeededCourse;
+    let courseNoSis: SeededCourse;
+    let courseCollision: SeededCourse;
     let teacherNoSisCanvasId: number;
     let teacherCollisionCanvasId: number;
 
@@ -77,6 +84,9 @@ test.describe
             key: "t1-b",
             name: "线性代数 B",
             code: "T1-LA",
+            // Keep the SIS id distinct from the course code so the assertion
+            // proves the daemon uses sisCourseId, not courseCode.
+            sisCourseId: "SIS-T1-LA",
             teacherEmails: [teacher.email],
             studentEmails: [],
           },
@@ -84,6 +94,9 @@ test.describe
             key: "t1-c",
             name: "复变函数 C",
             code: "T1-CF",
+            // A manually created course has no SIS id: the daemon must fall
+            // back to the numeric Canvas marker in the workspace name.
+            sisCourseId: null,
             teacherEmails: [teacherNoSis.email],
             studentEmails: [],
           },
@@ -185,7 +198,7 @@ test.describe
           (entry) =>
             entry.method === "POST" &&
             entry.path === "/api/v1/tenants" &&
-            (entry.body as { name?: string }).name === `course-${courseB.id}`,
+            (entry.body as { name?: string }).name === `${courseB.name} ${courseB.sisCourseId}`,
         ),
       ).toBe(true);
       expect(
@@ -211,7 +224,8 @@ test.describe
           method: "POST",
           path: "/api/v1/knowledge-bases",
           body: expect.objectContaining({
-            name: `course-${courseB.id}`,
+            name: courseB.name,
+            description: `SIS 课程 ID ${courseB.sisCourseId} · Canvas 课程 #${courseB.id} · 课程代码 ${courseB.code}`,
             embedding_model_id: E2E_KB_EMBEDDING_MODEL_ID,
             summary_model_id: E2E_KB_SUMMARY_MODEL_ID,
           }),
@@ -257,9 +271,22 @@ test.describe
       expect(pendingGrant?.status).toBe("pending");
       expect(pendingGrant?.active_sync_teacher_sis_user_id).toBeNull();
 
+      await clearWeknoraRequests(config);
       await runDaemonOnce(config, "provision-pending");
       const grant = await readGrant(config, courseNoSis.id);
       expect(grant?.status).toBe("active");
+
+      const requests = await listWeknoraRequests(config);
+      expect(requests).toContainEqual(
+        expect.objectContaining({
+          method: "POST",
+          path: "/api/v1/tenants",
+          body: expect.objectContaining({
+            name: `${courseNoSis.name}（Canvas #${courseNoSis.id}）`,
+            description: `Canvas 课程 #${courseNoSis.id} · 课程代码 T1-CF`,
+          }),
+        }),
+      );
       // The teacher cannot be keyed into WeKnora: membership stays deferred.
       expect((await readCourseTeacher(config, courseNoSis.id, teacherNoSis.email))?.status).toBe(
         "pending",

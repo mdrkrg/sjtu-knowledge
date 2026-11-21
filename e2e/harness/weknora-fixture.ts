@@ -39,11 +39,12 @@ async function post<T>(
 export async function createWeknoraTenant(
   config: E2eConfig,
   name: string,
+  externalId?: string,
 ): Promise<{ id: number; name: string }> {
   const { status, payload } = await post<Envelope<{ id: string; name: string }>>(
     config,
     "/api/v1/tenants",
-    { name },
+    { name, external_id: externalId },
   );
   if (status !== 201) {
     throw new Error(`create tenant failed: ${status} ${JSON.stringify(payload)}`);
@@ -149,7 +150,7 @@ export async function clearWeknoraRequests(config: E2eConfig): Promise<void> {
 
 export interface FakeWeknoraStateView {
   users: Array<{ id: string; username: string; email: string; tenantId: number }>;
-  tenants: Array<{ id: number; name: string }>;
+  tenants: Array<{ id: number; name: string; externalId?: string }>;
   memberships: Record<string, Array<{ userId: string; email: string; role: string }>>;
   tickets: Array<{ ticket: string; consumed: boolean }>;
 }

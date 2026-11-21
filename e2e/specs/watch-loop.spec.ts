@@ -90,7 +90,7 @@ test.describe
         method: "POST",
         path: "/api/v1/knowledge-bases",
         status: 500,
-        bodyMatch: { name: `course-${course.id}` },
+        bodyMatch: { name: course.name },
       });
 
       watch = await startDaemonWatch(config);
@@ -116,17 +116,17 @@ test.describe
       // request log must show exactly two create attempts for this course's
       // knowledge base (the failed first run and the replay).
       await expect
-        .poll(async () => countKnowledgeBaseCreates(config, course.id), { timeout: 30_000 })
+        .poll(async () => countKnowledgeBaseCreates(config, course.name), { timeout: 30_000 })
         .toBe(2);
     });
   });
 
 /** Count recorded knowledge-base create attempts for one course. */
-async function countKnowledgeBaseCreates(config: E2eConfig, courseId: number): Promise<number> {
+async function countKnowledgeBaseCreates(config: E2eConfig, courseName: string): Promise<number> {
   const requests = await listWeknoraRequests(config);
   return requests.filter((request) => {
     if (request.method !== "POST" || request.path !== "/api/v1/knowledge-bases") return false;
     const body = request.body as { name?: string } | undefined;
-    return body?.name === `course-${courseId}`;
+    return body?.name === courseName;
   }).length;
 }

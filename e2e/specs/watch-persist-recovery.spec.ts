@@ -22,8 +22,7 @@ type SeededCourse = { id: number; name: string; ltiContextId: string | null };
 
 /**
  * A create that succeeded before its mapping landed leaves an orphaned
- * resource. The watch pipeline adopts resources by their deterministic
- * `course-<id>` name instead of creating a second copy — both when a crash
+ * resource. The watch pipeline adopts it by external ID — both when a crash
  * left no DLQ entry and when a persist entry (legacy payload without a
  * captured id) is replayed.
  */
@@ -100,8 +99,12 @@ test.describe
         (entry) =>
           entry.method === "POST" &&
           entry.path === "/api/v1/tenants" &&
-          (entry.body as { name?: string } | undefined)?.name === `course-${target.id}`,
+          (entry.body as { external_id?: string } | undefined)?.external_id === externalId(target),
       );
+    }
+
+    function externalId(target: SeededCourse): string {
+      return `canvas:${target.id}`;
     }
 
     test("adopts the tenant left by a crash without recreating it", async ({ page }) => {
@@ -109,7 +112,7 @@ test.describe
 
       // The crash window: the tenant was created but the mapping never landed,
       // so the grant has no tenant id and no DLQ entry records the failure.
-      const tenant = await createWeknoraTenant(config, `course-${course.id}`);
+      const tenant = await createWeknoraTenant(config, "Renamed after create", externalId(course));
       await clearWeknoraRequests(config);
 
       watch = await startDaemonWatch(config);
@@ -123,7 +126,7 @@ test.describe
           .poll(async () => (await listDlqForCourse(config, course.id)).length, { timeout: 30_000 })
           .toBe(0);
 
-        // The orphaned tenant is adopted by name; the knowledge base and
+        // The orphaned tenant is adopted by external ID; the knowledge base and
         // datasource are created under it and the first sync is triggered.
         expect(await tenantCreates(course)).toHaveLength(0);
         const requests = await listWeknoraRequests(config);
@@ -153,8 +156,12 @@ test.describe
       await authorize(page, replayCourse);
 
       // A persist failure recorded before the mapping landed: the legacy entry
-      // carries no captured id, so recovery must find the tenant by name.
-      const tenant = await createWeknoraTenant(config, `course-${replayCourse.id}`);
+      // carries no captured id, so recovery must find the tenant by external ID.
+      const tenant = await createWeknoraTenant(
+        config,
+        "Edited workspace",
+        externalId(replayCourse),
+      );
       await clearWeknoraRequests(config);
       await updateGrant(config, replayCourse.id, {
         status: "error",

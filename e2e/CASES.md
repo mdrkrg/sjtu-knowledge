@@ -118,7 +118,7 @@ watch 是 daemon 的长驻驱动（poll/dlq/sweep 三个独立 tick 共用一个
 | T5.1 | 注入一次 `POST /api/v1/knowledge-bases` 500，watch 内首次供给失败 | 一次性注入被消费：请求日志恰好 2 次建 KB（失败首跑 + dlq 重放）；不轮询 <1s 的中间态（`error` grant、DLQ 行） |
 | T5.2 | 同一 watch 进程的 dlq tick 重放该条目 | `grants.status='active'`、`tenant/kb/ds` 非空、DLQ 清空；`error` grant 只能经 dlq 置回 active（守住 claim 释放回归：同进程 pollTick claim 后 dlqTick 必须能再 claim） |
 | T5.3 | 供给成功时退役陈旧条目（specs/watch-superseded-entry.spec.ts） | 预置一条未到期的 `trigger_sync` DLQ，watch 收敛后该条目被 `deleteByCourse` 清除 |
-| T5.4 | 崩溃孤儿收养与 `persist_*` 重放（specs/watch-persist-recovery.spec.ts） | ①预置 `course-<id>` 租户、grant pending/映射空、无 DLQ：watch 按名收养，`tenant_id` = 预置租户，fake **未**再收 `POST /tenants`，KB/DS 建在其下并触发 sync；②grant error + 无捕获 id 的 `persist_tenant` 条目：重放同样收养收敛、无重复资源 |
+| T5.4 | 映射丢失与 `persist_*` 重放（specs/watch-persist-recovery.spec.ts） | 预置已改名、带 `external_id` 的租户。无论 grant pending、无 DLQ，还是 error、带 `persist_tenant` 条目，watch 都找回原租户，不再创建，并在其下建 KB/DS、触发同步。 |
 
 fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: {method, path, status, body, bodyMatch}`；`bodyMatch` 匹配顶层 body 字段，命中即消费）。注入器是浅合并语义：body 里出现的键才覆盖（`null` 清除），未出现的键保持原值；`auth/refresh`、`auth/me` 在注入检查之前处理，不可注入。
 
@@ -141,8 +141,8 @@ fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: 
 | ID | 场景 | 关键断言 |
 |---|---|---|
 | T8.1 | 教师授权 → `provision-pending` → `roster-sweep` | grant `active`（tenant/kb/ds + `lti_context_id`）；教师 `course_teachers=active` 且 WeKnora `admin`；学生 `enrollments=active` 且 `viewer` |
-| T8.2 | 撤销最后一份授权（409 确认后 `confirmDeletion`）→ 删除窗口内再次确认 → watch 收敛 | grant `deleting → purged`，`tenant_id/kb_id/ds_id` 全空、`lti_context_id` 保留；教师行 `revoking → revoked`；学生 `left`；fake 中同名租户消失且有 `DELETE /api/v1/tenants/*`；窗口内确认返回 `{deferred: true}`、grant 仍 `deleting`、教师行仍 `revoking`（本阶段不排队，见 known-gaps） |
-| T8.3 | 教师重新授权 | 卡片提供「重新授权」且文案含「知识空间已被清除，确认后将重建」；confirm **同步**应用重建转移（`purged → pending`，映射全空，`active_sync_teacher_*` 接管为授权者）并把教师行重开为 `pending`，审计 `course.provisioning.reprovision`；`provision-pending` 重建**新**租户（同名、id 变）加回教师 `admin`；`roster-sweep` 把学生从 `left` 重新拉起为 `viewer` |
+| T8.2 | 撤销最后一份授权（409 确认后 `confirmDeletion`）→ 删除窗口内再次确认 → watch 收敛 | grant `deleting → purged`，`tenant_id/kb_id/ds_id` 全空、`lti_context_id` 保留；教师行 `revoking → revoked`；学生 `left`；`DELETE /api/v1/tenants/<旧租户 ID>` 后旧租户消失；窗口内确认返回 `{deferred: true}`、grant 仍 `deleting`、教师行仍 `revoking`（本阶段不排队，见 known-gaps） |
+| T8.3 | 教师重新授权 | 卡片提供「重新授权」且文案含「知识空间已被清除，确认后将重建」；confirm **同步**应用重建转移（`purged → pending`，映射全空，`active_sync_teacher_*` 接管为授权者）并把教师行重开为 `pending`，审计 `course.provisioning.reprovision`；`provision-pending` 重建租户（`external_id` 不变、租户 ID 更新）并加回教师 `admin`；`roster-sweep` 把学生从 `left` 重新拉起为 `viewer` |
 
 源码模式 only（portal OAuth + daemon）；镜像模式子集不含（生产镜像强制 Secure cookie）。删除收敛只在 watch 的 management 步里跑，故 T8.2 用 `startDaemonWatch`；T8.1/T8.3 用 run-once 保持确定性（避免与 watch 抢 claim）。
 
@@ -176,7 +176,7 @@ fake-weknora 的 `__test/config` 支持一次性平台失败注入（`platform: 
 ## fake-canvas 面（`e2e/fakes/canvas.ts`）
 
 - OAuth：`GET /login/oauth2/auth` 先校验 `client_id`（未知 → 401 `invalid_client` / `unknown client`）再自动同意回跳 code；`POST /login/oauth2/token` 先校验 `client_id` + `client_secret`（两者可经 body 或 HTTP Basic，错配 → 401 `invalid_client` + `WWW-Authenticate`），再做 authorization_code 单次使用 / refresh_token 不轮换。凭据由 `FakeCanvasOptions.clientId/clientSecret` 配置（harness 传 `E2E_CANVAS_CLIENT_ID/SECRET`）。
-- REST：`users/self/profile`（含 `sis_user_id`）、`GET /api/v1/courses`（enrollments.type=teacher 供 portal 过滤；per_page/page + Link 分页，默认 10）、`GET /api/v1/courses/:id`（`include[]=lti_context_id` 直通）、`courses/:id/enrollments`（`type[]`/`include[]=email|sis_user_id`、Link 分页）、`sis_course_id:`/`sis_user_id:` 查找。已建模简化：种子的 `code` 同时充当展示 `course_code` 与 SIS id（真实 Canvas 两者独立，需要区分时扩展 seed spec）。
+- REST：`users/self/profile`（含 `sis_user_id`）、`GET /api/v1/courses`（enrollments.type=teacher 供 portal 过滤；per_page/page + Link 分页，默认 10）、`GET /api/v1/courses/:id`（`include[]=lti_context_id` 直通）、`courses/:id/enrollments`（`type[]`/`include[]=email|sis_user_id`、Link 分页）、`sis_course_id:`/`sis_user_id:` 查找。课程种子的 `sisCourseId` 默认 `null`；`sis_course_id:` 只匹配 SIS 课程 ID，不匹配课程代码。
 - 测试端点：`POST /__test/seed`（harness `seedCanvas()`）、`POST /__test/config`（切 OAuth 登录用户）、reset/state。
 - **LTI 1.3 平台面**（`FakeCanvasOptions.lti`，portal 的第二把 dev key）：`GET /api/lti/security/jwks`（每实例 RSA 密钥对）；`POST/GET /api/lti/authorize_redirect`（校验 `client_id` → 签发 RS256 id_token：nonce/state 透传、`custom.user_id`/`sis_user_id`、**故意不签 `family_name`**；form_post 自动提交页）；`GET /user-navigation/portal`（放置页，`?deployment=legacy` 模拟 2023-03 前无 deployment 字段的 Canvas）。fake 契约由 `specs-smoke/fakes.spec.ts` 覆盖（含「发布 JWKS 实际可验签 id_token」断言）。
 

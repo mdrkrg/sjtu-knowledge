@@ -28,7 +28,9 @@ export interface FakeWeknoraUser {
 
 export interface FakeWeknoraTenant {
   id: number;
+  externalId?: string;
   name: string;
+  description?: string;
   createdAt: string;
 }
 
@@ -106,6 +108,7 @@ export class FakeWeknoraState {
       tenantId: number;
       name: string;
       description?: string;
+      externalId?: string;
       isPinned?: boolean;
       embeddingModelId?: string;
       summaryModelId?: string;
@@ -117,6 +120,7 @@ export class FakeWeknoraState {
       id: string;
       tenantId: number;
       knowledgeBaseId: string;
+      externalId?: string;
       name: string;
       status: string;
       credentialsConfigured: boolean;
@@ -156,11 +160,13 @@ export class FakeWeknoraState {
     return user;
   }
 
-  createTenant(name: string): FakeWeknoraTenant {
+  createTenant(name: string, description?: string, externalId?: string): FakeWeknoraTenant {
     this.tenantSeq += 1;
     const tenant: FakeWeknoraTenant = {
       id: this.tenantSeq,
       name,
+      description,
+      externalId,
       createdAt: nowIso(),
     };
     this.tenants.set(tenant.id, tenant);
@@ -216,7 +222,7 @@ export class FakeWeknoraState {
     return {
       id: tenantId,
       name: tenant?.name ?? "",
-      description: "",
+      description: tenant?.description ?? "",
       status: "active",
       business: "",
       storage_quota: 107374182400,
@@ -561,6 +567,24 @@ function handlePlatform(
   }
 
   if (method === "GET" && pathname === "/api/v1/tenants/search") {
+    const externalId = url.searchParams.get("external_id");
+    if (externalId) {
+      const tenant = [...state.tenants.values()].find((t) => t.externalId === externalId);
+      if (!tenant) {
+        json(response, 404, { error: "workspace not found" });
+        return;
+      }
+      json(response, 200, {
+        success: true,
+        data: {
+          items: [{ id: tenant.id, name: tenant.name, external_id: externalId }],
+          total: 1,
+          page: 1,
+          page_size: 1,
+        },
+      });
+      return;
+    }
     // Fork semantics: keyword LIKE over the tenant name, 1-based pages, page
     // size clamped to 100; items carry the cross-tenant response shape.
     const keyword = url.searchParams.get("keyword") ?? "";
@@ -573,6 +597,7 @@ function handlePlatform(
       items: matches.slice(start, start + pageSize).map((tenant) => ({
         id: String(tenant.id),
         name: tenant.name,
+        description: tenant.description ?? "",
       })),
       total: matches.length,
       page,
@@ -583,9 +608,28 @@ function handlePlatform(
   }
 
   if (method === "POST" && pathname === "/api/v1/tenants") {
-    const input = (body ?? {}) as { name?: string };
-    const tenant = state.createTenant(input.name ?? "fake-workspace");
-    const result = envelope({ id: String(tenant.id), name: tenant.name }, 201);
+    const input = (body ?? {}) as { name?: string; description?: string; external_id?: string };
+    if (
+      input.external_id &&
+      [...state.tenants.values()].some((t) => t.externalId === input.external_id)
+    ) {
+      json(response, 409, { error: "tenant conflicts with an existing record" });
+      return;
+    }
+    const tenant = state.createTenant(
+      input.name ?? "fake-workspace",
+      input.description,
+      input.external_id,
+    );
+    const result = envelope(
+      {
+        id: String(tenant.id),
+        name: tenant.name,
+        description: tenant.description ?? "",
+        external_id: tenant.externalId,
+      },
+      201,
+    );
     json(response, result.status, result.body);
     return;
   }
@@ -630,7 +674,11 @@ function handlePlatform(
     return;
   }
 
-  if (method === "GET" && pathname === "/api/v1/knowledge-bases") {
+  if (
+    method === "GET" &&
+    (pathname === "/api/v1/knowledge-bases" ||
+      pathname === "/api/v1/knowledge-bases/by-external-id")
+  ) {
     const tenantId = tenantIdOr404();
     if (tenantId === null) return;
     const items = [...state.knowledgeBases.values()]
@@ -638,10 +686,18 @@ function handlePlatform(
       .map((kb) => ({
         id: kb.id,
         name: kb.name,
+        external_id: kb.externalId,
+        description: kb.description ?? "",
         tenant_id: kb.tenantId,
         embedding_model_id: kb.embeddingModelId,
         summary_model_id: kb.summaryModelId,
       }));
+    if (pathname.endsWith("/by-external-id")) {
+      const kb = items.find((item) => item.external_id === url.searchParams.get("external_id"));
+      if (kb) json(response, 200, { success: true, data: kb });
+      else json(response, 404, { error: "knowledge base not found" });
+      return;
+    }
     const result = envelope(items);
     json(response, result.status, result.body);
     return;
@@ -652,20 +708,35 @@ function handlePlatform(
     if (tenantId === null) return;
     const input = (body ?? {}) as {
       name?: string;
+      description?: string;
+      external_id?: string;
       embedding_model_id?: string;
       summary_model_id?: string;
     };
+    if (
+      input.external_id &&
+      [...state.knowledgeBases.values()].some(
+        (kb) => kb.tenantId === tenantId && kb.externalId === input.external_id,
+      )
+    ) {
+      json(response, 409, { error: "knowledge base conflicts with an existing record" });
+      return;
+    }
     const id = `fake-kb-${state.knowledgeBases.size + 1}`;
     state.knowledgeBases.set(id, {
       id,
       tenantId,
       name: input.name ?? "kb",
+      description: input.description,
+      externalId: input.external_id,
       embeddingModelId: input.embedding_model_id,
       summaryModelId: input.summary_model_id,
     });
     const result = envelope({
       id,
       name: input.name ?? "kb",
+      description: input.description ?? "",
+      external_id: input.external_id,
       tenant_id: tenantId,
       embedding_model_id: input.embedding_model_id,
       summary_model_id: input.summary_model_id,
@@ -686,7 +757,10 @@ function handlePlatform(
     return;
   }
 
-  if (method === "GET" && pathname === "/api/v1/datasource") {
+  if (
+    method === "GET" &&
+    (pathname === "/api/v1/datasource" || pathname === "/api/v1/datasource/by-external-id")
+  ) {
     const tenantId = tenantIdOr404();
     if (tenantId === null) return;
     const kbId = url.searchParams.get("kb_id") ?? "";
@@ -704,7 +778,14 @@ function handlePlatform(
         tenant_id: ds.tenantId,
         knowledge_base_id: ds.knowledgeBaseId,
         name: ds.name,
+        external_id: ds.externalId,
       }));
+    if (pathname.endsWith("/by-external-id")) {
+      const ds = items.find((item) => item.external_id === url.searchParams.get("external_id"));
+      if (ds) json(response, 200, ds);
+      else json(response, 404, { error: "data source not found" });
+      return;
+    }
     const result = envelope(items);
     json(response, result.status, result.body);
     return;
@@ -715,22 +796,41 @@ function handlePlatform(
     const input = (body ?? {}) as {
       name?: string;
       knowledge_base_id?: string;
+      external_id?: string;
       type?: string;
       sync_mode?: string;
       sync_schedule?: string;
       sync_deletions?: boolean;
     };
+    if (
+      input.external_id &&
+      [...state.datasources.values()].some(
+        (ds) =>
+          ds.tenantId === tenantId &&
+          ds.knowledgeBaseId === input.knowledge_base_id &&
+          ds.externalId === input.external_id,
+      )
+    ) {
+      json(response, 409, { error: "data source conflicts with an existing record" });
+      return;
+    }
     const id = `fake-ds-${state.datasources.size + 1}`;
     state.datasources.set(id, {
       id,
       tenantId,
       knowledgeBaseId: input.knowledge_base_id ?? "",
+      externalId: input.external_id,
       name: input.name ?? "datasource",
       status: "active",
       credentialsConfigured: false,
       syncLogs: [],
     });
-    const result = envelope({ id, tenant_id: tenantId, name: input.name ?? "datasource" });
+    const result = envelope({
+      id,
+      tenant_id: tenantId,
+      name: input.name ?? "datasource",
+      external_id: input.external_id,
+    });
     json(response, result.status, result.body);
     return;
   }

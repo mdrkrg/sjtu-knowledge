@@ -46,7 +46,8 @@ test.describe
 
     let portal: ProcessHandle | undefined;
     let watch: ProcessHandle | undefined;
-    let course: { id: number; name: string; ltiContextId: string | null };
+    let course: { id: number; ltiContextId: string | null };
+    let firstTenantId: string;
     // One shared context across the three steps: the Portal session cookie is
     // established once, and the later steps reuse it through `page.request`.
     let page: Page;
@@ -69,7 +70,7 @@ test.describe
       });
       const seeded = seed.courses.find((entry) => entry.key === "rebuild-1");
       if (!seeded) throw new Error("seed did not return the course");
-      course = { ...seeded, name: "重建课程" };
+      course = seeded;
       await configureCanvasLogin(
         config,
         seed.users.find((user) => user.email === teacher.email)?.id ?? null,
@@ -123,7 +124,7 @@ test.describe
       await runDaemonOnce(config, "provision-pending");
       const provisioned = await readGrant(config, course.id);
       expect(provisioned?.status).toBe("active");
-      const firstTenantId = String(provisioned?.tenant_id ?? "");
+      firstTenantId = String(provisioned?.tenant_id ?? "");
       expect(firstTenantId).not.toBe("");
       expect(String(provisioned?.kb_id ?? "")).not.toBe("");
       expect(String(provisioned?.ds_id ?? "")).not.toBe("");
@@ -133,6 +134,9 @@ test.describe
       await runDaemonOnce(config, "roster-sweep");
       expect((await readEnrollment(config, course.id, student.sisUserId))?.status).toBe("active");
       const state = await getWeknoraState(config);
+      expect(state.tenants.find((tenant) => String(tenant.id) === firstTenantId)?.externalId).toBe(
+        `canvas:${course.id}`,
+      );
       expect(state.memberships[firstTenantId]).toContainEqual(
         expect.objectContaining({ role: "admin", email: synthetic(teacher.sisUserId) }),
       );
@@ -177,11 +181,11 @@ test.describe
       expect((await readEnrollment(config, course.id, student.sisUserId))?.status).toBe("left");
 
       const state = await getWeknoraState(config);
-      expect(state.tenants.some((tenant) => tenant.name === `course-${course.id}`)).toBe(false);
+      expect(state.tenants.some((tenant) => String(tenant.id) === firstTenantId)).toBe(false);
       const requests = await listWeknoraRequests(config);
       expect(
         requests.some(
-          (entry) => entry.method === "DELETE" && entry.path.startsWith("/api/v1/tenants/"),
+          (entry) => entry.method === "DELETE" && entry.path === `/api/v1/tenants/${firstTenantId}`,
         ),
       ).toBe(true);
       const revocations = await listAuditEvents(
@@ -235,13 +239,13 @@ test.describe
       expect(provisioned?.active_sync_teacher_sis_user_id).toBe(teacher.sisUserId);
       const secondTenantId = String(provisioned?.tenant_id ?? "");
       expect(secondTenantId).not.toBe("");
-      // A fresh workspace: the name is reused but the deleted one is gone.
+      expect(secondTenantId).not.toBe(firstTenantId);
+      // A fresh workspace reuses the course's external id, not its deleted tenant id.
       const provisionedState = await getWeknoraState(config);
-      const named = provisionedState.tenants.filter(
-        (tenant) => tenant.name === `course-${course.id}`,
+      const matches = provisionedState.tenants.filter(
+        (tenant) => tenant.externalId === `canvas:${course.id}`,
       );
-      expect(named).toHaveLength(1);
-      expect(String(named[0]?.id)).toBe(secondTenantId);
+      expect(matches.map((tenant) => String(tenant.id))).toEqual([secondTenantId]);
       expect(provisionedState.memberships[secondTenantId]).toContainEqual(
         expect.objectContaining({ role: "admin", email: synthetic(teacher.sisUserId) }),
       );

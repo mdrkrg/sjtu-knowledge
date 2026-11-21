@@ -120,7 +120,7 @@ test("fake weknora + canvas behave per contract", async () => {
     );
     const searchBody = (await search.json()) as {
       data: {
-        items: Array<{ id: string; name: string }>;
+        items: Array<{ id: string; name: string; description?: string }>;
         total: number;
         page: number;
         page_size: number;
@@ -128,7 +128,7 @@ test("fake weknora + canvas behave per contract", async () => {
     };
     expect(search.status).toBe(200);
     expect(searchBody.data).toMatchObject({ total: 1, page: 1, page_size: 1 });
-    expect(searchBody.data.items).toEqual([{ id: "1", name: "ws-a" }]);
+    expect(searchBody.data.items).toEqual([{ id: "1", name: "ws-a", description: "" }]);
 
     const searchPage2 = await fetch(
       `http://127.0.0.1:${PORT}/api/v1/tenants/search?keyword=ws&page=2&page_size=1`,
@@ -163,6 +163,7 @@ test("fake weknora + canvas behave per contract", async () => {
     expect(kbListBody.data).toContainEqual({
       id: kbId,
       name: "course-101",
+      description: "",
       tenant_id: 1,
       embedding_model_id: "embed-test",
       summary_model_id: "summary-test",
@@ -313,6 +314,7 @@ test("fake weknora + canvas behave per contract", async () => {
           key: "cs101",
           name: "Data Structures",
           code: "PW-CS101",
+          sisCourseId: "SIS-101",
           termKey: "term",
           teacherEmails: ["teacher@sjtu.edu.cn"],
           studentEmails: ["student@sjtu.edu.cn"],
@@ -329,6 +331,7 @@ test("fake weknora + canvas behave per contract", async () => {
     });
     expect(seeded.status).toBe(200);
     expect(seeded.body.courses[0].ltiContextId).toMatch(/^[0-9a-f]{40}$/);
+    expect(seeded.body.courses[1].sisCourseId).toBeNull();
 
     // Canvas validates client_id at authorize time; an unknown client is a
     // 401 invalid_client before any code is issued.
@@ -428,8 +431,13 @@ test("fake weknora + canvas behave per contract", async () => {
       `http://127.0.0.1:${PORT + 1}/api/v1/courses/1?include[]=lti_context_id&include[]=term`,
       { headers: auth },
     );
-    const courseBody = (await course.json()) as { lti_context_id?: string; term: { name: string } };
+    const courseBody = (await course.json()) as {
+      lti_context_id?: string;
+      sis_course_id?: string;
+      term: { name: string };
+    };
     expect(typeof courseBody.lti_context_id).toBe("string");
+    expect(courseBody.sis_course_id).toBe("SIS-101");
     expect(courseBody.term.name).toBe("2026 Autumn");
 
     const plainCourse = await fetch(`http://127.0.0.1:${PORT + 1}/api/v1/courses/1`, {
@@ -439,10 +447,15 @@ test("fake weknora + canvas behave per contract", async () => {
     expect(plainBody.lti_context_id).toBeUndefined();
 
     const sisCourse = await fetch(
-      `http://127.0.0.1:${PORT + 1}/api/v1/courses/sis_course_id:PW-CS101?include[]=lti_context_id`,
+      `http://127.0.0.1:${PORT + 1}/api/v1/courses/sis_course_id:SIS-101?include[]=lti_context_id`,
       { headers: auth },
     );
     expect(((await sisCourse.json()) as { id: number }).id).toBe(1);
+    const courseCodeLookup = await fetch(
+      `http://127.0.0.1:${PORT + 1}/api/v1/courses/sis_course_id:PW-CS101`,
+      { headers: auth },
+    );
+    expect(courseCodeLookup.status).toBe(404);
 
     const enrollments = await fetch(
       `http://127.0.0.1:${PORT + 1}/api/v1/courses/1/enrollments?type[]=StudentEnrollment&include[]=email&include[]=sis_user_id`,

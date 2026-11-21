@@ -40,6 +40,8 @@ export interface FakeCanvasCourseSeed {
   key: string;
   name: string;
   code: string;
+  /** Independent of the course code; absent on courses not linked to SIS. */
+  sisCourseId?: string | null;
   termKey?: string;
   workflowState?: "unpublished" | "available" | "completed";
   teacherEmails: string[];
@@ -60,6 +62,7 @@ export interface FakeCanvasSeedResult {
     id: number;
     key: string;
     code: string;
+    sisCourseId: string | null;
     ltiContextId: string | null;
   }>;
 }
@@ -76,6 +79,7 @@ interface FakeCanvasCourse {
   id: number;
   name: string;
   courseCode: string;
+  sisCourseId: string | null;
   workflowState: string;
   ltiContextId: string | null;
   termId: number | null;
@@ -176,6 +180,7 @@ class FakeCanvasState {
         id,
         name: seed.name,
         courseCode: seed.code,
+        sisCourseId: seed.sisCourseId ?? null,
         workflowState: seed.workflowState ?? "available",
         ltiContextId: ltiContextIdFor(id),
         termId: seed.termKey ? (termIdByKey.get(seed.termKey) ?? null) : null,
@@ -185,7 +190,13 @@ class FakeCanvasState {
         this.addEnrollment(id, userIdByEmail, email, "TeacherEnrollment");
       for (const email of seed.studentEmails)
         this.addEnrollment(id, userIdByEmail, email, "StudentEnrollment");
-      courses.push({ id, key: seed.key, code: seed.code, ltiContextId: course.ltiContextId });
+      courses.push({
+        id,
+        key: seed.key,
+        code: seed.code,
+        sisCourseId: course.sisCourseId,
+        ltiContextId: course.ltiContextId,
+      });
     }
 
     if (this.loginAsUserId === null) {
@@ -630,6 +641,7 @@ function courseListJson(
     id: course.id,
     name: course.name,
     course_code: course.courseCode,
+    sis_course_id: course.sisCourseId,
     workflow_state: course.workflowState,
     ...(includes.includes("term") && course.termId
       ? { term: termJson(state.terms.get(course.termId)) }
@@ -654,6 +666,7 @@ function courseJson(
     id: course.id,
     name: course.name,
     course_code: course.courseCode,
+    sis_course_id: course.sisCourseId,
     workflow_state: course.workflowState,
     ...(includes.includes("term") && course.termId
       ? { term: termJson(state.terms.get(course.termId)) }
@@ -686,8 +699,8 @@ function userJson(user: FakeCanvasUser): Record<string, unknown> {
 
 function findCourse(state: FakeCanvasState, idOrSis: string): FakeCanvasCourse | null {
   if (idOrSis.startsWith("sis_course_id:")) {
-    const code = idOrSis.slice("sis_course_id:".length);
-    return [...state.courses.values()].find((course) => course.courseCode === code) ?? null;
+    const sisId = idOrSis.slice("sis_course_id:".length);
+    return [...state.courses.values()].find((course) => course.sisCourseId === sisId) ?? null;
   }
   const id = Number(idOrSis);
   return Number.isSafeInteger(id) ? (state.courses.get(id) ?? null) : null;

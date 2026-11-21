@@ -78,7 +78,7 @@ test.describe
         method: "POST",
         path: "/api/v1/knowledge-bases",
         status: 500,
-        bodyMatch: { name: `course-${course.id}` },
+        bodyMatch: { name: course.name },
       });
       await runDaemonOnce(config, "provision-pending");
       expect((await readGrant(config, course.id))?.status).toBe("error");
