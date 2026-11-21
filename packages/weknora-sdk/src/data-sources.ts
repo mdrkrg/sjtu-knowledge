@@ -59,6 +59,7 @@ export interface SyncLog {
 
 export interface DataSource {
   id: string;
+  external_id?: string;
   tenant_id: number;
   knowledge_base_id: string;
   name: string;
@@ -88,6 +89,7 @@ export interface ListSyncLogsParams {
 
 export interface CreateDataSourceInput {
   type: string;
+  external_id?: string;
   name: string;
   knowledge_base_id: string;
   config: { resource_ids: string[] };
@@ -137,6 +139,17 @@ export class DataSourcesApi {
    */
   get(id: string, options?: RequestOptions): Promise<DataSource> {
     return this.http.data(`datasource/${encodePath(id)}`, options);
+  }
+
+  getByExternalId(
+    knowledgeBaseId: string,
+    externalId: string,
+    options?: RequestOptions,
+  ): Promise<DataSource> {
+    return this.http.data("datasource/by-external-id", {
+      ...options,
+      searchParams: searchParams({ kb_id: knowledgeBaseId, external_id: externalId }),
+    });
   }
 
   /**

@@ -15,6 +15,7 @@ export interface ChunkingConfig {
 /** Knowledge-base resource and computed processing statistics. */
 export interface KnowledgeBase {
   id: string;
+  external_id?: string;
   name: string;
   type: KnowledgeBaseType;
   description: string;
@@ -50,6 +51,7 @@ export interface KnowledgeBase {
 /** Settings accepted while creating a knowledge base. */
 export interface CreateKnowledgeBaseInput {
   name: string;
+  external_id?: string;
   description?: string;
   type?: KnowledgeBaseType;
   is_temporary?: boolean;
@@ -69,7 +71,10 @@ export interface CreateKnowledgeBaseInput {
 }
 
 /** Mutable knowledge-base settings. */
-export type UpdateKnowledgeBaseInput = Partial<Omit<CreateKnowledgeBaseInput, "type">> & {
+export type UpdateKnowledgeBaseInput = Partial<
+  Omit<CreateKnowledgeBaseInput, "type" | "external_id">
+> & {
+  external_id?: never;
   config?: JsonObject;
 };
 
@@ -135,6 +140,13 @@ export class KnowledgeBasesApi {
    */
   get(id: string, options?: RequestOptions): Promise<KnowledgeBase> {
     return this.http.data(`knowledge-bases/${encodePath(id)}`, options);
+  }
+
+  getByExternalId(externalId: string, options?: RequestOptions): Promise<KnowledgeBase> {
+    return this.http.data("knowledge-bases/by-external-id", {
+      ...options,
+      searchParams: searchParams({ external_id: externalId }),
+    });
   }
 
   /** Download an original knowledge-base file without parsing its response body. */

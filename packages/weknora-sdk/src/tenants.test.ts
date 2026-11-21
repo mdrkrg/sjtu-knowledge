@@ -32,7 +32,7 @@ describe("TenantsApi", () => {
       json({ success: true, data: { id: 9, name: "course-101" } }),
     );
 
-    const tenant = await client.tenants.create("course-101");
+    const tenant = await client.tenants.create({ name: "course-101" });
 
     expect(tenant).toEqual({ id: 9, name: "course-101" });
     const request = requests[0]!;
@@ -41,6 +41,17 @@ describe("TenantsApi", () => {
     expect(request.headers.get("X-API-Key")).toBe("platform-key");
     expect(request.headers.has("X-Tenant-ID")).toBe(false);
     expect(await request.json()).toEqual({ name: "course-101" });
+  });
+
+  it("requires an exact external id, not the first hit from an older server", async () => {
+    const key = "a:b+c";
+    const row = { id: 9, name: "renamed", external_id: key };
+    const { client, requests } = mockClient(() => json({ success: true, data: { items: [row] } }));
+    await expect(client.tenants.getByExternalId(` ${key} `)).resolves.toEqual(row);
+    expect(new URL(requests[0]!.url).searchParams.get("external_id")).toBe(key);
+    await expect(client.tenants.getByExternalId("other")).rejects.toThrow("matching external_id");
+    await expect(client.tenants.getByExternalId(" ")).rejects.toThrow("required");
+    expect(requests).toHaveLength(2);
   });
 
   it("searches tenants by keyword with pagination parameters", async () => {

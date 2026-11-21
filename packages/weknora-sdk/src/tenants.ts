@@ -3,6 +3,8 @@ import { encodePath, type HttpClient, type RequestOptions, searchParams } from "
 export interface Tenant {
   id: string | number;
   name: string;
+  external_id?: string;
+  description?: string;
 }
 
 export interface TenantMember {
@@ -58,8 +60,22 @@ export class TenantsApi {
    * Create a tenant. The creation endpoint is the one exception that must
    * not carry an X-Tenant-ID header.
    */
-  create(name: string, options?: RequestOptions): Promise<Tenant> {
-    return this.http.data("tenants", { method: "post", json: { name }, ...options });
+  create(input: Omit<Tenant, "id">, options?: RequestOptions): Promise<Tenant> {
+    return this.http.data("tenants", { method: "post", json: input, ...options });
+  }
+
+  /** Exact platform lookup. Older servers ignore external_id and return a keyword search page. */
+  async getByExternalId(externalId: string, options?: RequestOptions): Promise<Tenant> {
+    const key = externalId.trim();
+    if (!key) throw new Error("externalId is required");
+    const { items } = await this.http.data<TenantSearchPage>("tenants/search", {
+      ...options,
+      searchParams: searchParams({ external_id: key }),
+    });
+    if (items.length !== 1 || items[0]?.external_id !== key) {
+      throw new Error("Expected a single tenant matching external_id");
+    }
+    return items[0];
   }
 
   /**
