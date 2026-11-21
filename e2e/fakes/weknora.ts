@@ -101,6 +101,7 @@ export class FakeWeknoraState {
   readonly tenants = new Map<number, FakeWeknoraTenant>();
   readonly members = new Map<number, Map<string, FakeWeknoraMember>>();
   readonly tickets = new Map<string, FakeWeknoraTicket>();
+  readonly courseRoutes = new Set<string>();
   readonly knowledgeBases = new Map<
     string,
     {
@@ -140,6 +141,7 @@ export class FakeWeknoraState {
     this.tenants.clear();
     this.members.clear();
     this.tickets.clear();
+    this.courseRoutes.clear();
     this.knowledgeBases.clear();
     this.datasources.clear();
     this.accessTokens.clear();
@@ -357,6 +359,36 @@ export async function startFakeWeknora(options: FakeWeknoraOptions): Promise<Fak
       if (pathname === "/lti/tickets/redeem" && method === "POST") {
         handleRedeem(state, options, request, response, body);
         return;
+      }
+
+      // The Portal routes a verified context; the browser finishes at WeKnora.
+      if (
+        method === "POST" &&
+        (pathname === "/lti/course/redeem" || pathname === "/lti/course/confirm")
+      ) {
+        if (bearerToken(request) !== options.ltiSharedSecret) {
+          return json(response, 401, {});
+        }
+
+        const input = (body ?? {}) as { ticket?: string; route?: string };
+        if (pathname === "/lti/course/redeem") {
+          const ticket = state.tickets.get(input.ticket ?? "");
+          if (!ticket || ticket.consumed) {
+            return json(response, 410, {});
+          }
+
+          ticket.consumed = true;
+          const route = randomUUID();
+          state.courseRoutes.add(route);
+
+          return json(response, 200, { context_id: ticket.contextId, route });
+        }
+
+        if (!state.courseRoutes.delete(input.route ?? "")) {
+          return json(response, 410, {});
+        }
+
+        return json(response, 200, { code: randomUUID() });
       }
 
       if (pathname === "/api/v1/auth/switch-tenant" && method === "POST") {

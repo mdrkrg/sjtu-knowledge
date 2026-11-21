@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { resolveConfig, UI_BOOT_TIMEOUT_MS, webPath, webUrl } from "../harness/config";
+import { startPortal } from "../harness/apps";
+import { portalUrl, resolveConfig, UI_BOOT_TIMEOUT_MS, webPath, webUrl } from "../harness/config";
+import { stopProcess } from "../harness/exec";
 import { seedGrants } from "../harness/provisioning-seed";
 import {
   addWeknoraMember,
@@ -95,6 +97,37 @@ test.describe("handoff routing and failure semantics", () => {
   test.beforeEach(async () => {
     await clearWeknoraInjectors(config);
     await clearWeknoraRequests(config);
+  });
+
+  test("portal confirms the mapped course and hands the native SPA only a code", async () => {
+    const portal = await startPortal(config, {
+      WEKNORA_BASE_URL: config.weknoraBaseUrl,
+      WEKNORA_FRONTEND_URL: `${config.weknoraBaseUrl}/native/`,
+      LTI_HANDOFF_SHARED_SECRET: config.ltiSharedSecret,
+    });
+
+    try {
+      const ticket = await mintWeknoraTicket(config, { userId: teacherId, contextId: CTX_B });
+      const response = await fetch(
+        portalUrl(config, `/api/course-entry/handoff?ticket=${encodeURIComponent(ticket)}`),
+        { redirect: "manual" },
+      );
+
+      expect(response.status).toBe(303);
+      expect(response.headers.getSetCookie()).toEqual([]);
+
+      const target = new URL(response.headers.get("location") ?? "");
+      expect(target.href.split("#")[0]).toBe(`${config.weknoraBaseUrl}/native/`);
+      expect(target.hash).toMatch(/^#course_lti_code=[\w-]+$/);
+
+      const requests = await listWeknoraRequests(config);
+      expect(requests.find((entry) => entry.path === "/lti/course/confirm")?.body).toMatchObject({
+        tenant_id: tenantBId,
+      });
+      expect(requests.some((entry) => entry.path === "/api/v1/auth/switch-tenant")).toBe(false);
+    } finally {
+      await stopProcess(portal);
+    }
   });
 
   test("teacher ticket lands in the routed course workspace", { tag: "@session" }, async ({
