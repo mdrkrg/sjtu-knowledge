@@ -61,6 +61,7 @@ default, so create a root `.env` first:
 
 ```sh
 cp .env.example .env   # set PROVISIONING_DB_PASSWORD (required); adjust the rest as needed
+cp apps/provisioning-web/.env.example apps/provisioning-web/.env   # configure before starting
 docker compose up -d
 ```
 
@@ -68,6 +69,10 @@ The complete stack starts both PostgreSQL 18 Alpine services, runs the Web and P
 one-shot migrations, then starts Web, Provisioning Portal, and Provisioning daemon after their
 respective migrations succeed. The Portal is exposed on port `3001` by default. Named volumes
 retain database state.
+
+For native student course entry, set `LTI_HANDOFF_SHARED_SECRET` to the same value in the Portal
+and WeKnora, and set `WEKNORA_BASE_URL` and `WEKNORA_FRONTEND_URL` in the Portal. If this
+configuration is missing, student handoff returns 503. Teacher login remains available.
 
 The merge gate runs Hermetic Tests plus Database Tests. Hermetic Tests reject process-external
 connections, including loopback connections:
