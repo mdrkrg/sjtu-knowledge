@@ -30,6 +30,8 @@ Provisioning Portal 的登录唯一来自 Portal 自建 LTI 1.3 launch（`/api/l
 | `GET /api/v1/users/self` | WeKnora `put_credentials` 时对推送凭据的同步校验（`internal/datasource/connector/canvas` 的 `Ping`）；scope 不足时按 `failed to update credentials: invalid credentials: {"errors":[{"message":"Insufficient scopes on access token."}]}` 失败，供给的 `put_credentials` 步骤随之入 DLQ |
 | `GET /api/v1/courses/:id/folders/root`、`GET /api/v1/folders/:id`、`GET /api/v1/folders/:id/folders`、`GET /api/v1/folders/:id/files`、`GET /api/v1/files/:id` | WeKnora 的内容同步：取课程根目录（以 `root` 作为 folder id），再逐层列目录/文件；均用推送过去的教师 token 调用，scope 缺失时同步失败 |
 
+> `sis_course_id` 是 Canvas 课程的基础属性，仅在调用方有课程级 `read_sis` / `manage_sis` 时返回。Portal 授权时写入 `grants.sis_course_id`；daemon 在 `GET /courses/:id` 时回填，缺失不清空已捕获值。
+
 > 学工号字段落点：enrollment 记录上存在两个 `sis_user_id`。
 > **嵌套 `user.sis_user_id`** 由 `user_json` 的 admin 分支在课程上下文中填充，教师调用者必得，
 > 与 SIS 导入无关——这是 daemon 读取的字段，**不要改成顶层**。
@@ -75,7 +77,7 @@ Provisioning Portal 的登录唯一来自 Portal 自建 LTI 1.3 launch（`/api/l
 | `manage_members` | 查询、添加和移除课程成员 |
 | `manage_kbs` | 创建和删除课程知识库 |
 | `manage_datasources` | 管理数据源、凭证、暂停 / 恢复、同步及日志 |
-| `retrieve` | 列出知识库以执行幂等 find-or-create；`manage_kbs` 不替代该读取权限 |
+| `retrieve` | 按 `external_id` 查找知识库；`manage_kbs` 不替代该读取权限 |
 
 创建入口只有两个：**WeKnora 系统管理员用户**在**平台 API Key**页面勾选上述六项，或以该管理员的 JWT 调用下列接口：
 
@@ -120,20 +122,23 @@ WHERE id = ...;
 
 ### 3.1 租户与成员
 
-- `POST /api/v1/tenants`：建租户（不要求 `X-Tenant-ID`）
-- `GET /api/v1/tenants/search`：跨租户按名搜索（平台 key 走 system 面，不受 `EnableCrossTenantAccess` 限制）；query `keyword`（LIKE）、`tenant_id`、`page`（默认 1）、`page_size`（默认 20、上限 100）；响应 `{items:[{id,name}],total,page,page_size}`。供给用于按确定性名称 find-or-create
+- `POST /api/v1/tenants`：建租户（不带 `X-Tenant-ID`），body `{external_id, name, description}`。
+  `name` 为 `<教学班名称> <SIS 课程 ID>`（无 SIS ID / 超长时 `<教学班名称>（Canvas #<courseId>）`）；
+  `description` 写 SIS 课程 ID / Canvas 课程 id / 课程代码 / 学期。
+- `GET /api/v1/tenants/search?external_id=...`：平台 key 精确查一个租户；命中返回含一项的 `items`，未命中返回 404。不使用 `keyword` 搜索。
 - `POST /tenants/:id/members` `{email, role}`：加成员，用户须已存在；响应含用户 id，写入 `enrollments.weknora_user_id`
 - `GET /tenants/:id/members`：成员列表（`weknora_user_id` 缺失按合成邮箱补映射）；默认 20 条/页、上限 100，须翻页
 - `DELETE /tenants/:id/members/:user_id`：移除成员（退课）
 
 ### 3.2 知识库与数据源
 
-- `POST /api/v1/knowledge-bases`：建知识库，body `{name: "course-<id>", embedding_model_id, summary_model_id}`（模型 ID 来自 daemon 配置）
-- `GET /api/v1/knowledge-bases`：租户内知识库全量列表（需 `retrieve` 能力）；供给用于按确定性名称 find-or-create
+- `POST /api/v1/knowledge-bases`：建知识库，body `{external_id, name, description, embedding_model_id, summary_model_id}`。
+  `name` 为 `<教学班名称>`；`description` 为 `SIS 课程 ID <sis> · Canvas 课程 #<id> · 课程代码 <code> · 学期 <term>`（缺失段省略）；模型 ID 来自 daemon 配置。
+- `GET /api/v1/knowledge-bases/by-external-id?external_id=...`：在当前租户内查一个知识库。
 - `DELETE /api/v1/knowledge-bases/:id`：删知识库；WeKnora 同步停止其下数据源（移除 cron 计划、取消 in-flight 同步、软删数据源）并异步清理向量/文件；对不存在的知识库返回错误（daemon 网关将 404 归一为成功以支持删除重试）
 - `DELETE /api/v1/workspaces/:id`：删租户；**仅删除租户行与成员表，不级联知识库/数据源/凭据**（源码 `tenantRepository.DeleteTenant` 证实）
-- `POST /api/v1/datasource`：建数据源，body `{type: canvas, name: "course-<id>", knowledge_base_id, config: {resource_ids: ["course:<id>"]}, sync_mode: "incremental", sync_schedule: "0 */6 * * *", sync_deletions: true}`
-- `GET /api/v1/datasource?kb_id=`：知识库下数据源列表（裸 DataSource 数组，`kb_id` 必填）；供给用于按确定性名称 find-or-create
+- `POST /api/v1/datasource`：建数据源，传 `external_id`、`type: "canvas"`、`name: "course-<id>"`、`knowledge_base_id`、`config.resource_ids: ["course:<id>"]`、`sync_mode: "incremental"`、六字段 `sync_schedule`（每六小时）和 `sync_deletions: true`。
+- `GET /api/v1/datasource/by-external-id?kb_id=...&external_id=...`：在当前租户、指定知识库内查一个数据源。
 - `PUT /datasource/:id/credentials`：注入 / 刷新后回写教师凭证，全量替换，明文（daemon 回写前解 vault 信封）
 - `DELETE /datasource/:id/credentials/credentials`：清空数据源凭证副本（子路径 `field` 固定为 `credentials`），幂等，无请求体，响应 204；结课归档时用于抹除教师 Canvas 凭证副本
 - `POST /datasource/:id/sync`：触发同步（响应为裸 SyncLog 对象）；`POST /datasource/:id/pause` / `resume`：暂停 / 恢复
@@ -157,7 +162,7 @@ WHERE id = ...;
 - `data-sources` 模块：create、list、`putCredentials`、pause、resume、triggerSync、`listSyncLogs`；
 - `knowledge-bases` 模块：create、list（租户内全量）；
 - 租户作用域调用（成员、知识库、数据源）经 `client.withWorkspace(id)` 注入 `X-Tenant-ID` 头；平台 key 模式每个租户作用域调用都必须携带。
-- daemon 网关在 create 前按确定性名称 `course-<courseId>` 查找（tenant 搜索 / KB list / DS list），精确同名首个命中即收养，未命中才创建。
+- 三个资源模块均提供 `getByExternalId`。daemon 仅在映射缺失时查：404 才创建，创建遇到 409 再用同一个键查一次，仍找不到就进 DLQ。不按名称、SIS 或描述认领资源。
 
 ### 3.5 WeKnora 部署侧前提（不属本项目配置，但预建用户方案依赖）
 

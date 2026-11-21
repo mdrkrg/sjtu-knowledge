@@ -39,7 +39,7 @@ park 的处置窗口：
 | **WeKnora 平台 key 能力缺失** | `find_knowledge_base` 等步骤 403 `Forbidden: API key scope does not allow this operation` | 按 [api-reference §2](./api-reference.md) 补齐平台 key 能力，DLQ 自动重放收敛 |
 | **基础设施失败** | `canvas down`、`db unavailable`、WeKnora 5xx | 自动重放（watch tick）处理；达上限 park 后按 §4 人工重跑 |
 | **管理副作用耗尽** | 某个 `*_exhausted_at` 非空，或 `course_teachers.status='revoke_failed'` | 确认外部依赖恢复后按 §4 重置该操作的预算；管理端课程详情「管理操作重试」只读展示 attempts / next / 最后错误 |
-| **`persist_*` 失败** | `db unavailable` 且 `dlq.operation in (persist_tenant, persist_knowledge_base, persist_datasource)` | 自动：整管线重放按确定性名称 find-or-create 补写映射并续跑（不重复建资源） |
+| **`persist_*` 失败** | `db unavailable` 且 `dlq.operation in (persist_tenant, persist_knowledge_base, persist_datasource)` | 自动：重放按 `external_id` 找回资源，补写映射并续跑 |
 | **成员收敛失败** | `add_member` / `remove_member` / `add_teacher_member` 条目 | 自动重放；退课后积压的 `add_member` 会在下一轮名单权威的 sweep 前短暂复活，届时收敛并退役旧条目（known-gaps #1） |
 
 ## 3. scope 不足：现象与修复前置条件
@@ -88,7 +88,7 @@ from course_teachers where status = 'revoke_failed';
 2. **基础设施类 park 条目**（`retry cap reached:`）：确认外部依赖恢复后，**同时**清零重试计数并把
    `next_retry_at` 改回当前时间，否则下一轮会立即因达上限再次 park：
    `update dlq set retries = 0, next_retry_at = now() where id = ...;`
-3. **`persist_*` 条目**：watch 整管线重放时按确定性名称 find-or-create，自动补写映射并续跑，无需人工。
+3. **`persist_*` 条目**：watch 会按 `external_id` 补写映射。若反复失败，核对 WeKnora 是否已升级，以及资源的 `external_id` 是否与[该课程的键](../adr/0010-provisioning-resource-external-id.md)一致。不要用同名资源的 id 手工填表。
 4. **管理副作用耗尽**：确认外部依赖恢复后重置对应操作的预算并令其立即到期。
    **哪些能靠 Portal 重发重置**（其余只能走下面的 SQL）：
 

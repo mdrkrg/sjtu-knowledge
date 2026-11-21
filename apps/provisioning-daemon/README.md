@@ -39,7 +39,9 @@ Portal 沙箱另以固定目标和更窄的白名单隔离环境。
 
 ### `provision-pending`: 单次开通
 
-处理所有 pending 的 grant，每个 grant 按确定性名称（`course-<courseId>`）查找或创建 WeKnora tenant、知识库、数据源并写入凭据、开通成员，逐步回写进度；失败步骤连同上下文进入 DLQ。
+处理所有 pending 的 grant：按 `external_id` 查找或创建 WeKnora 工作区、知识库和数据源，写入凭据、开通成员，逐步回写进度；失败步骤进入 DLQ。一个 WeKnora 只对接一个 Canvas 实例；先升级 WeKnora，再切换 daemon。
+
+工作区名为 `<教学班名称> <SIS 课程 ID>`（无 SIS 时 `（Canvas #<courseId>）`），知识库名用教学班名称，二者写入课程元数据描述；数据源保持内部名 `course-<courseId>`。
 
 ### `roster-sweep`: 单次名单同步
 
@@ -47,7 +49,7 @@ Portal 沙箱另以固定目标和更窄的白名单隔离环境。
 
 ### `dlq-replay`: 单次 DLQ 重放
 
-按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作；超过 `DLQ_MAX_RETRIES` 次或不可重放时被 park，标记 `retry cap reached` / `unreplayable`，等待人工处置。`persist_*` 条目与其他供给步骤一样整管线重放：create 前按确定性名称 find-or-create，已存在资源被收养并补写映射，不重复建资源。`watch` 按 `DLQ_REPLAY_INTERVAL_MS` 自动运行相同逻辑。park 的处置窗口：
+按指数退避（`DLQ_BASE_BACKOFF_MS`）重试失败操作；超过 `DLQ_MAX_RETRIES` 次或不可重放时被 park，标记 `retry cap reached` / `unreplayable`，等待人工处置。`persist_*` 重放按 `external_id` 找回资源并补写映射，不受改名影响。`watch` 按 `DLQ_REPLAY_INTERVAL_MS` 自动运行相同逻辑。park 的处置窗口：
 
 - `next_retry_at` 推后固定 365 天（不随保留期变化）；
 - 默认保留期 `DLQ_RETENTION_DAYS=365` 下，条目在 resurface 前被 `retention-cleanup` 清除；
@@ -110,7 +112,7 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon run db:migrate
 - `manage_members` 管理成员
 - `manage_kbs` 管理知识库
 - `manage_datasources` 管理数据源
-- `retrieve` 列表知识库（`manage_kbs` 不含读取，缺失时 find-or-create 403）
+- `retrieve` 查找知识库（`manage_kbs` 不含读取，缺失时返回 403）
 
 创建、保存与轮换流程见 [api-reference](/docs/provisioning-service/api-reference.md#平台-api-key-创建与轮换)。
 
@@ -120,6 +122,6 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon run db:migrate
 
 创建知识库前校验，失败将课程标记为 `error` 并以 `create_knowledge_base` 步骤进入 DLQ，不发送建库请求。补齐配置并重启 daemon 后由现有 DLQ 重放恢复；已达到重试上限的条目须按恢复手册人工处置。
 
-请在部署时确认这两个模型存在、类型正确且可供目标空间使用。daemon 不会自动检查。若按名称找到的知识库缺少模型配置，请先在 WeKnora 中补全，再重试开通。
+请在部署时确认这两个模型存在、类型正确且可供目标空间使用。若找回的知识库缺少模型配置，请先在 WeKnora 中补全，再重试开通。
 
 Web 查询理解由 WeKnora 按当前空间的默认 KnowledgeQA 模型配置选模，不使用上述 KB 模型配置。两者可以指向同一个模型，但需分别配置。

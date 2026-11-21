@@ -166,7 +166,7 @@ Canvas token 始终在服务端加密保存，不进入 Portal cookie。Portal c
 
 DLQ 在 Portal 中完全只读。删除现有 DLQ retry API 和按钮。Portal 不声称已通知、已批准、已排队或已执行重放。自动重放由 daemon 的 watch 循环承担，Portal 不参与；运维人员仍可对 park 条目人工处置。恢复完成后，教师通过明确的页面刷新操作读取新状态。
 
-`persist_*` 失败无需人工区分：daemon 重放会按确定性名称收养已创建的外部资源，不会重复建资源（ADR 0006）。
+`persist_*` 失败无需人工区分：daemon 重放会按 `external_id` 找回已创建的资源（ADR 0010）。
 
 ## UI 基础
 

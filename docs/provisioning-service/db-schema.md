@@ -16,13 +16,14 @@ PostgreSQL，schema 由 `packages/provisioning-core` 定义（drizzle-orm + driz
 | `kb_id` | text | WeKnora 知识库 id |
 | `ds_id` | text | WeKnora 数据源 id |
 | `lti_context_id` | text | Canvas LTI context id（唯一索引；daemon 回填，web handoff 只读消费作课程路由键） |
-| `course_name` / `course_code` | text | Canvas 课程展示元数据（默认空串） |
+| `course_name` / `course_code` | text | Canvas 课程元数据（默认空串）；`course_name` 是教学班名称，与 `course_code` / `term_name` 一起构成 daemon 创建 WeKnora 工作区与知识库的显示名与描述 |
+| `sis_course_id` | text | Canvas SIS 课程 ID，可空、不唯一。授权时记录，daemon 用课程详情更新；仅用于显示与排查。 |
 | `sync_paused_at` / `sync_pause_applied_at` / `sync_paused_by` / `sync_pause_reason` | timestamptz / timestamptz / text / text | 暂停期望态、已落地时间与发起人（见 course-management-spec） |
 | `sync_requested_at` | timestamptz | 去重的同步需求（level-triggered；成功后清空） |
 | `last_sync_error` | text | daemon 回写的最近失败原因（管理端展示用；每个 converge 操作另有自己的 `*_last_error`） |
 | `sync_pause_*` / `sync_request_*` / `credential_push_*` / `delete_*` | int / timestamptz / text / timestamptz | 每个 converge 操作的独立重试预算：`attempts`（默认 0）、`next_retry_at`、`last_error`、`exhausted_at`（终态标志，非空即不再被 claim，待人工） |
 | `term_id` | text | Canvas 学期 id（管理端展示元数据） |
-| `term_name` | text | Canvas 学期名（管理端展示元数据） |
+| `term_name` | text | Canvas 学期名（管理端展示元数据；同时参与 daemon 生成的工作区/知识库描述） |
 | `created_at` / `updated_at` | timestamptz | 默认当前时间；`updated_at` 由应用层维护 |
 
 索引：`status`（开通任务轮询）、`active_sync_teacher_email`（重授权扇出）、`lti_context_id`（唯一）。
@@ -129,7 +130,7 @@ daemon 读取 WeKnora Canvas Data Source 的同步日志后投影到本表，供
 
 - **不可重放**（未知操作、payload 缺参）：标记 `unreplayable: <原因>` 并 park。
 - **重试达上限**：标记 `retry cap reached: <原错误>` 并 park，不再每轮 claim 后跳过。
-- **`persist_*` 失败**：整管线重放，按确定性名称 find-or-create 补写映射并续跑（不重复建资源）；payload 不再记录创建时 id。
+- **`persist_*` 失败**：重放按 `external_id` 找回资源，补写映射；payload 不必记录创建时的 id。
 
 park 即把 `next_retry_at` 推到约一年后；届时空放一次仍失败则再次 park。
 

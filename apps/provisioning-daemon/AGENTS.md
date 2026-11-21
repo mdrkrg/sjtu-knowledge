@@ -7,10 +7,10 @@
 ## 模块分层与职责
 
 - `main.ts` / `cli.ts` / `watch.ts`：入口、子命令与主循环。
-- `pipeline/`（`provision.ts`、`steps.ts`）、`grant.ts`：供给管线与授权消费。
+- `pipeline/`（`provision.ts`、`steps.ts`、`course-labels.ts`）、`grant.ts`：供给管线、工作区/知识库显示命名与授权消费。
 - `roster/sweep.ts`：名单同步与收敛。
 - `dlq/`：DLQ 重放；`course-management.ts`：管理副作用实体重试。
-- `tokens/refresh.ts`、`canvas/`、`vault.ts`、`cleanup/`、`health.ts`、`config.ts`、`logger.ts`。
+- `tokens/refresh.ts`、`canvas.ts`、`canvas-refs.ts`（Canvas 引用回填）、`canvas/`（bootstrap 管理客户端）、`vault.ts`、`cleanup/`、`health.ts`、`config.ts`、`logger.ts`。
 - `server/`：Canvas/WeKnora HTTP 客户端、trace 与后端抽象。
 
 ## 专属脚本（`pnpm --filter @sjtu-knowledge/provisioning-daemon run <script>`）
@@ -27,7 +27,7 @@
 - watch 启动即执行一轮开通，首轮结束后再启动名单同步与 DLQ 重放的立即轮，之后按
   `PROVISION_POLL_INTERVAL_MS` / `ROSTER_SWEEP_INTERVAL_HOURS` / `DLQ_REPLAY_INTERVAL_MS` 调度；
   轮次不重叠，单轮失败只记日志、不中断循环。
-- 供给按确定性名称 find-or-create（ADR 0006）；管理副作用重试归属实体行（ADR 0005）；DLQ 重放由 watch 独占（ADR 0007）。
+- 供给按 `external_id` 查找或创建资源（ADR 0010）；管理副作用重试归属实体行（ADR 0005）；DLQ 重放由 watch 独占（ADR 0007）。
 - 与 `provisioning-web` 共享同一 `DATABASE_URL` 与 `VAULT_ENCRYPTION_KEY`。
 - 环境变量见 `apps/provisioning-daemon/.env.example`；子命令与重试参数详见 `README.md`。
 - 运维手册：`docs/provisioning-service/recovery-playbook.md`。
