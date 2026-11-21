@@ -21,6 +21,7 @@
 | [`0008-hermetic-merge-gate.md`](adr/0008-hermetic-merge-gate.md) | 以 Hermetic/Database 受控测试作为合并门禁 |
 | [`0009-oauth-credential-collection-only.md`](adr/0009-oauth-credential-collection-only.md) | OAuth 收敛为凭证采集，登录唯一来自 LTI，仅无 cookie 时保留顶层逃逸 |
 | [`0010-provisioning-resource-external-id.md`](adr/0010-provisioning-resource-external-id.md) | 供给资源身份采用 WeKnora 通用 `external_id`，名称 / SIS / description / owner 退出身份判定 |
+| [`0011-native-course-entry.md`](adr/0011-native-course-entry.md) | Canvas 学生课程入口选型 |
 
 ## platform/ — 全库构建与 CI（跨应用）
 
@@ -33,10 +34,10 @@
 | 文档 | 职责 |
 |---|---|
 | [`canvas-lti-overview.md`](auth/canvas-lti-overview.md) | Canvas LTI 免登全链路概览与文档入口 |
-| [`lti-handoff-design.md`](auth/lti-handoff-design.md) | web 与 provisioning 侧 handoff 机制设计 |
-| [`lti-handoff-weknora-side.md`](auth/lti-handoff-weknora-side.md) | WeKnora 侧对外行为契约 |
+| [`lti-handoff-design.md`](auth/lti-handoff-design.md) | 原生学生课程入口与独立 Web 入口的职责边界 |
+| [`lti-handoff-weknora-side.md`](auth/lti-handoff-weknora-side.md) | 原生课程请求顺序、浏览器绑定、一次性完成码与双向 JWKS |
 | [`portal-lti-launch-design.md`](auth/portal-lti-launch-design.md) | Portal 自建 LTI 登录设计 |
-| [`lti-deployment-guide.md`](auth/lti-deployment-guide.md) | LTI 上线部署与故障对照 |
+| [`lti-deployment-guide.md`](auth/lti-deployment-guide.md) | 学生与教师工具注册、反代配置、双课程验收、分阶段排障与回退 |
 | [`oauth-login-spec.md`](auth/oauth-login-spec.md) | OAuth/OIDC 登录规格 |
 
 ## provisioning-service/ — 课程供给

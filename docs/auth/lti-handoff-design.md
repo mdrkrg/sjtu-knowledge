@@ -1,44 +1,27 @@
-# LTI 免登进入：web 与 provisioning 侧设计
+# LTI 免登进入：课程路由与独立 Web 会话
 
-用户在 Canvas 课程内点击入口即可免登进入知识库应用。整条链路的角色分工：Canvas 是平台方（iframe 宿主、签名身份的权威来源）；WeKnora 是工具方，独自承担全部 LTI 协议逻辑；web（sjtu-knowledge）保持替代前端的定位，只新增「换票 + 课程路由 + 会话建立」的 handoff 职责；provisioning-daemon 延续课程开通与名单同步的本职，并以学工号（`sis_user_id`）为 WeKnora 账号/成员唯一身份权威确定性预建账号与成员资格（Portal 授权键为规范化 `primary_email`）。本文设计 web 与 provisioning 两侧，并在开篇收口四项关键取舍：
+- **provisioning-daemon** 按学工号预建账号、同步空间成员，并从 Canvas 课程接口 `include[]=lti_context_id` 回填 `grants.lti_context_id`。学工号缺失不猜测邮箱或另建账号。
+- **provisioning-web** 仅把可信 `context_id` 映射成目标 `tenant_id`，不签发、接收或保存学生会话。
+- **WeKnora** 验证身份、浏览器绑定和真实成员资格，在原生 SPA 同源完成登录。没有课程映射或成员资格，不选择默认租户。
 
-- 课程→租户映射取**只读直查**：web 以只读连接直接查 provisioning `grants` 表，不做同步副本。
-- iframe 兼容采用 **CHIPS 分区 cookie**，配逃逸页兜底。
-- 成员资格**仅校验**：未入册用户不做即席补成员，渲染失败页；web 侧不出现任何 LTI 角色语义。
-- 身份解析为**确定性键查找**：`sis_user_id` 为 WeKnora 账号/成员侧唯一身份权威（Portal 授权键为 `primary_email`），launch 路径零建号、不建映射存储——决策与理由见 [ADR 0003](../adr/0003-lti-sis-identity-key.md)。
+入口选型见 [ADR 0011](../adr/0011-native-course-entry.md)，部署与验收见[部署指南](lti-deployment-guide.md)，接口见 [WeKnora 课程协议](lti-handoff-weknora-side.md)，数据字段与刷新策略见[供给 schema](../provisioning-service/db-schema.md)。
 
 ## 背景与前件事实
 
-本设计依赖的身份事实，全部来自 Canvas 与 LTI 协议的固有行为：
-
 1. launch 凭证中 Canvas 签名的用户标识是 `sub`——每用户一个 UUID，同一 Canvas 实例内跨课程稳定，但与任何目录数据（email、学工号）**均不可互相推导**；学工号（SIS id）只有在 Canvas 管理员配置了自定义参数注入时才会出现在 launch claim 中。
 2. Canvas 自定义参数注入 `sis_user_id=$Canvas.user.sisSourceId` 将学工号送入签名 custom claim，学生与教师同一接口可得；解析语义（确定性键查找、fail-closed、launch 零建号）见 [ADR 0003](../adr/0003-lti-sis-identity-key.md)。
-3. launch 成功的终点是一个**一次性短时 ticket**：单次使用、有效期约两分钟、仅携带用户标识与标准课程 context 声明（不预判租户归属），WeKnora 随即 302 浏览器至 web 的 handoff 端点。
 
-```
-Canvas iframe
-  │ 点击 Course Navigation 入口
-  ▼
-WeKnora（Tool，LTI 协议唯一承担方）
-  │ OIDC 第三方登录 → launch 验签 → 身份解析（学工号合成邮箱确定性查找，fail-closed）
-  │ 签发一次性短时 ticket
-  │ 302 → web /api/auth/lti/handoff?ticket=…
-  ▼
-web（handoff：探测 cookie → S2S 换票 → 课程路由 → 定向签发 → 建会话）
-  │
-  ▼
-此后与密码/OIDC 登录完全同一套会话体系，业务路由零改动
-```
+## 为什么供给成功，入口仍可能不可用？
 
-web 侧需要消费的 WeKnora 对外交互面仅三个（只描述行为，不涉内部实现）：
+按以下顺序区分资源、路由和授权；三个检查不能互相替代：
 
-1. launch 成功后 302 到 `handoff 地址?ticket=…`；
-2. `POST /lti/tickets/redeem`——凭专用共享密钥（Bearer 头）S2S 换票，返回用户标识、context 声明与**默认租户**的 token 对；409 表示票据已被使用、410 表示不存在或过期；
-3. 既有 `switch-tenant` 能力——凭默认租户 token 对目标租户重签，内部校验活跃成员资格。
+1. **资源存在。** daemon 可按 `canvas:<courseId>` 找回工作区，即使名称已更改。这个 `external_id` 只用于供给与恢复，不出现在学生回跳协议里。
+2. **路由已回填。** daemon 在开通和名单 sweep 读取 Canvas 课程详情时请求 `include[]=lti_context_id`。缺失的响应字段不会覆盖已有值，但首次读取缺失会留下空映射。Portal 在**自己的** provisioning 库按该列唯一索引查询；不从浏览器接收 `context_id`，也不让 WeKnora 连接该库。
+3. **人员已入册。** daemon 读 enrollment 内嵌的 `user.sis_user_id`，按 `<sis>@users.lti.invalid` 预建账号并加入空间。账号停用、成员暂停或不在该空间时，即使同一学生还能进入其他课程，也不能完成本课登录。检查名单与同步记录，不手工改路由来绕过成员校验。
 
-一个协议约束决定了换票顺序：`context_id` 只能从 redeem 的**响应**里拿到，而定向重签必须先知道目标租户——因此「默认租户换票、再按课程路由结果 switch-tenant 重签」是唯一可行次序，单次往返的定向换票不成立。
+## 独立 Web 的会话与课程路由
 
-## web 侧
+以下只描述 `apps/web`：它调用 `POST /lti/tickets/redeem` 换票，用只读数据库角色查询课程映射，并建立自己的会话。这里的错误码、cookie 探测和页面绑定只适用于 Web。
 
 ### handoff 端点：两段式
 
@@ -77,7 +60,7 @@ handoff 属 GET 导航，不触发现有 CSRF 拦截（后者只管非 GET），
 
 iframe 内没有可用的独立登录：分区 cookie 建立的会话无法由邮箱/密码或 OAuth 入口恢复（后者跳回同一个 frame），而 LTI 账号是 `<sis>@users.lti.invalid` 合成账号、没有密码。因此签出态在 iframe 内只显示「本页面在 Canvas 课程中打开，请从 Canvas 课程重新进入。」，不渲染邮箱/密码表单、SSO 按钮与凭据说明；`oauth_error` 文案同样不展示（该入口在 iframe 内不可达），`lti_error` 文案保留（上表）。
 
-同一理由去掉 LTI 会话的独立退出登录：它只结束应用会话、不结束账号来源的 Canvas 会话，退出后仍然只能从课程重新进入。账号块因此不再渲染账号菜单（它唯一的菜单项就是那个不可执行的退出），改为静态显示学号/显示名、不打印合成账号地址；工作区切换与管理按同一形态收敛（见 `WorkspaceSwitcher` 的只读分支）。
+LTI 会话不提供独立退出按钮：退出 Web 不会结束 Canvas 会话。账号块只显示学号或显示名，不显示合成账号地址；工作区入口为只读（见 `WorkspaceSwitcher` 的只读分支）。
 
 判定源：有会话时一律用会话的 `authMethod`；只有签出态没有会话可读，才用 `apps/web/src/shared/embed.ts` 的 iframe 检测兜底。新增 LTI 收敛点时不要另起第三个判定源。
 
@@ -106,7 +89,7 @@ SELECT tenant_id FROM grants WHERE lti_context_id = $1 AND tenant_id IS NOT NULL
 设计要点：
 
 - **不引入 provisioning-core 包依赖**。web 只与「lti_context_id → tenant_id」这一最小契约裸 SQL 耦合，provisioning 表结构演进对 web 的传导面收敛到单列。
-- **无实质一致性窗口**：路由键回填与租户开通同处 daemon 的课程收敛流程，课程可路由的时刻不晚于租户就绪的时刻。
+- 租户已存在不等于路由已就绪：`lti_context_id` 尚未回填时不会命中。
 - 运维上为 web 建只读数据库角色，仅授予 `grants` 的 SELECT，杜绝误写。
 
 数据源未配置但 LTI 已启用时按 `lti_misconfigured` 失败，避免把配置问题误报成「课程未开通」。
@@ -120,7 +103,7 @@ SELECT tenant_id FROM grants WHERE lti_context_id = $1 AND tenant_id IS NOT NULL
 - 代价已被接受：iframe 内建立的分区会话无法在第一方标签页复用，逃逸页会重新换票（ticket 未消费，成立）；
 - 清除 cookie 的路径同步携带相同属性，否则清不掉分区 jar；
 - 建立会话的入口（handoff、密码/OIDC 登录、logout）撤销请求携带的全部旧会话并同时清除分区与非分区两种 jar，再写入新 cookie；请求携带多个不同会话 token 时按未登录处理，避免切换身份时旧 Cookie 与新区分 jar 并存被解析到旧身份；
-- 全局影响：常规密码/OIDC 登录的会话同样变为第三方上下文可携带，Origin 校验仍是 CSRF 主防线（既有机制不变）；
+- 密码和 OIDC 登录使用相同的 cookie 属性；写请求通过 Origin 校验防止 CSRF；
 - dev 保持 Lax——`SameSite=None` 无 `Secure` 会被浏览器整体拒绝，本地 http 原则上测不了 iframe（Chrome/Firefox 视 localhost 为可信、允许写入 Secure cookie，Safari 不行）；需要本地联调时以 env 覆盖。
 
 ### 环境变量
@@ -135,7 +118,7 @@ SELECT tenant_id FROM grants WHERE lti_context_id = $1 AND tenant_id IS NOT NULL
 
 ### 回填课程路由键
 
-sweep 健康检查与开通流程中凡调用 Canvas 课程接口处携带 `include[]=lti_context_id`，把捕获值写入 `grants.lti_context_id`：课程开通时即完成首次回填（与租户创建同处一个收敛流程），此后每轮 sweep 顺带校正值。web 的课程路由完全依赖这一列（见上文）。
+sweep 健康检查与开通流程中凡调用 Canvas 课程接口处携带 `include[]=lti_context_id`，把捕获值写入 `grants.lti_context_id`：课程开通时即完成首次回填（与租户创建同处一个收敛流程），此后每轮 sweep 顺带校正值。Portal 和独立 Web 都用该列路由，不用数字课程 ID 或 SIS 课程 ID 替代。
 
 ### 身份键决策
 
@@ -143,11 +126,4 @@ sweep 健康检查与开通流程中凡调用 Canvas 课程接口处携带 `incl
 
 ## 表盘点
 
-web 与 provisioning 两侧零新增表：web 复用既有会话表；provisioning 侧在既有表上落 LTI 字段与 Portal LTI 适配表。WeKnora（fork）新增 `lti_registrations`、`lti_tickets`、`lti_tool_keys` 三表（见 [canvas-lti-overview.md](./canvas-lti-overview.md)）。provisioning 迁移由 `packages/provisioning-core` 拥有：`0004_lti_routing.sql`（`grants.lti_context_id` 唯一索引 + `enrollments` 键改为 `student_sis_user_id`、email 转可空展示列）、`0005_lti_tool.sql`、`0006_portal_lti_sessions.sql`；字段语义与刷新策略见 [db-schema.md](../provisioning-service/db-schema.md)；上线前无生产数据时压缩回 0000 的决策见迁移文件头与[部署指南](lti-deployment-guide.md)。
-
-## 安全要点
-
-- ticket 三重约束（单次、短时、兑换即清参）由 WeKnora 保障，web 只需不在日志/页面泄漏其值；重放与过期以不同错误码区分。
-- 共享密钥与 WeKnora 侧成对配置；web 侧缺失即整条通道关闭，不存在匿名降级路径。
-- 课程路由不扩大攻击面：context 声明存于服务端签发的 ticket 之内，浏览器只持有不透明票据串，本无从篡改；真正的风险是路由数据错配，而定向重签强制成员资格校验——错配最多让用户进入一个其本就是成员的工作区，或落入失败页，权限面始终由成员资格决定，无提权路径。「你是谁」与「你能进哪个课程」始终由两个独立环节判定。
-- 运维清单：web 前置反代不得对页面输出 `X-Frame-Options: DENY`（代码库内无此头，属反代配置事项）；Canvas origin 需被允许嵌入。
+Portal 使用 `grants.lti_context_id` 的唯一索引查目标租户；不保存学生会话。独立 Web 自行维护应用会话。供给库迁移由 `packages/provisioning-core` 拥有，字段与刷新策略见[供给 schema](../provisioning-service/db-schema.md)。

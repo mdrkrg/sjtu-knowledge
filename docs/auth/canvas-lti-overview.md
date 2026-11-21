@@ -9,75 +9,61 @@
 | **launch** | 用户在 Canvas 课程导航中点击工具入口的动作，Canvas 将签名身份凭证（id_token）POST 给工具端点。 |
 | **sub** | 凭证中的用户标识，Canvas 为每个用户生成的 UUIDv4（首次触发 LTI 时生成，源码核实：`lib/lti/messages/jwt_message.rb:117` → `user.lookup_lti_id`），同实例内终身不变，但与任何目录数据（email、SIS id）不可互相推导。 |
 | **sis_user_id** | Canvas 学工号，经自定义参数注入 launch custom claim，是 WeKnora 账号/成员与知识库 handoff 的唯一身份权威；Portal 授权键仍为规范化 `primary_email`（见 ADR 0003）。 |
-| **ticket** | launch 成功后 WeKnora 签发的一次性短时凭据（≤120s），仅携带账号标识与标准 context 声明（context_id/roles），不预判租户归属。 |
-| **handoff** | web 接收 ticket、完成换票、课程路由与目标租户定向签发的环节。 |
-| **S2S** | server-to-server：web 后端直接调用 WeKnora 后端，不经浏览器中转。 |
+| **ticket** | WeKnora 验证学生 launch 后签发的一次性短时票据，不是登录会话。 |
+| **handoff** | Portal 兑换票据、确认课程映射，再把完成码交给原生 SPA。 |
+| **S2S** | 服务端之间的调用；学生入口中由 Portal 后端调用 WeKnora。 |
 
 ## 目标与非目标
 
-目标：用户从 Canvas 课程内点击入口即可免登进入知识库应用（Course Navigation placement）；身份以 Canvas 为权威来源并归并到既有 WeKnora 账户；apps/web 保持「WeKnora 替代前端」定位，不引入任何 LTI 协议逻辑，密码与 OIDC 登录入口保留。
+| Canvas 入口 | 谁认证 | 落点 |
+|---|---|---|
+| 学生课程菜单 | WeKnora 验证平台签名、课程 launch 和发起浏览器；Portal 仅查询 `grants` | 已供给账号有活跃成员资格的课程工作区 |
+| 教师入口 | provisioning-web 用独立 Developer Key 验证教师 launch | 教师 Portal 会话和课程中心 |
 
-v1 范围之外：Deep Linking / AGS / NRPS 等 LTI Advantage 服务；WeKnora 现有 JWT 格式、users 表结构与 RBAC 不改动；课程路由不做动态开通。
+学生从 Canvas 课程菜单进入 WeKnora 原生工作区。课程开通和名单同步由 daemon 完成，不在 launch 时执行；Deep Linking、AGS、NRPS 不在本设计范围内。
+
+## 三种凭据，不要互换
+
+- **学生 LTI Developer Key**：Canvas 向 WeKnora 提交签名 launch。Portal 只在浏览器跳转中确认课程映射，不为学生创建教师会话。
+- **教师 LTI Developer Key**：Canvas 向 Portal 提交另一份 launch。教师进入课程中心不代表已允许读取课程文件。
+- **Canvas API OAuth Developer Key**：教师点击「连接 Canvas」授权读取课程、名单和文件。Portal 保存加密凭据，daemon 与 WeKnora 连接器使用教师授权供给和同步；这不是学生的登录凭据。
+
+## 哪个 ID 回答哪个问题？
+
+| 问题 | 应核对的字段 | 常见误用 |
+|---|---|---|
+| 哪个工具、哪次安装？ | `iss`、`client_id`、launch 的 `deployment_id` | 不要用课程号或 Canvas 管理界面中的工具行号代替 `deployment_id`。一个学生注册可用于多门课。 |
+| 是哪个人？ | 签名 custom claim `sis_user_id` 对应预建的 WeKnora 账号 | `sub` 是平台用户标识，不是学工号；不按姓名或教师授权邮箱猜学生身份。 |
+| 是哪门课？ | 签名 `context.id` 与 `grants.lti_context_id` 精确匹配 | `course_id` 用于调用 Canvas API，`sis_course_id` 用于展示，二者都不是路由键。 |
+| 能进哪个空间？ | grant 的 `tenant_id` 给出目标，WeKnora 的有效成员记录决定是否签发 | grant、LTI 角色和全局管理员身份都不能代替目标空间的成员资格。 |
+
+学生入口仅保证本次登录落到正确的工作区，不保证同一浏览器中不同标签页的会话隔离。开通、名单变更和文件同步由供给流程完成，不在学生点击入口时补做。
 
 ## 整体架构
 
-角色分工：Canvas 是平台方（Platform），WeKnora 是工具方（Tool，全系统唯一），web 不参与 LTI 协议，provisioning-daemon 预置账号与成员资格。
-
+```text
+Canvas 课程菜单 → WeKnora 验证 launch 和发起浏览器 → ticket
+Portal 兑换 ticket → 按可信 context_id 查 grants → 向 WeKnora 确认 tenant_id
+原生 SPA 携完成码和浏览器 cookie → WeKnora 复查成员 → 签发课程会话
 ```
-Canvas（iframe 内）
-  │ ① POST login_initiations → ② 重定向 Canvas 授权端点（OIDC 第三方发起登录）
-  │ ③ form_post id_token（RS256；sub / roles / context / custom claim sis_user_id）
-  ▼
-WeKnora  POST /lti/launch
-  │    验签（JWKS 缓存）+ aud/exp/nonce/deployment 校验
-  │    身份解析：精确查找 <sis_user_id>@users.lti.invalid（fail-closed，零建号）
-  │    签发一次性 ticket → 302 ↓
-web  GET /api/auth/lti/handoff?ticket=…
-  │ ⑤ S2S redeem 取默认租户 token 对 → 只读直查 grants.lti_context_id 路由课程租户
-  │    → switch-tenant 定向重签（WeKnora 校验活跃成员资格）→ createAppSession() → 303 清参
-  ▼
-此后与密码/OIDC 登录完全同一套会话体系，业务路由零改动。
-```
-
-分层理由：LTI 协议复杂度收敛在 WeKnora 的一个独立包内；课程/租户路由属部署方语义，收敛在 web 侧，WeKnora 不出现 course/grants 概念，fork 代码可整体提交上游；web 只新增一个 handoff 路由，官方 UI、本项目 web、MCP 三端面对同一身份体系。
 
 ## 身份模型
 
-用户标识共三层，接入只调整前两层：
-
-- **认证键**：此前 email+密码或 OIDC，现增加 Canvas 签名的 launch 身份。
+- **认证**：学生课程入口使用 Canvas 签名的 launch 验证身份。
 - **归并键**：`sis_user_id`（决策与理由见 ADR 0003）——账号 email 是其确定性编码 `<sis>@users.lti.invalid`，launch 解析为一次精确查找，无多路匹配、无建号；`sub` 仅记审计、不参与解析。
-- **内部代理键**：WeKnora 自身 uuid 完全不变，JWT claims、业务表、session 继续使用；既有 schema 无需数据迁移（仅新增下述三张 LTI 表）。
 
-账号与成员资格由 provisioning-daemon 在 sweep 中确定性预置（建号、加成员先于任何 launch）；名单未同步的用户在 launch 即被 fail-closed 拦截，根本拿不到 ticket。Canvas 侧不可归并的用户（无 SIS pseudonym、实例关闭 read_sis）持久落「名单尚未同步」失败页，不引入 email 兜底。
+- **内部代理键**：WeKnora 仍用自身的用户 ID。账号和成员资格由 daemon 预置；账号不存在不能出票，目标空间成员资格失效则不能完成登录。
 
 ## WeKnora 侧存储概览
 
-新增三张表，现有表结构不动：`lti_registrations`（iss+client_id、deployment 放行清单、JWKS 缓存、`directory_claim` 键名——身份解析必配）、`lti_tickets`（token_hash 唯一、user_id、context_id、expires_at、consumed_at；**重放检测用墓碑**——消费后行保留 24h，窗口内重放可区分 409 已使用与 410 不存在/过期）、`lti_tool_keys`（工具签名密钥对，私钥加密入库）。对外行为契约见 [`lti-handoff-weknora-side.md`](./lti-handoff-weknora-side.md)。
+WeKnora 用 `lti_tickets` 记录票据状态，不保存原始 ticket、route 或 code。课程映射由 Portal 管理；WeKnora 从环境变量读取平台配置，将平台公钥缓存在文件中。
 
-明确不存储：Canvas 用户目录资料；「学工号→账号」映射表（身份可推导，ADR 0003）。
+## 部署核对清单（自建 Canvas）
 
-## 各系统职责
-
-- **WeKnora（fork）**：公开端点 `POST /lti/login_initiations`、`POST /lti/launch`、`GET /.well-known/jwks.json`；受保护端点 `POST /lti/tickets/redeem`（专用共享密钥，Bearer 头）与 `switch-tenant` 定向重签。不设课程白名单、不查 provisioning 库；角色仅随 ticket 透传，成员资格只在定向重签时校验（仅校验、不即席补成员）。
-- **apps/web**：唯一新增 `GET /api/auth/lti/handoff`——S2S redeem → 只读直查 provisioning `grants`（键 `lti_context_id`，daemon 回填）→ switch-tenant 重签 → 建会话 → 303 清参。会话 cookie 全局改为 `SameSite=None; Secure; Partitioned`（iframe 第三方上下文可携带）；浏览器拒绝第三方 cookie 时（Safari）由「在完整界面打开」逃逸页在新标签页第一方上下文完成同一流程。
-- **provisioning-daemon**：既有供给与名单 sweep 即预置路径——`ensureUser`/`addMember` 用合成邮箱（username = 学工号），名单按 sis id diff 收敛，课程调用携带 `include[]=lti_context_id` 回填路由键。无任何 LTI 专属配置。
-- **Canvas（纯运维）**：Developer Key 注册（工具公钥指向 JWKS、OIDC initiation 与 launch URI、Course Navigation placement）、自定义参数注入 `sis_user_id=$Canvas.user.sisSourceId`、生产环境提请 root account 管理员配置。
-
-## 部署核对清单（自建 Canvas 联调实测）
-
-1. Canvas `security.yml` 的 `lti_iss` 必须与注册表 issuer 一致。该文件由
-   `config/security.yml.example` 生成，未显式覆盖时 `lti_iss` 就取 example 的默认值
-   `https://canvas.instructure.com`；删掉该行则 `iss` 为空、在工具侧验签失败。
-2. WeKnora 的 SSRF 防护默认拦内网 JWKS 抓取：`SSRF_WHITELIST_EXTRA=<canvas域名>` 放行动态抓取，或将 JWKS 静态写入注册行。
-3. 容器内 DNS：自建 Canvas 域名需给 WeKnora 容器加 `extra_hosts`，否则动态抓取失败。
-4. `deployment_ids` 是 JSON 数组字符串：留空放行全部部署，非空则 id_token 的 deployment_id（`1:<hex>` 含 shard 前缀）必须在清单内。
-5. `LTI_HANDOFF_URL` 指向 **web** 的 handoff 端点，误指 WeKnora 自身会被 Auth 中间件 401；`LTI_SELF_HANDOFF_ENABLE` 保持关闭。
-6. 排障抓手：Canvas 容器 `production.log` 看 500 堆栈；WeKnora 侧按 login_initiations / launch / redeem 三段日志定位断点。
-
-## 安全要点
-
-WeKnora 自此为 web 签发身份凭证，`JWT_SECRET` 泄露同时危及 web——生产禁用随机密钥兜底，nonce/state HMAC 依赖其稳定。ticket 由单次使用 + ≤120s + 兑换成功即清 URL 参数三重约束，query string 传递的暴露面与 OIDC code 相当（短时、单次、HTTPS，`Referrer-Policy: strict-origin-when-cross-origin`）。launch 验签记录 deployment_id 日志以便运维识别实际部署清单。课程路由在 web 侧不扩大攻击面：ticket 与 context 声明均来自验签后的 launch，定向重签强制成员资格校验，伪造 context_id 至多落入默认租户或失败页，无提权路径。iframe 面：`frame-ancestors` 含 Canvas origin，前置反代不得以 `X-Frame-Options: DENY` 阻断 web。
+1. 对照 Canvas `security.yml` 的 `lti_iss` 与实际 launch 的 `iss`，不要把可访问的 Canvas URL 直接当作 issuer。
+2. 在 WeKnora 容器内核对 Canvas 域名解析、TLS 信任和 JWKS 抓取；内网来源只放行所需域名，不关闭 TLS 校验。
+3. 核对学生工具安装 ID 和公开回调路径。`LTI_HANDOFF_URL` 指向 Portal，不是独立 Web，也不是 SPA。
+4. Canvas 发起失败看 `production.log`；发起成功后按 launch、Portal 兑换和确认、SPA 完成登录逐段定位。
 
 ## 文档地图
 
@@ -86,6 +72,7 @@ WeKnora 自此为 web 签发身份凭证，`JWT_SECRET` 泄露同时危及 web�
 | [`docs/adr/0003-lti-sis-identity-key.md`](../adr/0003-lti-sis-identity-key.md) | 身份键决策（design intention） |
 | [`docs/adr/0004-portal-own-lti-launch.md`](../adr/0004-portal-own-lti-launch.md) | Portal 自建 LTI 登录决策（双工具架构、死循环拆解） |
 | [`docs/auth/portal-lti-launch-design.md`](./portal-lti-launch-design.md) | Portal LTI 免登的选型、Canvas 实测与设计（@lti-tool/core、部署配置） |
+| [ADR 0011](../adr/0011-native-course-entry.md) | Canvas 学生课程入口选型 |
 | [`docs/auth/lti-handoff-design.md`](./lti-handoff-design.md) | web 与 provisioning 侧机制设计（换票次序、课程路由、会话 cookie、失败页语义） |
 | [`docs/auth/lti-handoff-weknora-side.md`](./lti-handoff-weknora-side.md) | WeKnora 对外行为契约（launch 解析、ticket、redeem、配置面） |
 | [`docs/auth/lti-deployment-guide.md`](./lti-deployment-guide.md) | 上线步骤、Portal LTI 配置、迁移、验收与故障对照 |
