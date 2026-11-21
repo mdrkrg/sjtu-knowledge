@@ -26,6 +26,15 @@ const credential = {
 
 const authorizedAt = new Date("2026-08-20T00:00:00Z");
 
+const course = {
+  id: 42,
+  name: "Data Structures",
+  code: "CS101",
+  termId: null,
+  termName: null,
+  sisCourseId: null,
+};
+
 describe("teacher course authorization transaction", () => {
   it("creates a pending course authorization for a new course", async () => {
     const target = store();
@@ -33,19 +42,20 @@ describe("teacher course authorization transaction", () => {
       teacherEmail: "alice@sjtu.edu.cn",
       teacherSisUserId: "1001",
       credential,
-      courses: [
-        { id: 42, name: "Data Structures", code: "CS101", termId: "2026", termName: "Fall" },
-      ],
+      courses: [{ ...course, termId: "2026", termName: "Fall", sisCourseId: "SIS-42" }],
       authorizedAt,
     });
-    expect(target.insertGrant).toHaveBeenCalledWith(
-      expect.objectContaining({ courseId: 42, status: "pending" }),
-    );
     expect(target.addCourseTeacher).toHaveBeenCalledWith(
       expect.objectContaining({ teacherEmail: "alice@sjtu.edu.cn", status: "pending" }),
     );
     expect(target.insertGrant).toHaveBeenCalledWith(
-      expect.objectContaining({ courseName: "Data Structures", courseCode: "CS101" }),
+      expect.objectContaining({
+        courseId: 42,
+        status: "pending",
+        courseName: "Data Structures",
+        courseCode: "CS101",
+        sisCourseId: "SIS-42",
+      }),
     );
     // A brand-new grant is already in the daemon's queue: no transition to apply.
     expect(target.applyLocalTransition).not.toHaveBeenCalled();
@@ -63,7 +73,7 @@ describe("teacher course authorization transaction", () => {
       teacherEmail: "alice@sjtu.edu.cn",
       teacherSisUserId: "1001",
       credential,
-      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      courses: [course],
       authorizedAt,
     });
     expect(target.insertGrant).not.toHaveBeenCalled();
@@ -90,7 +100,7 @@ describe("teacher course authorization transaction", () => {
       teacherEmail: "alice@sjtu.edu.cn",
       teacherSisUserId: null,
       credential,
-      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      courses: [course],
       authorizedAt,
       portalIdentity: {
         sessionId: "session-1",
@@ -129,7 +139,7 @@ describe("teacher course authorization transaction", () => {
       teacherEmail: "alice@sjtu.edu.cn",
       teacherSisUserId: null,
       credential,
-      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      courses: [course],
       authorizedAt,
       portalIdentity: {
         sessionId: "session-1",
@@ -168,7 +178,7 @@ describe("teacher course authorization transaction", () => {
       teacherEmail: "bob@sjtu.edu.cn",
       teacherSisUserId: "1002",
       credential,
-      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      courses: [course],
       authorizedAt,
       portalIdentity: {
         sessionId: "session-1",
@@ -209,7 +219,7 @@ describe("teacher course authorization transaction", () => {
       teacherEmail: "alice@sjtu.edu.cn",
       teacherSisUserId: "1001",
       credential,
-      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      courses: [course],
       authorizedAt,
     });
     expect(applyLocalTransition).toHaveBeenCalledWith(42, {
@@ -238,7 +248,7 @@ describe("teacher course authorization transaction", () => {
       teacherEmail: "alice@sjtu.edu.cn",
       teacherSisUserId: "1001",
       credential,
-      courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+      courses: [course],
       authorizedAt,
       portalIdentity: {
         sessionId: "session-1",
@@ -273,7 +283,7 @@ describe("teacher course authorization transaction", () => {
         teacherEmail: "alice@sjtu.edu.cn",
         teacherSisUserId: null,
         credential,
-        courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+        courses: [course],
         authorizedAt,
       }),
     ).rejects.toThrow("Course authorization changed");
@@ -288,9 +298,9 @@ describe("teacher course authorization transaction", () => {
       teacherSisUserId: "1001",
       credential,
       courses: [
-        { id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null },
-        { id: 7, name: "Algorithms", code: "CS201", termId: null, termName: null },
-        { id: 13, name: "Databases", code: "CS301", termId: null, termName: null },
+        course,
+        { ...course, id: 7, name: "Algorithms", code: "CS201" },
+        { ...course, id: 13, name: "Databases", code: "CS301" },
       ],
       authorizedAt,
     });
@@ -320,7 +330,7 @@ describe("teacher course authorization transaction", () => {
         teacherEmail: "alice@sjtu.edu.cn",
         teacherSisUserId: null,
         credential: null,
-        courses: [{ id: 42, name: "Data Structures", code: "CS101", termId: null, termName: null }],
+        courses: [course],
         authorizedAt,
         portalIdentity: {
           sessionId: "session-1",

@@ -112,6 +112,7 @@ describe("listCanvasTeacherCourses", () => {
         id: 1,
         name: "Course 1",
         code: "C1",
+        sisCourseId: null,
         workflowState: "available",
         termId: null,
         termName: null,
@@ -122,6 +123,23 @@ describe("listCanvasTeacherCourses", () => {
     expect(requestedUrl.searchParams.get("enrollment_state")).toBe("active");
     expect(requestedUrl.searchParams.getAll("include[]")).toEqual(["term"]);
     expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("maps the Canvas SIS course id when the caller can read SIS data", async () => {
+    vi.stubEnv("CANVAS_BASE_URL", BASE);
+    mockFetchSequence([
+      {
+        body: [
+          course(1, { sis_course_id: "SIS-2026-101", enrollments: TEACHER_ENROLLMENT }),
+          course(2, { sis_course_id: null, enrollments: TEACHER_ENROLLMENT }),
+          course(3, { sis_course_id: "", enrollments: TEACHER_ENROLLMENT }),
+        ],
+      },
+    ]);
+
+    const courses = await listCanvasTeacherCourses("token");
+
+    expect(courses.map((entry) => entry.sisCourseId)).toEqual(["SIS-2026-101", null, null]);
   });
 
   it("follows Link pagination and maps term metadata", async () => {
@@ -150,6 +168,7 @@ describe("listCanvasTeacherCourses", () => {
         id: 1,
         name: "Course 1",
         code: "C1",
+        sisCourseId: null,
         workflowState: "available",
         termId: "9",
         termName: "2026 Spring",
@@ -158,6 +177,7 @@ describe("listCanvasTeacherCourses", () => {
         id: 2,
         name: "Course 2",
         code: "C2",
+        sisCourseId: null,
         workflowState: "available",
         termId: null,
         termName: null,

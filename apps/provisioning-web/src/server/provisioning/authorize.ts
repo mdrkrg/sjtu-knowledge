@@ -40,6 +40,8 @@ export interface SelectedCanvasCourse {
   code: string;
   termId: string | null;
   termName: string | null;
+  /** Canvas SIS course id; null when Canvas hides SIS data or none is set. */
+  sisCourseId: string | null;
 }
 
 export interface CanvasCredential {
@@ -73,6 +75,7 @@ export interface AuthorizationStore {
     courseName: string;
     courseCode: string;
     termName: string | null;
+    sisCourseId: string | null;
   }): Promise<void>;
   addCourseTeacher(teacher: {
     courseId: number;
@@ -149,6 +152,7 @@ export async function authorizeCourses(
           termName: course.termName,
           courseName: course.name,
           courseCode: course.code,
+          sisCourseId: course.sisCourseId,
         });
         await store.addCourseTeacher({
           courseId: course.id,

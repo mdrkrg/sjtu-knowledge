@@ -38,6 +38,7 @@ function makeGrant(courseId: number, overrides: Partial<Grant> = {}): Grant {
     termName: null,
     courseName: "Course",
     courseCode: "COURSE",
+    sisCourseId: null,
     syncPausedAt: null,
     syncPauseAppliedAt: null,
     syncPausedBy: null,
@@ -145,6 +146,23 @@ dbDescribe("postgres repositories", () => {
   });
 
   describe("grants", () => {
+    it("round-trips the Canvas SIS course id", async () => {
+      await backend.grants.insertPending({
+        courseId: 101,
+        activeSyncTeacherEmail: "teacher@example.edu",
+        activeSyncTeacherSisUserId: null,
+        termId: null,
+        termName: null,
+        courseName: "Course",
+        courseCode: "COURSE",
+        sisCourseId: "SIS-101",
+      });
+      expect((await backend.grants.getByCourseId(101))?.sisCourseId).toBe("SIS-101");
+
+      await backend.grants.update(makeGrant(101, { sisCourseId: "SIS-101b" }));
+      expect((await backend.grants.getByCourseId(101))?.sisCourseId).toBe("SIS-101b");
+    });
+
     it("claims each pending row at most once per run", async () => {
       await backend.grants.update(makeGrant(101));
       await backend.grants.update(makeGrant(102));

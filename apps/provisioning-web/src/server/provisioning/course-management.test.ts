@@ -27,6 +27,7 @@ function grant(overrides: Partial<Grant> = {}): Grant {
     lastSyncError: null,
     courseName: "Course 42",
     courseCode: "CS42",
+    sisCourseId: null,
     termId: "2026",
     termName: "Fall",
     syncPausedAt: null,

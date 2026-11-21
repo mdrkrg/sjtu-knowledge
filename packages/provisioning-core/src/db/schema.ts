@@ -26,6 +26,14 @@ export const grants = pgTable(
     termName: text("term_name"),
     courseName: text("course_name").notNull().default(""),
     courseCode: text("course_code").notNull().default(""),
+    /**
+     * Canvas SIS course id (`sis_source_id`). Null when Canvas hides SIS data
+     * from the caller or the course was never SIS-imported. Used for display
+     * identity and support traceability, never as a routing key; deliberately
+     * not unique, because a deleted course's SIS id may be reused for a new
+     * course while its grant row survives as the rebuild anchor.
+     */
+    sisCourseId: text("sis_course_id"),
     syncPausedAt: timestamp("sync_paused_at", { withTimezone: true }),
     syncPauseAppliedAt: timestamp("sync_pause_applied_at", { withTimezone: true }),
     syncPausedBy: text("sync_paused_by"),

@@ -58,7 +58,9 @@ beforeEach(() => {
   });
   fixture.selectCanvasCredential.mockResolvedValue({
     candidate,
-    value: [{ id: 42, name: "Course", code: "C", termId: "1", termName: "Term" }],
+    value: [
+      { id: 42, name: "Course", code: "C", termId: "1", termName: "Term", sisCourseId: null },
+    ],
   });
   fixture.authorizeCourses.mockResolvedValue({ deferred: false });
 });

@@ -18,6 +18,8 @@ const courseSchema = z.object({
   id: z.number(),
   name: z.string(),
   course_code: z.string(),
+  // Base course attribute, present only when the caller can read SIS data.
+  sis_course_id: z.string().nullish(),
   workflow_state: z.string(),
   term: z.object({ id: z.union([z.string(), z.number()]), name: z.string() }).optional(),
   enrollments: z
@@ -43,6 +45,8 @@ export interface CanvasTeacherCourse {
   id: number;
   name: string;
   code: string;
+  /** Canvas SIS course id; null when Canvas hides SIS data or none is set. */
+  sisCourseId: string | null;
   workflowState: string;
   termId: string | null;
   termName: string | null;
@@ -155,6 +159,7 @@ export async function listCanvasTeacherCourses(
       id: course.id,
       name: course.name,
       code: course.course_code,
+      sisCourseId: course.sis_course_id?.trim() || null,
       workflowState: course.workflow_state,
       termId: course.term ? String(course.term.id) : null,
       termName: course.term?.name ?? null,

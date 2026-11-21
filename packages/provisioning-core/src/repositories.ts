@@ -96,6 +96,8 @@ export interface PendingGrantInput {
   courseName: string;
   courseCode: string;
   termName: string | null;
+  /** Optional for callers that cannot read SIS data; stored as NULL when omitted. */
+  sisCourseId?: string | null;
 }
 
 /** One applied local transition and the plan that ran for it. */

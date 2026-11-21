@@ -24,6 +24,12 @@ export interface Grant {
   termName: string | null;
   courseName: string;
   courseCode: string;
+  /**
+   * Canvas SIS course id (`sis_source_id`), nullable: Canvas only exposes it
+   * when the caller can read SIS data, and manually created courses may not
+   * have one.
+   */
+  sisCourseId: string | null;
   syncPausedAt: Date | null;
   syncPauseAppliedAt: Date | null;
   syncPausedBy: string | null;

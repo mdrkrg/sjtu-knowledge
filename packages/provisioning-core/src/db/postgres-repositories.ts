@@ -207,6 +207,7 @@ export class PostgresGrantsRepository implements GrantsRepository {
           lastSyncError: grant.lastSyncError,
           termId: grant.termId,
           termName: grant.termName,
+          sisCourseId: grant.sisCourseId,
           syncPausedAt: grant.syncPausedAt,
           syncPauseAppliedAt: grant.syncPauseAppliedAt,
           syncPausedBy: grant.syncPausedBy,
