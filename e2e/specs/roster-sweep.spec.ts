@@ -1,14 +1,6 @@
 import { chromium, expect, test } from "@playwright/test";
 import { startPortal } from "../harness/apps";
-import {
-  portalPath,
-  portalUrl,
-  resolveConfig,
-  SPEC_TIMEOUT_MS,
-  UI_BOOT_TIMEOUT_MS,
-  webPath,
-  webUrl,
-} from "../harness/config";
+import { portalPath, portalUrl, resolveConfig, SPEC_TIMEOUT_MS } from "../harness/config";
 import { runDaemonOnce } from "../harness/daemon";
 import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, dropCanvasEnrollments, seedCanvas } from "../harness/fake-control";
@@ -22,7 +14,6 @@ import {
   clearWeknoraRequests,
   getWeknoraState,
   listWeknoraRequests,
-  mintWeknoraTicket,
 } from "../harness/weknora-fixture";
 
 const config = resolveConfig();
@@ -60,7 +51,6 @@ test.describe
 
     let portal: ProcessHandle | undefined;
     let courseA: { id: number; name: string; ltiContextId: string | null };
-    let courseB: { id: number; name: string; ltiContextId: string | null };
     let courseNoSis: { id: number; name: string; ltiContextId: string | null };
     let tenantAId = "";
 
@@ -103,7 +93,6 @@ test.describe
       const noSis = byKey.get("t3-c");
       if (!a || !b || !noSis) throw new Error("seed did not return every course");
       courseA = { ...a, name: "线性代数" };
-      courseB = { ...b, name: "概率论" };
       courseNoSis = { ...noSis, name: "数理统计" };
       // The auto-consent user is fake-global state; pin it to this spec's
       // teacher regardless of what earlier spec files left behind.
@@ -121,7 +110,7 @@ test.describe
       await page.waitForURL((url: URL) => url.pathname === portalPath(config, "/courses"), {
         timeout: 60_000,
       });
-      for (const courseId of [courseA.id, courseB.id, courseNoSis.id]) {
+      for (const courseId of [courseA.id, b.id, courseNoSis.id]) {
         const response = await page.request.post(portalUrl(config, "/api/authorize/confirm"), {
           // The portal validates Origin on state-changing routes now that the
           // session cookie is SameSite=None; page.request omits it by default.
@@ -154,7 +143,12 @@ test.describe
       }
 
       const requests = await listWeknoraRequests(config);
+      const state = await getWeknoraState(config);
       for (const student of [student1, student2]) {
+        const row = await readEnrollment(config, courseA.id, student.sisUserId);
+        expect(state.memberships[tenantAId]).toContainEqual(
+          expect.objectContaining({ userId: row?.weknora_user_id, role: "viewer" }),
+        );
         expect(
           requests.some(
             (entry) =>
@@ -176,60 +170,6 @@ test.describe
 
       const logs = await listRosterLogs(config, courseA.id);
       expect(logs[0]?.status).toBe("success");
-    });
-
-    test("a roster student lands in the course workspace as a viewer", async ({ page }) => {
-      const row = await readEnrollment(config, courseA.id, student1.sisUserId);
-      const userId = String(row?.weknora_user_id ?? "");
-      expect(userId).not.toBe("");
-      const ticket = await mintWeknoraTicket(config, {
-        userId,
-        contextId: courseA.ltiContextId,
-      });
-      await page.goto(webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`));
-      await page.waitForURL(
-        (url) => url.pathname === webPath(config, "/") && !url.searchParams.has("lti_error"),
-        {
-          timeout: 20_000,
-        },
-      );
-
-      const session = await page.request.get(webUrl(config, "/api/auth/session"));
-      expect(session.status()).toBe(200);
-      const payload = (await session.json()) as {
-        data: { user: { username: string; email: string } };
-      };
-      expect(payload.data.user.username).toBe(student1.sisUserId);
-      expect(payload.data.user.email).toBe(synthetic(student1.sisUserId));
-
-      // The sweep granted viewer, not admin.
-      const state = await getWeknoraState(config);
-      expect(state.memberships[tenantAId]).toContainEqual(
-        expect.objectContaining({ userId, role: "viewer" }),
-      );
-    });
-
-    test("a student outside the routed course hits the roster-missing page", async ({ page }) => {
-      // student1 is a member of tenant A only; course B routes to tenant B.
-      const grantB = await readGrant(config, courseB.id);
-      expect(grantB?.status).toBe("active");
-      expect(String(grantB?.tenant_id)).not.toBe(tenantAId);
-      const row = await readEnrollment(config, courseA.id, student1.sisUserId);
-      const userId = String(row?.weknora_user_id ?? "");
-      const ticket = await mintWeknoraTicket(config, {
-        userId,
-        contextId: courseB.ltiContextId,
-      });
-      await page.goto(webUrl(config, `/api/auth/lti/handoff?ticket=${encodeURIComponent(ticket)}`));
-      await page.waitForURL(
-        (url) => url.searchParams.get("lti_error") === "lti_membership_missing",
-        {
-          timeout: 20_000,
-        },
-      );
-      await expect(page.getByText("名单尚未同步，请稍后再试。")).toBeVisible({
-        timeout: UI_BOOT_TIMEOUT_MS,
-      });
     });
 
     test("a dropped student converges to left with a membership removal", async () => {

@@ -1,5 +1,7 @@
 # apps/web: 知识库 Web 应用
 
+> 状态：已过时。学生端 Web 入口改为原生 WeKnora 前端
+
 面向师生的知识库前端与同源后端：SolidStart SSR，提供聊天问答、知识检索与引用高亮、
 文件上传与管理、会话与 Workspace 管理。后端以 PostgreSQL（Drizzle）持久化，经
 `@sjtu-knowledge/weknora-sdk` 调用 WeKnora，并接入 LTI 免登。

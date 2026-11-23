@@ -1,12 +1,9 @@
 import { generateKeyPairSync } from "node:crypto";
 import path from "node:path";
 import type { FakeCanvasLtiOptions } from "../fakes/canvas";
-import { type E2eConfig, portalPath, portalUrl, webPath } from "./config.ts";
+import { type E2eConfig, portalPath, portalUrl } from "./config.ts";
 import { startContainerRun } from "./container.ts";
 import { ensurePortAvailable, type ProcessHandle, startProcess, waitForUrl } from "./exec.ts";
-
-/** Fixed local-only session encryption key (32 bytes, base64). */
-const WEB_SESSION_ENCRYPTION_KEY = "3q2+7wKcQfVZtMb0LgXJp9Yf8r2N5uHk1sD6wTzAvBc=";
 
 /** Fixed vault key shared by the portal and the daemon (32 bytes, base64). */
 export const E2E_VAULT_ENCRYPTION_KEY = "wXZDl3NyYqr9dLx25j2OqQud+vs9pxTtbd6YDWUbweQ=";
@@ -49,7 +46,7 @@ export function fakeCanvasLtiOptions(
   };
 }
 
-export type WebEnvOverrides = Record<string, string | undefined>;
+type PortalEnvOverrides = Record<string, string | undefined>;
 
 /** Drop undefined entries so they never reach a child process or a container. */
 export function cleanEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -60,91 +57,14 @@ export function cleanEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleaned;
 }
 
-function webAppDir(config: E2eConfig): string {
-  return path.join(config.repoRoot, "apps", "web");
-}
-
-/**
- * App env the web instance needs, independent of the host environment. Source
- * mode merges this over process.env; image mode passes exactly this to the
- * container, so host PATH/HOME cannot leak into the image.
- */
-export function webAppEnv(
-  config: E2eConfig,
-  overrides: WebEnvOverrides,
-  port: number,
-): NodeJS.ProcessEnv {
-  return {
-    DATABASE_URL: config.webDbUrl,
-    APP_PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
-    APP_SESSION_ENCRYPTION_KEY: WEB_SESSION_ENCRYPTION_KEY,
-    LTI_HANDOFF_SHARED_SECRET: config.ltiSharedSecret,
-    PROVISIONING_DATABASE_URL: config.provisioningDbUrl,
-    WEKNORA_BASE_URL: config.weknoraBaseUrl,
-    WEKNORA_KB_EMBEDDING_MODEL_ID: E2E_KB_EMBEDDING_MODEL_ID,
-    WEKNORA_KB_SUMMARY_MODEL_ID: E2E_KB_SUMMARY_MODEL_ID,
-    // Pin the dev cookie so a local apps/web/.env cannot force SameSite=None
-    // over http (the harness runs the app on 127.0.0.1 without TLS).
-    SESSION_COOKIE_SAMESITE: "Lax",
-    PORT: String(port),
-    ...overrides,
-  };
-}
-
-export function buildWebEnv(
-  config: E2eConfig,
-  overrides: WebEnvOverrides,
-  port: number,
-): NodeJS.ProcessEnv {
-  // An override of undefined removes the variable from the child env, but
-  // apps/web/vite.config.ts loads scripts/load-env.mjs, which refills any key
-  // that is undefined from apps/web/.env. Use "" (both LTI flags are falsy
-  // checks) to keep the entry closed on machines that have a local .env.
-  return cleanEnv({
-    ...process.env,
-    // Image builds bake the base path at build time; source mode reads it here.
-    APP_BASE_PATH: config.webBasePath || "/",
-    ...webAppEnv(config, overrides, port),
-  });
-}
-
-/**
- * Start the real web app against the e2e databases and fakes. Source mode
- * boots `pnpm dev`; image mode runs the web image on the same origin.
- * Overrides replace or remove individual variables (undefined removes, but see
- * the note in buildWebEnv about the .env backfill; prefer "" to disable).
- */
-export async function startWeb(
-  config: E2eConfig,
-  overrides: WebEnvOverrides = {},
-  port: number = config.webPort,
-): Promise<ProcessHandle> {
-  await ensurePortAvailable(port);
-  const handle =
-    config.appMode === "image"
-      ? await startContainerRun(config, {
-          name: `web-${port}`,
-          image: config.webImage,
-          env: webAppEnv(config, overrides, port),
-          logDir: config.logDir,
-        })
-      : startProcess(`web-${port}`, "pnpm", ["dev", "--port", String(port)], {
-          cwd: webAppDir(config),
-          env: buildWebEnv(config, overrides, port),
-          logDir: config.logDir,
-        });
-  await waitForUrl(`http://127.0.0.1:${port}${webPath(config, "/")}`, 120_000, "web dev server");
-  return handle;
-}
-
 function portalAppDir(config: E2eConfig): string {
   return path.join(config.repoRoot, "apps", "provisioning-web");
 }
 
-/** Portal app env; see webAppEnv for the source/image split. */
+/** Portal env shared by source and image modes. */
 export function portalAppEnv(
   config: Pick<E2eConfig, "provisioningDbUrl" | "canvasBaseUrl">,
-  overrides: WebEnvOverrides,
+  overrides: PortalEnvOverrides,
   port: number,
 ): NodeJS.ProcessEnv {
   const origin = `http://127.0.0.1:${port}`;
@@ -176,7 +96,7 @@ export function portalAppEnv(
 
 export function buildPortalEnv(
   config: E2eConfig,
-  overrides: WebEnvOverrides,
+  overrides: PortalEnvOverrides,
   port: number,
 ): NodeJS.ProcessEnv {
   return cleanEnv({
@@ -190,11 +110,10 @@ export function buildPortalEnv(
 /**
  * Start the provisioning portal against the e2e provisioning database and the
  * fake Canvas. Source mode boots `pnpm dev`; image mode runs the portal image.
- * Same override semantics as startWeb.
  */
 export async function startPortal(
   config: E2eConfig,
-  overrides: WebEnvOverrides = {},
+  overrides: PortalEnvOverrides = {},
   port: number = config.portalPort,
 ): Promise<ProcessHandle> {
   await ensurePortAvailable(port);

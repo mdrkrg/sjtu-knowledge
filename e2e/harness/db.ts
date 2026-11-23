@@ -8,7 +8,7 @@ import { resolveComposeCommand, run, waitForPostgres } from "./exec";
 /** Prepare every generated source-mode input before databases or dev servers start. */
 export async function prepareSourceWorkspace(config: E2eConfig): Promise<void> {
   // Image mode ships prebuilt images and runs migrations from them, so no
-  // working-tree package or generated Web asset is needed.
+  // working-tree package is needed.
   if (config.appMode === "image") return;
 
   // A stale provisioning-core silently drops newer columns (e.g.
@@ -17,16 +17,6 @@ export async function prepareSourceWorkspace(config: E2eConfig): Promise<void> {
   await buildIfStale(config, "@sjtu-knowledge/weknora-sdk", "packages/weknora-sdk");
   await buildIfStale(config, "@sjtu-knowledge/provisioning-core", "packages/provisioning-core");
   await buildIfStale(config, "@sjtu-knowledge/frontend-utils", "packages/frontend-utils");
-
-  // Panda outputs are gitignored and therefore absent in a fresh checkout.
-  // Generate them once here instead of on every startWeb call; specs launch
-  // extra Web instances for configuration-gating cases.
-  for (const script of ["codegen", "cssgen"]) {
-    await run("pnpm", ["--filter", "@sjtu-knowledge/web", "run", script], {
-      cwd: config.repoRoot,
-      timeoutMs: 300_000,
-    });
-  }
 }
 
 function newestMtimeBelow(root: string, relative: string): number {
@@ -61,8 +51,8 @@ async function buildIfStale(
   writeFileSync(marker, "");
 }
 
-/** Bring up the two throwaway Postgres instances from compose.dev.yaml. */
-export async function upTestDatabases(config: E2eConfig): Promise<void> {
+/** Bring up the provisioning test Postgres instance from compose.dev.yaml. */
+export async function upTestDatabase(config: E2eConfig): Promise<void> {
   const compose = await resolveComposeCommand(process.env.LTI_E2E_COMPOSE_COMMAND, {
     cwd: config.repoRoot,
   });
@@ -76,12 +66,10 @@ export async function upTestDatabases(config: E2eConfig): Promise<void> {
       "test",
       "up",
       "-d",
-      "web-test-db",
       "provisioning-test-db",
     ],
     { cwd: config.repoRoot, timeoutMs: 180_000 },
   );
-  await waitForPostgres(config.webDbAdminUrl, 60_000);
   await waitForPostgres(config.provisioningDbAdminUrl, 60_000);
 }
 
@@ -100,25 +88,9 @@ export async function recreateDatabase(adminUrl: string, database: string): Prom
   }
 }
 
-/** Drop and recreate the e2e databases so every run starts from a clean slate. */
-export async function resetE2eDatabases(config: E2eConfig): Promise<void> {
-  await recreateDatabase(config.webDbAdminUrl, "sjtu_knowledge_e2e");
+/** Drop and recreate the provisioning e2e database before each run. */
+export async function resetE2eDatabase(config: E2eConfig): Promise<void> {
   await recreateDatabase(config.provisioningDbAdminUrl, "provisioning_e2e");
-}
-
-export async function migrateWebDatabase(config: E2eConfig): Promise<void> {
-  if (config.appMode === "image") {
-    await runContainerOnce(config, {
-      image: config.webImage,
-      args: ["node", ".output/migrate-database.mjs"],
-      env: { DATABASE_URL: config.webDbUrl, NODE_ENV: "production" },
-    });
-    return;
-  }
-  await run(process.execPath, ["scripts/migrate-database.mjs"], {
-    cwd: path.join(config.repoRoot, "apps", "web"),
-    env: { ...process.env, DATABASE_URL: config.webDbUrl },
-  });
 }
 
 export async function migrateProvisioningDatabase(config: E2eConfig): Promise<void> {

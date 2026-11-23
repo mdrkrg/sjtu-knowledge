@@ -1,5 +1,6 @@
 packages:
-  - apps/*
+  - apps/provisioning-daemon
+  - apps/provisioning-web
   - packages/*
   - e2e
 

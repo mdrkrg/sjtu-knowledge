@@ -1,5 +1,7 @@
 # @sjtu-knowledge/web
 
+> Status: Deprecated. The students' web entrance is now replaced by native WeKnora UI.
+
 SolidStart SSR application with same-origin REST/SSE routes, Drizzle PostgreSQL persistence, Panda CSS, and UnoCSS.
 
 ```sh

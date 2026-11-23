@@ -156,7 +156,6 @@ function recordStartedProcess(logDir: string, pid: number): void {
 }
 
 export interface HarnessState {
-  webPid?: number;
   pids?: number[];
   /** Container names started in image mode; removed by global teardown. */
   containers?: string[];

@@ -15,7 +15,7 @@
   },
   "scripts": {
     "check": "pnpm run sync && node scripts/verify-scope.mjs --task check",
-    "coverage": "pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage && pnpm --filter @sjtu-knowledge/web run test:coverage",
+    "coverage": "pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage",
     "hooks:install": "prek install",
     "hooks:check": "prek validate-config prek.toml && prek run --all-files",
     "sync": "pnpm install && pnpm hooks:install",

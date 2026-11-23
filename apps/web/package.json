@@ -20,14 +20,14 @@
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
     "test": "pnpm run test:hermetic",
-    "test:hermetic": "node scripts/check-hermetic-tests.mjs src && vitest run",
+    "test:hermetic": "node ../../scripts/check-hermetic-tests.mjs src && vitest run",
     "test:db": "node scripts/test-database.mjs",
     "test:db:ci": "node scripts/test-database-ci.mjs",
     "test:browser": "playwright test",
     "test:stream-recovery": "pnpm run build && playwright test --config playwright.stream-recovery.config.ts",
     "test:browser:stream-recovery": "pnpm run test:stream-recovery",
     "test:local": "pnpm run test:db && pnpm run test:browser && pnpm run test:stream-recovery",
-    "test:coverage": "node scripts/check-hermetic-tests.mjs src && vitest run --coverage",
+    "test:coverage": "node ../../scripts/check-hermetic-tests.mjs src && vitest run --coverage",
     "test:watch": "vitest"
   },
   "browserslist": [

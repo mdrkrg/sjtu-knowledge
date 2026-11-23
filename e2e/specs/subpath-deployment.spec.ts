@@ -13,9 +13,7 @@ import {
 } from "../harness/exec";
 
 const config = resolveConfig();
-const webBasePath = "/web";
 const portalBasePath = "/provisioning";
-const sessionKey = randomBytes(32).toString("base64");
 const vaultKey = randomBytes(32).toString("base64");
 const ltiStateSecret = randomBytes(32).toString("base64");
 const ltiPrivateKey = Buffer.from(
@@ -30,17 +28,12 @@ interface ProxyRoute {
   port: number;
 }
 
-async function buildApplications(): Promise<void> {
-  for (const [workspace, basePath] of [
-    ["@sjtu-knowledge/web", webBasePath],
-    ["@sjtu-knowledge/provisioning-web", portalBasePath],
-  ] as const) {
-    await run("pnpm", ["--filter", workspace, "run", "build"], {
-      cwd: config.repoRoot,
-      env: { ...process.env, APP_BASE_PATH: basePath },
-      timeoutMs: 600_000,
-    });
-  }
+async function buildPortal(): Promise<void> {
+  await run("pnpm", ["--filter", "@sjtu-knowledge/provisioning-web", "run", "build"], {
+    cwd: config.repoRoot,
+    env: { ...process.env, APP_BASE_PATH: portalBasePath },
+    timeoutMs: 600_000,
+  });
 }
 
 function startApplication(
@@ -140,31 +133,23 @@ function observeBrowser(page: Page): {
 }
 
 /**
- * Production-build deployment smoke for the canonical `/web` + `/provisioning`
- * split. It always accompanies the source-mode LTI suite; `LTI_E2E_SUBPATH=1`
- * additionally runs that whole suite below the same application bases.
+ * Production-build deployment smoke for the Portal's `/provisioning` prefix.
+ * `LTI_E2E_SUBPATH=1` also runs the source-mode LTI suite under that prefix.
  */
-test("production builds stay base-aware behind one shared origin", async ({ page }) => {
+test("the production Portal stays base-aware behind a reverse proxy", async ({ page }) => {
   test.skip(config.appMode !== "source", "production image tests use prebuilt artifacts");
   test.setTimeout(600_000);
 
-  await buildApplications();
+  await buildPortal();
 
-  const webPort = config.portBase + 120;
   const portalPort = config.portBase + 121;
   const proxyPort = config.portBase + 122;
-  await Promise.all([webPort, portalPort, proxyPort].map(ensurePortAvailable));
+  await Promise.all([portalPort, proxyPort].map(ensurePortAvailable));
 
   const origin = `http://127.0.0.1:${proxyPort}`;
-  let web: ProcessHandle | undefined;
   let portal: ProcessHandle | undefined;
   let proxy: Server | undefined;
   try {
-    web = startApplication("subpath-web", "apps/web", webPort, {
-      APP_PUBLIC_ORIGIN: origin,
-      APP_SESSION_ENCRYPTION_KEY: sessionKey,
-      DATABASE_URL: "postgresql://127.0.0.1:1/unavailable",
-    });
     portal = startApplication("subpath-portal", "apps/provisioning-web", portalPort, {
       APP_PUBLIC_ORIGIN: origin,
       CANVAS_OAUTH_REDIRECT_URI: "",
@@ -175,20 +160,13 @@ test("production builds stay base-aware behind one shared origin", async ({ page
       DATABASE_URL: "postgresql://127.0.0.1:1/unavailable",
       VAULT_ENCRYPTION_KEY: vaultKey,
     });
-    await Promise.all([
-      waitForUrl(`http://127.0.0.1:${webPort}${webBasePath}/`, 30_000, "production Web"),
-      waitForUrl(`http://127.0.0.1:${portalPort}${portalBasePath}/`, 30_000, "production Portal"),
-    ]);
-    proxy = await startReverseProxy(proxyPort, [
-      { basePath: webBasePath, port: webPort },
-      { basePath: portalBasePath, port: portalPort },
-    ]);
-
-    await expectRedirect(`http://127.0.0.1:${webPort}/`, `${webBasePath}/`);
-    await expectRedirect(
-      `http://127.0.0.1:${webPort}/api/auth/session`,
-      `${webBasePath}/api/auth/session`,
+    await waitForUrl(
+      `http://127.0.0.1:${portalPort}${portalBasePath}/`,
+      30_000,
+      "production Portal",
     );
+    proxy = await startReverseProxy(proxyPort, [{ basePath: portalBasePath, port: portalPort }]);
+
     await expectRedirect(`http://127.0.0.1:${portalPort}/`, `${portalBasePath}/`);
     await expectRedirect(
       `http://127.0.0.1:${portalPort}/api/courses`,
@@ -196,8 +174,6 @@ test("production builds stay base-aware behind one shared origin", async ({ page
     );
 
     const observation = observeBrowser(page);
-    await page.goto(`${origin}${webBasePath}/`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("textbox", { name: "邮箱" }).waitFor({ state: "visible" });
     await page.goto(`${origin}${portalBasePath}/`, { waitUntil: "domcontentloaded" });
     await page.getByRole("heading", { name: "课程知识库管理中心", exact: true }).waitFor();
     await expect(page.getByRole("link", { name: "进入课程知识库管理" })).toHaveAttribute(
@@ -206,20 +182,11 @@ test("production builds stay base-aware behind one shared origin", async ({ page
     );
 
     await expectRedirect(
-      `${origin}${webBasePath}/api/auth/oauth/callback`,
-      `${origin}${webBasePath}/?oauth_error=oauth_invalid_state`,
-    );
-    await expectRedirect(
       `${origin}${portalBasePath}/api/auth/canvas/callback`,
       `${portalBasePath}/?error=invalid_callback`,
     );
-    expect((await fetch(`${origin}${webBasePath}/api/auth/session`)).status).toBe(401);
     expect((await fetch(`${origin}${portalBasePath}/api/courses`)).status).toBe(401);
 
-    expect(observation.requests).toContain(`${webBasePath}/api/auth/session`);
-    expect(
-      observation.requests.some((request) => request.startsWith(`${webBasePath}/_build/`)),
-    ).toBe(true);
     expect(
       observation.requests.some((request) => request.startsWith(`${portalBasePath}/_build/`)),
     ).toBe(true);
@@ -227,10 +194,6 @@ test("production builds stay base-aware behind one shared origin", async ({ page
     expect(observation.browserErrors).toEqual([]);
   } finally {
     await stopServer(proxy);
-    await Promise.all(
-      [web, portal]
-        .filter((handle): handle is ProcessHandle => handle !== undefined)
-        .map((handle) => stopProcess(handle)),
-    );
+    if (portal) await stopProcess(portal);
   }
 });

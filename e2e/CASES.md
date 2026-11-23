@@ -6,8 +6,8 @@
 
 ```sh
 just e2e-browsers   # 首次：安装 chromium
-just test-e2e       # docker 或 podman compose 可用；自动起 test PG + fake + web dev server
-LTI_E2E_SUBPATH=1 just test-e2e  # 同一套 LTI 用例，但 web=/web、portal=/provisioning
+just test-e2e       # 自动起 provisioning test PG 和 fake，上层用例按需起 Portal / daemon
+LTI_E2E_SUBPATH=1 just test-e2e  # 同一套 LTI 用例，Portal 使用 /provisioning
 pnpm --filter @sjtu-knowledge/e2e run test:fakes   # fake 与 harness 契约（无需 docker）
 ```
 
@@ -16,8 +16,6 @@ pnpm --filter @sjtu-knowledge/e2e run test:fakes   # fake 与 harness 契约（�
 ### 用预构建镜像跑（image mode，子集）
 
 ```sh
-LTI_E2E_APP_MODE=image \
-LTI_E2E_WEB_IMAGE=registry-git.sjtu.edu.cn/nimo/knowledge/sjtu-knowledge/web:<tag> \
 LTI_E2E_PORTAL_IMAGE=registry-git.sjtu.edu.cn/nimo/knowledge/sjtu-knowledge/provisioning-web:<tag> \
 LTI_E2E_DAEMON_IMAGE=registry-git.sjtu.edu.cn/nimo/knowledge/sjtu-knowledge/provisioning-daemon:<tag> \
 just test-e2e-images
@@ -25,35 +23,21 @@ just test-e2e-images
 
 镜像用 `podman`/`docker run --network host` 起（`LTI_E2E_CONTAINER_COMMAND` 覆盖），端口与 env 和源码模式一致；迁移也从镜像跑，本地包构建跳过；test PG 仍来自 `compose.dev.yaml` 的 test profile。
 
-镜像模式只跑 `playwright.images.config.ts` 的子集：`lti-gating`、`lti-handoff` 的错误分支、`retention-cleanup`（约 12 例）。生产镜像里 Vite 已把 `process.env.NODE_ENV` 固化成 `"production"`，会强制 Secure/`__Host-` cookie 并拒绝 http Canvas；明文 http rig 因此跑不了浏览器会话与 portal OAuth，这些仍由源码模式 `just test-e2e` 覆盖。
+镜像模式只跑原生课程 handoff 和保留清理。若 Portal 镜像构建时用了 `/provisioning/` 前缀，设置 `LTI_E2E_SUBPATH=1`。生产镜像强制 Secure cookie 和 HTTPS Canvas，因此明文 HTTP rig 的浏览器会话与教师 OAuth 仍由源码模式覆盖。
 
-端口基线 `4300`（`LTI_E2E_PORT_BASE` 覆盖）：web=4300、portal=4301、fake-weknora=4302、fake-canvas=4303、daemon health=4304。每次运行 drop/recreate `sjtu_knowledge_e2e` 与 `provisioning_e2e` 两个库后迁移。
+端口基线 `4300`（`LTI_E2E_PORT_BASE` 覆盖）：Portal=4301、fake WeKnora=4302、fake Canvas=4303、daemon health=4304。每次运行重建并迁移 `provisioning_e2e`。
 
 ## 架构
 
 ```
-Playwright ──浏览器──> web (真实 dev server)
-                        │ redeem / switch-tenant / auth-me / 平台 API
-                        ▼
-                   fake-weknora   <──平台 API── daemon（T1/T3/T6/T7 用 CLI run-once；T5 启动 watch 长驻）
-provisioning-web (portal) ──OAuth/REST──> fake-canvas
-两库：web e2e 库 + provisioning e2e 库（断言直查）
+Playwright ──浏览器 / HTTP──> Portal ──OAuth / REST──> fake Canvas
+                               └──课程 handoff──> fake WeKnora
+daemon ──平台 API──> fake WeKnora；Portal 和 daemon 共用 provisioning e2e 库
 ```
 
-入口方式：不走 Canvas iframe，测试直接 `GET /api/auth/lti/handoff?ticket=<铸票>`；票据由 fake-weknora 的 `POST /__test/tickets` 铸造。假件未建模的请求一律 404（白名单语义）。
-
-rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个 fake 尚未收到任何请求（防杂散上游流量；失败即整个 run 失败，不依赖 spec 文件顺序）。
+学生 handoff 用例从 fake WeKnora 取得票据，直接调用 Portal 的 `/api/course-entry/handoff`。真实 Canvas iframe 与 WeKnora 签发不属于这套测试；前端落点的行为契约见 `specs-smoke/native-course-landing.spec.ts`。
 
 ## 用例
-
-### T0 开关门控（specs/lti-gating.spec.ts，纯 web）
-
-| ID | 场景 | 关键断言 |
-|---|---|---|
-| T0.1 | 未设 `LTI_HANDOFF_SHARED_SECRET` 启动 web（env override 重启实例） | handoff 与 cookie-probe 均 **404** |
-| T0.2 | 设 secret 后第一段 | 200 探测页含 `/api/auth/lti/cookie-probe`；**无** Set-Cookie（探测阶段不开 session；fake 请求日志暂未断言） |
-| T0.3 | `PROVISIONING_DATABASE_URL` 缺失 | confirm 后 `303 /?lti_error=lti_misconfigured`（AuthGate 文案「服务配置异常，请联系管理员。」） |
-| T0.4 | ticket 参数缺失/重复 | `303 /?lti_error=lti_invalid_ticket` |
 
 ### T1 教师授权 + 开通（specs/teacher-provisioning.spec.ts，portal + daemon + fake ×2）
 
@@ -68,31 +52,18 @@ rig 冒烟在 global-setup 完成：web 启动后断言根路径 200、且两个
 | T1.5 | 教师无学工号 | 名单 partial 落 `roster_sync_log`，不静默成功 |
 | T1.6 | 合成 username 被既有真实用户占用 | fake 409 部分身份冲突（对齐上游 ba03be7），步骤进 DLQ、grant 置 error，不误认领 |
 
-### T2 handoff 路由与失败语义（specs/lti-handoff.spec.ts，web + fake-weknora + provisioning 库）
-
-前置：直写 provisioning 库一条 active grant（`lti_context_id=C1` → tenant N），或复用 T1。
+### T2 原生课程 handoff（specs/lti-handoff.spec.ts）
 
 | ID | 场景 | 关键断言 |
 |---|---|---|
-| T2.1 | 教师票 `context_id=C1` 进课 | 探测→confirm→`303 /`；fake 记录 redeem 200(C1) + switch-tenant(N)；UI 当前工作区=课程工作区；web 库有会话行 |
-| T2.2 | 双课回归 | 第二门课票进入后工作区切换 |
-| T2.3 | context 无 grant（含 Account opaque id 形态） | `lti_course_unmapped`「课程尚未开通知识空间。」；redeem 仍 200 |
-| T2.4 | 非该租户成员（fake switch-tenant 403） | `lti_membership_missing`「名单尚未同步」；redeem 200 与 switch 403 分离 |
-| T2.5 | 票据重放（同 confirm URL 二次提交） | 第二次 redeem 409 → `lti_ticket_used` |
-| T2.6 | 票据过期/不存在（fake 410） | `lti_invalid_ticket` |
-| T2.7 | redeem 403 `code=no_workspace`（`/__test/config` 注入） | `lti_no_workspace`「账号尚未关联知识空间」 |
-| T2.8 | fake-weknora 停机/5xx | `lti_provider_unavailable` |
-| T2.9 | 空 `context_id`（课程外正向路径） | 落默认租户；无 switch-tenant 调用 |
-| T2.10 | 非法 confirm 路径/多 ticket | 拒绝或 `lti_invalid_ticket`（多 ticket 场景在 lti-gating 的 T0.4 覆盖） |
-| T2.11 | 切换身份再次 handoff | 第二次响应清两种 jar + 发新 cookie；首个 session 行被撤销，旧 token 重放 `/api/workspaces` 得 401，新 token 得 200 |
+| T2.1 | 已映射课程与重复票据 | 确认目标工作区，`303` 只交付完成码，不写 Portal cookie；重复票据返回 `410` |
+| T2.2 | 未映射课程 | 返回 `404`，不确认工作区，不重定向 |
 
 ### T3 名单 sweep 与学生（specs/roster-sweep.spec.ts，daemon `roster-sweep`）
 
 | ID | 场景 | 关键断言 |
 |---|---|---|
 | T3.1 | roster sweep 入列 | `enrollments` active 且 `weknora_user_id` 非空（替代已废弃的「绑定推送」断言）；fake 收到学生建号 + addMember(viewer) |
-| T3.2 | 名单内学生 handoff 正例 | 落课程工作区、身份为学生（username=学工号）、非 admin |
-| T3.3 | 名单外（账号在、非成员） | `lti_membership_missing`，不进工作区 |
 | T3.4 | 退课收敛 | 行置 `left`，fake 收到 removeMember |
 | T3.5 | 学生全列无学工号 | 防全量误撤销：本轮不移除，`roster_sync_log` partial |
 

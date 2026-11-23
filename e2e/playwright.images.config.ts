@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
-import { resolveConfig, webUrl } from "./harness/config";
+import { portalUrl, resolveConfig } from "./harness/config";
 
+process.env.LTI_E2E_APP_MODE = "image";
 const config = resolveConfig();
 
 /**
@@ -9,15 +10,12 @@ const config = resolveConfig();
  * upstreams; the rig runs plain http on loopback and cannot exercise browser
  * sessions or the portal OAuth flow against them.
  *
- * This config therefore runs only the specs that hold over http: LTI gating,
- * the handoff error semantics, and retention cleanup. Session-dependent handoff
- * cases carry the `@session` tag and every portal/OAuth spec stays in the
- * source-mode suite (playwright.config.ts).
+ * This config therefore runs only the headless handoff and retention checks
+ * that do not exercise a browser session.
  */
 export default defineConfig({
   testDir: "./specs",
-  testMatch: ["lti-gating.spec.ts", "lti-handoff.spec.ts", "retention-cleanup.spec.ts"],
-  grepInvert: /@session/,
+  testMatch: ["lti-handoff.spec.ts", "retention-cleanup.spec.ts"],
   timeout: 90_000,
   expect: { timeout: 15_000 },
   outputDir: "./test-results/images",
@@ -28,7 +26,7 @@ export default defineConfig({
   globalSetup: "./global-setup.ts",
   globalTeardown: "./global-teardown.ts",
   use: {
-    baseURL: webUrl(config),
+    baseURL: portalUrl(config),
     trace: "retain-on-failure",
   },
 });

@@ -29,29 +29,6 @@ variables:
     - pnpm config set store-dir "$PNPM_STORE_DIR"
     - pnpm install --frozen-lockfile --prefer-offline
 
-.rules:web:
-  rules:
-    - if: '$CI_COMMIT_TAG =~ /^web\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
-    - if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
-      changes:
-        paths: &web-changes
-          - apps/web/**/*
-          - packages/weknora-sdk/**/*
-          - packages/frontend-utils/**/*
-          - packages/toolchain/**/*
-          - package.json
-          - pnpm-lock.yaml
-          - pnpm-workspace.yaml
-          - .npmrc
-          - biome.json
-          - justfile
-          - .dockerignore
-          - .gitlab-ci.yml
-    - if: $CI_COMMIT_BRANCH
-      changes:
-        compare_to: refs/heads/$CI_DEFAULT_BRANCH
-        paths: *web-changes
-
 .rules:provisioning-web:
   rules:
     - if: '$CI_COMMIT_TAG =~ /^provisioning-web\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
@@ -85,6 +62,8 @@ variables:
           - packages/provisioning-core/**/*
           - packages/weknora-sdk/**/*
           - packages/toolchain/**/*
+          - scripts/check-hermetic-tests.mjs
+          - scripts/hermetic-guard.ts
           - package.json
           - pnpm-lock.yaml
           - pnpm-workspace.yaml
@@ -100,7 +79,7 @@ variables:
 
 .invalid-release-tag:
   rules:
-    - if: '$CI_COMMIT_TAG && $CI_COMMIT_TAG !~ /^(web|provisioning-web|provisioning-daemon)\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
+    - if: '$CI_COMMIT_TAG && $CI_COMMIT_TAG !~ /^(provisioning-web|provisioning-daemon)\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
 
 invalid-release-tag:
   extends: .invalid-release-tag
@@ -118,81 +97,20 @@ dependency-audit:
     - npm install --global "pnpm@$PNPM_VERSION"
     - pnpm audit --prod --audit-level high
   rules:
-    - if: '$CI_COMMIT_TAG =~ /^(web|provisioning-web|provisioning-daemon)\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
+    - if: '$CI_COMMIT_TAG =~ /^(provisioning-web|provisioning-daemon)\/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?$/'
     - if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
       changes:
         paths: &dependency-changes
           - package.json
           - pnpm-lock.yaml
           - pnpm-workspace.yaml
-          - apps/*/package.json
+          - apps/provisioning-web/package.json
+          - apps/provisioning-daemon/package.json
           - packages/*/package.json
     - if: $CI_COMMIT_BRANCH
       changes:
         compare_to: refs/heads/$CI_DEFAULT_BRANCH
         paths: *dependency-changes
-
-verify:web:
-  extends:
-    - .node-job
-    - .rules:web
-  stage: verify
-  services:
-    - name: docker.io/library/postgres:18-alpine
-      alias: postgres
-  variables:
-    POSTGRES_DB: sjtu_knowledge_test
-    POSTGRES_USER: postgres
-    POSTGRES_PASSWORD: postgres
-    DATABASE_URL: postgres://postgres:postgres@postgres:5432/sjtu_knowledge_test
-    TEST_DATABASE_URL: postgres://postgres:postgres@postgres:5432/sjtu_knowledge_test
-  script:
-    - pnpm --filter @sjtu-knowledge/weknora-sdk exec biome check .
-    - pnpm --filter @sjtu-knowledge/weknora-sdk run typecheck
-    - pnpm --filter @sjtu-knowledge/weknora-sdk run test:coverage
-    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
-    - pnpm --filter @sjtu-knowledge/frontend-utils exec biome check .
-    - pnpm --filter @sjtu-knowledge/frontend-utils run typecheck
-    - pnpm --filter @sjtu-knowledge/frontend-utils run test
-    - pnpm --filter @sjtu-knowledge/frontend-utils run build
-    - pnpm --filter @sjtu-knowledge/web run codegen
-    - pnpm --filter @sjtu-knowledge/web run cssgen
-    - pnpm --filter @sjtu-knowledge/web exec biome check .
-    - pnpm --filter @sjtu-knowledge/web run typecheck
-    - pnpm --filter @sjtu-knowledge/web run test:db:ci
-    - pnpm --filter @sjtu-knowledge/web run test:coverage
-  coverage: '/All files[^|]*\|[^|]*\s+([\d.]+)/'
-  artifacts:
-    when: always
-    expire_in: 1 week
-    paths:
-      - apps/web/coverage/
-      - packages/weknora-sdk/coverage/
-
-browser-test:web:
-  extends:
-    - .node-job
-    - .rules:web
-  stage: verify
-  allow_failure: true
-  variables:
-    PLAYWRIGHT_BROWSERS_PATH: "/cache/ms-playwright"
-  before_script:
-    - for f in /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources; do if [ -f "$f" ]; then sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' "$f"; fi; done
-    - !reference [.node-job, before_script]
-    - pnpm --filter @sjtu-knowledge/web exec playwright install --with-deps firefox chrome msedge
-  script:
-    - pnpm --filter @sjtu-knowledge/weknora-sdk run build
-    - pnpm --filter @sjtu-knowledge/frontend-utils run build
-    - pnpm --filter @sjtu-knowledge/web run codegen
-    - pnpm --filter @sjtu-knowledge/web run cssgen
-    - pnpm --filter @sjtu-knowledge/web run test:browser
-  artifacts:
-    when: on_failure
-    expire_in: 1 week
-    paths:
-      - apps/web/playwright-report/
-      - apps/web/test-results/
 
 verify:provisioning-web:
   extends:
@@ -274,19 +192,6 @@ verify:provisioning-daemon:
         podman tag "$IMAGE_NAME:$CI_COMMIT_SHA" "$IMAGE_NAME:$VERSION"
         podman push "$IMAGE_NAME:$VERSION"
       fi
-
-build-image:web:
-  extends:
-    - .build-image
-    - .rules:web
-  variables:
-    APP_NAME: web
-    APP_BASE_URL: /web/
-    DOCKERFILE: apps/web/Dockerfile
-  needs:
-    - job: verify:web
-    - job: dependency-audit
-      optional: true
 
 build-image:provisioning-web:
   extends:

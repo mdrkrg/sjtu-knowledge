@@ -1,37 +1,5 @@
 ---
 services:
-  web-db:
-    image: postgres:18-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${SJTU_KNOWLEDGE_DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${SJTU_KNOWLEDGE_DB_PASSWORD:-postgres}
-      POSTGRES_DB: ${SJTU_KNOWLEDGE_DB_NAME:-sjtu_knowledge}
-    volumes:
-      - web-pg-data:/var/lib/postgresql
-    healthcheck: &pg-healthcheck
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-
-  web-migrate:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile
-      args:
-        APP_BASE_PATH: ${WEB_APP_BASE_PATH:-/}
-    image: ${SJTU_KNOWLEDGE_IMAGE:-sjtu-knowledge-web:latest}
-    init: true
-    environment:
-      DATABASE_URL: postgresql://${SJTU_KNOWLEDGE_DB_USER:-postgres}:${SJTU_KNOWLEDGE_DB_PASSWORD:-postgres}@web-db:5432/${SJTU_KNOWLEDGE_DB_NAME:-sjtu_knowledge}
-      NODE_ENV: production
-    depends_on:
-      web-db:
-        condition: service_healthy
-    command: ["node", ".output/migrate-database.mjs"]
-    restart: "no"
-
   provisioning-db:
     image: postgres:18-alpine
     restart: unless-stopped
@@ -41,7 +9,11 @@ services:
       POSTGRES_PASSWORD: ${PROVISIONING_DB_PASSWORD}
     volumes:
       - provisioning-pg-data:/var/lib/postgresql
-    healthcheck: *pg-healthcheck
+    healthcheck: &pg-healthcheck
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   provisioning-migrate:
     build:
@@ -57,45 +29,6 @@ services:
         condition: service_healthy
     command: ["node", "../../packages/provisioning-core/dist/db/migrate-cli.js"]
     restart: "no"
-
-  web:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile
-      args:
-        APP_BASE_PATH: ${WEB_APP_BASE_PATH:-/}
-    image: ${SJTU_KNOWLEDGE_IMAGE:-sjtu-knowledge-web:latest}
-    volumes:
-      - ${EXTRA_CA_CERT_PATH:-/dev/null}:/etc/ssl/certs/root.crt:ro
-    extra_hosts:
-      - "${EXTRA_HOST_DOMAIN:-dummy.local}:${EXTRA_HOST_IP:-127.0.0.1}"
-    init: true
-    restart: unless-stopped
-    env_file:
-      - path: ./apps/web/.env
-        required: false
-    environment:
-      DATABASE_URL: postgresql://${SJTU_KNOWLEDGE_DB_USER:-postgres}:${SJTU_KNOWLEDGE_DB_PASSWORD:-postgres}@web-db:5432/${SJTU_KNOWLEDGE_DB_NAME:-sjtu_knowledge}
-      NODE_ENV: production
-      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/root.crt
-      PORT: 3000
-    ports:
-      - "${APP_PORT:-3000}:3000"
-    depends_on:
-      web-migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
-        ]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
 
   provisioning-web:
     build:
@@ -180,5 +113,4 @@ services:
     command: ["node", "src/main.ts", "retention-cleanup", "--loop"]
 
 volumes:
-  web-pg-data:
   provisioning-pg-data:

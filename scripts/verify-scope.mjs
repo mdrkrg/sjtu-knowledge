@@ -18,7 +18,7 @@ const globalPaths = new Set([
 ]);
 
 const globalPrefixes = ["patches/", "scripts/"];
-const ignoredPrefixes = ["docs/", "tmp/"];
+const ignoredPrefixes = ["apps/web/", "docs/", "tmp/"];
 const containerPrefixes = ["apps/", "packages/"];
 const tasks = new Set(["check", "verify"]);
 
@@ -96,6 +96,7 @@ function discoverWorkspaces() {
     }
   }
   return found
+    .filter((dir) => !hasIgnoredPrefix(`${dir}/`))
     .map((dir) => ({ dir, name: readManifest(dir).name }))
     .filter((workspace) => typeof workspace.name === "string" && workspace.name !== "")
     .sort((left, right) => left.dir.localeCompare(right.dir));
@@ -113,8 +114,12 @@ function workspaceDependencies(workspace) {
     .map(([name]) => name);
 }
 
+function hasIgnoredPrefix(pathname) {
+  return ignoredPrefixes.some((prefix) => pathname.startsWith(prefix));
+}
+
 function ignored(file) {
-  if (ignoredPrefixes.some((prefix) => file.startsWith(prefix))) return true;
+  if (hasIgnoredPrefix(file)) return true;
   if (!file.endsWith(".md")) return false;
   const workspace = workspaceFor(file);
   return workspace === null || !file.startsWith(`${workspace.dir}/src/`);

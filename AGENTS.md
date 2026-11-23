@@ -1,7 +1,7 @@
 ## 仓库布局
 
 - pnpm workspace（`pnpm@12.5.1`）；Node.js `engines` 为 `>=26.7.0 <27`，运行时由 `devEngines.runtime` 固定为 26.10.0，pnpm 脚本使用该运行时。
-- 可部署应用在 `apps/*`：`web`（知识库前端）、`provisioning-web`（供给 Portal）、`provisioning-daemon`（供给守护进程）。
+- 可部署应用：`apps/provisioning-web`（供给 Portal）、`apps/provisioning-daemon`（供给守护进程）。`apps/web` 已退役，不在 workspace 中。
 - 共享包在 `packages/*`：`weknora-sdk`、`provisioning-core`、`frontend-utils`；`toolchain` 集中维护 workspace 共用的 TypeScript、Vitest 与 Biome 配置，工具版本由 `pnpm-workspace.yaml` Catalog 统一管理。
 - `e2e`（`@sjtu-knowledge/e2e`）是 Playwright LTI 端到端工作区。
 - 各工作区专属功能介绍、模块分层、脚本与约定见其 `AGENTS.md`：

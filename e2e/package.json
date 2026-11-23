@@ -6,7 +6,6 @@
   "scripts": {
     "dev:portal": "node dev/portal.ts",
     "build:portal-ui": "vite build --config dev/portal-ui/vite.config.ts",
-    "dev:web": "node dev/web.ts",
     "test": "playwright test",
     "test:images": "playwright test --config playwright.images.config.ts",
     "check": "biome check . && pnpm run typecheck && pnpm run test:fakes",

@@ -19,44 +19,6 @@ services:
       - portal-pg-fake-data:/var/lib/postgresql
     healthcheck: *pg-healthcheck
 
-  web-fake-db:
-    image: postgres:18-alpine
-    profiles: ["dev-fake"]
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: sjtu_knowledge_dev_fake
-    ports:
-      - "127.0.0.1:${WEB_FAKE_DB_PORT:-5436}:5432"
-    volumes:
-      - web-pg-fake-data:/var/lib/postgresql
-    healthcheck: *pg-healthcheck
-
-  web-db:
-    image: postgres:18-alpine
-    environment:
-      POSTGRES_USER: ${SJTU_KNOWLEDGE_DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${SJTU_KNOWLEDGE_DB_PASSWORD:-postgres}
-      POSTGRES_DB: ${SJTU_KNOWLEDGE_DB_NAME:-sjtu_knowledge}
-    ports:
-      - "${SJTU_KNOWLEDGE_DB_LISTEN:-127.0.0.1:5432}:5432"
-    volumes:
-      - web-pg-dev-data:/var/lib/postgresql
-    healthcheck: *pg-healthcheck
-
-  web-test-db:
-    image: postgres:18-alpine
-    profiles: ["test"]
-    environment:
-      POSTGRES_USER: ${SJTU_KNOWLEDGE_TEST_DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${SJTU_KNOWLEDGE_TEST_DB_PASSWORD:-postgres}
-      POSTGRES_DB: ${SJTU_KNOWLEDGE_TEST_DB_NAME:-sjtu_knowledge_test}
-    ports:
-      - "${SJTU_KNOWLEDGE_TEST_DB_LISTEN:-127.0.0.1:5433}:5432"
-    volumes:
-      - web-pg-test-data:/var/lib/postgresql
-    healthcheck: *pg-healthcheck
-
   provisioning-db:
     image: postgres:18-alpine
     environment:
@@ -84,8 +46,5 @@ services:
 
 volumes:
   portal-pg-fake-data:
-  web-pg-fake-data:
-  web-pg-dev-data:
-  web-pg-test-data:
   provisioning-pg-dev-data:
   provisioning-pg-test-data:

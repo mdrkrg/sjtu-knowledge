@@ -1,7 +1,5 @@
 # 本地假上游开发入口
 
-Web：`just dev-web-fake`，说明见 [Web local fake mode](../../apps/web/README.md#local-fake-mode)。
-
 ## Portal 沙箱
 
 ```sh

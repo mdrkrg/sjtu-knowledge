@@ -22,8 +22,8 @@
     "format:check": "biome format .",
     "lint": "biome lint .",
     "typecheck": "tsc --noEmit",
-    "test": "node ../../apps/web/scripts/check-hermetic-tests.mjs src && vitest run --passWithNoTests",
-    "test:coverage": "node ../../apps/web/scripts/check-hermetic-tests.mjs src && vitest run --coverage --passWithNoTests",
+    "test": "node ../../scripts/check-hermetic-tests.mjs src && vitest run --passWithNoTests",
+    "test:coverage": "node ../../scripts/check-hermetic-tests.mjs src && vitest run --coverage --passWithNoTests",
     "test:watch": "vitest --passWithNoTests"
   },
   "devDependencies": {

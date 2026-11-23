@@ -16,7 +16,7 @@ export default async function globalTeardown(): Promise<void> {
   if (!existsSync(statePath)) return;
   const state = JSON.parse(readFileSync(statePath, "utf8")) as HarnessState;
   await removeContainers(config, state.containers ?? []);
-  for (const pid of new Set([...(state.pids ?? []), ...(state.webPid ? [state.webPid] : [])])) {
+  for (const pid of new Set(state.pids ?? [])) {
     await stopProcessGroup(pid);
   }
   rmSync(statePath, { force: true });
