@@ -15,7 +15,7 @@ export interface WeKnoraResourceInput {
 export interface WeKnoraDataSourceInput {
   externalId: string;
   type: "canvas";
-  /** Internal datasource name; the daemon keeps it at course-<id>. */
+  /** Display name. WeKnora also uses it for the automatic knowledge tag. */
   name: string;
   knowledgeBaseId: string;
   resourceIds: string[];

@@ -41,7 +41,7 @@ Portal 沙箱另以固定目标和更窄的白名单隔离环境。
 
 处理所有 pending 的 grant：按 `external_id` 查找或创建 WeKnora 工作区、知识库和数据源，写入凭据、开通成员，逐步回写进度；失败步骤进入 DLQ。一个 WeKnora 只对接一个 Canvas 实例；先升级 WeKnora，再切换 daemon。
 
-工作区名为 `<教学班名称> <SIS 课程 ID>`（无 SIS 时 `（Canvas #<courseId>）`），知识库名用教学班名称，二者写入课程元数据描述；数据源保持内部名 `course-<courseId>`。
+工作区名为 `<教学班名称> <SIS 课程 ID>`（无 SIS 时 `（Canvas #<courseId>）`），知识库名用教学班名称，二者写入课程元数据描述。新建数据源沿用知识库的命名规则，WeKnora 同步时用数据源名称生成知识标签；已有数据源和标签不改名。
 
 ### `roster-sweep`: 单次名单同步
 

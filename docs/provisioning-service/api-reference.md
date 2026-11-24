@@ -137,7 +137,7 @@ WHERE id = ...;
 - `GET /api/v1/knowledge-bases/by-external-id?external_id=...`：在当前租户内查一个知识库。
 - `DELETE /api/v1/knowledge-bases/:id`：删知识库；WeKnora 同步停止其下数据源（移除 cron 计划、取消 in-flight 同步、软删数据源）并异步清理向量/文件；对不存在的知识库返回错误（daemon 网关将 404 归一为成功以支持删除重试）
 - `DELETE /api/v1/workspaces/:id`：删租户；**仅删除租户行与成员表，不级联知识库/数据源/凭据**（源码 `tenantRepository.DeleteTenant` 证实）
-- `POST /api/v1/datasource`：建数据源，传 `external_id`、`type: "canvas"`、`name: "course-<id>"`、`knowledge_base_id`、`config.resource_ids: ["course:<id>"]`、`sync_mode: "incremental"`、六字段 `sync_schedule`（每六小时）和 `sync_deletions: true`。
+- `POST /api/v1/datasource`：建数据源，传 `external_id`、`type: "canvas"`、`name`（与知识库采用同一教学班名称，WeKnora 也用作自动知识标签）、`knowledge_base_id`、`config.resource_ids: ["course:<id>"]`、`sync_mode: "incremental"`、六字段 `sync_schedule`（每六小时）和 `sync_deletions: true`。
 - `GET /api/v1/datasource/by-external-id?kb_id=...&external_id=...`：在当前租户、指定知识库内查一个数据源。
 - `PUT /datasource/:id/credentials`：注入 / 刷新后回写教师凭证，全量替换，明文（daemon 回写前解 vault 信封）
 - `DELETE /datasource/:id/credentials/credentials`：清空数据源凭证副本（子路径 `field` 固定为 `credentials`），幂等，无请求体，响应 204；结课归档时用于抹除教师 Canvas 凭证副本

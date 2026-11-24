@@ -236,7 +236,7 @@ export async function provisionGrant(
       () =>
         deps.weknora.createDataSource(tenantId, {
           type: "canvas",
-          name: `course-${current.courseId}`,
+          name: labels.knowledgeBaseName,
           externalId: dsExternalId,
           knowledgeBaseId: kbId,
           resourceIds: [`course:${current.courseId}`],

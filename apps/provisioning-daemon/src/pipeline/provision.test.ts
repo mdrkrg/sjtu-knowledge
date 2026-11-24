@@ -214,7 +214,7 @@ describe("provisionGrant", () => {
     ]);
 
     // The workspace and knowledge base carry the Canvas teaching-class name
-    // and its metadata; the datasource keeps the stable internal name.
+    // and its metadata.
     const createTenant = deps.weknora.calls.find((call) => call.op === "createTenant");
     expect(createTenant?.args[0]).toEqual({
       externalId: "canvas:101",
@@ -248,13 +248,14 @@ describe("provisionGrant", () => {
     ]);
     expect(memberCalls.every((call) => call.args[0] === grant.tenantId)).toBe(true);
 
-    // The datasource covers the whole course and syncs every six hours.
+    // The datasource uses the same teaching-class name as the knowledge base,
+    // but its identity and sync scope still use the numeric course id.
     const dsCall = deps.weknora.calls.find((call) => call.op === "createDataSource");
     expect(dsCall?.args[0]).toBe(grant.tenantId);
     expect(dsCall?.args[1]).toEqual({
       type: "canvas",
       externalId: "canvas:101:ds",
-      name: "course-101",
+      name: "Course 101",
       knowledgeBaseId: grant.kbId,
       resourceIds: ["course:101"],
       syncSchedule: "0 41 1,7,13,19 * * *",
