@@ -1,5 +1,6 @@
 import { CanvasApiError } from "@sjtu-knowledge/provisioning-core";
 import { and, desc, eq, gt, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { isCanvasCredentialRejected } from "@/server/canvas/client";
 import { logger } from "@/server/logger";
 import { getDatabase } from "../db/client";
 import { portalOauthTransactions, tokens } from "../db/schema";
@@ -17,6 +18,19 @@ export interface CredentialCandidates {
   durable: CredentialCandidate | null;
   temporary: CredentialCandidate | null;
   authorizationTransactionId: string | null;
+}
+
+export function usableTemporaryCredential(now: Date) {
+  return and(
+    isNotNull(portalOauthTransactions.authorizedAt),
+    isNotNull(portalOauthTransactions.encryptedAccessToken),
+    isNotNull(portalOauthTransactions.encryptedRefreshToken),
+    isNull(portalOauthTransactions.completedAt),
+    or(
+      isNull(portalOauthTransactions.accessTokenExpiresAt),
+      gt(portalOauthTransactions.accessTokenExpiresAt, now),
+    ),
+  );
 }
 
 /**
@@ -56,14 +70,7 @@ export async function loadCredentialCandidates(
       and(
         eq(portalOauthTransactions.canvasUserId, identity.canvasUserId),
         eq(portalOauthTransactions.email, identity.email),
-        isNotNull(portalOauthTransactions.authorizedAt),
-        isNotNull(portalOauthTransactions.encryptedAccessToken),
-        isNotNull(portalOauthTransactions.encryptedRefreshToken),
-        isNull(portalOauthTransactions.completedAt),
-        or(
-          isNull(portalOauthTransactions.accessTokenExpiresAt),
-          gt(portalOauthTransactions.accessTokenExpiresAt, now),
-        ),
+        usableTemporaryCredential(now),
       ),
     )
     .orderBy(desc(portalOauthTransactions.authorizedAt))
@@ -110,8 +117,7 @@ export async function selectCanvasCredential<T>(
         value: await use(candidates.durable.accessToken),
       };
     } catch (error) {
-      if (!(error instanceof CanvasApiError) || error.status !== 401 || !candidates.temporary)
-        throw error;
+      if (!isCanvasCredentialRejected(error) || !candidates.temporary) throw error;
     }
   }
   if (!candidates.temporary) {

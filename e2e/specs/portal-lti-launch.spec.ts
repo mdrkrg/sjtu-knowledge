@@ -5,6 +5,7 @@ import { type ProcessHandle, stopProcess } from "../harness/exec";
 import { configureCanvasLogin, seedCanvas } from "../harness/fake-control";
 import {
   countPortalSessions,
+  readConsent,
   readLatestOauthTransaction,
   readLtiPortalSession,
   readPortalSessionById,
@@ -143,6 +144,31 @@ test.describe
       expect(transaction?.session_id).toBe(session?.id);
       expect(transaction?.canvas_user_id).toBe(String(teacherCanvasId));
       expect(transaction?.authorized_at).not.toBeNull();
+
+      async function expectConnected() {
+        const response = await page.request.get(portalUrl(config, "/api/courses"));
+        expect(response.status()).toBe(200);
+        expect(await response.json()).toMatchObject({
+          canvasConnection: "available",
+          courses: expect.arrayContaining([
+            expect.objectContaining({ courseId, canvasVisible: true }),
+          ]),
+        });
+      }
+
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expectConnected();
+      await launchFromCanvas(page);
+      const replacement = await readLtiPortalSession(config, teacher.email);
+      expect(replacement?.id).not.toBe(session?.id);
+      await expect(readPortalSessionById(config, String(session?.id))).resolves.toBeNull();
+      await expectConnected();
+      await expect(readLatestOauthTransaction(config)).resolves.toMatchObject({
+        id: transaction?.id,
+        session_id: replacement?.id,
+        completed_at: null,
+      });
+      await expect(readConsent(config, teacher.email, courseId)).resolves.toBeNull();
     });
 
     test("a launch with a durable token sees the full course center", async ({ browser }) => {

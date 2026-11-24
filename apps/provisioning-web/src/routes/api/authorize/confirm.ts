@@ -6,7 +6,11 @@ import {
 } from "@/server/auth/canvas-credential";
 import { portalCsrfRejection } from "@/server/auth/csrf";
 import { portalAuthRequiredResponse, resolvePortalSession } from "@/server/auth/session";
-import { getCanvasTeacherProfile, listCanvasTeacherCourses } from "@/server/canvas/client";
+import {
+  getCanvasTeacherProfile,
+  isCanvasCredentialRejected,
+  listCanvasTeacherCourses,
+} from "@/server/canvas/client";
 import { logger } from "@/server/logger";
 import { authorizeCourses } from "@/server/provisioning/authorize";
 import { PostgresAuthorizationStore } from "@/server/provisioning/postgres-store";
@@ -33,13 +37,14 @@ async function authorizeRequest(request: Request): Promise<Response> {
   const input = inputSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ error: "INVALID_INPUT" }, { status: 400 });
   const candidates = await loadCredentialCandidates(session);
+  const authRequired = () => Response.json({ error: "CANVAS_AUTH_REQUIRED" }, { status: 409 });
   let selection: {
     candidate: CredentialCandidate;
     value: Awaited<ReturnType<typeof listCanvasTeacherCourses>>;
   };
   try {
     if (input.data.recovery) {
-      if (!candidates.temporary) throw new Error("temporary credential required");
+      if (!candidates.temporary) return authRequired();
       selection = {
         candidate: candidates.temporary,
         value: await listCanvasTeacherCourses(candidates.temporary.accessToken),
@@ -49,7 +54,8 @@ async function authorizeRequest(request: Request): Promise<Response> {
     }
   } catch (error) {
     logger.warn({ err: error }, "authorize.credential_selection_failed");
-    return Response.json({ error: "CANVAS_AUTH_REQUIRED" }, { status: 409 });
+    if (isCanvasCredentialRejected(error)) return authRequired();
+    return Response.json({ error: "CANVAS_UNAVAILABLE" }, { status: 503 });
   }
   const allowed = selection.value;
   const selected = allowed.filter((course) => input.data.courseIds.includes(course.id));

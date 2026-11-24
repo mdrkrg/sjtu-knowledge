@@ -40,11 +40,11 @@ export interface TeacherCourseSummary {
 export interface TeacherCourseCenterResponse {
   courses: TeacherCourseSummary[];
   /**
-   * "available" when a Canvas credential answered; "expired" when credentials
-   * exist but none work (reconnect); "none" when the teacher has never linked
-   * Canvas (first-time connect).
+   * "available" when Canvas answered; "expired" when Canvas rejected every
+   * candidate (reconnect); "unavailable" when a Canvas read failed for another
+   * reason (retry); "none" when there are no credential candidates.
    */
-  canvasConnection: "available" | "expired" | "none";
+  canvasConnection: "available" | "expired" | "none" | "unavailable";
   resumedCourseId: number | null;
 }
 
@@ -71,6 +71,7 @@ export function canRevokeAuthorization(course: TeacherCourseSummary): boolean {
  */
 export const COURSE_ACTION_ERROR_MESSAGES: Record<string, string> = {
   AUTH_REQUIRED: "登录已失效。请回到 Canvas 重新进入课程知识库管理中心。",
+  CANVAS_UNAVAILABLE: "暂时无法读取 Canvas，未提交课程授权，请稍后重试。",
   COURSE_NOT_AUTHORIZED:
     "这门课程不在你可管理的范围内，或已不再对你可见。请从 Canvas 课程内重新进入。",
   FORBIDDEN: "当前账号没有执行这项操作的权限。教师需要有效的课程授权，管理员需要在管理员名单内。",

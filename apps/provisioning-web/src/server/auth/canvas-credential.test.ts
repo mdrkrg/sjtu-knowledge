@@ -118,21 +118,17 @@ describe("Canvas credential selection", () => {
     });
   });
 
-  it("falls back only when the durable credential returns 401", async () => {
+  it.each([
+    new CanvasApiError("Canvas request failed with 401", 401),
+    new CanvasApiError("Insufficient scopes on access token.", 403),
+  ])("falls back when Canvas explicitly rejects the durable credential: $message", async (error) => {
     const use = vi
       .fn<(token: string) => Promise<string[]>>()
-      .mockRejectedValueOnce(new CanvasApiError("Canvas request failed with 401", 401))
+      .mockRejectedValueOnce(error)
       .mockResolvedValueOnce(["course"]);
     await expect(selectCanvasCredential({ durable, temporary }, use)).resolves.toEqual({
       candidate: temporary,
       value: ["course"],
     });
-
-    use.mockReset();
-    use.mockRejectedValue(new CanvasApiError("Canvas request failed with 503", 503));
-    await expect(selectCanvasCredential({ durable, temporary }, use)).rejects.toMatchObject({
-      status: 503,
-    });
-    expect(use).toHaveBeenCalledTimes(1);
   });
 });

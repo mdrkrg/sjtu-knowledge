@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, isNull, lt } from "drizzle-orm";
-import { getDatabase } from "@/server/db/client";
+import { getDatabase, type PortalDatabase } from "@/server/db/client";
 import { portalOauthTransactions, portalSessions } from "@/server/db/schema";
 import { logger } from "@/server/logger";
+import { usableTemporaryCredential } from "./canvas-credential";
 
 const COOKIE_NAME = "provisioning_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -73,23 +74,22 @@ function readCookieValues(request: Request): string[] {
 export async function createPortalSession(
   identity: NewPortalIdentity,
   now = new Date(),
+  db: Pick<PortalDatabase, "insert"> = getDatabase(),
 ): Promise<CreatedPortalSession> {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
   const id = randomUUID();
-  await getDatabase()
-    .insert(portalSessions)
-    .values({
-      id,
-      tokenHash: tokenHash(token),
-      canvasUserId: identity.canvasUserId,
-      email: normalizePortalEmail(identity.email),
-      displayName: identity.displayName,
-      sisUserId: identity.sisUserId ?? null,
-      ltiSub: identity.ltiSub ?? null,
-      expiresAt,
-      createdAt: now,
-    });
+  await db.insert(portalSessions).values({
+    id,
+    tokenHash: tokenHash(token),
+    canvasUserId: identity.canvasUserId,
+    email: normalizePortalEmail(identity.email),
+    displayName: identity.displayName,
+    sisUserId: identity.sisUserId ?? null,
+    ltiSub: identity.ltiSub ?? null,
+    expiresAt,
+    createdAt: now,
+  });
   logger.info({ sessionId: id }, "session_created");
   return { id, token, expiresAt };
 }
@@ -154,16 +154,25 @@ export interface EstablishedPortalSession {
 }
 
 /**
- * Establish the one browser identity: revoke every session the request still
- * presents, clear both cookie jars, then issue the new session cookie.
+ * Establish the one browser identity: replace every session the request still
+ * presents. Keep usable temporary credentials only for the same verified
+ * identity, re-bound to the new session so logout still clears them.
  */
 export async function establishPortalSession(
   request: Request,
   identity: NewPortalIdentity,
   options: PortalSessionCookieOptions = {},
 ): Promise<EstablishedPortalSession> {
-  await deletePortalSession(request);
-  const session = await createPortalSession(identity);
+  const now = new Date();
+  const session = await getDatabase().transaction(async (tx) => {
+    const created = await createPortalSession(identity, now, tx);
+    await retirePresentedSessions(tx, readCookieValues(request), now, {
+      id: created.id,
+      canvasUserId: identity.canvasUserId,
+      email: normalizePortalEmail(identity.email),
+    });
+    return created;
+  });
   return {
     session,
     cookies: [...clearPortalSessionCookies(), portalSessionCookie(session.token, options)],
@@ -248,25 +257,48 @@ export async function resolvePortalSession(
 export async function deletePortalSession(request: Request): Promise<void> {
   const tokens = readCookieValues(request);
   if (tokens.length === 0) return;
-  await getDatabase().transaction(async (tx) => {
-    for (const token of tokens) {
-      const sessions = await tx
-        .delete(portalSessions)
-        .where(eq(portalSessions.tokenHash, tokenHash(token)))
-        .returning({ id: portalSessions.id });
-      for (const session of sessions) {
-        await tx
-          .update(portalOauthTransactions)
-          .set({ encryptedAccessToken: null, encryptedRefreshToken: null, completedAt: new Date() })
-          .where(
-            and(
-              eq(portalOauthTransactions.sessionId, session.id),
-              isNull(portalOauthTransactions.completedAt),
-            ),
-          );
-      }
+  await getDatabase().transaction((tx) => retirePresentedSessions(tx, tokens, new Date()));
+}
+
+async function retirePresentedSessions(
+  tx: Pick<PortalDatabase, "delete" | "update">,
+  tokens: string[],
+  now: Date,
+  replacement?: Pick<PortalIdentity, "id" | "canvasUserId" | "email">,
+): Promise<void> {
+  for (const token of tokens) {
+    const [session] = await tx
+      .delete(portalSessions)
+      .where(eq(portalSessions.tokenHash, tokenHash(token)))
+      .returning({
+        id: portalSessions.id,
+        canvasUserId: portalSessions.canvasUserId,
+        email: portalSessions.email,
+      });
+    if (!session) continue;
+    const linkedToRetiredSession = eq(portalOauthTransactions.sessionId, session.id);
+    if (
+      replacement &&
+      replacement.canvasUserId === session.canvasUserId &&
+      replacement.email === session.email
+    ) {
+      await tx
+        .update(portalOauthTransactions)
+        .set({ sessionId: replacement.id })
+        .where(
+          and(
+            linkedToRetiredSession,
+            eq(portalOauthTransactions.canvasUserId, replacement.canvasUserId),
+            eq(portalOauthTransactions.email, replacement.email),
+            usableTemporaryCredential(now),
+          ),
+        );
     }
-  });
+    await tx
+      .update(portalOauthTransactions)
+      .set({ encryptedAccessToken: null, encryptedRefreshToken: null, completedAt: now })
+      .where(and(linkedToRetiredSession, isNull(portalOauthTransactions.completedAt)));
+  }
 }
 
 /**

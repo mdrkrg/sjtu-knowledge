@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getCanvasTeacherProfile, listCanvasTeacherCourses } from "./client.ts";
+import {
+  getCanvasTeacherProfile,
+  isCanvasCredentialRejected,
+  listCanvasTeacherCourses,
+} from "./client.ts";
 
 const BASE = "https://canvas.test";
 
@@ -87,6 +91,18 @@ describe("listCanvasTeacherCourses", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["Insufficient scopes on access token.", true],
+    ["Rate Limit Exceeded", false],
+  ])("classifies a Canvas 403 with message %s (credential rejection: %s)", async (message, rejected) => {
+    vi.stubEnv("CANVAS_BASE_URL", BASE);
+    mockFetch({ errors: [{ message }] }, 403);
+
+    const error = await listCanvasTeacherCourses("token").catch((error: unknown) => error);
+    expect(error).toMatchObject({ status: 403 });
+    expect(isCanvasCredentialRejected(error)).toBe(rejected);
   });
 
   it("requests the caller's active courses without total_scores", async () => {

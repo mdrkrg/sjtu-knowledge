@@ -134,6 +134,10 @@ Course Sync Pause 同时阻止新的内容同步与成员收敛，但不删除�
 
 Canvas token 始终在服务端加密保存，不进入 Portal cookie。Portal cookie 只标识 Portal session。
 
+刷新课程页不清除临时凭证。同一 Canvas 用户 ID 与规范化邮箱重新 LTI launch 时，换发会话并将仍有效的临时凭证关联到新会话，不延长其有效期；切换账号不继承旧会话凭证，登出仍清除当前会话的临时凭证。
+
+读取 Canvas 课程时，仅在凭证被明确拒绝（401 或明确的 scope 不足）时尝试下一个候选；所有候选均被拒才提示重新连接。遇到超时、限流（旧版 Canvas 也可能返回 403）或其他上游失败时，保留本地课程并提供重试，不切换凭证或要求重新连接。
+
 课程授权按以下顺序选择 credential：
 
 1. 教师已有且可用的 durable Canvas Credential；

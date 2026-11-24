@@ -1,3 +1,4 @@
+import { CanvasApiError } from "@sjtu-knowledge/provisioning-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({ listTeacherCourses: vi.fn() }));
@@ -13,6 +14,12 @@ const durable = {
   refreshToken: "refresh",
   expiresAt: null,
   transactionId: null,
+};
+const temporary = {
+  ...durable,
+  source: "temporary" as const,
+  accessToken: "temporary",
+  transactionId: "oauth",
 };
 
 beforeEach(() => {
@@ -43,16 +50,33 @@ beforeEach(() => {
 });
 
 describe("Teacher Course Center", () => {
-  it("keeps local courses visible when Canvas credentials fail", async () => {
+  it("keeps local courses visible when Canvas rejects the credential", async () => {
     const center = await buildTeacherCourseCenter(
       "teacher@example.edu",
       { durable, temporary: null, authorizationTransactionId: null },
-      vi.fn().mockRejectedValue(new Error("expired")),
+      vi.fn().mockRejectedValue(new CanvasApiError("rejected", 401)),
     );
     expect(center.canvasConnection).toBe("expired");
     expect(center.courses).toEqual([
       expect.objectContaining({ courseId: 3, canvasVisible: false, provisioningStatus: "error" }),
     ]);
+  });
+
+  it.each([
+    new DOMException("timed out", "TimeoutError"),
+    new CanvasApiError("Forbidden", 403),
+  ])("keeps local courses and does not try another credential on $message", async (error) => {
+    const loadCanvasCourses = vi.fn().mockRejectedValue(error);
+    const center = await buildTeacherCourseCenter(
+      "teacher@example.edu",
+      { durable, temporary, authorizationTransactionId: temporary.transactionId },
+      loadCanvasCourses,
+    );
+    expect(center.canvasConnection).toBe("unavailable");
+    expect(center.courses).toEqual([
+      expect.objectContaining({ courseId: 3, canvasVisible: false }),
+    ]);
+    expect(loadCanvasCourses).toHaveBeenCalledExactlyOnceWith(durable.accessToken);
   });
 
   it("reports a first-time connection when the teacher has no credential", async () => {

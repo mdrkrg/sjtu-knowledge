@@ -4,8 +4,8 @@ import type {
   GrantStatus,
   RosterSyncStatus,
 } from "@sjtu-knowledge/provisioning-core";
-import type { CredentialCandidates } from "@/server/auth/canvas-credential";
-import type { CanvasTeacherCourse } from "@/server/canvas/client";
+import { type CredentialCandidates, selectCanvasCredential } from "@/server/auth/canvas-credential";
+import { type CanvasTeacherCourse, isCanvasCredentialRejected } from "@/server/canvas/client";
 import { logger } from "@/server/logger";
 import type { TeacherCourseCenterResponse, TeacherCourseSummary } from "@/shared/course-center";
 import { listTeacherCourses } from "../db/portal-repositories";
@@ -17,20 +17,18 @@ export async function buildTeacherCourseCenter(
 ): Promise<TeacherCourseCenterResponse> {
   const localCourses = await listTeacherCourses(teacherEmail);
   let canvasCourses: CanvasTeacherCourse[] = [];
-  const orderedCandidates = [candidates.durable, candidates.temporary].filter(
-    (candidate) => candidate !== null,
-  );
-  // With no credential at all the teacher has never linked Canvas; a stored
-  // credential that fails instead means the existing link is broken.
-  let canvasConnection: TeacherCourseCenterResponse["canvasConnection"] =
-    orderedCandidates.length === 0 ? "none" : "expired";
-  for (const candidate of orderedCandidates) {
+  let canvasConnection: TeacherCourseCenterResponse["canvasConnection"] = "none";
+  if (candidates.durable || candidates.temporary) {
     try {
-      canvasCourses = await loadCanvasCourses(candidate.accessToken);
+      canvasCourses = (await selectCanvasCredential(candidates, loadCanvasCourses)).value;
       canvasConnection = "available";
-      break;
-    } catch {
-      // A failed durable credential may be followed by a fresh temporary credential.
+    } catch (error) {
+      if (isCanvasCredentialRejected(error)) {
+        canvasConnection = "expired";
+      } else {
+        canvasConnection = "unavailable";
+        logger.warn({ err: error }, "course_center_canvas_unavailable");
+      }
     }
   }
 

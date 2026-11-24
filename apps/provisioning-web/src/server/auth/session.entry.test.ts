@@ -1,14 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
-  insert: vi.fn(),
   select: vi.fn(),
   transaction: vi.fn(),
 }));
 
 vi.mock("@/server/db/client", () => ({
   getDatabase: () => ({
-    insert: fixture.insert,
     select: fixture.select,
     transaction: fixture.transaction,
   }),
@@ -30,24 +28,25 @@ const duplicateCookieRequest = () =>
     },
   });
 
-function stubTransaction(returnedIds: string[] = ["session-1"]): {
-  delete: ReturnType<typeof vi.fn>;
-  update: ReturnType<typeof vi.fn>;
-} {
+const alice = { canvasUserId: "42", email: "alice@sjtu.edu.cn", displayName: "Alice" };
+const previousSessions = [{ id: "session-1", ...alice }];
+
+function stubTransaction(sessions = previousSessions) {
+  const set = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+  const returning = vi.fn();
+  for (const session of sessions) returning.mockResolvedValueOnce([session]);
+  returning.mockResolvedValue([]);
   const tx = {
+    insert: vi.fn().mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) }),
     delete: vi.fn().mockReturnValue({
-      where: vi.fn().mockReturnValue({
-        returning: vi.fn().mockResolvedValue(returnedIds.map((id) => ({ id }))),
-      }),
+      where: vi.fn().mockReturnValue({ returning }),
     }),
-    update: vi.fn().mockReturnValue({
-      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
-    }),
+    update: vi.fn().mockReturnValue({ set }),
   };
   fixture.transaction.mockImplementation(async (run: (client: typeof tx) => Promise<void>) =>
     run(tx),
   );
-  return tx;
+  return { ...tx, set };
 }
 
 describe("portal session replacement contract", () => {
@@ -86,33 +85,50 @@ describe("portal session replacement contract", () => {
     await expect(resolvePortalSession(request)).resolves.toBeNull();
   });
 
-  it("deletes every session presented by the request before replacing it", async () => {
+  it("retires all presented sessions and clears temporary credentials on logout", async () => {
     const tx = stubTransaction();
 
     await deletePortalSession(duplicateCookieRequest());
 
     expect(tx.delete).toHaveBeenCalledTimes(2);
+    expect(tx.set).toHaveBeenCalledWith({
+      encryptedAccessToken: null,
+      encryptedRefreshToken: null,
+      completedAt: expect.any(Date),
+    });
   });
 
-  it("revokes the previous session and clears both cookie jars when establishing one", async () => {
+  it("rebinds the same identity's credential without keeping its old session cookie", async () => {
     process.env.NODE_ENV = "production";
     const tx = stubTransaction();
-    const values = vi.fn().mockResolvedValue(undefined);
-    fixture.insert.mockReturnValue({ values });
 
     const established = await establishPortalSession(duplicateCookieRequest(), {
-      canvasUserId: "42",
-      email: "alice@sjtu.edu.cn",
-      displayName: "Alice",
-      sisUserId: null,
+      ...alice,
+      email: " ALICE@SJTU.EDU.CN ",
     });
 
-    expect(tx.delete).toHaveBeenCalledTimes(2);
+    expect(tx.set).toHaveBeenCalledWith({ sessionId: established.session.id });
     expect(established.cookies).toEqual([
       clearPortalSessionCookie({ partitioned: false }),
       clearPortalSessionCookie(),
       portalSessionCookie(established.session.token),
     ]);
+  });
+
+  it.each([
+    { ...alice, canvasUserId: "71" },
+    { ...alice, email: "new@example.edu" },
+  ])("clears temporary credentials when the new identity differs ($canvasUserId, $email)", async (identity) => {
+    const tx = stubTransaction();
+
+    const { session } = await establishPortalSession(duplicateCookieRequest(), identity);
+
+    expect(tx.set).not.toHaveBeenCalledWith({ sessionId: session.id });
+    expect(tx.set).toHaveBeenCalledWith({
+      encryptedAccessToken: null,
+      encryptedRefreshToken: null,
+      completedAt: expect.any(Date),
+    });
   });
 
   it("answers a missing or ambiguous session with authentication required and both clears", () => {

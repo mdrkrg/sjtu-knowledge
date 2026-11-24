@@ -83,6 +83,8 @@ export default function TeacherCourses() {
     setSessionLost(false);
     return value;
   });
+  const canvasUnavailable = () =>
+    !center.error && center.latest?.canvasConnection === "unavailable";
   const groups = createMemo(() => {
     // Memos recompute even when the list's Show is hidden.
     if (center.error) return [];
@@ -124,7 +126,7 @@ export default function TeacherCourses() {
     if (center.error) return;
     const courseId = intendedCourseId();
     const value = center();
-    if (!courseId || !value || pendingCourse()) return;
+    if (!courseId || !value || value.canvasConnection === "unavailable" || pendingCourse()) return;
     const course = value.courses.find((entry) => entry.courseId === courseId);
     if (!course) return;
     setIntendedCourseId(undefined);
@@ -364,9 +366,30 @@ export default function TeacherCourses() {
           />
         </Alert>
       </Show>
+      <Show when={canvasUnavailable()}>
+        <Alert tone="warning">
+          <strong>暂时无法读取 Canvas</strong>
+          <span>已有课程记录仍可查看。请重试加载 Canvas 课程，不需要重新连接。</span>
+          <Button
+            tone="quiet"
+            css={styles.alertAction}
+            disabled={center.loading}
+            onClick={() => void refetch()}
+          >
+            <RefreshCw size={17} /> 重试
+          </Button>
+        </Alert>
+      </Show>
       <Show when={!center.error && !sessionLost()}>
         <Show when={!center.loading} fallback={<p class={css(styles.muted)}>加载课程列表…</p>}>
-          <For each={groups()} fallback={<section class={css(styles.card)}>暂无课程。</section>}>
+          <For
+            each={groups()}
+            fallback={
+              <Show when={!canvasUnavailable()}>
+                <section class={css(styles.card)}>暂无课程。</section>
+              </Show>
+            }
+          >
             {([term, courses]) => (
               <section class={css(styles.term)}>
                 <h2 class={css(styles.termTitle)}>{term}</h2>
@@ -374,6 +397,7 @@ export default function TeacherCourses() {
                   {(course) => (
                     <CourseCard
                       course={course}
+                      canvasUnavailable={canvasUnavailable()}
                       begin={begin}
                       feedback={feedback()[course.courseId]}
                       helpDisabled={!mounted() || center.loading || !!pendingCourse()}
@@ -405,6 +429,7 @@ export default function TeacherCourses() {
 
 function CourseCard(props: {
   course: TeacherCourseSummary;
+  canvasUnavailable: boolean;
   begin: (course: TeacherCourseSummary, action: CourseAction) => void;
   feedback: { tone: "info" | "danger"; text: string } | undefined;
   helpDisabled: boolean;
@@ -419,7 +444,7 @@ function CourseCard(props: {
             {props.course.code} · Canvas #{props.course.courseId}
           </p>
         </div>
-        <Show when={!props.course.canvasVisible}>
+        <Show when={!props.course.canvasVisible && !props.canvasUnavailable}>
           <StatusBadge status={{ label: "Canvas 中不可见", tone: "warning", icon: EyeOffIcon }} />
         </Show>
       </header>
@@ -522,10 +547,12 @@ function CourseCard(props: {
             />
           </span>
         </Show>
-        <GuideHost
-          context={{ kind: "course", course: props.course }}
-          disabled={props.helpDisabled}
-        />
+        <Show when={!props.canvasUnavailable}>
+          <GuideHost
+            context={{ kind: "course", course: props.course }}
+            disabled={props.helpDisabled}
+          />
+        </Show>
       </footer>
     </article>
   );

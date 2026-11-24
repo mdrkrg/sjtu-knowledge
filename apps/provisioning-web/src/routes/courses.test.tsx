@@ -750,6 +750,41 @@ describe("TeacherCourses top-level session handling", () => {
 });
 
 describe("TeacherCourses course center load failure", () => {
+  it("keeps local courses visible on a Canvas outage and retries without OAuth", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        centerResponse({
+          courses: [{ ...activeCourse, canvasVisible: false }],
+          canvasConnection: "unavailable",
+        }),
+      )
+      .mockResolvedValueOnce(centerResponse({ courses: [activeCourse] }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderCourses();
+
+    expect(await screen.findByText("暂时无法读取 Canvas")).toBeTruthy();
+    expect(screen.getByText("Recovered Course")).toBeTruthy();
+    expect(screen.queryByText("Canvas 中不可见")).toBeNull();
+    expect(screen.queryByRole("link", { name: "重新连接 Canvas" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+
+    expect(await screen.findByText("Recovered Course")).toBeTruthy();
+    expect(screen.queryByText("暂时无法读取 Canvas")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not report an empty course list when Canvas is temporarily unavailable", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(centerResponse({ canvasConnection: "unavailable" })),
+    );
+    renderCourses();
+
+    expect(await screen.findByText("暂时无法读取 Canvas")).toBeTruthy();
+    expect(screen.queryByText("暂无课程。")).toBeNull();
+  });
+
   it("offers a retry instead of an unusable page", async () => {
     const fetchMock = vi
       .fn()

@@ -1,3 +1,4 @@
+import { CanvasApiError } from "@sjtu-knowledge/provisioning-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
@@ -17,7 +18,8 @@ vi.mock("@/server/auth/canvas-credential", () => ({
   loadCredentialCandidates: fixture.loadCredentialCandidates,
   selectCanvasCredential: fixture.selectCanvasCredential,
 }));
-vi.mock("@/server/canvas/client", () => ({
+vi.mock(import("@/server/canvas/client"), async (importOriginal) => ({
+  ...(await importOriginal()),
   getCanvasTeacherProfile: fixture.getCanvasTeacherProfile,
   listCanvasTeacherCourses: fixture.listCanvasTeacherCourses,
 }));
@@ -152,12 +154,22 @@ describe("Authorize confirm route", () => {
   });
 
   it("logs credential selection failures as auth-required conflicts", async () => {
-    fixture.selectCanvasCredential.mockRejectedValue(new Error("canvas down"));
+    fixture.selectCanvasCredential.mockRejectedValue(new CanvasApiError("rejected", 401));
 
     const response = await POST(confirmRequest());
 
     expect(response.status).toBe(409);
     expect(lastLog("warn")?.event).toBe("authorize.credential_selection_failed");
+  });
+
+  it("does not ask for OAuth or record consent when the Canvas read fails temporarily", async () => {
+    fixture.selectCanvasCredential.mockRejectedValue(new CanvasApiError("Forbidden", 403));
+
+    const response = await POST(confirmRequest());
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: "CANVAS_UNAVAILABLE" });
+    expect(fixture.authorizeCourses).not.toHaveBeenCalled();
   });
 
   it("returns a logged 500 when the authorization command fails", async () => {

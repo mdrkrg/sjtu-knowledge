@@ -54,6 +54,15 @@ export interface CanvasTeacherCourse {
 
 /** Canvas JSON calls must not hang an SSR request when Canvas is unresponsive. */
 const CANVAS_REQUEST_TIMEOUT_MS = 15_000;
+const INSUFFICIENT_SCOPES = "Insufficient scopes on access token.";
+const canvasErrorsSchema = z.object({ errors: z.array(z.object({ message: z.string() })) });
+
+export function isCanvasCredentialRejected(error: unknown): boolean {
+  return (
+    error instanceof CanvasApiError &&
+    (error.status === 401 || (error.status === 403 && error.message === INSUFFICIENT_SCOPES))
+  );
+}
 
 /**
  * Hard cap on course-list pages (Canvas serves 100 courses per page). The
@@ -76,6 +85,14 @@ async function canvasJsonResponse(url: URL, accessToken: string): Promise<Respon
     // request (and its worker) forever.
     signal: AbortSignal.timeout(CANVAS_REQUEST_TIMEOUT_MS),
   });
+  // Older Canvas versions also use 403 for throttling. Only a known scope
+  // error warrants reconnecting; don't propagate an arbitrary error body.
+  if (response.status === 403) {
+    const body = canvasErrorsSchema.safeParse(await response.json().catch(() => null));
+    if (body.success && body.data.errors.some(({ message }) => message === INSUFFICIENT_SCOPES)) {
+      throw new CanvasApiError(INSUFFICIENT_SCOPES, 403);
+    }
+  }
   if (!response.ok) {
     throw new CanvasApiError(`Canvas request failed with ${response.status}`, response.status);
   }
