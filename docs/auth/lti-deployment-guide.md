@@ -20,6 +20,65 @@ daemon 无 LTI 专属配置：建号与加成员复用现有平台 API key（需
 - 日志中出现 `ensureUser`（合成邮箱）与加成员成功记录（名单内学生）；
 - Canvas 侧课程级 `read_sis` 未被实例覆写关闭且用户有 SIS pseudonym：教师/学生行的学工号在 enrollment 的嵌套 `user.sis_user_id` 返回（`include[]=sis_user_id` 不是可见性开关，真正判定是课程级 `read_sis`，缺失时先核对实例覆写，见 [api-reference §1](../provisioning-service/api-reference.md)）；缺失即 fail-closed（名单 partial、教师成员 deferred、LTI 渲染「名单尚未同步」）。
 
+#### 配置课程知识库与快速问答模型
+
+**注册模型。** 在 WeKnora 部署目录配置 `config/builtin_models.yaml`，例如：
+
+```yaml
+builtin_models:
+  - id: deployment-chat-default
+    name: ~deepseek/deepseek-flash-latest
+    type: KnowledgeQA
+    source: remote
+    is_default: true
+    status: active
+    parameters:
+      provider: openrouter
+      base_url: https://openrouter.ai/api/v1
+      api_key: ${DEFAULT_CHAT_API_KEY}
+
+  - id: deployment-embedding-default
+    name: qwen/qwen3-embedding-8b
+    type: Embedding
+    source: remote
+    is_default: true
+    status: active
+    parameters:
+      provider: openrouter
+      base_url: https://openrouter.ai/api/v1
+      api_key: ${DEFAULT_MODEL_API_KEY}
+      embedding_parameters:
+        dimension: 4096
+        truncate_prompt_tokens: 0
+
+  - id: deployment-rerank-default
+    name: qwen/qwen3-reranker-8b
+    type: Rerank
+    source: remote
+    is_default: true
+    status: active
+    parameters:
+      provider: openrouter
+      base_url: https://openrouter.ai/api/v1
+      api_key: ${DEFAULT_MODEL_API_KEY}
+```
+
+在 WeKnora App 的环境中设置 `DEFAULT_CHAT_API_KEY` 和 `DEFAULT_MODEL_API_KEY`。
+
+**绑定新建课程知识库。** 在 daemon 环境中设置 `WEKNORA_KB_EMBEDDING_MODEL_ID=deployment-embedding-default` 和 `WEKNORA_KB_SUMMARY_MODEL_ID=deployment-chat-default`。这不会更新已有知识库。
+
+**配置快速问答。** 编辑完整的 `config/builtin_agents.yaml`，找到 `id: builtin-quick-answer`，在它已有的 `config:` 下加 `model_id: deployment-chat-default`。
+
+App 容器启动前，将两个文件只读挂载到 Compose 的 `app` 服务：
+
+```yaml
+services:
+  app:
+    volumes:
+      - ./config/builtin_models.yaml:/app/config/builtin_models.yaml:ro
+      - ./config/builtin_agents.yaml:/app/config/builtin_agents.yaml:ro
+```
+
 ### 2. 注册与启用
 
 #### 在 Canvas 注册学生课程工具

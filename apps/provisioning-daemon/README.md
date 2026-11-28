@@ -125,3 +125,5 @@ pnpm --filter @sjtu-knowledge/provisioning-daemon run db:migrate
 请在部署时确认这两个模型存在、类型正确且可供目标空间使用。若找回的知识库缺少模型配置，请先在 WeKnora 中补全，再重试开通。
 
 Web 查询理解由 WeKnora 按当前空间的默认 KnowledgeQA 模型配置选模，不使用上述 KB 模型配置。两者可以指向同一个模型，但需分别配置。
+
+WeKnora 原生 SPA 的**快速问答**还需要独立的智能体模型绑定，daemon 不负责写入。部署默认模型与智能体模板的配置见 [LTI 部署指南](../../docs/auth/lti-deployment-guide.md#配置课程知识库与快速问答模型)。
