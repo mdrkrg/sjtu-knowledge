@@ -123,8 +123,8 @@ WHERE id = ...;
 ### 3.1 租户与成员
 
 - `POST /api/v1/tenants`：建租户（不带 `X-Tenant-ID`），body `{external_id, name, description}`。
-  `name` 为 `<教学班名称> <SIS 课程 ID>`（无 SIS ID / 超长时 `<教学班名称>（Canvas #<courseId>）`）；
-  `description` 写 SIS 课程 ID / Canvas 课程 id / 课程代码 / 学期。
+  `name` 采用教学班名称，缺失时依次回退到课程代码、`Canvas 课程 <courseId>`；上限 80 个 UTF-16 单元，超长时以省略号截断且保持 Unicode 码点完整。
+  `description` 写 SIS 课程 ID / Canvas 课程 id / 课程代码 / 学期。daemon 在创建工作区时写入名称；复用已有映射或按 `external_id` 找回工作区时保留其当前名称。
 - `GET /api/v1/tenants/search?external_id=...`：平台 key 精确查一个租户；命中返回含一项的 `items`，未命中返回 404。不使用 `keyword` 搜索。
 - `POST /tenants/:id/members` `{email, role}`：加成员，用户须已存在；响应含用户 id，写入 `enrollments.weknora_user_id`
 - `GET /tenants/:id/members`：成员列表（`weknora_user_id` 缺失按合成邮箱补映射）；默认 20 条/页、上限 100，须翻页

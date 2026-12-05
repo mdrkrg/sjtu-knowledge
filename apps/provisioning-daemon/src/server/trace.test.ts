@@ -54,7 +54,7 @@ describe("traceDeps", () => {
     expect(deps.weknora.calls.map((call) => call.op)).toContain("findTenantByExternalId");
     expect(deps.weknora.calls.filter((call) => WEKNORA_WRITE_OPS.has(call.op))).toEqual([]);
     const trace = notes.join("\n");
-    expect(trace).toContain("weknora.createTenant(Course 101（Canvas #101）)");
+    expect(trace).toContain("weknora.createTenant(Course 101)");
     expect(trace).toContain("weknora.ensureUser(1001@users.lti.invalid)");
     expect(trace).toContain("weknora.addMember(tenant-1, 1001@users.lti.invalid, admin)");
     expect(trace).toContain("weknora.createKnowledgeBase");
@@ -188,7 +188,7 @@ describe("traceDeps", () => {
     expect(stored?.status).toBe("active");
     expect(stored?.tenantId).toBe("tenant-1");
     expect(deps.weknora.calls.map((call) => call.op)).toContain("createTenant");
-    expect(notes).toContain("weknora.createTenant(Course 101（Canvas #101）)");
+    expect(notes).toContain("weknora.createTenant(Course 101)");
     expect(notes).toContain("grants.update(course 101 -> active)");
     expect(debug).toContain("grants.claimPending(100)");
     expect(debug).toContain("tokens.get(teacher@sjtu.edu.cn)");

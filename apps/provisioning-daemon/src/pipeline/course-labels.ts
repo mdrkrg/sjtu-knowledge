@@ -30,12 +30,6 @@ export function courseLabels(
   const courseCode = normalize(grant.courseCode);
   const displayName = normalize(grant.courseName) || courseCode || `Canvas 课程 ${grant.courseId}`;
   const sisCourseId = normalize(grant.sisCourseId);
-  // Use the complete SIS ID only if it leaves room for the name and a space.
-  const suffix =
-    sisCourseId && sisCourseId.length < MAX_TENANT_NAME_LENGTH - 1
-      ? ` ${sisCourseId}`
-      : `（Canvas #${grant.courseId}）`;
-
   const parts: string[] = [];
   if (sisCourseId !== "") parts.push(`SIS 课程 ID ${sisCourseId}`);
   parts.push(`Canvas 课程 #${grant.courseId}`);
@@ -44,7 +38,7 @@ export function courseLabels(
   if (termName) parts.push(`学期 ${termName}`);
 
   return {
-    tenantName: `${truncate(displayName, MAX_TENANT_NAME_LENGTH - suffix.length)}${suffix}`,
+    tenantName: truncate(displayName, MAX_TENANT_NAME_LENGTH),
     knowledgeBaseName: truncate(displayName, MAX_KNOWLEDGE_BASE_NAME_LENGTH),
     description: truncate(parts.join(" · "), MAX_DESCRIPTION_LENGTH),
   };

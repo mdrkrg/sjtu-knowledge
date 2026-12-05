@@ -218,7 +218,7 @@ describe("provisionGrant", () => {
     const createTenant = deps.weknora.calls.find((call) => call.op === "createTenant");
     expect(createTenant?.args[0]).toEqual({
       externalId: "canvas:101",
-      name: "Course 101（Canvas #101）",
+      name: "Course 101",
       description: "Canvas 课程 #101 · 课程代码 CS101 · 学期 2026 Spring",
     });
     const createKb = deps.weknora.calls.find((call) => call.op === "createKnowledgeBase");
@@ -356,10 +356,13 @@ describe("provisionGrant", () => {
     expect(deps.weknora.calls.some((call) => call.op === "triggerSync")).toBe(false);
   });
 
-  it("adopts renamed resources by external ID", async () => {
+  it.each([
+    "User-edited tenant",
+    "Course 101（Canvas #101）",
+  ])("adopts resources by external ID without renaming workspace %s", async (name) => {
     const tenant = await deps.weknora.createTenant({
       externalId: "canvas:101",
-      name: "User-edited tenant",
+      name,
       description: "Edited",
     });
     const kb = await deps.weknora.createKnowledgeBase(tenant.id, {
@@ -411,7 +414,7 @@ describe("provisionGrant", () => {
   });
 
   it("does not adopt a tenant with the same name when the conflicting key cannot be found", async () => {
-    await deps.weknora.createTenant({ name: "Course 101（Canvas #101）", externalId: "other" });
+    await deps.weknora.createTenant({ name: "Course 101", externalId: "other" });
     deps.weknora.failNext("createTenant", new WeKnoraApiError("conflict", 409));
     await runProvisionPending(deps);
     expect(deps.grants.grants[0]).toMatchObject({ status: "error", tenantId: null });
